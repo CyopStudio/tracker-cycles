@@ -703,6 +703,26 @@ private:
         }
     }
 
+    // param's k events from gArena[m] into gParams[base ...]
+    __attribute__((noinline)) void paramStore(int m, int k, int base) {
+        for (int j = 0; j < k; j++) {
+            const Ev& e = gArena[m + j];
+            ParamVal* pv = new (&gParams[base + j]) ParamVal{e.v, e.part, e.isMap};
+#if TC_EVENT_SRC
+            pv->nsrc = e.nsrc < 2 ? e.nsrc : 2;
+            for (int t = 0; t < pv->nsrc; t++) pv->src[t] = e.src[t];
+#else
+            (void)pv;
+#endif
+        }
+    }
+#if TC_EVENT_SRC
+    // one copy, not one per withParam instance (~60: +8 KB flash inlined)
+    __attribute__((noinline)) void paramSrc(int from, const ParamVal& pv) {
+        for (int t = from; t < top; t++)
+            for (int q = 0; q < pv.nsrc; q++) addSrc(gArena[t], pv.src[q]);
+    }
+#endif
     // f(value, part) for each event of param (innerJoin); `src`: the events
     // f makes also name param's steps (a function's argument lights with
     // them; a step's own *2 / (3,8) / %4 inside "..." doesn't)
@@ -716,17 +736,10 @@ private:
         query(param, a);
         int k = top - m, base = gParamTop;
         if (base + k > gParamCap) return fail("patterned arguments nested too deeply");
-        for (int j = 0; j < k; j++) {
-            const Ev& e = gArena[m + j];
-            ParamVal* pv = new (&gParams[base + j]) ParamVal{e.v, e.part, e.isMap};
-#if TC_EVENT_SRC
-            pv->nsrc = e.nsrc < 2 ? e.nsrc : 2;
-            for (int t = 0; t < pv->nsrc; t++) pv->src[t] = e.src[t];
-#else
-            (void)pv;
-            (void)src;
+        paramStore(m, k, base);
+#if !TC_EVENT_SRC
+        (void)src;
 #endif
-        }
         top = m;
         gParamTop = base + k;
         for (int j = 0; j < k && !bad(); j++) {
@@ -740,9 +753,7 @@ private:
 #endif
             f(pv.v, pv.part);
 #if TC_EVENT_SRC
-            if (src)
-                for (int t = made; t < top; t++)  // after the events' own steps (kept first when full)
-                    for (int q = 0; q < pv.nsrc; q++) addSrc(gArena[t], pv.src[q]);
+            if (src && pv.nsrc) paramSrc(made, pv);  // after the events' own steps (kept first when full)
 #endif
         }
         gParamTop = base;
