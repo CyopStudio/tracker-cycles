@@ -380,10 +380,23 @@ void Editor::dropEmptyBlocks() {
 // ---------------------------------------------------------------------------
 // selecting a run of steps (Shift+Left / Right inside "...")
 
+// The step a selection starts from at node n: its step, or, inside a
+// modifier's one-step argument (the 2 of bd*2), the modifier's whole step
+// (selecting the 2 would make bd*~).
+static uint16_t selStep(const Program& p, uint16_t n) {
+    for (;;) {
+        const uint16_t st = stepOf(p, n), par = p.parentOf(st);
+        if (!par || p.at(par).kind != Kind::MSeq || p.childCount(par) != 1) return st;
+        const uint16_t mod = p.parentOf(par);
+        if (!mod || !isMiniModifier(p.at(mod).kind) || p.at(mod).first == par) return st;
+        n = mod;
+    }
+}
+
 bool Editor::canSelect() const {
     if (gapSeq_) return prog_->at(gapSeq_).kind == Kind::MSeq && prog_->childCount(gapSeq_) > 0;
     if (!cursor_ || !isMiniKind(prog_->at(cursor_).kind)) return false;
-    const uint16_t st = stepOf(*prog_, cursor_), par = prog_->parentOf(st);
+    const uint16_t st = selStep(*prog_, cursor_), par = prog_->parentOf(st);
     return par && prog_->at(par).kind == Kind::MSeq;
 }
 
@@ -442,7 +455,7 @@ void Editor::selectMove(int dir) {
             selA_ = selB_ = prog_->child(gapSeq_, k);
             gapSeq_ = 0;
         } else {
-            const uint16_t st = stepOf(*prog_, cursor_);
+            const uint16_t st = selStep(*prog_, cursor_);
             selSeq_ = prog_->parentOf(st);
             selA_ = selB_ = st;
             // the first press selects the step and the one next to it

@@ -648,6 +648,9 @@ void Editor::act(Action a) {
 void Editor::actOne(Action a) {
     if (kbdOpen_) return kbdAction(a);
     if (selSeq_ && !menuOpen_) {  // a selection lives until another kind of key
+        // Shift is still held after Shift+arrows: Shift+Delete (Backspace /
+        // Unwrap) removes the selection too
+        if (a == Action::Backspace || a == Action::Unwrap) a = Action::Delete;
         switch (a) {
             case Action::SelLeft: case Action::SelRight: case Action::Struct3: case Action::Struct4:
             case Action::Struct5: case Action::Struct6: case Action::Struct7: case Action::Delete:
