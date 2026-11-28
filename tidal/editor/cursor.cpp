@@ -137,10 +137,14 @@ int Editor::buildTokens() const {
             if (j <= i) j = i + 1;
             add(i, j, o, kTokTop);
             col += eStart - i;
-            if (e && eStart < n) {  // the bar before the pattern (RC13 user: inserting a $ at the head)
-                const int c0 = col;
-                add(eStart, eStart, e, kTokHead);
-                toks_[tokN_ - 1].col = (uint16_t)c0;
+            if (e && eStart < n) {  // the block's `$` (RC13 user: inserting a $ at the head; 2026-11-27: on the $ itself)
+                int d = eStart;  // the `$` before the pattern, else the bar before it
+                while (d > i && tokText_[d - 1] == ' ') d--;
+                const bool dollar = d > i && tokText_[d - 1] == '$';
+                if (dollar) d--;
+                else d = eStart;
+                add(d, dollar ? d + 1 : d, e, kTokHead);
+                toks_[tokN_ - 1].col = (uint16_t)(col - (eStart - d));
             }
             i = eStart > i ? eStart : i + 1;
             continue;
@@ -545,12 +549,20 @@ void Editor::stepSuffix(char op) {
 bool Editor::cursorBarChar(int& at) const {
     if (!cursorMode_ || cps_ || !(headGap_ || preSym_) || !cursor_ || !buildTokens()) return false;
     const int c = tokenIndex();
-    if (c < 0) return false;
+    if (c < 0 || toks_[c].end > toks_[c].start) return false;  // the block's `$`: selected, not a bar
     at = toks_[c].start;
     return true;
 }
 
 bool Editor::cursorTokenChars(int& a, int& b, int& pa, int& pb) const {
+    if (headGap_ && cursorMode_ && !cps_ && cursor_ && buildTokens()) {  // the block's `$`
+        const int c = tokenIndex();
+        if (c < 0 || toks_[c].end <= toks_[c].start) return false;
+        a = toks_[c].start;
+        b = toks_[c].end;
+        pa = pb = 0;
+        return true;
+    }
     if (!cursorMode_ || cps_ || gapSeq_ || headGap_ || preSym_ || selSeq_ || !cursor_ || onOperator()) return false;
     if (!buildTokens()) return false;
     const int c = tokenIndex();

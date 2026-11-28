@@ -597,7 +597,7 @@ Label Editor::cursorInfo() const {
     }
     if (!cursor_)
         return "empty: Instrument, Note, Screen 1-8 or FX start a block; Up / Down leave";
-    if (headGap_) return "start of the pattern: Insert adds a $ function in front, Delete the token after";
+    if (headGap_) return "the block's $: Insert / Screen 1 add a $ function in front of the pattern, Delete the token after";
     if (preSym_) {
         const Node& sn = prog_->at(cursor_);
         if (sn.kind == Kind::App) return "before $: Insert adds a $ function here, Delete unwraps the $";

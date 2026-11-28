@@ -140,11 +140,11 @@ only in these keys, the rest (jog, pads, menus, Screen keys) is the same:
 
 | Cursor mode | |
 | :--- | :--- |
-| ← → | previous / next token in text order (names, numbers, a string's quotes, its steps and the gaps between them, brackets, `*2` …, `$` / `#` / operators and a bar before each of them; the bar before the pattern; the `dN` top); stays in the block. On a bracket or quote only it is the cursor, its partner is marked. On the bar before `$` / `#`: Insert adds a `$` function / `#` control right there, Delete unwraps the symbol |
+| ← → | previous / next token in text order (names, numbers, a string's quotes, its steps and the gaps between them, brackets, `*2` …, `$` / `#` / operators and a bar before each of them; the block's own `$` after `dN`; the `dN` top); stays in the block. On a bracket or quote only it is the cursor, its partner is marked. On the bar before `$` / `#`: Insert adds a `$` function / `#` control right there, Delete unwraps the symbol |
 | ↑ ↓ | the token at the same column on the line above / below, as the screen shows it (line breaks and wrapped lines); past the first / last line: the block above (its last line) / below (its first line) |
 | Delete | the token under the cursor: a step becomes `~` (a `~` goes); a function's name: unwrap it (a control behind an operator, `# gain 1`, goes with its operator); `$` / `#` / an operator: unwrap; `[` / `<` / `{`: the brackets go, the steps stay; `*` / `?` / `(`: unwrap; an argument: what it belongs to is unwrapped (never a `??`); the `dN` top: the block |
 | Shift + Delete | Backspace: the same for the token to the left (in a gap: the step before it); never the `dN` top; with a selection: removes it, as Delete |
-| Insert | on a function's name, or on the bar before the pattern (the stop after `dN $`): the `$` modifiers menu (FX1) around it; inside `"..."`: a copy of the step after it (at a gap: of the step before); at the `dN` top: a new block (slot pad); elsewhere: the `#` FX menu (FX2) at the end of the operator chain |
+| Insert | on a function's name, or on the block's `$` (the stop between `dN` and the pattern): the `$` modifiers menu (FX1) around it (Screen 1 too); inside `"..."`: a copy of the step after it (at a gap: of the step before); at the `dN` top: a new block (slot pad); elsewhere: the `#` FX menu (FX2) at the end of the operator chain |
 
 The prototype starts in cursor mode; `--mode tree` starts in tree mode
 (the smoke sessions do, unless their `.args` say `--mode cursor`).
