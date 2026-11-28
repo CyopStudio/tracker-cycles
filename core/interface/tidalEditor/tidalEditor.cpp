@@ -219,7 +219,9 @@ class TcCodeView : public TcControl
         }
         }
         // glyphs: bitmaps, a colour change only when it changes; past
-        // x 511 (VERTEX2II's range) through VERTEX_TRANSLATE_X
+        // x 511 (VERTEX2II's 9 bits) through VERTEX_TRANSLATE_X by 384, so
+        // x up to 895 fits (by 256, x 768+ wrapped onto x 256+: wrapped
+        // long lines drew their last columns over other text, 2026-11-27)
         const strFont& f = codeFont();
         const int first = firstChar(f);
         API_BEGIN(BITMAPS);
@@ -228,7 +230,7 @@ class TcCodeView : public TcControl
         int tx = 0;
         auto glyph = [&](int x, int y, char ch, uint32_t c) {
             if (ch <= ' ' || ch < first || ch > 126 || y < 0 || y > 479 || covered(x, y)) return;
-            const int want = x >= 512 ? 256 : 0;
+            const int want = x >= 512 ? 384 : 0;
             if (!afford(4 + (c != colour ? 4 : 0) + (want != tx ? 4 : 0))) return;  // vertex, colour, translate
             if (c != colour) {
                 API_COLOR(c);
