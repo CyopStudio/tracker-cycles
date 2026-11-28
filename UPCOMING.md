@@ -38,6 +38,11 @@ d9 $ time  "{1 1 0 ~ 1 1 ~}%16"       -- 1 = note, 0 = tie, ~ = rest
 * **Pads in Bool patterns** (the acid `acc` / `slid` / `time`, `struct`, `mask` ...): pad 1 enters `0`, pad 2 `1` (`f` / `t` in a pattern written with t / f), pad 48 a rest `~`. On the Mini's note entry these are Screen 1, 2 and 8.
 * **Highlights on every pattern:** each note now lights the steps of up to 6 patterns of its block (was 2 on the Tracker), so an acid line's `time`, `note`, `oct`, `acc` and `slid` all light as they play, like `n` / `s`. Costs 1 KB internal RAM and ~31 KB SDRAM.
 * Copy no longer moves the cursor back to the start of the block when it is on an operator, and a slot pad pressed while on a `#` no longer leaves the cursor on the new block's operator.
+* **Function arguments light too:** a patterned argument lights with the notes its value makes, e.g. the `1` / `2` of `fast "<1 2>"`, the `2` / `3` of `ply "2 3"`, `degradeBy "0.1 0.2"`, `euclid "<3 5>" 8`. A step's own `*2` or `(3,8)` inside `"..."` doesn't light, and neither does a plain number argument (`fast 2`). Costs 512 B of internal RAM.
+* **Up / Down on wrapped lines** (cursor mode): a block too long for one line wraps on screen, and Up / Down now move through those screen lines. They used to jump over the wrapped part to the next block.
+* **Wrapped long lines no longer overlap** other text on the Tracker's screen. Characters in the last columns (from x 768) were drawn about 512 pixels to the left.
+* **Shift+Delete removes a selection** as Delete does. Shift is usually still held after selecting with Shift+arrows, and Shift+Delete used to remove a step next to the cursor and keep the selection. Selecting from the `2` of `bd*2` now selects the step `bd*2` (it selected the `2` on its own, and Delete turned it into `bd*~`).
+* **Play on the other screens** (sample loader, config, project, instrument, master, sample playback) no longer stops all patterns; it does nothing there. Play / Shift+Play in the Tidal editor evaluate and silence.
 
 ### Other changes
 

@@ -141,9 +141,9 @@ only in these keys, the rest (jog, pads, menus, Screen keys) is the same:
 | Cursor mode | |
 | :--- | :--- |
 | ← → | previous / next token in text order (names, numbers, a string's quotes, its steps and the gaps between them, brackets, `*2` …, `$` / `#` / operators and a bar before each of them; the bar before the pattern; the `dN` top); stays in the block. On a bracket or quote only it is the cursor, its partner is marked. On the bar before `$` / `#`: Insert adds a `$` function / `#` control right there, Delete unwraps the symbol |
-| ↑ ↓ | the token at the same column on the line above / below (line breaks); past the first / last line: the block above (its last line) / below (its first line) |
+| ↑ ↓ | the token at the same column on the line above / below, as the screen shows it (line breaks and wrapped lines); past the first / last line: the block above (its last line) / below (its first line) |
 | Delete | the token under the cursor: a step becomes `~` (a `~` goes); a function's name: unwrap it (a control behind an operator, `# gain 1`, goes with its operator); `$` / `#` / an operator: unwrap; `[` / `<` / `{`: the brackets go, the steps stay; `*` / `?` / `(`: unwrap; an argument: what it belongs to is unwrapped (never a `??`); the `dN` top: the block |
-| Shift + Delete | Backspace: the same for the token to the left (in a gap: the step before it); never the `dN` top |
+| Shift + Delete | Backspace: the same for the token to the left (in a gap: the step before it); never the `dN` top; with a selection: removes it, as Delete |
 | Insert | on a function's name, or on the bar before the pattern (the stop after `dN $`): the `$` modifiers menu (FX1) around it; inside `"..."`: a copy of the step after it (at a gap: of the step before); at the `dN` top: a new block (slot pad); elsewhere: the `#` FX menu (FX2) at the end of the operator chain |
 
 The prototype starts in cursor mode; `--mode tree` starts in tree mode
@@ -177,7 +177,7 @@ The prototype starts in cursor mode; `--mode tree` starts in tree mode
 | Insert | copy step / element, or add a `# control`; at a block's top: arm a new block (the next slot pad N gives the empty placeholder for dN above the current block, as Delete leaves; Note / Instrument / Screen 1-8 start it, Up / Down leave it) | | `i` |
 | Shift + Insert (Home) | jump to the block's top (`dN $` / `jumpMod N k $`) | | Home |
 | Delete | inside `"..."`: a step becomes `~` (timing stays), a `~` is removed, elsewhere: delete (operand, or leave a `??` hole); all of a block's code: the block goes (an empty placeholder in its place) | | `x` / Del |
-| Shift + Delete (Backspace) | unwrap (same as Screen 3) | | |
+| Shift + Delete (Backspace) | unwrap (same as Screen 3); with a selection: removes it, as Delete | | |
 | Copy | copy the selection; on an operator (its symbol, or the bar before it in cursor mode) the operator with its right side (`# gain 0.9`); at a block's top: duplicate the block below it | | Ctrl+C |
 | Shift + Copy (Paste) | replace the selection with the copy; a step can be pasted as a pattern (`"bd"`); works on an empty slot. A copied `# gain 0.9`: on an operator it replaces that one (symbol and right side), elsewhere it goes on the end of the block | | Ctrl+V |
 | Note | jump to the block's `n` / `note` pattern, first step (adds `# n "0"` if there is none): pads then enter notes | | `n` |
@@ -275,9 +275,11 @@ error).
 - **Selecting steps**: Shift+Left / Right inside `"..."` select a run of
   steps (the first press takes the cursor's step and its neighbour, from
   a gap the step on that side). Screen 3-7 wrap the run (`[0 3 5]`,
-  `<0 3 5>`, `{0 3 5}%4`, `[0 3 5](3,8)`, `[0 3 5 | ~]`), Delete removes
-  it, Copy copies it as one step; any other key ends the selection.
-  `session26.keys`.
+  `<0 3 5>`, `{0 3 5}%4`, `[0 3 5](3,8)`, `[0 3 5 | ~]`), Delete (or
+  Shift+Delete, Shift still held) removes it, Copy copies it as one step;
+  any other key ends the selection. From inside a step's `*2` / `(3,8)`
+  the selection starts at the whole step. `session26.keys`,
+  `session35.keys`.
 - **Structure keys on a plain number** (`fast 2`, `every 4`): Screen 3-7
   turn it into a pattern: `"[2 2]"`, `"<2 2>"`, `"{2 2 2}%4"`, `"2(3,8)"`,
   `"[2 | ~]"` (type-checked, so only where a pattern fits).
