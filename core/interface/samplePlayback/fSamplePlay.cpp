@@ -1729,27 +1729,9 @@ static void functDown()
 
 static void functPlayAction()
 {
-
-    if (sequencer.getSeqState() == Sequencer::SEQ_STATE_STOP)
-    {
-        for (uint8_t i = 0; i < 8; i++)
-        {
-            instrumentPlayer[i].noteOff(Sequencer::STEP_NOTE_OFF_CUT); // POTRZEBNE TO TU? xxx
-        }
-
-        if (SP->buttons->isButtonPressed(interfaceButtonShift))
-        {
-            sequencer.playSong();
-        }
-        else
-        {
-            sequencer.playPattern();
-        }
-    }
-    else
-    {
-        sequencer.stop();
-    }
+    // Tracker Cycles: Play on this screen does nothing; it used to stop the
+    // sequencer, which hushed every Tidal pattern (user 2026-11-27). The
+    // Tidal editor's Play / Shift+Play evaluate and silence.
 }
 
 static void functRecAction()
