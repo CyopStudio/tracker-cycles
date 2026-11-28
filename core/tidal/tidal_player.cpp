@@ -39,7 +39,9 @@ __NOINIT(EXTERNAL_RAM) char fileText[16384];
 constexpr int kFastEvents = 256, kFastCtls = 1024, kFastParams = 128;
 // 25,616 B with 52-B events; 27,664 B with TC_EVENT_SRC (60-B events, 4 steps);
 // 28,688 B with 6 steps per event (64-B events: every pattern of an acid line
-// lights). Too small and the engine quietly uses its SDRAM arena (slower)
+// lights); 29,200 B with 2 steps per patterned-argument value (36-B params:
+// fast "<1 2>" lights its 1 / 2). Too small and the engine quietly uses its
+// SDRAM arena (slower)
 #ifndef PLATFORM_IMX
 unsigned char fastMem[29 * 1024] __attribute__((aligned(8)));
 #else
