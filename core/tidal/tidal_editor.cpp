@@ -552,6 +552,7 @@ void tidalEditorToggleStatus() {
 
 const tc::CodeScreen& tidalEditorLayout(const tc::CodeGeometry& g) {
     tc::CodeScreen& scr = *reinterpret_cast<tc::CodeScreen*>(scrRaw);
+    if (gEd) gEd->setWrapCols(g.cols);  // cursor mode's Up / Down by the rows on screen
     if (gEd) tc::layoutCode(*gEd, nowSeconds(), g, scr, *reinterpret_cast<tc::LayoutScratch*>(scratchRaw));
     else scr.n = 0, scr.box.on = false;
     return scr;

@@ -5,6 +5,7 @@
 // empty current slot's hint last; wrapping at spaces with continuation lines
 // indented by 4; the current block scrolled into view by its pixel height.
 #include "layout.h"
+#include "wrap.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -139,38 +140,15 @@ int layoutText(const Editor& ed, uint16_t blk, bool cps, bool cur, bool lit, int
         for (int i = sp.start; i < sp.end && i < n; i++) s.flags[i] |= kCellSel;
     }
     // wrap at spaces, continuation lines indented by 4; a line break (kBreak,
-    // the renderer's "\n    ") starts a new row
-    int row = 0, c = 0, i = 0;
-    while (i < n) {
-        int j = i;
-        while (j < n && s.text[j] != ' ' && s.text[j] != '\n') j++;
-        const int wl = j - i;
-        if (c > 4 && c + wl > cols) {
-            row++;
-            c = 4;
-        }
-        for (int k = i; k < j; k++) {
-            if (c >= cols) {
-                row++;
-                c = 4;
-            }
-            s.row[k] = (uint16_t)row;
-            s.col[k] = (uint8_t)(c < 255 ? c : 255);
-            c++;
-        }
-        if (j < n && s.text[j] == '\n') {  // a line break: a new row (its cell drawn as a space)
-            s.row[j] = (uint16_t)row;
-            s.col[j] = (uint8_t)(c < 255 ? c : 255);
-            row++;
-            c = 0;
-        } else if (j < n) {  // the space
-            s.row[j] = (uint16_t)row;
-            s.col[j] = (uint8_t)(c < 255 ? c : 255);
-            c++;
-        }
-        i = j + 1;
+    // the renderer's "\n    ") starts a new row (wrap.h: cursor mode's rows too)
+    TextWrap w(s.text, n, cols);
+    for (int i = 0; i < n; i++) {
+        int row, c;
+        w.at(i, row, c);
+        s.row[i] = (uint16_t)row;
+        s.col[i] = (uint8_t)(c < 255 ? c : 255);
     }
-    rows = row + 1;
+    rows = w.rows();
     clearSpans(p, cps ? p.cpsExpr : blk, s);  // all zero again for the next block
     return n;
 }

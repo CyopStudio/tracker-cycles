@@ -288,6 +288,9 @@ public:
     // of a function name or the block's start, # behind anything else).
     // Edits are the tree mode's (cursor.cpp).
     bool cursorMode() const { return cursorMode_; }
+    // the code view's columns: cursor mode's Up / Down go by the rows it
+    // wraps a block into (wrap.h); 0 = by line breaks only
+    void setWrapCols(int cols) { wrapCols_ = cols > 0 ? cols : 0; }
     void setCursorMode(bool on);
     // the bar before the block's pattern (cursor mode; Insert: a $ function in front)
     bool headGap() const { return headGap_; }
@@ -330,7 +333,8 @@ private:
     void tokGaps(uint16_t n) const;
     bool headGap_ = false;  // cursor mode: the bar before the block's expression (cursor_ = its root)
     bool preSym_ = false;   // cursor mode: the bar before an operator / `$` (cursor_ = that node; RC17 notes)
-    mutable int tokN_ = 0, tokLines_ = 0;
+    mutable int tokN_ = 0, tokLines_ = 0;  // tokens' line / col: screen rows (wrapCols_)
+    int wrapCols_ = 0;
     // kept while the code / block don't change (layout asks every frame);
     // only the spans the last render wrote are cleared (no 16 KB memset)
     mutable bool tokValid_ = false;

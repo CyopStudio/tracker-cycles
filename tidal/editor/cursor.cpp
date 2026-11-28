@@ -10,6 +10,7 @@
 // leading "dN" the block's top; expression parentheses and commas are
 // skipped.
 #include "editor_impl.h"
+#include "wrap.h"
 
 namespace tc {
 
@@ -71,7 +72,7 @@ int Editor::buildTokens() const {
     const uint16_t b = cps_ || empty >= 0 ? 0 : p.block[slot_];
     // the same code and block as last time: the tokens stand (no edit open)
     uint32_t key = 2166136261u;
-    for (uint32_t v : {changes_, (uint32_t)slot_, (uint32_t)b, (uint32_t)cps_, (uint32_t)(empty + 1)})
+    for (uint32_t v : {changes_, (uint32_t)slot_, (uint32_t)b, (uint32_t)cps_, (uint32_t)(empty + 1), (uint32_t)wrapCols_})
         key = (key ^ v) * 16777619u;
     const bool open = p.checkpointOpen();
     if (tokValid_ && !open && key == tokKey_) return tokN_;
@@ -157,6 +158,25 @@ int Editor::buildTokens() const {
     }
     for (; gi < gapN_; gi++) add(gaps_[gi].at, gaps_[gi].at, gaps_[gi].seq, kTokGap, gaps_[gi].pos);
     tokLines_ = line + 1;
+    if (wrapCols_) {  // the rows the code view wraps the block into (user 2026-11-27: Up / Down on wrapped lines)
+        TextWrap w(tokText_, n, wrapCols_);
+        int lastRow = 0, lastCol = 0;
+        for (int t = 0; t < tokN_; t++) {  // in text order
+            int row, col;
+            if (toks_[t].start < n) {
+                w.at(toks_[t].start, row, col);
+                lastRow = row;
+                lastCol = col;
+            } else {  // at the end: after the last character
+                if (n > 0) w.at(n - 1, lastRow, lastCol);
+                row = lastRow;
+                col = lastCol + 1;
+            }
+            toks_[t].line = (uint16_t)row;
+            toks_[t].col = (uint16_t)col;
+        }
+        tokLines_ = w.rows();
+    }
     tokRecord(b);  // the nodes whose spans this render wrote (cleared next time)
     tokValid_ = !open;
     tokKey_ = key;
@@ -265,15 +285,16 @@ void Editor::cursorLine(int dir) {
         if (c0 >= 0) {
             line = toks_[c0].line;
             col = toks_[c0].col;
-        } else if (gapSeq_) {  // a list gap's column
+        } else if (gapSeq_) {  // a list gap's row and column
             const int g = gapChar(*prog_, tokSpans_, gapSeq_, gapPos_);
-            for (int k = 0; k < g && k < kTokText; k++) {
-                if (tokText_[k] == '\n') {
-                    line++;
-                    col = 0;
-                } else {
-                    col++;
-                }
+            int n = 0;
+            while (n < kTokText && tokText_[n]) n++;
+            TextWrap w(tokText_, n, wrapCols_);
+            if (g < n) {
+                w.at(g, line, col);
+            } else if (n > 0) {
+                w.at(n - 1, line, col);
+                col++;
             }
         }
         const int to = line + dir;

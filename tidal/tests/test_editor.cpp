@@ -668,6 +668,34 @@ void testEditorModel(int& pass, int& fail) {
                ej2.message().c_str());
     }
 
+    // Up / Down by the rows the code view wraps a block into (user
+    // 2026-11-27: Down skipped a wrapped row and went to the next block)
+    {
+        static Program pw;
+        static Checkpoint cw;
+        static uint8_t uw[64 * 1024];
+        static Editor ew(pw, cw, uw, (int)sizeof uw);
+        const char* f = "d1 $ every 4 rev $ n \"0 1 2 3 4 5 6 7 8 9\" # s \"x\"\n\nd2 $ s \"bd\"\n";
+        Label er;
+        ew.loadText(f, (int)strlen(f), er);
+        ew.setCursorMode(true);
+        ew.setWrapCols(30);  // "d1 $ every 4 rev $ n "0 1 2 3" | 4 5 6 7 8 9" # s "x"
+        ew.gotoSlot(0);
+        const uint16_t first = ew.cursor();
+        ew.act(Action::Down);
+        EXPECT(ew.slot() == 0 && ew.prog().at(ew.cursor()).kind == Kind::MNum, "Down: the wrapped row (%s)",
+               ew.cursorInfo().c_str());
+        ew.act(Action::Down);
+        EXPECT(ew.slot() == 1, "Down from the last row: d2 (slot %d)", ew.slot());
+        ew.act(Action::Up);
+        ew.act(Action::Up);
+        EXPECT(ew.slot() == 0 && ew.cursor() == first, "Up, Up: back on the first row (%s)", ew.cursorInfo().c_str());
+        ew.setWrapCols(0);
+        ew.gotoSlot(0);
+        ew.act(Action::Down);
+        EXPECT(ew.slot() == 1, "no wrapping: Down goes to d2 (slot %d)", ew.slot());
+    }
+
     // the control mapping (editor/controls.*), shared with the device
     Control c;
     EXPECT(ctlFromId("pad13", c) && c == padCtl(12), "pad13");
