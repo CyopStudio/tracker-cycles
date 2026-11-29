@@ -166,6 +166,7 @@ public:
     // Pad number entry: active anywhere in a numeric pattern (Time / Double /
     // Int / Note: a step, a group, the quotes) or on a number argument.
     bool padNumeric() const;
+    bool padBool() const;  // in a Bool pattern (acc, slid, time, struct ...): pads 1 / 2 = 0 / 1, pad 48 = ~
     // Entry pads held down (number / instrument pads, by pad index): a pad
     // entered while another is still held adds to a chord, the step before
     // the gap becomes "[a,b,...]" (and the block gets `# voices 3`).
@@ -180,6 +181,11 @@ public:
     // slots (samples_), entered the same way.
     bool padInstruments() const;
     int cursorInstrument() const;  // slot of the sample at the cursor, or -1
+    bool cursorOnSample() const;   // on a name in an s pattern (Instrument: the sample menu)
+    // Insert would arm a new block (the cursor on a block's top), and armed:
+    // the next slot pad adds a block for that dN above this one
+    bool insertAddsBlock() const;
+    bool newBlockArmed() const { return newBlockArmed_; }
     void enterInstrument(int slot);
     // instrument slot names (48, "" = empty), for pads and menus
     const char* instrument(int i) const { return i >= 0 && i < kInstrumentSlots ? samples_[i] : ""; }
@@ -251,7 +257,7 @@ public:
     uint16_t flashBlock() const { return flashBlk_; }
     bool flashOk() const { return flashOk_; }
     bool flashOn(double now) const { return flashBlk_ && flashStart_ >= 0 && now - flashStart_ < kFlashSeconds; }
-    const FixVec<LitStep, 256>& litSteps() const { return lit_; }
+    const FixVec<LitStep, 512>& litSteps() const { return lit_; }
     // every step lit since the last clearLitSeen() (headless reports)
     const FixVec<LitStep, 1024>& litSeen() const { return litSeen_; }
     void clearLitSeen() { litSeen_.clear(); }
@@ -282,6 +288,9 @@ public:
     // of a function name or the block's start, # behind anything else).
     // Edits are the tree mode's (cursor.cpp).
     bool cursorMode() const { return cursorMode_; }
+    // the code view's columns: cursor mode's Up / Down go by the rows it
+    // wraps a block into (wrap.h); 0 = by line breaks only
+    void setWrapCols(int cols) { wrapCols_ = cols > 0 ? cols : 0; }
     void setCursorMode(bool on);
     // the bar before the block's pattern (cursor mode; Insert: a $ function in front)
     bool headGap() const { return headGap_; }
@@ -324,7 +333,8 @@ private:
     void tokGaps(uint16_t n) const;
     bool headGap_ = false;  // cursor mode: the bar before the block's expression (cursor_ = its root)
     bool preSym_ = false;   // cursor mode: the bar before an operator / `$` (cursor_ = that node; RC17 notes)
-    mutable int tokN_ = 0, tokLines_ = 0;
+    mutable int tokN_ = 0, tokLines_ = 0;  // tokens' line / col: screen rows (wrapCols_)
+    int wrapCols_ = 0;
     // kept while the code / block don't change (layout asks every frame);
     // only the spans the last render wrote are cleared (no 16 KB memset)
     mutable bool tokValid_ = false;
@@ -351,6 +361,9 @@ private:
     uint16_t keyStep() const;  // the step the step keys act on (0: none)
     uint16_t headOf(uint16_t n) const;  // n is a function name: the application it heads (else 0)
     uint16_t controlTarget() const;     // where `# ...` goes (the top of the operator chain)
+    uint16_t controlAfter(uint16_t n) const;  // Screen 2 / FX2: what a new `# ...` wraps (after the control at n)
+    uint16_t blockEnd() const;          // the pattern at the end of the current block (past its `$`s)
+    void pasteOperator();               // paste a copied `# gain 0.9` (clipOp_)
 
     void info(const Label& m) { message_ = m; messageError_ = false; }
     void error(const Label& m) { message_ = m; messageError_ = true; }
@@ -497,7 +510,7 @@ private:
     SlotState state_[kSlots];
     bool muted_[kSlots] = {};
     uint16_t playing_[kSlots] = {};
-    FixVec<LitStep, 256> lit_;
+    FixVec<LitStep, 512> lit_;  // up to kLitSrc steps per note (UI notes 2026-11-22: every pattern lights)
     double litPolled_ = 0;  // the last pollHighlights() time
     uint16_t flashBlk_ = 0;
     bool flashOk_ = true, flashPending_ = false, flashShown_ = false;
@@ -548,6 +561,8 @@ private:
     Text lastCps_;  // the setcps expression last sent (rendered)
     Text clip_;     // copied code (rendered text)
     bool clipMini_ = false;  // clip_ is mini-notation (a step inside "...")
+    Label clipOp_;  // clip_ is an operator's right side: `# gain 0.9` = "#" + "gain 0.9" (UI notes 2026-11-22)
+    bool keyOnOp_ = false;  // this key was pressed on an operator (its symbol / the bar before it)
     Label lastControl_ = "gain 1";  // for the # context button
     uint16_t pending_ = 0;  // step appended by pad entry; Delete removes it
 };

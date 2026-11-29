@@ -140,11 +140,11 @@ only in these keys, the rest (jog, pads, menus, Screen keys) is the same:
 
 | Cursor mode | |
 | :--- | :--- |
-| ← → | previous / next token in text order (names, numbers, a string's quotes, its steps and the gaps between them, brackets, `*2` …, `$` / `#` / operators and a bar before each of them; the bar before the pattern; the `dN` top); stays in the block. On a bracket or quote only it is the cursor, its partner is marked. On the bar before `$` / `#`: Insert adds a `$` function / `#` control right there, Delete unwraps the symbol |
-| ↑ ↓ | the token at the same column on the line above / below (line breaks); past the first / last line: the block above (its last line) / below (its first line) |
+| ← → | previous / next token in text order (names, numbers, a string's quotes, its steps and the gaps between them, brackets, `*2` …, `$` / `#` / operators and a bar before each of them; the block's own `$` after `dN`; the `dN` top); stays in the block. On a bracket or quote only it is the cursor, its partner is marked. On the bar before `$` / `#`: Insert adds a `$` function / `#` control right there, Delete unwraps the symbol |
+| ↑ ↓ | the token at the same column on the line above / below, as the screen shows it (line breaks and wrapped lines); past the first / last line: the block above (its last line) / below (its first line) |
 | Delete | the token under the cursor: a step becomes `~` (a `~` goes); a function's name: unwrap it (a control behind an operator, `# gain 1`, goes with its operator); `$` / `#` / an operator: unwrap; `[` / `<` / `{`: the brackets go, the steps stay; `*` / `?` / `(`: unwrap; an argument: what it belongs to is unwrapped (never a `??`); the `dN` top: the block |
-| Shift + Delete | Backspace: the same for the token to the left (in a gap: the step before it); never the `dN` top |
-| Insert | on a function's name, or on the bar before the pattern (the stop after `dN $`): the `$` modifiers menu (FX1) around it; inside `"..."`: a copy of the step after it (at a gap: of the step before); at the `dN` top: a new block (slot pad); elsewhere: the `#` FX menu (FX2) at the end of the operator chain |
+| Shift + Delete | Backspace: the same for the token to the left (in a gap: the step before it); never the `dN` top; with a selection: removes it, as Delete |
+| Insert | on a function's name, or on the block's `$` (the stop between `dN` and the pattern): the `$` modifiers menu (FX1) around it (Screen 1 too); inside `"..."`: a copy of the step after it (at a gap: of the step before); at the `dN` top: a new block (slot pad); elsewhere: the `#` FX menu (FX2) at the end of the operator chain |
 
 The prototype starts in cursor mode; `--mode tree` starts in tree mode
 (the smoke sessions do, unless their `.args` say `--mode cursor`).
@@ -164,7 +164,7 @@ The prototype starts in cursor mode; `--mode tree` starts in tree mode
 | Shift + Screen 7 | by context (its label shows which): on a step `?` (`x?0.5`, the cursor on the chance), at a gap between two numbers `..` (`0 7` → `0 .. 7`), elsewhere `\n`: a line break before the argument at the cursor, or before the operator / `$` it belongs to (again: removed; kept in the file, statements for GHCi stay on one line) | | F7 |
 | Shift + Screen 8 | Ctrl+Z (undo) | | F8 / `z` |
 | Screen 1 `$` | menu: functions applied with `$` (`fast 2 $ …`, `every 4 rev $ …`); from inside `"..."` on the enclosing pattern | | |
-| Screen 2 `#` | menu: `# control` (all) | | |
+| Screen 2 `#` | menu: `# control` (all); from inside a control (its name, value or `"..."`) the new one goes straight after it, so at a block's end it is appended | | |
 | Screen 3–6 | at once, no menu (RC19 notes): the step / selection / the quotes' sequence / a plain number becomes `[x]`, `<x>`, `{x}%4`, `x(3,8)` (the cursor inside, on the euclid's 3); at a gap a new `[~]`, `<~>`, `{~}%4`, `~(3,8)` with the cursor on its `~`, so pads enter into it | | |
 | Screen 7 `\|` inside `"..."` | menu: `[x \| ~]` …, at a gap `[a \| b]` / `a \| b \| c`, a selection `[a \| b \| c]` at once | | |
 | Screen 8 `\|+` | operators: on an operator's symbol or its right side (the control Screen 2 just added) every operator that fits in its place (`# gain 1` → `\|* gain 1`); elsewhere the menu that adds an operator with a control (on a number pattern also in front: `"0,7,10" +\| x`) | | |
@@ -174,18 +174,18 @@ The prototype starts in cursor mode; `--mode tree` starts in tree mode
 | Pattern + Screen 8 | unmute all (Pattern alone does nothing) | | hold Space + F8 |
 | Shift + Pattern alone | hush | | `h` |
 | Delete while Pattern is held | cancel (releasing Pattern then does nothing) | | |
-| Insert | copy step / element, or add a `# control`; at a block's top: arm a new block (the next slot pad N adds an empty `dN $ silence` above the current block) | | `i` |
+| Insert | copy step / element, or add a `# control`; at a block's top: arm a new block (the next slot pad N gives the empty placeholder for dN above the current block, as Delete leaves; Note / Instrument / Screen 1-8 start it, Up / Down leave it) | | `i` |
 | Shift + Insert (Home) | jump to the block's top (`dN $` / `jumpMod N k $`) | | Home |
 | Delete | inside `"..."`: a step becomes `~` (timing stays), a `~` is removed, elsewhere: delete (operand, or leave a `??` hole); all of a block's code: the block goes (an empty placeholder in its place) | | `x` / Del |
-| Shift + Delete (Backspace) | unwrap (same as Screen 3) | | |
-| Copy | copy the selection; at a block's top: duplicate the block below it | | Ctrl+C |
-| Shift + Copy (Paste) | replace the selection with the copy; a step can be pasted as a pattern (`"bd"`); works on an empty slot | | Ctrl+V |
+| Shift + Delete (Backspace) | unwrap (same as Screen 3); with a selection: removes it, as Delete | | |
+| Copy | copy the selection; on an operator (its symbol, or the bar before it in cursor mode) the operator with its right side (`# gain 0.9`); at a block's top: duplicate the block below it | | Ctrl+C |
+| Shift + Copy (Paste) | replace the selection with the copy; a step can be pasted as a pattern (`"bd"`); works on an empty slot. A copied `# gain 0.9`: on an operator it replaces that one (symbol and right side), elsewhere it goes on the end of the block | | Ctrl+V |
 | Note | jump to the block's `n` / `note` pattern, first step (adds `# n "0"` if there is none): pads then enter notes | | `n` |
 | Shift + Note | chord menu on the note at the cursor (in a gap: the step before it): `e'maj`, `e'min`, `'maj7`, `'dom7`, `'min7`, `'dim`, `'dim7`, `'aug`, `'sus2`, `'sus4`, `'six`, `'five`, root as a note name (Tidal: c5 = 0); on a chord also "single note"; not on a range's end. Adds `# voices 3` to a sample block without `voices` | | |
 | Pads held together | a chord: a pad entered while another entry pad is still held turns the step before the gap into a stack, `"[0,4,7]"` / `"[bd,sd]"` (up to 8); the first chord on a sample block without `voices` adds `# voices 3` (MIDI blocks play chords anyway). Not on a range or group the entry just ended | | Ctrl+click pads, then a plain click on the last |
-| Instrument | jump to the block's `s` / `sound` pattern, first step (adds `# s "bd"` if there is none): pads then pick instruments; not on MIDI blocks | | `s` |
+| Instrument | jump to the block's `s` / `sound` pattern, first step (adds `# s "bd"` if there is none): pads then pick instruments; not on MIDI blocks. On a sample name in an `s` pattern: the sample menu (pick another) | | `s` |
 | FX1 | functions menu: time, structure, randomness, layering, sample cutting (`fast`, `every`, `jux`, `chop` …) applied with `$` | | `f` |
-| FX2 | effects menu (sound controls): `# cutoff`, `# room`, `# delay`, `# crush`, `# shape`, `# pan`, `# gain`, envelopes; from inside `"..."` on the enclosing pattern | | `c` |
+| FX2 | effects menu (sound controls): `# cutoff`, `# room`, `# delay`, `# crush`, `# shape`, `# pan`, `# gain`, envelopes; from inside `"..."` on the enclosing pattern; from inside a control, straight after it (as Screen 2) | | `c` |
 | Play | evaluate current block (RC14: Play and Pattern swapped) | OK | `e` |
 | Shift + Play | silence the current dN (`dN silence`; the code stays, Play plays it again) | | |
 | Shift + Master | device: the status view (cps, audio load, voices, stack, each block's state; also written to `/tidal_status.txt`) | | |
@@ -193,6 +193,7 @@ The prototype starts in cursor mode; `--mode tree` starts in tree mode
 | Song | launch menu: `dN $` (now), `jumpMod N 2/4/8/16`, `jumpIn N 1/2/4` (when the next evaluation takes effect) | | `l` |
 | Pads in a numeric pattern | enter a number: −12 top left, 0 at the start of the 2nd row, 34, then `~` (rest) bottom right (for `n`/`note`: semitones, a keyboard from c4). Replaces the value, group (`<1 2>`, `0 .. 7`) or quoted pattern at the cursor, then moves to the gap after it, so the next pads insert there (no Delete needed to end entry; Delete in the gap removes the step before). On the quotes this writes a pattern from scratch: pads `0 3 5 7` → `"0 3 5 7"`. On an empty slot, Note / Instrument start a block (`n "0"` / `s "<first instrument>"`) and the pads enter into it. A range fills low, then high. The current value's pad is framed | | click |
 | Pads in an `s` / `sound` pattern | instrument mode: pad N = instrument slot N (48, like the Tracker's instruments; names on the pads). Same entry as numbers (replace, then the gap after it); no rest pad, so pad 48 is slot 48. Default slots are Dirt-Samples folders; `--instruments FILE` (one name per line, blank = empty slot) replaces them | | click |
+| Pads in a Bool pattern (`acc`, `slid`, `time`, `struct` ...) | pad 1 = `0`, pad 2 = `1` (`f` / `t` where the pattern writes t / f), pad 48 = `~` (rest); the other pads do nothing. Same entry as numbers (replace, then the gap after it). Mini note entry: Screen 1 / 2 / 8 | | click |
 | Pads elsewhere, or Shift + pad | 1–8 (top row) select d1..d8, 13–20 (2nd row) d9..d16: dN's playing block, else its first; the same pad twice in a row: a new dN block below (an empty placeholder; Replace / Note / Instrument start it, Up / Down leave it); dN's other blocks: Shift+↑ ↓ | | `1`..`8`, Shift+`1`..`8` |
 | | next / previous slot pad | | Tab / Shift+Tab |
 | File | save | | Ctrl+S |
@@ -274,9 +275,11 @@ error).
 - **Selecting steps**: Shift+Left / Right inside `"..."` select a run of
   steps (the first press takes the cursor's step and its neighbour, from
   a gap the step on that side). Screen 3-7 wrap the run (`[0 3 5]`,
-  `<0 3 5>`, `{0 3 5}%4`, `[0 3 5](3,8)`, `[0 3 5 | ~]`), Delete removes
-  it, Copy copies it as one step; any other key ends the selection.
-  `session26.keys`.
+  `<0 3 5>`, `{0 3 5}%4`, `[0 3 5](3,8)`, `[0 3 5 | ~]`), Delete (or
+  Shift+Delete, Shift still held) removes it, Copy copies it as one step;
+  any other key ends the selection. From inside a step's `*2` / `(3,8)`
+  the selection starts at the whole step. `session26.keys`,
+  `session35.keys`.
 - **Structure keys on a plain number** (`fast 2`, `every 4`): Screen 3-7
   turn it into a pattern: `"[2 2]"`, `"<2 2>"`, `"{2 2 2}%4"`, `"2(3,8)"`,
   `"[2 | ~]"` (type-checked, so only where a pattern fits).

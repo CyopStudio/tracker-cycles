@@ -19,6 +19,7 @@ void Editor::gotoSlot(int s) {
 void Editor::gotoSlotTree(int s) {
     if (s < 0 || s >= kSlots) return;
     headGap_ = preSym_ = false;
+    onOp_ = false;  // not on the new block's top operator (UI notes 2026-11-22)
     dropEmptyBlocks();
     cps_ = false;
     pending_ = 0;
@@ -106,26 +107,23 @@ void Editor::selectBlock(uint16_t b) {
     cursor_ = b;
 }
 
-// Insert, then slot pad N at a block's top: a new block for dN (silence)
-// above the current block; the cursor on `silence`, ready for Replace.
+// Insert, then slot pad N at a block's top: a new block for dN above the
+// current block, as the empty placeholder.
 void Editor::newBlockAbove(int slot) {
-    if (!beginEdit()) return;
-    Program* p = prog_;
-    const uint16_t cur = prog_->block[slot_];
-    int pos = cur ? p->blockIndex(cur) : -1;
-    if (pos < 0) pos = p->blockCount();
-    uint16_t b = p->alloc(Kind::Block);
-    Error e;
-    uint16_t x = b ? parseExpr(*p, "silence", 7, e) : 0;
-    if (!b || !x) return abortEdit(), error("program full");
-    p->at(b).a = (uint32_t)slot;
-    p->appendChild(b, x);
-    if (!p->insertBlock(pos, b)) return abortEdit(), error("too many blocks (max " + tnum(kMaxBlocks) + ")");
-    p->block[slot] = b;
-    slot_ = slot;  // the check runs on the new block
-    if (!endEdit(x)) return;
-    if (state_[slot] == SlotState::Empty) state_[slot] = SlotState::Edited;
-    info("new block for d" + tnum(slot + 1) + ": Replace the silence to start");
+    // the empty placeholder above the current block (no `dN $ silence`: UI
+    // notes 2026-11-22, like Delete leaves); Note / Instrument / Screen 1-8
+    // / FX start the block there, Up / Down leave it
+    const Program& p = *prog_;
+    const uint16_t cur = p.block[slot_];
+    int pos = cur ? p.blockIndex(cur) : -1;
+    if (pos < 0) pos = p.blockCount();
+    if (p.blockCount() >= kMaxBlocks) return error("too many blocks (max " + tnum(kMaxBlocks) + ")");
+    slot_ = slot;
+    cursor_ = 0;
+    gapSeq_ = 0;
+    emptyPos_ = pos;
+    Label m;
+    info(m.printf("new d%d block: Note / Instrument / Screen 1-8 start it, Up / Down leave it", slot + 1));
 }
 
 void Editor::selectMenu(int i) {
@@ -382,10 +380,23 @@ void Editor::dropEmptyBlocks() {
 // ---------------------------------------------------------------------------
 // selecting a run of steps (Shift+Left / Right inside "...")
 
+// The step a selection starts from at node n: its step, or, inside a
+// modifier's one-step argument (the 2 of bd*2), the modifier's whole step
+// (selecting the 2 would make bd*~).
+static uint16_t selStep(const Program& p, uint16_t n) {
+    for (;;) {
+        const uint16_t st = stepOf(p, n), par = p.parentOf(st);
+        if (!par || p.at(par).kind != Kind::MSeq || p.childCount(par) != 1) return st;
+        const uint16_t mod = p.parentOf(par);
+        if (!mod || !isMiniModifier(p.at(mod).kind) || p.at(mod).first == par) return st;
+        n = mod;
+    }
+}
+
 bool Editor::canSelect() const {
     if (gapSeq_) return prog_->at(gapSeq_).kind == Kind::MSeq && prog_->childCount(gapSeq_) > 0;
     if (!cursor_ || !isMiniKind(prog_->at(cursor_).kind)) return false;
-    const uint16_t st = stepOf(*prog_, cursor_), par = prog_->parentOf(st);
+    const uint16_t st = selStep(*prog_, cursor_), par = prog_->parentOf(st);
     return par && prog_->at(par).kind == Kind::MSeq;
 }
 
@@ -444,7 +455,7 @@ void Editor::selectMove(int dir) {
             selA_ = selB_ = prog_->child(gapSeq_, k);
             gapSeq_ = 0;
         } else {
-            const uint16_t st = stepOf(*prog_, cursor_);
+            const uint16_t st = selStep(*prog_, cursor_);
             selSeq_ = prog_->parentOf(st);
             selA_ = selB_ = st;
             // the first press selects the step and the one next to it

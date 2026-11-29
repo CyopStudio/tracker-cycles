@@ -157,6 +157,17 @@ Command controlCommand(const Editor& ed, Control c, bool shift) {
             k.label = ed.instrument(i);
             return k;
         }
+        if (!shift && ed.padBool()) {
+            // Bool patterns (acc, slid, time, struct): pad 1 = 0, pad 2 = 1,
+            // the bottom right pad (48) = a rest; the others do nothing
+            if (i != 0 && i != 1 && i != kRestPad) return {};
+            Command k;
+            k.type = Command::Number;
+            k.rest = i == kRestPad;
+            k.number = i;
+            k.label = k.rest ? "~" : i ? "1" : "0";
+            return k;
+        }
         if (!shift && ed.padNumeric()) {
             Command k;
             k.type = Command::Number;
@@ -224,7 +235,9 @@ Command controlCommand(const Editor& ed, Control c, bool shift) {
             return act(Action::Delete, "Delete");
         case Control::Copy: return shift ? act(Action::Paste, "Paste") : act(Action::Copy, "Copy");
         case Control::Note: return shift ? act(Action::MenuChords, "chord") : act(Action::JumpNotes, "n pattern");
-        case Control::Instr: return act(Action::JumpSamples, "s pattern");
+        case Control::Instr:  // on a sample name: pick another (Mini RC3 notes); else to the s pattern
+            if (ed.cursorOnSample()) return act(Action::MenuSamples, "samples");
+            return act(Action::JumpSamples, "s pattern");
         case Control::Fx1: return act(Action::MenuModifiers, "functions");
         case Control::Fx2: return act(Action::MenuFx, "effects");
         case Control::Play:

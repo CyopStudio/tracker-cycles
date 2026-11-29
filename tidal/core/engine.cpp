@@ -80,6 +80,8 @@ static const ControlDef kControls[] = {
     // filter, MIDI program / aftertouch; coarse for the host (no decimator)
     {"size", 'f'},    {"delaytime", 'f'}, {"delayfeedback", 'f'}, {"djf", 'f'}, {"coarse", 'f'},
     {"progNum", 'f'}, {"miditouch", 'f'},
+    // acid lines on MIDI tracks (docs/tidal_acid.md): Tracker Cycles' own
+    {"oct", 'i'},     {"acc", 'b'},     {"slid", 'b'},    {"time", 'b'},
 };
 int controlCount() { return (int)(sizeof kControls / sizeof kControls[0]); }
 const ControlDef& controlDef(int key) { return kControls[key]; }
@@ -502,6 +504,10 @@ struct ParamVal {
     Val v;
     Arc part;
     bool isMap;
+#if TC_EVENT_SRC
+    uint8_t nsrc;  // the argument's steps (fast "<1 2>": its 1 / 2), joined to
+    uint16_t src[2];  // the events its value makes (user 2026-11-27: every pattern lights)
+#endif
 };
 // raw storage: with TC_ENGINE_ARENA_ATTR in SDRAM (NOLOAD) there must be
 // no static constructor (it would run before SDRAM is set up); entries
@@ -697,8 +703,31 @@ private:
         }
     }
 
+    // param's k events from gArena[m] into gParams[base ...]
+    __attribute__((noinline)) void paramStore(int m, int k, int base) {
+        for (int j = 0; j < k; j++) {
+            const Ev& e = gArena[m + j];
+            ParamVal* pv = new (&gParams[base + j]) ParamVal{e.v, e.part, e.isMap};
+#if TC_EVENT_SRC
+            pv->nsrc = e.nsrc < 2 ? e.nsrc : 2;
+            for (int t = 0; t < pv->nsrc; t++) pv->src[t] = e.src[t];
+#else
+            (void)pv;
+#endif
+        }
+    }
+#if TC_EVENT_SRC
+    // one copy, not one per withParam instance (~60: +8 KB flash inlined)
+    __attribute__((noinline)) void paramSrc(int from, const ParamVal& pv) {
+        for (int t = from; t < top; t++)
+            for (int q = 0; q < pv.nsrc; q++) addSrc(gArena[t], pv.src[q]);
+    }
+#endif
+    // f(value, part) for each event of param (innerJoin); `src`: the events
+    // f makes also name param's steps (a function's argument lights with
+    // them; a step's own *2 / (3,8) / %4 inside "..." doesn't)
     template <class F>
-    void withParam(const Pat& param, Arc a, F f) {
+    void withParam(const Pat& param, Arc a, F f, bool src = true) {
         {
             Val pv;
             if (pureValue(param, pv)) return f(pv, a);
@@ -707,7 +736,10 @@ private:
         query(param, a);
         int k = top - m, base = gParamTop;
         if (base + k > gParamCap) return fail("patterned arguments nested too deeply");
-        for (int j = 0; j < k; j++) new (&gParams[base + j]) ParamVal{gArena[m + j].v, gArena[m + j].part, gArena[m + j].isMap};
+        paramStore(m, k, base);
+#if !TC_EVENT_SRC
+        (void)src;
+#endif
         top = m;
         gParamTop = base + k;
         for (int j = 0; j < k && !bad(); j++) {
@@ -716,7 +748,13 @@ private:
                 fail("a control pattern can't be a parameter");
                 break;
             }
+#if TC_EVENT_SRC
+            const int made = top;
+#endif
             f(pv.v, pv.part);
+#if TC_EVENT_SRC
+            if (src && pv.nsrc) paramSrc(made, pv);  // after the events' own steps (kept first when full)
+#endif
         }
         gParamTop = base;
     }
@@ -1203,7 +1241,7 @@ void Eval::qNode(uint16_t n, Arc a) {
                 }
             };
             if (steps) {
-                withParam(pNode(steps), a, [&](const Val& v, Arc sub) { layers(timeOf(v), sub); });
+                withParam(pNode(steps), a, [&](const Val& v, Arc sub) { layers(timeOf(v), sub); }, false);
             } else if (nd.first) {
                 layers(seqWeight(nd.first), a);
             }
@@ -1235,7 +1273,7 @@ void Eval::qNode(uint16_t n, Arc a) {
                     r = Q{1, 1} / r;
                 }
                 qFast(x, r, sub);
-            });
+            }, false);
             return;
         }
         case Kind::MReplicate: {  // only reached outside a sequence
@@ -1259,9 +1297,9 @@ void Eval::qNode(uint16_t n, Arc a) {
                 withParam(pNode(nn), s1, [&](const Val& nv, Arc s2) {
                     int64_t steps = intOf(nv);
                     if (!rn) return both(k, steps, 0, s2);
-                    withParam(pNode(rn), s2, [&](const Val& rv, Arc s3) { both(k, steps, intOf(rv), s3); });
-                });
-            });
+                    withParam(pNode(rn), s2, [&](const Val& rv, Arc s3) { both(k, steps, intOf(rv), s3); }, false);
+                }, false);
+            }, false);
             return;
         }
         case Kind::MRange: {

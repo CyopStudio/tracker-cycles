@@ -9,5 +9,6 @@ using namespace tc;  // the editor model and controls (tidal/editor)
 
 // Draw the whole editor screen into the framebuffer.
 void drawEditor(const Editor& ed, Framebuffer& fb);
+int codeCols(const Framebuffer& fb);  // the code area's columns (Editor::setWrapCols)
 
 }  // namespace proto

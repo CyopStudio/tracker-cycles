@@ -5,6 +5,11 @@ A TidalCycles-style live-coding sequencer for the Polyend Tracker, forked
 from Tracker CE. Targets the **Original Tracker (NXP MK66FX1M0, Cortex-M4F @
 180 MHz, 16 MB SDRAM, mono samples)**. This fork will never be merged back
 to upstream CE.
+Tracker Mini port (IMX, i.MX RT1051): branch `feature/mini`, notes in
+**docs/tidal_mini.md** (`make mini`; one player per track, 44100 Hz clock,
+Mini keys via tidal/editor/mini.h; test images
+`build/TrackerMini_<Name>RC<n>.ptf`, the Mini updater wants a `TrackerMini`
+prefix).
 
 Status: **1.0.1 released** (2026-11-13; 1.0.0 on 2026-11-12). Work for 1.1
 is on branches off `develop`; changes go in UPCOMING.md as they land.
@@ -59,6 +64,12 @@ past measurement.
 - **core/interface/tidalEditor**: the FT812 view (bitmap-glyph code view,
   menus, info box, soft keys); module slot 2.
 - **core/AudioEngine/mtAudioTidal.cpp**: playerEngine::tidalNoteOn.
+- **USB** (from CE 048809b + b03f888, platforms/mk66/3rdparty/teensy_core
+  usb_msc / usb_audio / usb_desc / usb_dev, source/UsbImpl / UsbAudioImpl):
+  storage mode and audio out (master mix, output only on MK66). Storage
+  mode calls tidalStorageModeEnter / Exit (hush, flush the code, hold
+  Tidal's card access: tidalPlayerSetCardSuspended). USB interrupt priority
+  3 (above audio). CE's stereo samples from that commit are not ported.
 
 Runtime: the scheduler queries on the main loop (lookahead 250 ms, windows
 <= 125 ms) into per-slot SPSC rings of 48 B entries; the audio interrupt
@@ -68,12 +79,16 @@ supersedes it). Per sample track: 3 players summed into the track's one
 FX chain; `# voices N` (1-3, default 1) per note; a load-driven governor
 (16 sounding below 70 % audio load, down to 8 at 85 %); the editor adds
 `# voices N` when an edit layers notes (Editor::raiseVoices).
+MIDI slots: acid lines (`time` / `oct` / `acc` / `slid`, docs/tidal_acid.md)
+set Entry flags (kEntrySlide / kEntryTie in Entry::voices); the interrupt
+sends slide offs after the next note-on and extends held notes on ties.
 
 ## Editor controls
 The full, current table is **tidal/README.md, "Controls (window)"**; the
 v2 / v3 UI plans are docs/tidal_ui_v2.md and docs/tidal_ui_v3.md; the user's
-device notes are docs/UI-changes.md (the user's file: never commit or
-revert it). Main points:
+device notes are docs/UI-changes.md (the user's file, tracked: never
+revert or rewrite it; new notes go under a dated heading, `git diff` shows
+what's new). Main points:
 - Every input goes through an Original Tracker control (tidal/editor/
   controls.cpp); prototype keys press a control or do nothing. The
   prototype draws the real front panel (tidal/proto/panel.cpp).
@@ -178,6 +193,10 @@ revert it). Main points:
   `arm-none-eabi-size -A platforms/mk66/build/PolyendTracker.axf`.
 - Device test builds: copy the image to `build/PolyendTrac_<Name>RC<n>.ptf`
   for the user (see the .ptf name rule below).
+  The build workflow also publishes test builds for every push / PR: the
+  Original as `tracker-cycles-firmware`, the Mini as
+  `tracker-cycles-mini-firmware` (TrackerMini_Cyc_<sha>.ptf; not on `v`
+  tags, so releases stay Original-only). Don't commit .ptf images (user).
 
 ## Layout
 - core/      shared app, audio engine, UI (+ synth engines, IMX-only)

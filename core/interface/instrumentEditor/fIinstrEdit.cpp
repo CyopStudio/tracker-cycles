@@ -897,21 +897,9 @@ static void functRight()
 //=========================================================================================================
 static void functPlayAction()
 {
-    if (sequencer.getSeqState() == Sequencer::SEQ_STATE_STOP)
-    {
-        if (IE->buttons->isButtonPressed(interfaceButtonShift))
-        {
-            sequencer.playSong();
-        }
-        else
-        {
-            sequencer.playPattern();
-        }
-    }
-    else
-    {
-        sequencer.stop();
-    }
+    // Tracker Cycles: Play on this screen does nothing; it used to stop the
+    // sequencer, which hushed every Tidal pattern (user 2026-11-27). The
+    // Tidal editor's Play / Shift+Play evaluate and silence.
 }
 static void functShift(uint8_t state)
 {
