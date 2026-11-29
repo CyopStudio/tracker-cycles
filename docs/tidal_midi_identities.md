@@ -1,8 +1,11 @@
 # MIDI identities: file format (draft)
 
-Status: **draft for review** (2026-11-29). Nothing is built yet. The
-decisions behind it are in docs/feature_request.md #2 and the 1.1 feature
-notes.
+Status (2026-11-29): the **loader is built** (tidal/core/midi_ident.*,
+device glue core/tidal/tidal_midi.*): files load with the project and show
+on the status screen (Shift+Master). Using them in code (`s` -> channel,
+named CCs, `drum`, `preset`, `n1` / `n2`) is next. The user's rig:
+tidal/proto/Midi/*.txt (also the loader's test files). The decisions behind
+the format are in docs/feature_request.md #2.
 
 A MIDI identity describes one hardware device: its channel(s), whether it
 is mono / poly / a drum machine, named CC parameters, presets and drum
@@ -41,8 +44,10 @@ m4 $ n "0" # s "td3" # midichan 9              -- explicit midichan still wins
 - `--` starts a comment, to the end of the line (as in .tidal files).
   Blank lines are ignored.
 - Errors are reported as `Midi/mono.txt:12: unknown keyword 'chanel'`
-  in the status line and in a log file next to the project. A file
+  on the message line (the first one) and on the status screen. A file
   with errors is skipped as a whole; the other identities still load.
+- Numbers are `[-]digits[.digits]` (no exponents); lines are at most 160
+  characters, 8 words.
 
 ## 3. Statements
 
@@ -130,8 +135,9 @@ end
 | presets per identity | 32 |
 | values in all presets of a project | 2048 |
 
-About 30-40 KB of SDRAM in all (raw storage + placement-new, as the other
-SDRAM objects).
+About 54 KB of SDRAM in all (raw storage + placement-new, as the other
+SDRAM objects). Flash: ~5.6 KB (the parser at -Os, it runs once per
+project load).
 
 ## 7. Examples
 

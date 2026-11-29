@@ -6,6 +6,10 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+### MIDI identities (in progress)
+
+Describe your MIDI gear in text files, one per device, in the project folder's `Midi` folder: its channel(s), mono / poly / drum machine, named CC parameters, drum sound names and presets. The format is in [`docs/tidal_midi_identities.md`](docs/tidal_midi_identities.md). So far the files load with the project and the status screen (Shift+Master) lists them, or the first error with its line number. Using them in code (`# s "td3"`, named parameters, `drum "bd sn"`, `preset`) comes next.
+
 ### MIDI tracks are m1-m8
 
 The eight MIDI tracks are now written `m1` ... `m8` (they were `d9` ... `d16`). Files that say `d9` ... `d16` still load, and are saved as `m1` ... `m8` the next time you save. The status screen, pad labels and messages use the new names. `jumpMod` / `jumpIn` keep Tidal's slot numbers (`jumpIn 9 4` is m1).

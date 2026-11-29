@@ -1,0 +1,80 @@
+-- Novation Circuit Mono Station
+-- Source: Novation "Circuit Mono Station MIDI Parameters" (v1 PDF).
+-- Osc 1 plays on the first channel (n1, every CC), osc 2 on the second (n2,
+-- notes only). Program change on osc 1's channel: patches 1..64.
+-- The chart's CC(8) parameters are a CC pair for 0..255; only the first CC is
+-- sent here (0..127, the coarse half). Those lines say "pair".
+name    mono
+type    mono
+channel 3 4
+
+-- oscillators (values as the chart: octave 58..69 = -6..+5; wave 0 sine,
+-- 1 triangle, 2 saw, 3 pulse; range 0..3 = 16' 8' 4' 2')
+cc oscsync    110
+cc oct1       117
+cc wave1       80
+cc pw1         39
+cc coarse1     27   -- pair 27:59
+cc fine1       26   -- pair 26:58
+cc range1      70
+cc glide1       5
+cc oct2        76
+cc wave2       81
+cc pw2         79
+cc coarse2     30   -- pair 30:62
+cc fine2       29   -- pair 29:61
+cc range2      75
+cc glide2      37
+
+-- mixer
+cc master       7
+cc osc1lvl     20   -- pair 20:52
+cc osc2lvl     21   -- pair 21:53
+cc sublvl      22   -- pair 22:54
+cc noise       23   -- pair 23:55
+cc ringmod     24   -- pair 24:56
+cc audioin     25   -- pair 25:57
+
+-- filter (shape 0 LP, 1 BP, 2 HP; slope 0..1; bypass 0..3; tracking 0..7)
+cc cutoff      16   -- pair 16:48
+cc resonance   71
+cc drive      114
+cc fshape      84
+cc fslope      40
+cc fbypass     83
+cc keytrack    69
+
+-- envelope (attack / release as Tidal's names)
+cc attack      90
+cc egdecay     91
+cc egsustain   92
+cc release     93
+
+-- LFO (wave 0 triangle, 1 saw down, 2 square, 3 S&H; syncrate 0..34)
+cc lfowave     88
+cc lforate     18   -- pair 18:50
+cc lfosyncrate 87
+cc lfoclock    86
+cc lfokeysync  43
+
+-- distortion (type 0..2)
+cc distort     94
+cc disttype    95
+
+-- modulation matrix (64 = 0, as the chart)
+cc envpitch1   12   -- pair 12:44
+cc envpwm1     41
+cc envpitch2   13   -- pair 13:45
+cc envpwm2     33
+cc envamp      42
+cc envcutoff   14   -- pair 14:46
+cc envdist    103
+cc lfopitch1   28   -- pair 28:60
+cc lfopwm1     73
+cc lfopitch2    3   -- pair 3:35
+cc lfopwm2     34
+cc lfoamp      78
+cc lfocutoff   17   -- pair 17:49
+cc lfodist    108
+cc velcutoff  113
+cc velamp     112

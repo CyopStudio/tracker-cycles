@@ -15,6 +15,7 @@
 #include "mtStructs.h"
 #include "tidal_config.h"
 #include "tidal_folders.h"
+#include "tidal_midi.h"
 #include "tidal_player.h"
 #include "../../tidal/core/engine.h"
 #include "../../tidal/core/mapping.h"
@@ -233,6 +234,20 @@ bool setInstrumentNames() {
 uint32_t gNamesCheckMs = 0;
 
 // Load the editor from a .tidal file; false if it isn't there (or unreadable).
+// The project's MIDI identities (<project folder>/Midi/*.txt); none for a
+// project never saved to a folder. A file that doesn't load is reported on
+// the message line (the status screen lists them all).
+void loadIdentities() {
+    char dir[PATCH_SIZE];
+    const bool saved = !(mtProject.values.projectNotSavedFlag & 2) && newFileManager.getCurrentProjectName()[0] &&
+                       newFileManager.projectExist(newFileManager.getCurrentProjectPath(),
+                                                   newFileManager.getCurrentProjectName());
+    if (saved) newFileManager.getCurrentProjectPathWithName(dir, sizeof dir);
+    char msg[128];
+    tidalIdentitiesLoad(gPlatform, saved ? dir : nullptr, msg, sizeof msg);
+    if (msg[0]) gEd->showMessage(tc::Label(msg), true);
+}
+
 bool loadFile(const char* path) {
     const char* text = nullptr;
     int len = 0;
@@ -501,6 +516,11 @@ int tidalEditorStatusText(char* buf, int cap) {
     add("stack region %d B\n", (int)(stackTop() - stackFloor()));
 #endif
     add("%s\n", gStatus);
+    {
+        char ids[320];
+        tidalIdentitiesStatus(ids, sizeof ids);
+        add("%s\n", ids);
+    }
     int quiet = 0;
     for (int s = 0; s < tc::kSlots; s++) {
         char warn[64];
@@ -582,6 +602,7 @@ void tidalEditorUpdate(Platform* platform) {
 #endif
         // the working copy; before plan 4e the code lived in /project.tidal
         if (!loadFile(kWorkspaceTidal) && loadFile(kTidalPlayerFile)) gSavedChanges = gEd->changes() - 1;
+        loadIdentities();
         gDirty = true;
 #ifdef PLATFORM_IMX
         tcBootStageSet(3);
@@ -610,6 +631,7 @@ void tidalEditorUpdate(Platform* platform) {
             gEd->loadText("", 0, err);
             snprintf(gStatus, sizeof gStatus, "%s: no code yet", newFileManager.getCurrentProjectName());
         }
+        loadIdentities();
         gSavedChanges = gEd->changes();
         gDirty = true;
     }
@@ -618,6 +640,7 @@ void tidalEditorUpdate(Platform* platform) {
         tidalPlayerHush();
         tc::Label err;
         gEd->loadText("", 0, err);
+        loadIdentities();  // none yet: the project has no folder
         gSavedChanges = gEd->changes();
         snprintf(gStatus, sizeof gStatus, "new project");
         gDirty = true;

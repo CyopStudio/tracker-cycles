@@ -1,0 +1,8 @@
+-- MAM MB33 Retro (303-style bass)
+-- Source: MB33 Retro manual (English). The Retro receives notes only, no CCs.
+--   Accent: velocity >= 120 (`acc`, or # velocity 1, sends 127).
+--   Slide: overlapping notes trigger its Auto Slide (`slid`, or # legato > 1).
+--   Range: 4 octaves. Receive channel: the MIDI SELECT switches on the unit.
+name    mb33
+type    mono
+channel 1

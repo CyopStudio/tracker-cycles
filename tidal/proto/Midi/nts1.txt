@@ -1,0 +1,37 @@
+-- Korg NTS-1 digital kit
+-- Source: Korg "NTS-1 MIDI Implementation Chart" (2019.6.25, v1.00).
+-- CCs (and pitch bend) are received only with the global parameter
+-- "MIDI RX ShortMessage" set to ON. No program change.
+name    nts1
+type    mono
+channel 6
+
+cc egtype       14
+cc attack       16
+cc release      19
+cc tremdepth    20
+cc tremrate     21
+cc lforate      24
+cc lfodepth     26
+cc modtime      28
+cc moddepth     29
+cc delaytime    30
+cc delayfeedback 31   -- the chart's DELAY DEPTH
+cc delay        33    -- delay mix
+cc rvbtime      34
+cc rvbdepth     35
+cc room         36    -- reverb mix
+cc ftype        42
+cc cutoff       43
+cc resonance    44
+cc sweepdepth   45
+cc sweeprate    46
+cc osctype      53
+cc shape        54
+cc alt          55
+cc modtype      88
+cc delaytype    89
+cc rvbtype      90
+cc arppattern  117
+cc arpint      118
+cc arplength   119

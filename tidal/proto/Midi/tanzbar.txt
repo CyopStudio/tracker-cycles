@@ -1,0 +1,20 @@
+-- MFB Tanzbar Lite
+-- Source: the Tanzbar Lite manual. It has no fixed note map: notes and
+-- channels (1-9) are set with MIDI learn (Setup, step key 1), which asks for
+-- one note per instrument, starting at BD. Send it these notes in the order
+-- its LEDs ask (BD SD CP TT CO CB CL CYM OH HH in the manual's list).
+-- The manual's CC table didn't extract cleanly, so no CCs yet.
+name    tanzbar
+type    drum
+channel 8
+
+drum bd    36   -- bass drum
+drum sn    38   -- snare
+drum cp    39   -- clap
+drum tom   45   -- tom
+drum conga 62   -- conga
+drum cb    56   -- cowbell
+drum cl    75   -- claves
+drum cy    49   -- cymbal
+drum oh    46   -- open hihat
+drum ch    42   -- closed hihat

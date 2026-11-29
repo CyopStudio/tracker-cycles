@@ -1068,6 +1068,7 @@ static void testCheckpoint() {
 void testEditorModel(int& pass, int& fail);  // test_editor.cpp
 void testWavParse(int& pass, int& fail);     // test_wav.cpp
 void testMiniInput(int& pass, int& fail);    // test_mini.cpp
+void testIdentities(int& pass, int& fail);   // test_ident.cpp
 
 int main() {
     testNodeSize();
@@ -1088,6 +1089,7 @@ int main() {
     testEditorModel(gPass, gFail);
     testWavParse(gPass, gFail);
     testMiniInput(gPass, gFail);
+    testIdentities(gPass, gFail);
     printf("%d passed, %d failed\n", gPass, gFail);
     return gFail ? 1 : 0;
 }

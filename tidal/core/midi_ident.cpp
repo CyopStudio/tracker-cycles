@@ -1,0 +1,284 @@
+// Tracker Cycles. Copyright (C) 2026 CyopStudio and Tracker Cycles contributors.
+// GPL-3.0-or-later, with an additional permission for Polyend Tracker CE (tidal/LICENSE).
+// MIDI identity files (midi_ident.h, docs/tidal_midi_identities.md).
+#include "midi_ident.h"
+
+#include <ctype.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "library.h"
+
+// once per project load: size over speed on the device (as the editor's
+// cold files, tidal/editor/cold.h)
+#if defined(__arm__)
+#pragma GCC push_options
+#pragma GCC optimize("Os")
+#endif
+
+namespace tc {
+
+namespace {
+
+// the controls a MIDI block already uses, and the identity's own keywords
+const char* const kReservedNames[] = {
+    "s",         "sound",    "n",      "note",    "n1",   "n2",       "drum",     "preset", "velocity",
+    "amp",       "gain",     "legato", "sustain", "midichan", "ccn",  "ccv",      "midibend", "miditouch",
+    "progNum",   "oct",      "acc",    "slid",    "time",  "voices",  "orbit",    "unit",   "nudge",
+    "cps",       "silence",  "hush",   "end",     "cc",    "program", "channel",  "type",   "name",
+};
+
+bool isName(const char* s, int n) {
+    if (n < 1 || n > kIdentNameLen || !isalpha((unsigned char)s[0])) return false;
+    for (int i = 1; i < n; i++)
+        if (!isalnum((unsigned char)s[i]) && s[i] != '_') return false;
+    return true;
+}
+
+// whole-token number parsers (no trailing junk): [-]digits[.digits]
+// (newlib's strtod / strtol would add several KB of flash for this)
+bool parseNum(const char* s, float& out) {
+    const bool neg = *s == '-';
+    if (neg) s++;
+    float v = 0, scale = 0;
+    int digits = 0;
+    for (; *s; s++) {
+        if (*s == '.' && scale == 0) scale = 1;
+        else if (*s >= '0' && *s <= '9' && digits < 9) {
+            v = v * 10 + (float)(*s - '0');
+            if (scale) scale *= 10;
+            digits++;
+        } else return false;
+    }
+    if (!digits) return false;
+    out = (neg ? -v : v) / (scale ? scale : 1);
+    return true;
+}
+bool parseInt(const char* s, int& out) {
+    float v;
+    if (strchr(s, '.') || !parseNum(s, v)) return false;
+    out = (int)v;
+    return true;
+}
+
+struct Parser {
+    IdentError& err;
+    explicit Parser(IdentError& e) : err(e) {}
+    bool fail(int line, const char* fmt, ...) {
+        err.line = line;
+        va_list ap;
+        va_start(ap, fmt);
+        vsnprintf(err.msg, sizeof err.msg, fmt, ap);
+        va_end(ap);
+        return false;
+    }
+};
+
+constexpr int kMaxTokens = 8;
+constexpr int kMaxLine = 160;
+
+}  // namespace
+
+bool identNameReserved(const char* name) {
+    for (const char* r : kReservedNames)
+        if (strcmp(r, name) == 0) return true;
+    // a Tidal function can't be a parameter; a control can (`cutoff`
+    // means the identity's CC on MIDI blocks)
+    const int f = libFind(name, (int)strlen(name));
+    return f >= 0 && lib(f).cat != Cat::Control;
+}
+
+uint8_t identCcValue(const IdentParam& p, float v) {
+    float t = p.hi != p.lo ? (v - p.lo) / (p.hi - p.lo) * 127.0f : 0.0f;
+    if (!(t >= 0.0f)) t = 0.0f;  // also NaN
+    if (t > 127.0f) t = 127.0f;
+    return (uint8_t)(t + 0.5f);
+}
+
+const IdentParam* Identity::param(const char* n) const {
+    for (int i = 0; i < nparams; i++)
+        if (strcmp(params[i].name, n) == 0) return &params[i];
+    return nullptr;
+}
+const IdentDrum* Identity::drum(const char* n) const {
+    for (int i = 0; i < ndrums; i++)
+        if (strcmp(drums[i].name, n) == 0) return &drums[i];
+    return nullptr;
+}
+const IdentPreset* Identity::preset(const char* n) const {
+    for (int i = 0; i < npresets; i++)
+        if (strcmp(presets[i].name, n) == 0) return &presets[i];
+    return nullptr;
+}
+
+void IdentitySet::clear() {
+    n_ = 0;
+    nvalues_ = 0;
+}
+
+const Identity* IdentitySet::find(const char* name) const {
+    for (int i = 0; i < n_; i++)
+        if (strcmp(id_[i].name, name) == 0) return &id_[i];
+    return nullptr;
+}
+
+bool IdentitySet::load(const char* text, int len, IdentError& err) {
+    err = IdentError{};
+    Parser P(err);
+    if (n_ >= kMaxIdents) return P.fail(0, "too many MIDI identities (max %d)", kMaxIdents);
+    Identity& id = id_[n_];
+    memset(&id, 0, sizeof id);
+    int values = nvalues_;  // committed only on success
+    bool haveName = false, haveChan = false;
+    int presetLine = 0;      // the open preset's line, 0 = none
+    IdentPreset* open = nullptr;
+    int drumLine = 0;
+
+    int line = 0;
+    for (int a = 0; a < len;) {
+        int b = a;
+        while (b < len && text[b] != '\n') b++;
+        line++;
+        // the line without its comment, split into tokens
+        char buf[kMaxLine + 1];
+        int n = 0;
+        for (int i = a; i < b; i++) {
+            if (text[i] == '-' && i + 1 < b && text[i + 1] == '-') break;
+            if (n >= kMaxLine) return P.fail(line, "line too long (max %d characters)", kMaxLine);
+            const char c = text[i];
+            buf[n++] = (c == '\t' || c == '\r') ? ' ' : c;
+        }
+        buf[n] = 0;
+        a = b + 1;
+        char* tok[kMaxTokens];
+        int nt = 0;
+        for (char* s = buf; *s;) {
+            while (*s == ' ') *s++ = 0;
+            if (!*s) break;
+            if (nt >= kMaxTokens) return P.fail(line, "too many words on one line");
+            tok[nt++] = s;
+            while (*s && *s != ' ') s++;
+        }
+        if (nt == 0) continue;
+        const char* kw = tok[0];
+
+        if (!haveName && strcmp(kw, "name") != 0) return P.fail(line, "the file must start with: name NAME");
+
+        // ---- inside a preset: PARAM VALUE, cc NUMBER VALUE, program NUMBER, end
+        if (open) {
+            if (strcmp(kw, "end") == 0) {
+                if (nt != 1) return P.fail(line, "end takes nothing after it");
+                open->count = (uint16_t)(values - open->first);
+                open = nullptr;
+                continue;
+            }
+            if (strcmp(kw, "preset") == 0)
+                return P.fail(line, "preset '%s' (line %d) has no end", open->name, presetLine);
+            if (values >= kMaxPresetValues)
+                return P.fail(line, "too many preset values in this project (max %d)", kMaxPresetValues);
+            PresetValue& v = values_[values];
+            if (strcmp(kw, "program") == 0) {
+                int p;
+                if (nt != 2 || !parseInt(tok[1], p) || p < 1 || p > 128)
+                    return P.fail(line, "program: a number 1..128, e.g. program 12");
+                v = {1, (uint8_t)(p - 1), 0};
+            } else if (strcmp(kw, "cc") == 0) {
+                int c, x;
+                if (nt != 3 || !parseInt(tok[1], c) || !parseInt(tok[2], x) || c < 0 || c > 127 || x < 0 || x > 127)
+                    return P.fail(line, "cc in a preset: cc NUMBER VALUE, both 0..127");
+                v = {0, (uint8_t)c, (uint8_t)x};
+            } else {
+                const IdentParam* p = id.param(kw);
+                if (!p) return P.fail(line, "unknown parameter '%s' (define it with cc above the preset)", kw);
+                float x;
+                if (nt != 2 || !parseNum(tok[1], x)) return P.fail(line, "%s: expected one number", kw);
+                v = {0, p->cc, identCcValue(*p, x)};
+            }
+            values++;
+            continue;
+        }
+
+        if (strcmp(kw, "name") == 0) {
+            if (haveName) return P.fail(line, "name appears twice");
+            if (nt != 2 || !isName(tok[1], (int)strlen(tok[1])))
+                return P.fail(line, "name: one word, letters / digits / _, at most %d characters", kIdentNameLen);
+            if (find(tok[1])) return P.fail(line, "another file already defines '%s'", tok[1]);
+            strcpy(id.name, tok[1]);
+            haveName = true;
+        } else if (strcmp(kw, "type") == 0) {
+            if (nt != 2) return P.fail(line, "type: mono, poly or drum");
+            if (strcmp(tok[1], "poly") == 0) id.type = IdentType::Poly;
+            else if (strcmp(tok[1], "mono") == 0) id.type = IdentType::Mono;
+            else if (strcmp(tok[1], "drum") == 0) id.type = IdentType::Drum;
+            else return P.fail(line, "type: mono, poly or drum (not '%s')", tok[1]);
+        } else if (strcmp(kw, "channel") == 0) {
+            if (haveChan) return P.fail(line, "channel appears twice");
+            if (nt < 2 || nt > 3) return P.fail(line, "channel: one or two MIDI channels 1..16, e.g. channel 3 4");
+            for (int k = 1; k < nt; k++) {
+                int c;
+                if (!parseInt(tok[k], c) || c < 1 || c > 16)
+                    return P.fail(line, "channel: MIDI channels are 1..16 (not '%s')", tok[k]);
+                id.chan[k - 1] = (uint8_t)(c - 1);
+            }
+            id.nchan = (uint8_t)(nt - 1);
+            haveChan = true;
+        } else if (strcmp(kw, "cc") == 0) {
+            if (nt != 3 && nt != 5) return P.fail(line, "cc: cc NAME NUMBER [LO HI], e.g. cc cutoff 74");
+            if (!isName(tok[1], (int)strlen(tok[1])))
+                return P.fail(line, "cc: '%s' isn't a name (letters / digits / _, at most %d)", tok[1], kIdentNameLen);
+            if (identNameReserved(tok[1])) return P.fail(line, "cc: '%s' is reserved, pick another name", tok[1]);
+            if (id.param(tok[1])) return P.fail(line, "cc: '%s' is defined twice", tok[1]);
+            if (id.nparams >= kMaxIdentParams) return P.fail(line, "too many parameters (max %d)", kMaxIdentParams);
+            int c;
+            if (!parseInt(tok[2], c) || c < 0 || c > 127) return P.fail(line, "cc %s: the CC number is 0..127", tok[1]);
+            IdentParam& p = id.params[id.nparams];
+            p.lo = 0;
+            p.hi = 127;
+            if (nt == 5 && (!parseNum(tok[3], p.lo) || !parseNum(tok[4], p.hi) || p.lo == p.hi))
+                return P.fail(line, "cc %s: LO HI are two different numbers, e.g. 0 1", tok[1]);
+            strcpy(p.name, tok[1]);
+            p.cc = (uint8_t)c;
+            id.nparams++;
+        } else if (strcmp(kw, "drum") == 0) {
+            if (nt != 3) return P.fail(line, "drum: drum SOUND NOTE, e.g. drum bd 36");
+            if (!isName(tok[1], (int)strlen(tok[1])))
+                return P.fail(line, "drum: '%s' isn't a name (letters / digits / _, at most %d)", tok[1], kIdentNameLen);
+            if (id.drum(tok[1])) return P.fail(line, "drum: '%s' is defined twice", tok[1]);
+            if (id.ndrums >= kMaxIdentDrums) return P.fail(line, "too many drum sounds (max %d)", kMaxIdentDrums);
+            int note;
+            if (!parseInt(tok[2], note) || note < 0 || note > 127)
+                return P.fail(line, "drum %s: the note number is 0..127", tok[1]);
+            strcpy(id.drums[id.ndrums].name, tok[1]);
+            id.drums[id.ndrums].note = (uint8_t)note;
+            id.ndrums++;
+            if (!drumLine) drumLine = line;
+        } else if (strcmp(kw, "preset") == 0) {
+            if (nt != 2 || !isName(tok[1], (int)strlen(tok[1])))
+                return P.fail(line, "preset: preset NAME (letters / digits / _, at most %d)", kIdentNameLen);
+            if (id.preset(tok[1])) return P.fail(line, "preset '%s' is defined twice", tok[1]);
+            if (id.npresets >= kMaxIdentPresets) return P.fail(line, "too many presets (max %d)", kMaxIdentPresets);
+            open = &id.presets[id.npresets++];
+            strcpy(open->name, tok[1]);
+            open->first = (uint16_t)values;
+            presetLine = line;
+        } else if (strcmp(kw, "end") == 0) {
+            return P.fail(line, "end without a preset");
+        } else {
+            return P.fail(line, "unknown keyword '%s' (name, type, channel, cc, drum, preset)", kw);
+        }
+    }
+    if (!haveName) return P.fail(0, "empty file (it must start with: name NAME)");
+    if (open) return P.fail(presetLine, "preset '%s' has no end", open->name);
+    if (!haveChan) return P.fail(0, "no channel line (e.g. channel 1)");
+    if (drumLine && id.type != IdentType::Drum) return P.fail(drumLine, "drum sounds need: type drum");
+    nvalues_ = values;
+    n_++;
+    return true;
+}
+
+}  // namespace tc
+
+#if defined(__arm__)
+#pragma GCC pop_options
+#endif
