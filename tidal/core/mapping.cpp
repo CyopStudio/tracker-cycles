@@ -10,6 +10,7 @@
 #include "mapping.h"
 
 #include "library.h"
+#include "midi_ident.h"
 
 #include <ctype.h>
 #include <math.h>
@@ -92,7 +93,7 @@ struct CtlRule {
     const char* why;  // kNowhere: the reason
 };
 const CtlRule kCtlRules[] = {
-    {"s", kSample, nullptr},        {"sound", kSample, nullptr},    {"n", kBoth, nullptr},
+    {"s", kBoth, nullptr},          {"sound", kBoth, nullptr},    {"n", kBoth, nullptr},  // s on MIDI: the identity
     {"note", kBoth, nullptr},       {"up", kBoth, nullptr},         {"gain", kBoth, nullptr},
     {"amp", kBoth, nullptr},        {"velocity", kBoth, nullptr},   {"legato", kBoth, nullptr},
     {"sustain", kBoth, nullptr},    {"nudge", kBoth, nullptr},      {"pan", kSample, nullptr},
@@ -360,7 +361,18 @@ bool TrackerMapper::map(const Program& p, int slot, const Event& e, float, float
     out.voices = (uint8_t)clampi((int)lroundf(voices), 1, kMaxVoices);
 
     if (slot >= kSampleSlots) {  // ---- MIDI
-        out.chan = (uint8_t)(hasChan ? clampi((int)lroundf(chan), 0, 15) : (slot - kSampleSlots) % 16);
+        // the channel: `midichan`, else the identity `s` names, else the slot's
+        int ch = (slot - kSampleSlots) % 16;
+        if (hasName && strcmp(name, "midi") != 0) {  // "midi": SuperDirt's MIDI target, the slot's channel
+            const Identity* id = ids_ ? ids_->find(name) : nullptr;
+            if (!id) {
+                w.unknownName++;
+                snprintf(w.lastUnknown, sizeof w.lastUnknown, "%s", name);
+                return false;
+            }
+            ch = id->chan[0];
+        }
+        out.chan = (uint8_t)(hasChan ? clampi((int)lroundf(chan), 0, 15) : ch);
         // oct 1 = as written, 0 / 2 = an octave down / up (docs/tidal_acid.md)
         const int octShift = hasOct ? ((int)lroundf(oct) - 1) * 12 : 0;
         out.note = (uint8_t)clampi(60 + (int)lroundf(note + n) + octShift, 0, 127);

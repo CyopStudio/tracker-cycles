@@ -190,6 +190,12 @@ public:
     // instrument slot names (48, "" = empty), for pads and menus
     const char* instrument(int i) const { return i >= 0 && i < kInstrumentSlots ? samples_[i] : ""; }
     void setInstrument(int i, const char* name);
+    // MIDI identity names (docs/tidal_midi_identities.md): on MIDI blocks the
+    // s pattern names a device, so pads / menus / jog offer these instead
+    void setMidiIdentity(int i, const char* name);
+    // pad i's name in the current block's s pattern (an instrument, or on a
+    // MIDI block an identity)
+    const char* padSound(int i) const { return i >= 0 && i < kInstrumentSlots ? sounds()[i] : ""; }
 
     // state for the view
     const Program& prog() const { return *prog_; }
@@ -558,6 +564,13 @@ private:
     bool trackerMode_ = true;
     EditorOutput* out_ = nullptr;
     char samples_[kInstrumentSlots][16];
+    char midiNames_[kInstrumentSlots][16];
+    // the names an s pattern takes in the current block
+    const char (*sounds() const)[16] { return slot_ >= kSampleSlots ? midiNames_ : samples_; }
+    // A control's default argument in this block (controlDefault, but `s` /
+    // `sound` on a MIDI block name its first identity); false: leave the
+    // control out of menus here (s on a MIDI block without identities)
+    bool controlArg(const char* name, Text& out) const;
     Text lastCps_;  // the setcps expression last sent (rendered)
     Text clip_;     // copied code (rendered text)
     bool clipMini_ = false;  // clip_ is mini-notation (a step inside "...")

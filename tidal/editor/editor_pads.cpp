@@ -128,7 +128,7 @@ int Editor::cursorInstrument() const {
     if (!cursor_ || prog_->at(cursor_).kind != Kind::MWord) return -1;
     const char* w = prog_->str((int)prog_->at(cursor_).a);
     for (int i = 0; i < kInstrumentSlots; i++)
-        if (!strcmp(samples_[i], w)) return i;
+        if (!strcmp(sounds()[i], w)) return i;
     return -1;
 }
 
@@ -136,13 +136,15 @@ void Editor::enterInstrument(int i) {
     headGap_ = preSym_ = false;
     padAgain_ = -1;
     if (!padInstruments()) return error("pads pick instruments inside an s pattern");
-    if (i < 0 || i >= kInstrumentSlots || !samples_[i][0])
-        return error("instrument slot " + tnum(i + 1) + " is empty");
-    if (heldPads_ && chordHere()) return chordAdd(samples_[i], samples_[i]);
+    const char(*names)[16] = sounds();
+    if (i < 0 || i >= kInstrumentSlots || !names[i][0])
+        return error(slot_ >= kSampleSlots ? "no MIDI identity on pad " + tnum(i + 1) + " (project folder/Midi/*.txt)"
+                                           : "instrument slot " + tnum(i + 1) + " is empty");
+    if (heldPads_ && chordHere()) return chordAdd(names[i], names[i]);
     const uint16_t s0 = gapSeq_;
     const int p0 = gapPos_;
-    enterStep(samples_[i], "", samples_[i]);
-    if (entryDone(s0, p0)) chord_.push_back(samples_[i]);
+    enterStep(names[i], "", names[i]);
+    if (entryDone(s0, p0)) chord_.push_back(names[i]);
 }
 
 // ---- chords (held pads, Shift+Note) ----------------------------------------
@@ -372,18 +374,22 @@ static uint16_t findControlMini(const Program& p, uint16_t n, const char* name, 
 // `# s "bd"` on its whole pattern first.
 void Editor::jumpControl(bool notes) {
     const char* what = notes ? "n" : "s";
-    if (!notes && slot_ >= kSampleSlots) return error("MIDI blocks (m1-m8) have no s pattern");
+    const bool midi = slot_ >= kSampleSlots;
+    // the first instrument (MIDI blocks: the first identity)
+    const char* firstIns = midi ? "" : "bd";
+    for (int i = 0; i < kInstrumentSlots; i++)
+        if (sounds()[i][0]) {
+            firstIns = sounds()[i];
+            break;
+        }
+    if (!notes && midi && !firstIns[0])
+        return error("no MIDI identities: put device files in the project folder's Midi folder");
     if (emptyRowIndex() >= 0) {
         // the empty placeholder: start the block with the pattern this key jumps to
-        const char* firstIns = "bd";
-        for (int i = 0; i < kInstrumentSlots; i++)
-            if (samples_[i][0]) {
-                firstIns = samples_[i];
-                break;
-            }
         Text code;
-        if (!notes) code.printf("s \"%s\"", firstIns);
-        else if (slot_ >= kSampleSlots) code = "n \"0\"";
+        if (!notes && midi) code.printf("n \"0\" # s \"%s\"", firstIns);  // a device plays notes
+        else if (!notes) code.printf("s \"%s\"", firstIns);
+        else if (midi) code = "n \"0\"";
         else code.printf("n \"0\" # s \"%s\"", firstIns);
         ensureBlock();
         uint16_t nn;
@@ -401,7 +407,7 @@ void Editor::jumpControl(bool notes) {
         cursor_ = exprRoot();
         uint16_t nn;
         EditSpec sp;
-        if (!tryWrapOp("#", notes ? "n \"0\"" : "s \"bd\"", true, nn, &sp)) {
+        if (!tryWrapOp("#", notes ? Text("n \"0\"") : Text("s \"") + firstIns + "\"", true, nn, &sp)) {
             cursor_ = old;
             return error(Text("can't add # ") + what + " to this block");
         }
@@ -413,7 +419,8 @@ void Editor::jumpControl(bool notes) {
     uint16_t step = prog_->at(mini).first;
     while (step && prog_->at(step).kind == Kind::MSeq && prog_->at(step).first) step = prog_->at(step).first;
     cursor_ = step ? valueOf(*prog_, step) : mini;
-    info(Text(what) + " pattern: " + (notes ? "pads enter notes" : "pads pick instruments"));
+    info(Text(what) + " pattern: " +
+         (notes ? "pads enter notes" : midi ? "pads pick MIDI identities" : "pads pick instruments"));
 }
 
 }  // namespace tc

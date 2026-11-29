@@ -71,6 +71,16 @@ const char* ed::controlDefault(const char* name) {
     return "1";
 }
 
+bool Editor::controlArg(const char* name, Text& out) const {
+    if (slot_ >= kSampleSlots && (!strcmp(name, "s") || !strcmp(name, "sound"))) {
+        if (!midiNames_[0][0]) return false;
+        out = Text("\"") + midiNames_[0] + "\"";
+        return true;
+    }
+    out = controlDefault(name);
+    return true;
+}
+
 static const char* const kDefaultInstruments[kInstrumentSlots] = {
     "bd",    "sd",    "hh",    "cp",    "ho",     "cr",     "lt",    "mt",    "ht",    "drum",
     "sn",    "tink",  "808bd", "808sd", "808hc",  "808oh",  "808cy", "808lt", "808mt", "808ht",
@@ -85,12 +95,18 @@ Editor::Editor(Program& prog, Checkpoint& cp, uint8_t* undoArena, int undoBytes)
     // 48 instrument slots, one per pad (the Tracker has 48 sample
     // instruments). Default: Dirt-Samples folders, so SuperDirt plays them.
     for (int i = 0; i < kInstrumentSlots; i++) setInstrument(i, kDefaultInstruments[i]);
+    memset(midiNames_, 0, sizeof midiNames_);
     info("ready");
 }
 
 void Editor::setInstrument(int i, const char* name) {
     if (i < 0 || i >= kInstrumentSlots) return;
     snprintf(samples_[i], sizeof samples_[i], "%s", name ? name : "");
+}
+
+void Editor::setMidiIdentity(int i, const char* name) {
+    if (i < 0 || i >= kInstrumentSlots) return;
+    snprintf(midiNames_[i], sizeof midiNames_[i], "%s", name ? name : "");
 }
 
 // ---------------------------------------------------------------------------

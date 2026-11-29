@@ -390,8 +390,9 @@ void Editor::openWrap(WrapMode mode) {
     auto addControls = [&]() {
         for (int id = 0; id < libCount(); id++) {
             const LibEntry& e = lib(id);
-            if (e.cat != Cat::Control) continue;
-            Text rhs = Text(e.name) + " " + controlDefault(e.name);
+            Text arg;
+            if (e.cat != Cat::Control || !controlArg(e.name, arg)) continue;
+            Text rhs = Text(e.name) + " " + arg;
             addOp("#", rhs, true, "# " + rhs);
         }
     };
@@ -428,8 +429,10 @@ void Editor::openWrap(WrapMode mode) {
         } else {  // # controls (all, or FX2's sound FX)
             for (int id = 0; id < libCount(); id++) {
                 const LibEntry& e = lib(id);
-                if (e.cat != Cat::Control || (mode == WrapMode::Fx && !isFx(e.name))) continue;
-                add(Text("(# ") + e.name + " " + controlDefault(e.name) + ")");
+                Text arg;
+                if (e.cat != Cat::Control || (mode == WrapMode::Fx && !isFx(e.name)) || !controlArg(e.name, arg))
+                    continue;
+                add(Text("(# ") + e.name + " " + arg + ")");
             }
         }
         sortMenu(items);
@@ -438,8 +441,9 @@ void Editor::openWrap(WrapMode mode) {
     if (mode == WrapMode::Fx) {
         for (int id = 0; id < libCount(); id++) {
             const LibEntry& e = lib(id);
-            if (e.cat != Cat::Control || !isFx(e.name)) continue;
-            Text rhs = Text(e.name) + " " + controlDefault(e.name);
+            Text arg;
+            if (e.cat != Cat::Control || !isFx(e.name) || !controlArg(e.name, arg)) continue;
+            Text rhs = Text(e.name) + " " + arg;
             addOp("#", rhs, true, "# " + rhs);
         }
         sortMenu(items);

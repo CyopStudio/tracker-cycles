@@ -34,10 +34,15 @@
 //                                 Rec switches; smoke sessions use tree)
 //     --instruments FILE          instrument slots for the pads, one sample
 //                                 name per line (max 48; blank = empty slot)
+//     --midi DIR                  MIDI identity files (DIR/*.txt, as a
+//                                 project's Midi folder; e.g. proto/Midi)
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <dirent.h>
 #include <unistd.h>
+
+#include <algorithm>
 
 #include <memory>
 #include <sstream>
@@ -49,6 +54,7 @@
 #include "editor.h"
 #include "fb.h"
 #include "controls.h"
+#include "midi_ident.h"
 #include "output.h"
 #include "panel.h"
 #include "view.h"
@@ -208,7 +214,7 @@ static bool runKeys(Editor& ed, Framebuffer& fb, const std::string& keys) {
 }
 
 int main(int argc, char** argv) {
-    std::string backendName = "print", ghci = "ghci", boot = "proto/boot.ghci", keys, shot, file, instruments;
+    std::string backendName = "print", ghci = "ghci", boot = "proto/boot.ghci", keys, shot, file, instruments, midiDir;
     std::string osc = "127.0.0.1:57120";
     double latency = 0.1;
     std::vector<std::string> sends;
@@ -236,6 +242,7 @@ int main(int argc, char** argv) {
         else if (a == "--no-tracker-mode") trackerMode = false;
         else if (a == "--no-panel") panel = false;
         else if (a == "--instruments") instruments = next();
+        else if (a == "--midi") midiDir = next();
         else if (a == "--panel") gPanelShots = true;
         else if (a == "--mode") cursorMode = next() != "tree";
         else if (a == "-h" || a == "--help") {
@@ -289,6 +296,35 @@ int main(int argc, char** argv) {
         }
         fclose(f);
         for (int i = 0; i < tc::kInstrumentSlots; i++) ed.setInstrument(i, i < (int)names.size() ? names[i].c_str() : "");
+    }
+    if (!midiDir.empty()) {  // as the device: every DIR/*.txt, a file with errors skipped
+        static tc::IdentitySet ids;
+        ids.clear();
+        std::vector<std::string> files;
+        if (DIR* d = opendir(midiDir.c_str())) {
+            while (dirent* e = readdir(d)) {
+                const std::string n = e->d_name;
+                if (n.size() > 4 && n[0] != '.' && n.compare(n.size() - 4, 4, ".txt") == 0) files.push_back(n);
+            }
+            closedir(d);
+        } else {
+            fprintf(stderr, "can't open %s\n", midiDir.c_str());
+            return 1;
+        }
+        std::sort(files.begin(), files.end());
+        for (const auto& n : files) {
+            const std::string path = midiDir + "/" + n;
+            FILE* f = fopen(path.c_str(), "rb");
+            if (!f) continue;
+            std::string text;
+            char buf[4096];
+            size_t k;
+            while ((k = fread(buf, 1, sizeof buf, f)) > 0) text.append(buf, k);
+            fclose(f);
+            tc::IdentError err;
+            if (!ids.load(text.data(), (int)text.size(), err)) fprintf(stderr, "%s:%d: %s\n", path.c_str(), err.line, err.msg);
+        }
+        for (int i = 0; i < tc::kInstrumentSlots; i++) ed.setMidiIdentity(i, i < ids.count() ? ids.at(i).name : "");
     }
     if (!trackerMode) ed.act(Action::ToggleTrackerMode);
     ed.setCursorMode(cursorMode);  // cursor mode at boot (UI v3 D); Rec switches

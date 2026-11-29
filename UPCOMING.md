@@ -8,7 +8,11 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ### MIDI identities (in progress)
 
-Describe your MIDI gear in text files, one per device, in the project folder's `Midi` folder: its channel(s), mono / poly / drum machine, named CC parameters, drum sound names and presets. The format is in [`docs/tidal_midi_identities.md`](docs/tidal_midi_identities.md). So far the files load with the project and the status screen (Shift+Master) lists them, or the first error with its line number. Using them in code (`# s "td3"`, named parameters, `drum "bd sn"`, `preset`) comes next.
+Describe your MIDI gear in text files, one per device, in the project folder's `Midi` folder: its channel(s), mono / poly / drum machine, named CC parameters, drum sound names and presets. The format is in [`docs/tidal_midi_identities.md`](docs/tidal_midi_identities.md). The files load with the project and the status screen (Shift+Master) lists them, or the first error with its line number.
+
+* `# s "td3"` on a MIDI block (m1-m8) sends its notes on the TD-3's channel. `# midichan` still wins; without `s` (or with `s "midi"`) a block plays on its own channel as before. An unknown name skips the note and the status screen says so.
+* Instrument on a MIDI block jumps to its `s` pattern (an empty slot starts `n "0" # s "<first device>"`), and the pads there pick devices.
+* Named parameters, `drum "bd sn"`, `preset` and the Mono Station's `n1` / `n2` come next.
 
 ### MIDI tracks are m1-m8
 

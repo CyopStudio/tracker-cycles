@@ -245,11 +245,12 @@ void Editor::openSamples() {
     MenuList& items = menuBuild();
     bool mini = isMiniKind(prog_->at(cursor_).kind);
     for (int si = 0; si < kInstrumentSlots; si++) {
-        const Text s = samples_[si];
+        const Text s = sounds()[si];
         if (s.empty()) continue;
         if (mini) {
             addReplaceItems(items, s, s, true);
-            for (int i = 1; i <= 3; i++) addReplaceItems(items, s + ":" + tnum(i), s + ":" + tnum(i), true);
+            if (slot_ < kSampleSlots)  // sample index variants (a MIDI identity has none)
+                for (int i = 1; i <= 3; i++) addReplaceItems(items, s + ":" + tnum(i), s + ":" + tnum(i), true);
         } else {
             addReplaceItems(items, "s \"" + s + "\"", "s \"" + s + "\"", false);
         }
@@ -311,7 +312,7 @@ void Editor::openReplace() {
         Text t = renderNode(*prog_, cursor_);
         add("rest ~", "~", true);
         for (int si = 0; si < kInstrumentSlots; si++)
-            if (samples_[si][0]) add(samples_[si], samples_[si], true);
+            if (sounds()[si][0]) add(sounds()[si], sounds()[si], true);
         for (const char* v : {"0", "1", "2", "3", "0.5", "c", "e", "g", "t", "f"}) add(v, v, true);
         add("group [x x]", "[" + t + " " + t + "]", true);
         add("alternate <x x>", "<" + t + " " + t + ">", true);
@@ -324,9 +325,11 @@ void Editor::openReplace() {
         for (int id = 0; id < libCount(); id++) {
             const LibEntry& e = lib(id);
             if (libIsOp(id)) continue;
-            Text code = e.name;
-            if (e.cat == Cat::Control) code += Text(" ") + controlDefault(e.name);
-            else if (e.defaults) code += Text(" ") + e.defaults;
+            Text code = e.name, arg;
+            if (e.cat == Cat::Control) {
+                if (!controlArg(e.name, arg)) continue;
+                code += Text(" ") + arg;
+            } else if (e.defaults) code += Text(" ") + e.defaults;
             add(code, code, false);
         }
     }

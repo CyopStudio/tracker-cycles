@@ -2,7 +2,7 @@ msg: s pattern: pads pick instruments
 msg: n pattern: pads enter notes
 msg: n pattern: pads enter notes
 msg: s pattern: pads pick instruments
-msg: ERROR MIDI blocks (m1-m8) have no s pattern
+msg: ERROR no MIDI identities: put device files in the project folder's Midi folder
 msg: n pattern: pads enter notes
 setcps (120/60/4)
 

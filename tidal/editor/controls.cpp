@@ -154,7 +154,7 @@ Command controlCommand(const Editor& ed, Control c, bool shift) {
             Command k;
             k.type = Command::Instrument;
             k.instrument = i;
-            k.label = ed.instrument(i);
+            k.label = ed.padSound(i);
             return k;
         }
         if (!shift && ed.padBool()) {

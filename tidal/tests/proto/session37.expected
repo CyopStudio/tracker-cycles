@@ -1,0 +1,18 @@
+msg: s pattern: pads pick MIDI identities
+msg: = nymphes  (gap: more pads insert more)
+msg: + td3  (gap: more pads insert more)
+menu controls: [# acc "0 0 1 0"] [# amp 0.4] [# ccn 74] [# ccv "0 64 127"] [# gain 1] [# legato 1] [# midibend 0] [# midichan 1] [# miditouch 1] [# n "0 .. 3"] [# note "c e g"] [# nudge 0.1] [# oct "1 1 2 1"] [# progNum 1] [# s "drumbrute"] [# slid "0 0 0 1"] [# sound "drumbrute"] [# sustain 0.5] [# time "1 1 0 1"] [# up 12] [# velocity 0.8]
+setcps (120/60/4)
+
+-- kick and snare
+d1 $ every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1
+
+-- hats
+d2 $ s "hh*8" # gain 0.8 # pan sine
+
+d3 $ n "0 .. 7" # s "arpy" # speed "<1 2>"
+
+-- MIDI channel 1
+m1 $ n "c'maj e'min" # legato 0.5
+
+m2 $ n "0" # s "nymphes td3"

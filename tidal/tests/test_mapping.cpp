@@ -15,6 +15,7 @@
 #include "engine.h"
 #include "library.h"
 #include "mapping.h"
+#include "midi_ident.h"
 #include "parse.h"
 #include "scheduler.h"
 
@@ -338,6 +339,38 @@ void testMidi() {
     MEXPECT(o.mod(TMod::Cc) < 0, "ccn without ccv");
     o = one(8, "n 0 # gain 2");
     MEXPECT(o.e.vel == 127, "midi vel clamp: %d", o.e.vel);
+
+    // MIDI identities: `s` names a device and sets its channel; midichan wins
+    static IdentitySet ids;
+    ids.clear();
+    IdentError ie;
+    const char* td3 = "name td3\nchannel 2\n";
+    const char* mono = "name mono\ntype mono\nchannel 3 4\n";
+    MEXPECT(ids.load(td3, (int)strlen(td3), ie) && ids.load(mono, (int)strlen(mono), ie), "identities: %s", ie.msg);
+    o = one(8, "n 0 # s \"td3\"");
+    MEXPECT(!o.ok, "no identities set: an s on MIDI skips the event");
+    MEXPECT(gMap.warnings(8).unknownName == 1 && !strcmp(gMap.warnings(8).lastUnknown, "td3"), "warned: %s",
+            gMap.warnings(8).lastUnknown);
+    gMap.setIdentities(&ids);
+    o = one(8, "n 0 # s \"td3\"");
+    MEXPECT(o.ok && o.e.chan == 1 && o.e.note == 60, "m1 s td3: channel 2 (got %d)", o.e.chan);
+    o = one(12, "n 0 # s \"mono\"");
+    MEXPECT(o.ok && o.e.chan == 2, "m5 s mono: channel 3, its first (got %d)", o.e.chan);
+    o = one(8, "n 0 # s \"td3\" # midichan 9");
+    MEXPECT(o.ok && o.e.chan == 9, "midichan wins over the identity (got %d)", o.e.chan);
+    o = one(8, "n 0 # midichan 9 # s \"td3\"");
+    MEXPECT(o.ok && o.e.chan == 9, "midichan wins in either order (got %d)", o.e.chan);
+    o = one(10, "n 0 # s \"midi\"");
+    MEXPECT(o.ok && o.e.chan == 2, "s midi: the slot's channel (got %d)", o.e.chan);
+    std::vector<Out> v2 = mapCode(8, "n \"0 0\" # s \"<td3 mono>\"");
+    MEXPECT(v2.size() == 2 && v2[0].ok && v2[0].e.chan == 1 && v2[1].ok && v2[1].e.chan == 1, "<td3 mono> cycle 0: td3");
+    gMap.resetWarnings();
+    o = one(8, "n 0 # s \"tb303\"");
+    MEXPECT(!o.ok && gMap.warnings(8).unknownName == 1 && !strcmp(gMap.warnings(8).lastUnknown, "tb303"),
+            "unknown identity: skipped, warned");
+    o = one(8, "ccv 64 # ccn 74 # s \"td3\"");
+    MEXPECT(o.ok && o.e.kind == EntryKind::Control && o.e.chan == 1, "CC only, to the identity's channel");
+    gMap.setIdentities(nullptr);
 }
 
 // Acid lines (docs/tidal_acid.md): oct, acc, slid, time on MIDI slots.
@@ -453,7 +486,7 @@ void testTrackerCheck() {
         {8, "n \"0 7\" # velocity 0.8 # midichan 3 # ccn 74 # ccv sine # legato 0.9", nullptr},
         {8, "n \"0\" # cutoff 300", "tracker mode: 'cutoff' has no effect on MIDI slots (m1-m8)"},
         {8, "n \"0\" |* speed 2", "tracker mode: 'speed' has no effect on MIDI slots (m1-m8)"},
-        {9, "s \"bd\"", "tracker mode: 's' has no effect on MIDI slots (m1-m8)"},
+        {9, "n \"0\" # s \"td3\"", nullptr},  // s on MIDI: an identity (mapping skips unknown ones)
         {0, "s \"bd\" # midichan 2", "tracker mode: 'midichan' only works on MIDI slots (m1-m8)"},
         {2, "n \"c'maj\" # s \"arpy\" # voices 3", nullptr},
         {8, "n \"0\" # voices 3", "tracker mode: 'voices' has no effect on MIDI slots (m1-m8)"},

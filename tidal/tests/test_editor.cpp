@@ -208,6 +208,35 @@ void testEditorModel(int& pass, int& fail) {
         }
     }
 
+    // MIDI identities: Instrument on an empty MIDI slot starts n "0" # s "<first
+    // identity>", the pads in its s pattern are the identities (not instruments)
+    {
+        static Program p5;
+        static Checkpoint c5;
+        static uint8_t u5[16 * 1024];
+        static Editor e5(p5, c5, u5, (int)sizeof u5);
+        Label er;
+        EXPECT(e5.loadText("", 0, er), "load: %s", er.c_str());
+        e5.gotoSlot(9);
+        e5.act(Action::JumpSamples);
+        EXPECT(e5.messageIsError() && strstr(e5.message().c_str(), "no MIDI identities") && !e5.prog().block[9],
+               "no identities: %s", e5.message().c_str());
+        e5.setMidiIdentity(0, "td3");
+        e5.setMidiIdentity(1, "mono");
+        e5.act(Action::JumpSamples);
+        EXPECT(fileOf(e5) == "m2 $ n \"0\" # s \"td3\"\n", "MIDI Instrument: %s", fileOf(e5).c_str());
+        EXPECT(e5.padInstruments() && !strcmp(e5.padSound(1), "mono") && e5.cursorInstrument() == 0,
+               "pads are identities (cursor on pad %d)", e5.cursorInstrument());
+        e5.enterInstrument(1);
+        EXPECT(fileOf(e5) == "m2 $ n \"0\" # s \"mono\"\n", "pad 2 = mono: %s", fileOf(e5).c_str());
+        e5.enterInstrument(5);
+        EXPECT(e5.messageIsError() && strstr(e5.message().c_str(), "no MIDI identity on pad 6"), "empty pad: %s",
+               e5.message().c_str());
+        e5.gotoSlot(0);  // a sample block keeps the instruments
+        e5.act(Action::JumpSamples);
+        EXPECT(!strcmp(e5.padSound(0), e5.instrument(0)), "sample block: pads are instruments");
+    }
+
     // a block started on an empty slot and then cancelled / undone leaves no
     // block without code (Editor12: "d12" alone, evaluate -> device hang)
     {

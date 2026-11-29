@@ -13,6 +13,8 @@
 
 namespace tc {
 
+class IdentitySet;  // midi_ident.h
+
 // Per-note overrides carried in Entry::modId / modVal.
 enum class TMod : uint8_t {
     None = 0,
@@ -79,7 +81,7 @@ public:
 
 // Counters per slot, for the UI (the editor shows them as slot warnings).
 struct MapWarnings {
-    uint32_t unknownName;   // events skipped: no instrument for `s`
+    uint32_t unknownName;   // events skipped: no instrument for `s` (MIDI slots: no identity)
     uint32_t noSound;       // events skipped: no `s` (sample slots)
     uint32_t droppedMods;   // more than kMaxMods overrides: lowest priority dropped
     uint32_t filterClash;   // more than one of cutoff / hcutoff / bandf
@@ -108,6 +110,11 @@ public:
     void init(const TrackerHost* host, float sampleRate);
     // Call when the project's instruments change (load, rename, ...).
     void instrumentsChanged();
+    // The project's MIDI identities (docs/tidal_midi_identities.md): `s` on
+    // a MIDI slot names one and sets its channel (`midichan` still wins).
+    // nullptr = none (an `s` on a MIDI slot then skips the event). `s "midi"`
+    // (SuperDirt's MIDI target) means no identity: the slot's channel.
+    void setIdentities(const IdentitySet* ids) { ids_ = ids; }
     bool map(const Program& p, int slot, const Event& e, float samplesPerCycle, float lenSamples,
              Entry& out) override;
     const MapWarnings& warnings(int slot) const { return warn_[slot]; }
@@ -125,6 +132,7 @@ private:
     static constexpr int kCache = 64;
 
     const TrackerHost* host_ = nullptr;
+    const IdentitySet* ids_ = nullptr;
     float fs_ = 44100.0f;
     CacheSlot cache_[kCache] = {};
     MapWarnings warn_[kSlots] = {};

@@ -246,17 +246,18 @@ void Editor::wheel(int dir, bool fast) {
                 m.b = idx < 0 ? 0 : (uint32_t)idx + 1;
             } else {
                 const char* cur = p->str((int)m.a);
+                const char(*names)[16] = sounds();
                 int i = 0;
                 for (; i < kInstrumentSlots; i++)
-                    if (!strcmp(samples_[i], cur)) break;
+                    if (!strcmp(names[i], cur)) break;
                 const int ns = kInstrumentSlots;
                 int k = i < ns ? i : 0;
                 for (int t = 0; t < ns; t++) {  // next non-empty slot
                     k = ((k + dir) % ns + ns) % ns;
-                    if (samples_[k][0]) break;
+                    if (names[k][0]) break;
                 }
-                if (!samples_[k][0]) return abortEdit(), error("no instruments");
-                int id = p->intern(samples_[k], (int)strlen(samples_[k]));
+                if (!names[k][0]) return abortEdit(), error(slot_ >= kSampleSlots ? "no MIDI identities" : "no instruments");
+                int id = p->intern(names[k], (int)strlen(names[k]));
                 if (id < 0) return abortEdit(), error("too many words");
                 m.a = (uint32_t)id;
             }

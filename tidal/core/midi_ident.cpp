@@ -27,6 +27,7 @@ const char* const kReservedNames[] = {
     "amp",       "gain",     "legato", "sustain", "midichan", "ccn",  "ccv",      "midibend", "miditouch",
     "progNum",   "oct",      "acc",    "slid",    "time",  "voices",  "orbit",    "unit",   "nudge",
     "cps",       "silence",  "hush",   "end",     "cc",    "program", "channel",  "type",   "name",
+    "midi",  // `s "midi"`: no identity (the slot's channel), as SuperDirt's MIDI target
 };
 
 bool isName(const char* s, int n) {

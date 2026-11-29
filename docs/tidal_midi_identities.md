@@ -1,9 +1,11 @@
 # MIDI identities: file format (draft)
 
-Status (2026-11-29): the **loader is built** (tidal/core/midi_ident.*,
-device glue core/tidal/tidal_midi.*): files load with the project and show
-on the status screen (Shift+Master). Using them in code (`s` -> channel,
-named CCs, `drum`, `preset`, `n1` / `n2`) is next. The user's rig:
+Status (2026-11-29): the **loader** (tidal/core/midi_ident.*, device glue
+core/tidal/tidal_midi.*) and **`s` -> channel** are built: files load with
+the project and show on the status screen (Shift+Master); `s` on a MIDI
+block picks the identity's channel; Instrument / pads / menus offer the
+identities on MIDI blocks (prototype: `--midi proto/Midi`). Named CCs,
+`drum`, `preset` and `n1` / `n2` are next. The user's rig:
 tidal/proto/Midi/*.txt (also the loader's test files). The decisions behind
 the format are in docs/feature_request.md #2.
 
@@ -23,8 +25,16 @@ m4 $ n "0" # s "td3" # midichan 9              -- explicit midichan still wins
 
 - `s "<name>"` on a MIDI block (m1-m8) selects the identity. It sets the
   channel the way `# midichan` does. An explicit `# midichan` overrides it.
-- With no `s`, the block plays on its slot's default channel (m1 = 1 ...
-  m8 = 8), as today.
+- With no `s`, or `s "midi"` (SuperDirt's MIDI target), the block plays on
+  its slot's default channel (m1 = 1 ... m8 = 8), as before.
+- An `s` no identity has: the note is skipped and the status screen warns
+  "no MIDI identity named 'x'" (as an unknown sample on a sample block).
+- `s` can be patterned (`s "<td3 mb33>"`): each note goes to its own
+  identity's channel.
+- Editor: Instrument on a MIDI block jumps to its `s` pattern (an empty
+  slot starts `n "0" # s "<first identity>"`); there the pads are the
+  identities in load order (the status screen's list), and the `#` menu
+  offers `# s "<first identity>"`.
 - Named parameters (`cutoff`, `reso` ...) become controls on MIDI blocks
   and appear in the FX2 (`#`) menu, filtered to the block's identity when
   `s` is a single name.

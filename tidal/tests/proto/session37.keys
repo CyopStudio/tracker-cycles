@@ -1,0 +1,4 @@
+hw:shift+pad14 hw:instr msg hw:pad5 msg
+hw:pad7 msg
+hw:shift+pad13 down controls menulist cancel
+print

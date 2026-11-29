@@ -19,6 +19,7 @@
 #include "tidal_player.h"
 #include "../../tidal/core/engine.h"
 #include "../../tidal/core/mapping.h"
+#include "../../tidal/core/midi_ident.h"
 #include "../../tidal/core/scheduler.h"
 #include "../../tidal/editor/editor.h"
 #include "../../tidal/editor/layout.h"
@@ -245,6 +246,9 @@ void loadIdentities() {
     if (saved) newFileManager.getCurrentProjectPathWithName(dir, sizeof dir);
     char msg[128];
     tidalIdentitiesLoad(gPlatform, saved ? dir : nullptr, msg, sizeof msg);
+    const tc::IdentitySet& ids = tidalIdentities();
+    tidalPlayerSetIdentities(&ids);
+    for (int i = 0; i < tc::kInstrumentSlots; i++) gEd->setMidiIdentity(i, i < ids.count() ? ids.at(i).name : "");
     if (msg[0]) gEd->showMessage(tc::Label(msg), true);
 }
 

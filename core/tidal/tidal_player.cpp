@@ -337,6 +337,8 @@ bool tidalPlayerAnyPlaying() {
     return false;
 }
 const char* tidalPlayerMessage() { return gMessage; }
+void tidalPlayerSetIdentities(const tc::IdentitySet* ids) { mapper.setIdentities(ids); }
+
 bool tidalPlayerSlotPlaying(int slot) { return gStarted && sched->playing(slot); }
 const char* tidalPlayerSlotError(int slot) {
     if (!gStarted) return nullptr;
@@ -347,7 +349,9 @@ const char* tidalPlayerSlotError(int slot) {
 const char* tidalPlayerSlotWarning(int slot, char* buf, int len) {
     if (!gStarted) return nullptr;
     const tc::MapWarnings& w = mapper.warnings(slot);
-    if (w.unknownName) snprintf(buf, len, "no instrument named '%s'", w.lastUnknown);
+    if (w.unknownName)
+        snprintf(buf, len, slot >= tc::kSampleSlots ? "no MIDI identity named '%s'" : "no instrument named '%s'",
+                 w.lastUnknown);
     else if (w.noSound) snprintf(buf, len, "events without s / sound");
     else if (w.droppedMods) snprintf(buf, len, "too many controls on one note");
     else if (w.filterClash) snprintf(buf, len, "more than one filter on a note");
