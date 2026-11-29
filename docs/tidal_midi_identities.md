@@ -1,0 +1,191 @@
+# MIDI identities: file format (draft)
+
+Status: **draft for review** (2026-11-29). Nothing is built yet. The
+decisions behind it are in docs/feature_request.md #2 and the 1.1 feature
+notes.
+
+A MIDI identity describes one hardware device: its channel(s), whether it
+is mono / poly / a drum machine, named CC parameters, presets and drum
+sound names. Identities are written on a PC and read when a project loads.
+There is no editor for them on the device.
+
+## 1. In the code
+
+```haskell
+m1 $ n "0 3 7" # s "nymphes" # cutoff 0.4      -- identity picks the channel
+m2 $ drum "bd ~ sd bd, ch*8" # s "tanzbar"     -- drum names -> note numbers
+m3 $ n1 "0 3 5" # n2 "0 7" # s "mono" # preset "bass1"
+m4 $ n "0" # s "td3" # midichan 9              -- explicit midichan still wins
+```
+
+- `s "<name>"` on a MIDI block (m1-m8) selects the identity. It sets the
+  channel the way `# midichan` does. An explicit `# midichan` overrides it.
+- With no `s`, the block plays on its slot's default channel (m1 = 1 ...
+  m8 = 8), as today.
+- Named parameters (`cutoff`, `reso` ...) become controls on MIDI blocks
+  and appear in the FX2 (`#`) menu, filtered to the block's identity when
+  `s` is a single name.
+- `drum "..."`: drum sound names from the identity's drum map.
+- `preset "name"`: sends the preset's CC values once when the value
+  changes (section 5).
+- `n1` / `n2`: only for identities with two channels (section 4).
+
+## 2. Files
+
+- Location: `<project folder>/Midi/*.txt`, one file per device. The file
+  name doesn't matter; the `name` line does. Copy the files to share a
+  rig between projects.
+- Plain text, UTF-8 / ASCII, one statement per line, words separated by
+  spaces or tabs. Upper / lower case matter in names (Tidal is case
+  sensitive); keywords are lower case.
+- `--` starts a comment, to the end of the line (as in .tidal files).
+  Blank lines are ignored.
+- Errors are reported as `Midi/mono.txt:12: unknown keyword 'chanel'`
+  in the status line and in a log file next to the project. A file
+  with errors is skipped as a whole; the other identities still load.
+
+## 3. Statements
+
+| Statement | Meaning | Required |
+| :--- | :--- | :--- |
+| `name NAME` | the name used in `s "NAME"` | yes, first statement |
+| `type mono \| poly \| drum` | see below (default `poly`) | no |
+| `channel A [B]` | MIDI channel(s), 1-16. Two channels enable `n1` / `n2` | yes |
+| `cc PARAM NUMBER [LO HI]` | named parameter on CC NUMBER (0-127). Values LO..HI are scaled to 0..127 (default `0 127`: values are sent as they are) | no |
+| `drum SOUND NOTE` | drum name -> MIDI note number (0-127), for `drum "..."` | `type drum` only |
+| `preset NAME` ... `end` | a preset: the lines between are `PARAM VALUE`, `cc NUMBER VALUE` or `program NUMBER` | no |
+
+Names (identity, parameters, drum sounds, presets): letters, digits and
+`_`, starting with a letter, at most 15 characters (the Program's string
+limit), so they are valid mini-notation words and Haskell identifiers.
+
+`type`:
+- `poly`: chords allowed (chord menu, held pads, `n "c'maj"`).
+- `mono`: the editor doesn't offer chords on this identity's blocks
+  (`n "c'maj"` typed in a file still loads; the synth decides what it plays).
+- `drum`: enables `drum "..."` and puts the drum names on the pads in a
+  `drum` pattern. `n` still works (raw note numbers).
+
+Parameter names:
+- Reserved (an error): `s`, `n`, `note`, `n1`, `n2`, `drum`, `preset`,
+  `velocity`, `amp`, `legato`, `sustain`, `midichan`, `ccn`, `ccv`,
+  `midibend`, `miditouch`, `progNum`, `oct`, `acc`, `slid`, `time`, and
+  the Tidal function names.
+- Allowed: names of sample-only controls (`cutoff`, `resonance`, `room`
+  ...). On a MIDI block, `cutoff` then means the identity's CC; on sample
+  blocks it stays the Tracker filter. This keeps the familiar names.
+- Different identities may use the same name on different CC numbers
+  (`cutoff` = 74 on one, 23 on another); the event's identity decides.
+  A parameter the event's identity doesn't define is skipped, with a
+  warning in the info box.
+
+## 4. Two channels (`n1` / `n2`)
+
+```
+name    mono
+type    mono
+channel 3 4        -- a = 3 (n1, all CCs), b = 4 (n2, notes only)
+```
+
+When a block on a two-channel identity is evaluated it is split:
+- the block you see plays `n1` as `n` on channel A, with every CC and
+  preset;
+- a hidden copy plays `n2` as `n` on channel B, notes only (CCs, presets,
+  program changes and bends removed). It keeps the functions in front
+  (`every 2 rev $ ...`) and the note controls (velocity, legato, `acc`,
+  `slid`, `time`).
+
+Each half keeps its own rhythm (`n2` is not structured by `n1`). Mute,
+solo, silence and hush act on both halves. `n1` or `n2` alone plays only
+that half; a plain `n` counts as `n1`.
+
+## 5. Presets
+
+```
+preset bass1
+  cutoff  40
+  reso    90
+  cc 20   127      -- a raw CC without a name
+  program 12       -- program change (1-128)
+end
+```
+
+- `# preset "bass1"` sends the preset when the block's value changes
+  (including the first time after evaluate). `preset "<bass1 lead>"`
+  switches every cycle.
+- Sending: before the first note that uses the new preset, in the gap
+  after the previous note on that identity, spread over several audio
+  blocks. A 5-pin MIDI CC takes ~0.6-1 ms (20 CCs ≈ 13-20 ms), so a
+  burst at note time would delay every note on the port.
+- A preset's values in the identity's parameter terms use its `LO HI`
+  scaling.
+
+## 6. Limits (fixed pools, no heap)
+
+| What | Limit |
+| :--- | ---: |
+| identities per project | 16 |
+| parameters per identity | 64 |
+| drum sounds per identity | 32 |
+| presets per identity | 32 |
+| values in all presets of a project | 2048 |
+
+About 30-40 KB of SDRAM in all (raw storage + placement-new, as the other
+SDRAM objects).
+
+## 7. Examples
+
+CC numbers below are **placeholders**: take the real ones from each
+device's MIDI implementation chart.
+
+`Midi/mono.txt`:
+```
+-- Novation MonoStation: oscillators on two channels
+name    mono
+type    mono
+channel 3 4
+cc cutoff  74
+cc reso    71
+cc drive   21
+cc env     22  0 1      -- write 0 .. 1 in code, sent as 0 .. 127
+
+preset bass1
+  cutoff 40
+  reso   90
+  env    0.6
+end
+```
+
+`Midi/tanzbar.txt`:
+```
+-- Tanzbar Lite (placeholder notes)
+name    tanzbar
+type    drum
+channel 10
+drum bd 36
+drum sd 38
+drum cp 39
+drum ch 42
+drum oh 46
+cc bddecay 20
+```
+
+`Midi/nymphes.txt`:
+```
+name    nymphes
+type    poly
+channel 5
+cc cutoff 74
+cc reso   71
+```
+
+## 8. Open questions
+
+1. Value types: only numbers for now. Named switch positions
+   (`# wave "saw"` -> CC value) could come later as `cc wave 20 saw=0 sq=127`.
+2. 14-bit CCs / NRPN: not in this version.
+3. Per-sound channels on a drum machine (`drum bd 36 ch 11`)? Not needed
+   for the rig as listed; easy to add.
+4. A shared rig folder (`/Tidal/Midi/`) used when a project has none?
+5. Prototype / GHCi: the prototype would define the parameter names
+   (`cutoff = pF "cutoff"` ...) and do the `n1` / `n2` split itself.
