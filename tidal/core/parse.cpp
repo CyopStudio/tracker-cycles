@@ -894,7 +894,7 @@ static bool lineIsComment(const char* s, int a, int b) {
 // Statement keyword at column 0 starts a new block even without a blank line.
 static bool startsStatement(const char* s, int a, int b) {
     if (a >= b || isspace((unsigned char)s[a])) return false;
-    if (s[a] == 'd' && a + 1 < b && isdigit((unsigned char)s[a + 1])) return true;
+    if ((s[a] == 'd' || s[a] == 'm') && a + 1 < b && isdigit((unsigned char)s[a + 1])) return true;
     return (b - a >= 7 && strncmp(s + a, "jumpMod", 7) == 0) ||
            (b - a >= 6 && strncmp(s + a, "jumpIn", 6) == 0) ||
            (b - a >= 6 && strncmp(s + a, "setcps", 6) == 0) ||
@@ -953,17 +953,13 @@ static bool parseStatement(Program& prog, const char* text, int a, int b, int co
             return false;
         }
         cycles = (uint32_t)v[1];
-    } else if (wl >= 2 && w[0] == 'd' && isdigit((unsigned char)w[1])) {
+    } else if (wl >= 2 && (w[0] == 'd' || w[0] == 'm') && isdigit((unsigned char)w[1])) {
+        // d1..d8, m1..m8 (MIDI); d9..d16 = m1..m8 (Tidal's numbering)
         n = 0;
-        for (int k = 1; k < wl; k++) {
-            if (!isdigit((unsigned char)w[k])) {
-                n = -1;
-                break;
-            }
-            n = n * 10 + (w[k] - '0');
-        }
+        for (int k = 1; k < wl && n >= 0; k++) n = isdigit((unsigned char)w[k]) && n < 100 ? n * 10 + (w[k] - '0') : -1;
+        if (n >= 0 && w[0] == 'm') n = n >= 1 && n <= kSlots - kSampleSlots ? n + kSampleSlots : 0;
         if (n < 1 || n > kSlots) {
-            err.set(st, "only d1..d16 are supported");
+            err.set(st, w[0] == 'm' ? "only m1..m8 are supported" : "only d1..d8 and m1..m8 (or d9..d16) are supported");
             return false;
         }
     }
@@ -987,7 +983,7 @@ static bool parseStatement(Program& prog, const char* text, int a, int b, int co
         uint16_t e = parseExpr(prog, text + j, b - j, err, j);
         if (!e) return false;
         if (prog.liveNodes() - before > kMaxBlockNodes) {
-            err.set(st, "d%d is too large (max %d nodes)", n, kMaxBlockNodes);
+            err.set(st, "%c%d is too large (max %d nodes)", slotPrefix(slot), slotNumber(slot), kMaxBlockNodes);
             return false;
         }
         prog.appendChild(blk, e);
@@ -1002,7 +998,7 @@ static bool parseStatement(Program& prog, const char* text, int a, int b, int co
         c[out] = 0;
         return true;
     }
-    err.set(st, "unsupported statement (expected d1..d16, jumpMod, jumpIn, setcps or hush)");
+    err.set(st, "unsupported statement (expected d1..d8, m1..m8, jumpMod, jumpIn, setcps or hush)");
     return false;
 }
 

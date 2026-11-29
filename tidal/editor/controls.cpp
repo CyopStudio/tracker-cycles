@@ -138,7 +138,7 @@ Command controlCommand(const Editor& ed, Control c, bool shift) {
                 Command k;
                 k.type = Command::Mute;
                 k.slot = row * tc::kSampleSlots + col;
-                k.label.printf("mute d%d", k.slot + 1);
+                k.label.printf("mute %c%d", tc::slotPrefix(k.slot), tc::slotNumber(k.slot));
                 return k;
             }
             return {};
@@ -181,7 +181,7 @@ Command controlCommand(const Editor& ed, Control c, bool shift) {
             Command k;
             k.type = Command::Slot;
             k.slot = row * tc::kSampleSlots + col;
-            k.label.printf("d%d", k.slot + 1);
+            k.label.printf("%c%d", tc::slotPrefix(k.slot), tc::slotNumber(k.slot));
             return k;
         }
         return {};

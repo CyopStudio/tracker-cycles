@@ -20,4 +20,4 @@ d2 $ s "hh*8" |+| gain 0.8 # pan sine
 d3 $ n ("[0, 7, 10]" +| "0 .. 7") # s "arpy" # speed "<1 2>" # voices 3
 
 -- MIDI channel 1
-d9 $ n ("c'maj e'min" |+ 12) # legato 0.5
+m1 $ n ("c'maj e'min" |+ 12) # legato 0.5

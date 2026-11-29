@@ -17,8 +17,12 @@ constexpr int kMaxSeqSteps = 64;
 constexpr int kMaxStrings = 256;
 constexpr int kMaxStringLen = 15;     // chars, excluding terminator
 constexpr int kMaxTypes = 255;
-constexpr int kSlots = 16;            // d1..d16
-constexpr int kSampleSlots = 8;       // d1..d8; d9..d16 are MIDI 1..8
+constexpr int kSlots = 16;            // d1..d8 + m1..m8
+constexpr int kSampleSlots = 8;       // d1..d8; slots 8..15 are the MIDI tracks m1..m8
+// A slot's name: d1..d8 (sample tracks), m1..m8 (MIDI tracks). Files may
+// still say d9..d16 for m1..m8 (Tidal's own numbering); they render as mN.
+inline char slotPrefix(int s) { return s < kSampleSlots ? 'd' : 'm'; }
+inline int slotNumber(int s) { return s < kSampleSlots ? s + 1 : s - kSampleSlots + 1; }
 constexpr int kMaxCommentLen = 127;
 constexpr int kMaxBlocks = 32;         // blocks per file (several may share a dN)
 

@@ -389,7 +389,7 @@ void Editor::openLaunch() {
         uint32_t k;
         const char* fmt;  // %d = the slot
     } opts[] = {
-        {Launch::Now, 0, "d%d $  (now)"},
+        {Launch::Now, 0, "%c%d $  (now)"},
         {Launch::JumpMod, 2, "jumpMod %d 2  (every 2 cycles)"},
         {Launch::JumpMod, 4, "jumpMod %d 4  (every 4 cycles)"},
         {Launch::JumpMod, 8, "jumpMod %d 8  (every 8 cycles)"},
@@ -409,7 +409,8 @@ void Editor::openLaunch() {
         it.spec.launch = (int)o.l;
         it.spec.cycles = o.k;
         it.cursor = cursor_;
-        it.label.printf(o.fmt, slot_ + 1);
+        if (o.l == Launch::Now) it.label.printf(o.fmt, slotPrefix(slot_), slotNumber(slot_));
+        else it.label.printf(o.fmt, slot_ + 1);  // jumpMod / jumpIn take Tidal's slot number (m1 = 9)
         if (o.l == blockLaunch(cur) && (o.l == Launch::Now || o.k == cur.b)) sel = items.size() - 1;
     }
     openMenu("launch");

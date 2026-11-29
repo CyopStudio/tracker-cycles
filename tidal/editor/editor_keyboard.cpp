@@ -32,7 +32,7 @@ void Editor::openCommentKeyboard() {
     kbdSel_ = 0;
     kbdCaps_ = false;
     menuOpen_ = false;
-    kbdTitle_ = "comment above d" + tnum(slot_ + 1);
+    kbdTitle_ = "comment above " + slotName(slot_);
     info("keyboard: pads type, arrows + Screen 1 type the lit key, jog moves the cursor, Screen 8 OK, Screen 7 Cancel");
 }
 

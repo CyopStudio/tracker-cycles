@@ -615,7 +615,7 @@ Label Editor::cursorInfo() const {
             }
         Label s, of;
         if (count > 1) of.printf(" %d of %d", k, count);
-        return s.printf("d%d block%s%s (Up / Down: blocks, Right: into it, Insert + pad: new block above)", slot_ + 1,
+        return s.printf("%s block%s%s (Up / Down: blocks, Right: into it, Insert + pad: new block above)", slotName(slot_).c_str(),
                         of.c_str(), cursor_ == playing_[slot_] ? " (playing)" : ""),
                s;
     }
@@ -885,9 +885,9 @@ void Editor::actOne(Action a) {
                 if (out_) out_->silence(slot_);
                 playing_[slot_] = 0;
                 if (state_[slot_] == SlotState::Playing) state_[slot_] = SlotState::Edited;
-                info("d" + tnum(slot_ + 1) + " silenced (Play plays it again)");
+                info(slotName(slot_) + " silenced (Play plays it again)");
             } else {
-                info("d" + tnum(slot_ + 1) + " isn't playing");
+                info(slotName(slot_) + " isn't playing");
             }
             break;
         case Action::Hush:
@@ -992,7 +992,7 @@ void Editor::mutePad(int slot) {
     padAgain_ = -1;
     if (!playHeld_ || slot < 0 || slot >= kSlots) return;
     playUsed_ = true;
-    const Text d = "d" + tnum(slot + 1);
+    const Text d = slotName(slot);
     if (!playShift_) {
         setMuted(slot, !muted_[slot]);
         info(d + (muted_[slot] ? " muted" : " unmuted"));
@@ -1053,7 +1053,7 @@ void Editor::evaluate() {
     state_[slot_] = SlotState::Playing;
     playing_[slot_] = b;
     flash(b, true);
-    info("d" + tnum(slot_ + 1) + " evaluated");
+    info(slotName(slot_) + " evaluated");
 }
 
 bool Editor::pollHighlights(double now) {

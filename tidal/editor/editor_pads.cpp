@@ -372,7 +372,7 @@ static uint16_t findControlMini(const Program& p, uint16_t n, const char* name, 
 // `# s "bd"` on its whole pattern first.
 void Editor::jumpControl(bool notes) {
     const char* what = notes ? "n" : "s";
-    if (!notes && slot_ >= kSampleSlots) return error("MIDI blocks (d9-d16) have no s pattern");
+    if (!notes && slot_ >= kSampleSlots) return error("MIDI blocks (m1-m8) have no s pattern");
     if (emptyRowIndex() >= 0) {
         // the empty placeholder: start the block with the pattern this key jumps to
         const char* firstIns = "bd";

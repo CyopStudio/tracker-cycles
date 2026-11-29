@@ -371,7 +371,7 @@ int Renderer::blockNode(const Program& p, uint16_t b) {
     switch (blockLaunch(bn)) {
         case Launch::JumpMod: snprintf(buf, sizeof buf, "jumpMod %d %u", slot + 1, (unsigned)bn.b); break;
         case Launch::JumpIn: snprintf(buf, sizeof buf, "jumpIn %d %u", slot + 1, (unsigned)bn.b); break;
-        default: snprintf(buf, sizeof buf, "d%d", slot + 1); break;
+        default: snprintf(buf, sizeof buf, "%c%d", slotPrefix(slot), slotNumber(slot)); break;
     }
     puts(buf);
     uint16_t e = p.at(b).first;

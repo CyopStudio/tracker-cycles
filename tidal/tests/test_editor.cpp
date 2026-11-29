@@ -217,14 +217,14 @@ void testEditorModel(int& pass, int& fail) {
         EXPECT(eager.menuOpen(), "replace menu on an empty slot");
         eager.act(Action::Cancel);
         EXPECT(fileOf(eager) == before && !eager.prog().block[11], "cancel: no empty block left");
-        eager.act(Action::JumpNotes);  // starts d12 $ n "0"
-        EXPECT(fileOf(eager).find("d12 $ n") != std::string::npos, "Note started d12");
+        eager.act(Action::JumpNotes);  // starts m4 $ n "0" (slot 11)
+        EXPECT(fileOf(eager).find("m4 $ n") != std::string::npos, "Note started m4");
         eager.act(Action::Undo);
         EXPECT(fileOf(eager) == before && !eager.prog().block[11], "undo: no empty block left");
         eager.act(Action::Evaluate);
         EXPECT(eager.messageIsError(), "evaluate on the empty slot: %s", eager.message().c_str());
         eager.act(Action::JumpNotes);  // and it starts again
-        EXPECT(fileOf(eager).find("d12 $ n") != std::string::npos, "Note starts d12 again");
+        EXPECT(fileOf(eager).find("m4 $ n") != std::string::npos, "Note starts m4 again");
         eager.act(Action::Undo);
     }
 

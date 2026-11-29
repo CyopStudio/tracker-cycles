@@ -125,8 +125,8 @@ const char* trackerLibIssue(int libId, int slot) {
     for (const CtlRule& r : kCtlRules) {
         if (strcmp(r.name, e.name) != 0) continue;
         if (r.where == kNowhere) return r.why;
-        if (midi && !(r.where & kMidi)) return "has no effect on MIDI slots (d9-d16)";
-        if (!midi && !(r.where & kSample)) return "only works on MIDI slots (d9-d16)";
+        if (midi && !(r.where & kMidi)) return "has no effect on MIDI slots (m1-m8)";
+        if (!midi && !(r.where & kSample)) return "only works on MIDI slots (m1-m8)";
         return nullptr;
     }
     return "isn't mapped on the Tracker";

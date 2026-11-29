@@ -62,7 +62,7 @@ void Editor::gotoSlotTree(int s) {
         int k = 0;
         while (k < (int)mine.size() && mine[k] != prog_->block[s]) k++;
         Label m;
-        info(m.printf("d%d block %d of %d%s: Shift+Up / Down: the others, the pad again: a new one", s + 1, k + 1,
+        info(m.printf("%s block %d of %d%s: Shift+Up / Down: the others, the pad again: a new one", slotName(s).c_str(), k + 1,
                       mine.size(),
                       prog_->block[s] == playing_[s] ? " (playing)" : ""));
     } else {

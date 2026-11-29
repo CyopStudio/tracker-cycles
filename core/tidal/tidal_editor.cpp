@@ -506,8 +506,9 @@ int tidalEditorStatusText(char* buf, int cap) {
         char warn[64];
         const char* err = tidalPlayerSlotError(s);
         const char* w = tidalPlayerSlotWarning(s, warn, sizeof warn);
-        if (err) add("d%d  error: %s\n", s + 1, err);
-        else if (tidalPlayerSlotPlaying(s)) add("d%d  playing%s%s\n", s + 1, w ? "  - " : "", w ? w : "");
+        if (err) add("%c%d  error: %s\n", tc::slotPrefix(s), tc::slotNumber(s), err);
+        else if (tidalPlayerSlotPlaying(s))
+            add("%c%d  playing%s%s\n", tc::slotPrefix(s), tc::slotNumber(s), w ? "  - " : "", w ? w : "");
         else quiet++;
     }
     if (quiet == tc::kSlots) add("nothing playing\n");
