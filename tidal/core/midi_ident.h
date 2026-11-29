@@ -22,6 +22,7 @@ struct IdentParam {
     char name[kIdentNameLen + 1];
     float lo, hi;  // values lo..hi -> 0..127
     uint8_t cc;
+    uint8_t chan;  // which of the identity's channels: 0 = A (the first), 1 = B (`chan b`)
 };
 struct IdentDrum {
     char name[kIdentNameLen + 1];
@@ -36,6 +37,7 @@ struct PresetValue {
     uint8_t program;  // 1 = program change
     uint8_t num;
     uint8_t value;
+    uint8_t chan;  // 0 = channel A, 1 = B
 };
 
 struct Identity {

@@ -1,7 +1,9 @@
 -- Novation Circuit Mono Station
 -- Source: Novation "Circuit Mono Station MIDI Parameters" (v1 PDF).
--- Osc 1 plays on the first channel (n1, every CC), osc 2 on the second (n2,
--- notes only). Program change on osc 1's channel: patches 1..64.
+-- Osc 1 plays on the first channel (n1), osc 2 on the second (n2). Each
+-- oscillator's own parameters go to its channel (`chan b`: osc 2's); the
+-- rest of the patch goes to osc 1's channel. Program change on osc 1's
+-- channel: patches 1..64.
 -- The chart's CC(8) parameters are a CC pair for 0..255; only the first CC is
 -- sent here (0..127, the coarse half). Those lines say "pair".
 name    mono
@@ -18,13 +20,13 @@ cc coarse1     27   -- pair 27:59
 cc fine1       26   -- pair 26:58
 cc range1      70
 cc glide1       5
-cc oct2        76
-cc wave2       81
-cc pw2         79
-cc coarse2     30   -- pair 30:62
-cc fine2       29   -- pair 29:61
-cc range2      75
-cc glide2      37
+cc oct2        76  chan b
+cc wave2       81  chan b
+cc pw2         79  chan b
+cc coarse2     30  chan b   -- pair 30:62
+cc fine2       29  chan b   -- pair 29:61
+cc range2      75  chan b
+cc glide2      37  chan b
 
 -- mixer
 cc master       7

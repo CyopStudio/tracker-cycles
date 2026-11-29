@@ -1,8 +1,7 @@
 -- Behringer TD-3 (303-style bass)
--- No CCs found for the TD-3 (Behringer publishes none; the midi.guide file is
--- for the TD-3-MO, a different model).
---   Accent: by note velocity. The threshold is set in Behringer's SynthTribe
---   app; users report about 96 by default (not checked). `acc` sends 127.
+-- Notes only: the sound controls are analogue (no CCs).
+--   Accent: by note velocity (the threshold is set in Behringer's SynthTribe
+--   app). `acc` sends 127.
 --   Slide: overlapping notes (`slid`, or # legato > 1).
 name    td3
 type    mono

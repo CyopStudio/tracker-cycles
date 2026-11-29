@@ -56,9 +56,9 @@ m4 $ n "0" # s "td3" # midichan 9              -- explicit midichan still wins
 | `name NAME` | the name used in `s "NAME"` | yes, first statement |
 | `type mono \| poly \| drum` | see below (default `poly`) | no |
 | `channel A [B]` | MIDI channel(s), 1-16. Two channels enable `n1` / `n2` | yes |
-| `cc PARAM NUMBER [LO HI]` | named parameter on CC NUMBER (0-127). Values LO..HI are scaled to 0..127 (default `0 127`: values are sent as they are) | no |
+| `cc PARAM NUMBER [LO HI] [chan b]` | named parameter on CC NUMBER (0-127). Values LO..HI are scaled to 0..127 (default `0 127`: values are sent as they are). `chan b`: sent on the identity's second channel (default `chan a`, the first) | no |
 | `drum SOUND NOTE` | drum name -> MIDI note number (0-127), for `drum "..."` | `type drum` only |
-| `preset NAME` ... `end` | a preset: the lines between are `PARAM VALUE`, `cc NUMBER VALUE` or `program NUMBER` | no |
+| `preset NAME` ... `end` | a preset: the lines between are `PARAM VALUE` (on its cc line's channel), `cc NUMBER VALUE [chan b]` or `program NUMBER` (channel A) | no |
 
 Names (identity, parameters, drum sounds, presets): letters, digits and
 `_`, starting with a letter, at most 15 characters (the Program's string
@@ -89,16 +89,18 @@ Parameter names:
 ```
 name    mono
 type    mono
-channel 3 4        -- a = 3 (n1, all CCs), b = 4 (n2, notes only)
+channel 3 4        -- a = 3 (n1), b = 4 (n2)
+cc wave1 80        -- osc 1's parameters: channel a
+cc wave2 81 chan b -- osc 2's parameters: channel b
 ```
 
 When a block on a two-channel identity is evaluated it is split:
-- the block you see plays `n1` as `n` on channel A, with every CC and
-  preset;
+- the block you see plays `n1` as `n` on channel A, and sends every CC
+  and preset (each CC on its cc line's channel: `chan b` ones go to B);
 - a hidden copy plays `n2` as `n` on channel B, notes only (CCs, presets,
-  program changes and bends removed). It keeps the functions in front
-  (`every 2 rev $ ...`) and the note controls (velocity, legato, `acc`,
-  `slid`, `time`).
+  program changes and bends removed, so nothing is sent twice). It keeps
+  the functions in front (`every 2 rev $ ...`) and the note controls
+  (velocity, legato, `acc`, `slid`, `time`).
 
 Each half keeps its own rhythm (`n2` is not structured by `n1`). Mute,
 solo, silence and hush act on both halves. `n1` or `n2` alone plays only

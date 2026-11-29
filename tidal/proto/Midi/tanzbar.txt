@@ -3,7 +3,9 @@
 -- channels (1-9) are set with MIDI learn (Setup, step key 1), which asks for
 -- one note per instrument, starting at BD. Send it these notes in the order
 -- its LEDs ask (BD SD CP TT CO CB CL CYM OH HH in the manual's list).
--- The manual's CC table didn't extract cleanly, so no CCs yet.
+-- CCs: midi.guide (midi.guide/d/mfb/tanzbar-lite). The manual: each
+-- instrument's CCs arrive on that instrument's MIDI-learned channel, so learn
+-- them all on channel 8 for the CCs below to reach them.
 name    tanzbar
 type    drum
 channel 8
@@ -18,3 +20,30 @@ drum cl    75   -- claves
 drum cy    49   -- cymbal
 drum oh    46   -- open hihat
 drum ch    42   -- closed hihat
+
+-- sound parameters (0..127)
+cc bdtune      3
+cc bdtone      2
+cc bddecay    64
+cc sntone     11
+cc sndecay    67
+cc snnoise    13
+cc cpdecay    75
+cc cpfilter   18
+cc cpattack   76
+cc cptrig     77
+cc tomtune    19
+cc tomdecay   20
+cc tompan     73
+cc congatune  79
+cc congadecay 78
+cc congapan   82
+cc cbtune     84
+cc cbdecay    85
+cc cltune     86
+cc cldecay    87
+cc cytune     89
+cc cytone     92
+cc cydecay    88
+cc ohdecay    90
+cc chdecay    91

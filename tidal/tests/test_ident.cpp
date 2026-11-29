@@ -55,7 +55,15 @@ void testRig() {
     IEXPECT(mono && mono->nchan == 2 && mono->chan[0] == 2 && mono->chan[1] == 3 && mono->type == IdentType::Mono,
             "mono: channels 3 4, mono");
     const IdentParam* cut = mono ? mono->param("cutoff") : nullptr;
-    IEXPECT(cut && cut->cc == 16, "mono cutoff = CC 16");
+    IEXPECT(cut && cut->cc == 16 && cut->chan == 0, "mono cutoff = CC 16 on channel A");
+    const IdentParam* w2 = mono ? mono->param("wave2") : nullptr;
+    IEXPECT(w2 && w2->cc == 81 && w2->chan == 1, "mono wave2 = CC 81 on channel B");
+    const IdentParam* w1 = mono ? mono->param("wave1") : nullptr;
+    IEXPECT(w1 && w1->cc == 80 && w1->chan == 0, "mono wave1 = CC 80 on channel A");
+    const Identity* nts = set->find("nts1");
+    IEXPECT(nts && nts->chan[0] == 4, "nts1 on channel 5");
+    const Identity* tz = set->find("tanzbar");
+    IEXPECT(tz && tz->param("bddecay") && tz->param("bddecay")->cc == 64, "tanzbar bddecay = CC 64");
     const Identity* tb = set->find("tanzbar");
     IEXPECT(tb && tb->type == IdentType::Drum && tb->chan[0] == 7 && tb->drum("bd") && tb->drum("bd")->note == 36,
             "tanzbar: drum, channel 8, bd = 36");
@@ -75,6 +83,7 @@ void testPresetsAndScaling() {
         "channel 5\n"
         "cc cutoff 74\n"
         "cc env 22 0 1\n"
+        "cc env2 23 chan a\n"
         "\n"
         "preset bass1\n"
         "  cutoff 40\n"
@@ -140,6 +149,10 @@ void testErrors() {
         {"name x\nchannel 1\nend\n", 3, "end without a preset"},
         {"name x\nchanel 1\n", 2, "unknown keyword 'chanel'"},
         {"name x\nchannel 1.5\n", 2, "1..16"},
+        {"name x\nchannel 1\ncc a 7 chan b\n", 3, "needs two channels"},
+        {"name x\nchannel 1 2\ncc a 7 chan c\n", 3, "a or b"},
+        {"name x\nchannel 1 2\ncc a 7\npreset p\na 5 chan b\nend\n", 5, "only goes on cc lines"},
+        {"name x\nchannel 1 2\ndrum bd 36 chan b\n", 3, "only goes on cc lines"},
         {"name x\nchannel -\n", 2, "1..16"},
         {"name x\nchannel 1\ncc a 7 0 1.2.3\n", 3, "two different numbers"},
         {"name x\nchannel 1\ncc a 7 0 1x\n", 3, "two different numbers"},

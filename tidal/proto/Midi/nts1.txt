@@ -4,7 +4,7 @@
 -- "MIDI RX ShortMessage" set to ON. No program change.
 name    nts1
 type    mono
-channel 6
+channel 5
 
 cc egtype       14
 cc attack       16

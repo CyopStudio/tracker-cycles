@@ -134,6 +134,7 @@ bool IdentitySet::load(const char* text, int len, IdentError& err) {
     int presetLine = 0;      // the open preset's line, 0 = none
     IdentPreset* open = nullptr;
     int drumLine = 0;
+    int bLine = 0;  // the first `chan b`
 
     int line = 0;
     for (int a = 0; a < len;) {
@@ -162,6 +163,18 @@ bool IdentitySet::load(const char* text, int len, IdentError& err) {
         }
         if (nt == 0) continue;
         const char* kw = tok[0];
+        // a trailing `chan a` / `chan b` (cc lines, also a preset's raw cc):
+        // which of the identity's two channels gets the CC
+        int chanAB = 0;
+        if (nt >= 3 && strcmp(tok[nt - 2], "chan") == 0) {
+            if (strcmp(kw, "cc") != 0)
+                return P.fail(line, "chan a / chan b only goes on cc lines (a named parameter keeps its cc line's)");
+            if (strcmp(tok[nt - 1], "a") == 0) chanAB = 0;
+            else if (strcmp(tok[nt - 1], "b") == 0) chanAB = 1;
+            else return P.fail(line, "chan: a or b (the first or second of the identity's channels)");
+            if (chanAB && !bLine) bLine = line;
+            nt -= 2;
+        }
 
         if (!haveName && strcmp(kw, "name") != 0) return P.fail(line, "the file must start with: name NAME");
 
@@ -182,18 +195,18 @@ bool IdentitySet::load(const char* text, int len, IdentError& err) {
                 int p;
                 if (nt != 2 || !parseInt(tok[1], p) || p < 1 || p > 128)
                     return P.fail(line, "program: a number 1..128, e.g. program 12");
-                v = {1, (uint8_t)(p - 1), 0};
+                v = {1, (uint8_t)(p - 1), 0, 0};
             } else if (strcmp(kw, "cc") == 0) {
                 int c, x;
                 if (nt != 3 || !parseInt(tok[1], c) || !parseInt(tok[2], x) || c < 0 || c > 127 || x < 0 || x > 127)
                     return P.fail(line, "cc in a preset: cc NUMBER VALUE, both 0..127");
-                v = {0, (uint8_t)c, (uint8_t)x};
+                v = {0, (uint8_t)c, (uint8_t)x, (uint8_t)chanAB};
             } else {
                 const IdentParam* p = id.param(kw);
                 if (!p) return P.fail(line, "unknown parameter '%s' (define it with cc above the preset)", kw);
                 float x;
                 if (nt != 2 || !parseNum(tok[1], x)) return P.fail(line, "%s: expected one number", kw);
-                v = {0, p->cc, identCcValue(*p, x)};
+                v = {0, p->cc, identCcValue(*p, x), p->chan};
             }
             values++;
             continue;
@@ -224,7 +237,7 @@ bool IdentitySet::load(const char* text, int len, IdentError& err) {
             id.nchan = (uint8_t)(nt - 1);
             haveChan = true;
         } else if (strcmp(kw, "cc") == 0) {
-            if (nt != 3 && nt != 5) return P.fail(line, "cc: cc NAME NUMBER [LO HI], e.g. cc cutoff 74");
+            if (nt != 3 && nt != 5) return P.fail(line, "cc: cc NAME NUMBER [LO HI] [chan b], e.g. cc cutoff 74");
             if (!isName(tok[1], (int)strlen(tok[1])))
                 return P.fail(line, "cc: '%s' isn't a name (letters / digits / _, at most %d)", tok[1], kIdentNameLen);
             if (identNameReserved(tok[1])) return P.fail(line, "cc: '%s' is reserved, pick another name", tok[1]);
@@ -234,6 +247,7 @@ bool IdentitySet::load(const char* text, int len, IdentError& err) {
             if (!parseInt(tok[2], c) || c < 0 || c > 127) return P.fail(line, "cc %s: the CC number is 0..127", tok[1]);
             IdentParam& p = id.params[id.nparams];
             p.lo = 0;
+            p.chan = (uint8_t)chanAB;
             p.hi = 127;
             if (nt == 5 && (!parseNum(tok[3], p.lo) || !parseNum(tok[4], p.hi) || p.lo == p.hi))
                 return P.fail(line, "cc %s: LO HI are two different numbers, e.g. 0 1", tok[1]);
@@ -272,6 +286,7 @@ bool IdentitySet::load(const char* text, int len, IdentError& err) {
     if (open) return P.fail(presetLine, "preset '%s' has no end", open->name);
     if (!haveChan) return P.fail(0, "no channel line (e.g. channel 1)");
     if (drumLine && id.type != IdentType::Drum) return P.fail(drumLine, "drum sounds need: type drum");
+    if (bLine && id.nchan < 2) return P.fail(bLine, "chan b needs two channels (e.g. channel 3 4)");
     nvalues_ = values;
     n_++;
     return true;
