@@ -178,6 +178,7 @@ void TrackerImpl::update()
     mtInterface.update();
     engine.updateSdStream();
     sequencer.update();
+    polixUpdate(); // tracker-polix: SD autosave / preset loads (core/polix/host)
 }
 
 void TrackerImpl::updateAudioBuffers(void* left, void* right, int length)

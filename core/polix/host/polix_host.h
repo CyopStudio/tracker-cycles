@@ -16,6 +16,25 @@ void polixConfigDefaults();
 void polixConfigCheck();
 // Config menu: something on the Polix MIDI page changed.
 void polixConfigChanged();
+// Main loop (Tracker.cpp, after sequencer.update()): SD work - live-state autosave, preset
+// reads, MIDI Program Change loads.
+void polixUpdate();
+// MIDI Program Change (mtMidi.cpp): loads preset `program` (0..63) on the Polix PC channel.
+void polixProgramChange(uint8_t channel, uint8_t program);
+
+// Presets (polix_storage.cpp). Slots 0..63 = bank * 8 + slot. Main loop / UI only.
+bool polixStorageReady();         // SD scanned
+uint64_t polixPresetsUsed();      // bit per slot
+int polixPresetCurrent();         // slot in use, -1 none
+int polixPresetQueued();          // slot waiting for its LOAD DELAY, -1 none
+void polixPresetLoad(int slot);   // per LOAD DELAY; the queued (or an empty) slot cancels
+bool polixPresetSave(int slot);
+bool polixPresetClear(int slot);
+// Internal (polix_host.cpp <-> polix_storage.cpp).
+void polixStorageInit();
+void polixStorageAudio(bool boundary);
+void polixStorageManualReset();
+void polixResetForLoad();
 
 // For the Polix screen (core/polix/ui). Edits to the preset take effect on the next pulse.
 namespace polix

@@ -425,6 +425,7 @@ void runEditTests();
 void runParamTests();
 void runMatrixTests();
 void runPerformTests();
+void runStoreTests();
 
 int main()
 {
@@ -438,6 +439,7 @@ int main()
     runParamTests();
     runMatrixTests();
     runPerformTests();
+    runStoreTests();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

@@ -314,6 +314,7 @@ void handleUSBControlChange(byte channel, byte number, byte value)
 
 static void handleProgramChange(byte channel, byte program)
 {
+    polixProgramChange(channel, program); // tracker-polix presets (own PC channel)
     if ((channel != mtConfig.midi.programChangeInChannel) &&
         (mtConfig.midi.programChangeInChannel != ALL_PROGRAM_CHANGE_CHANNELS))
     {

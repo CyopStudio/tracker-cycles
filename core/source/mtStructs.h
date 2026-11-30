@@ -1216,7 +1216,8 @@ struct strMtConfig
         uint8_t outChannel[2]; // 0 off, 1..16
         uint8_t outCc[2];      // 0 = off
         uint8_t outNote[2];    // 0 = gates / triggers use the CC
-        uint8_t reserved2[6];
+        uint8_t pcChannel;     // phase 7: Program Change -> Polix preset, 0 off, 1..16
+        uint8_t reserved2[5];
     } polix;
 
     // /\ dodawac nowe wartosci do podstruktur powyżej na końcach każdej ze struktur

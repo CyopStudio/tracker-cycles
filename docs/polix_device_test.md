@@ -263,3 +263,34 @@ itself keeps counting as normal.
 
 **Please check:** TRK 1 stage 1 Accum +1 (Track mode or Stage mode), let it climb a few rounds, then hold a note-gate AUX routed to
 Accum Reverse (or turn CTRL Accum Dir fully CCW): the melody drops below where it started by the same amount, and comes back on release.
+
+---
+
+# Build 1.0.9: Phase 7a — presets, autosave, queued loads, Program Change
+
+Copy `sd-card/System/Text/config_hints.txt` to the card again (new hint). Polix creates `/System/Polix/` on the SD card by itself.
+
+**Autosave:** everything you do in Polix (the whole preset plus user settings such as Load delay) is saved to
+`/System/Polix/live0.plx` / `live1.plx` about 3 s after you stop changing things, and comes back after a reboot. The first boot
+with 1.0.9 still starts from the demo sequence.
+
+**Presets page:** function pad **PRESETS** (second pad row, column 12; it lights while the page is open). Tap it again, or any
+page button, to leave.
+* The screen shows all 64 slots (8 banks × 8). Bright = saved, dim = empty, blue frame = the preset in use, orange blinking = queued.
+* The pads show **4 banks at a time**: pad rows 1-4 = banks 1-4; **Left/Right** switch to banks 5-8 (the bank numbers on the left light up).
+* **Tap** a slot: load it (on release). **Shift + tap**: save into it. A used slot asks for a second Shift + tap before overwriting
+  (saving over the preset in use doesn't ask). **Hold a slot + Delete**: clear it.
+* List rows (Up/Down + jog): **Load delay** (Instant / Queue pulses / Total pulses) and **Queue pulses** (-- / 1-4096, Shift = steps of 16).
+  * Instant: loads on the next pulse.
+  * Queue pulses N: loads at the next multiple of N pulses since the last reset ("--": only when you press Reset).
+  * Total pulses: loads when the playing preset's Total pulses (Global page) comes round; with Total pulses "--" it behaves like Queue pulses.
+  * While stopped, every load happens at once. Loading resets the sequence.
+  * Tapping the queued slot again (or an empty slot) cancels the queued load. Saving is blocked while a load is queued.
+* **MIDI Program Change:** Config > Polix MIDI > **Preset PC channel**. Program 0-63 = slot 1-1 … 8-8 (bank × 8 + slot), following the Load delay.
+
+**Please check:**
+1. Save a few presets, change things, load them back. Reboot: the last state is back, and the presets are still there.
+2. Queue pulses 16 while playing: a tapped preset blinks, then switches on the next 16-pulse boundary in time.
+3. Cancel a queued load by tapping it again.
+4. Program Change from Ableton loads presets.
+5. Any hiccups in audio or the UI when saving / autosaving while patterns play (SD writes run in the main loop).

@@ -373,6 +373,11 @@ cMenuItem melPolixOutBCh(menuPolix, "OUT B channel", polixOutDesc, menuTypeItemL
 cMenuItem melPolixOutBCc(menuPolix, "OUT B CC", polixOutDesc, menuTypeItemListValues, &polixOutCcSetup[1]);
 cMenuItem melPolixOutBNote(menuPolix, "OUT B gate note", polixOutDesc, menuTypeItemListValues, &polixOutNoteSetup[1]);
 
+// Phase 7: MIDI Program Change -> Polix preset.
+constexpr const char polixPcDesc[] = "polixPc";
+const strItemTypeListText polixPcChSetup{ &mtConfig.polix.pcChannel, 17, polixChannelTexts };
+cMenuItem melPolixPcCh(menuPolix, "Preset PC channel", polixPcDesc, menuTypeItemListText, &polixPcChSetup);
+
 //==================================================================================================================================================================
 // Firmware
 const strItemTypeActionButton updateFirmwareSetup{ firmwareUpgradeActivate, nullptr };

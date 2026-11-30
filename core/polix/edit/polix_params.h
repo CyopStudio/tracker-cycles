@@ -19,6 +19,7 @@ enum class Page : uint8_t
     Track,
     Global,
     Mod,
+    Presets, // LOAD DELAY and Queue Pulses (global settings, manual p.108 / SETUP)
 };
 
 int paramCount(Page page);

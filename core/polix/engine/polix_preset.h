@@ -129,6 +129,10 @@ struct GlobalSettings
     int8_t bottomPitch = -1; // -1 = ROOT, else pitch class 0..11
     UserScale userScale[100];
     int8_t lockedUserScale = -1; // index into userScale used as 0 V for Scale (User), -1 = none
+    // Preset loading (phase 7, manual p.108 / SETUP): LoadDelay (0 Instant, 1 Queue Pulses,
+    // 2 Total Pulses) and Queue Pulses (0 = "--", 1..4096).
+    uint8_t loadDelay = 0;
+    uint16_t queuePulses = 16;
 };
 
 } // namespace polix

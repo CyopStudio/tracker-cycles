@@ -154,3 +154,6 @@ MIDI CCs that turn the CTRL 1 / CTRL 2 knobs (0 = fully CCW, 64 = noon, 127 = fu
 
 [polixOut]
 OUT A / OUT B to MIDI. Voltages are sent as the CC (bipolar: 64 = 0 V). Gates and triggers (Run, First Pulse, New Stage...) use the gate note if it is set, otherwise the CC (127 / 0).
+
+[polixPc]
+MIDI channel on which Program Change 0-63 loads Polix preset 1-1 ... 8-8 (bank * 8 + slot). Loads follow the Polix Load Delay (Instant / Queue Pulses / Total Pulses). Off = ignore.

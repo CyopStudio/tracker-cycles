@@ -16,6 +16,8 @@
 // Function pads (row 1, columns 9-12): LOOPY, mute TRK 1, mute TRK 2, mute all MOD lanes.
 // Loopy mode: pad row 1 = hold 1 or 2 stages to loop them (running), or play a stage (Stage
 // Player, stopped); LOOPY again while holding (or leaving the screen) latches, LOOPY unlatches.
+// Function pad row 2, column 12: PRESETS page (pads = 4 banks x 8 slots, Left/Right = banks 1-4 /
+// 5-8; tap = load per Load Delay, Shift + tap = save, hold + Delete = clear).
 // Function pads row 2, columns 9-11: RAND, MORPH, UNDO for the current page (Stages: the EDIT
 // lane, Shift = the panel rows; Track: the settings; MOD: the lane's values).
 // Copy (hold): press a source pad, then target pads in the same row; Copy + TRK 1/2 copies a
@@ -57,6 +59,7 @@ class cPolixScreen : public ModuleBase
     bool dirty = true;
     uint32_t lastSignature = 0;
     uint32_t lastFooter = 0;
+    uint32_t lastPresets = 0;
     uint8_t padLevel[48] = {};
     uint64_t heldPads = 0;
     bool jogged = false; // a pad was held while the jog moved: no tap action on release

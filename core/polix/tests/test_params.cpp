@@ -87,10 +87,25 @@ void testGlobalPage()
     CHECK_EQ_STR(txt(p, g, G, 0, "Total pulses"), "32", "total pulses coarse 16");
 }
 
+void testPresetsPage()
+{
+    Preset p;
+    GlobalSettings g;
+    const Page P = Page::Presets;
+    CHECK(paramCount(P) == 2, "presets page rows");
+    CHECK_EQ_STR(txt(p, g, P, 0, "Load delay"), "Instant", "load delay default");
+    paramStep(p, g, P, 0, find(P, "Load delay"), 2, false);
+    CHECK(g.loadDelay == 2, "load delay is a global setting");
+    CHECK_EQ_STR(txt(p, g, P, 0, "Queue pulses"), "16", "queue pulses default");
+    paramStep(p, g, P, 0, find(P, "Queue pulses"), -1, true);
+    CHECK_EQ_STR(txt(p, g, P, 0, "Queue pulses"), "--", "queue pulses -- (manual reset only)");
+}
+
 } // namespace
 
 void runParamTests()
 {
     testTrackPage();
     testGlobalPage();
+    testPresetsPage();
 }

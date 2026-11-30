@@ -83,12 +83,16 @@ enum P : uint8_t
     MClockDiv,
     MCvType,
     MMute,
+    // Presets page
+    PLoadDelay,
+    PQueuePulses,
     PCount
 };
 
 constexpr int kTrackFirst = TOrder, kTrackCount = GScale - TOrder;
 constexpr int kGlobalFirst = GScale, kGlobalCount = MDest - GScale;
-constexpr int kModFirst = MDest, kModCount = PCount - MDest;
+constexpr int kModFirst = MDest, kModCount = PLoadDelay - MDest;
+constexpr int kPresetFirst = PLoadDelay, kPresetCount = PCount - PLoadDelay;
 
 struct Desc
 {
@@ -113,6 +117,7 @@ const char* const kAccOrder[] = { "Wrap", "Pendulum", "Random", "Hold" };
 const char* const kAccPol[] = { "Unipolar", "Bipolar" };
 const char* const kAccReset[] = { "Manual", "Auto", "Aux/Mod" };
 const char* const kCvType[] = { "Bipolar", "Unipolar", "Gate Toggle" };
+const char* const kLoadDelay[] = { "Instant", "Queue pulses", "Total pulses" };
 const char* const kLoopTarget[] = { "Current", "TRK 1+2" };
 const char* const kNotes[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
 
@@ -182,6 +187,8 @@ const Desc kDesc[PCount] = {
     { "DIV", "Clock div", 1, 64, 4, 1, nullptr },
     { "TYPE", "CV type", 0, 2, 1, 0, kCvType },
     { "MOD", "Mute", 0, 1, 1, 0, kOnOff },
+    { "LOAD", "Load delay", 0, 2, 1, 0, kLoadDelay },
+    { "SETUP", "Queue pulses", 0, 4096, 16, 16, nullptr },
 };
 
 // OUT A/B source range for the current output type: tracks 0..1, lanes 0..7, none.
@@ -206,11 +213,17 @@ int toId(Page page, int index)
         return (index >= 0 && index < kTrackCount) ? kTrackFirst + index : -1;
     if (page == Page::Mod)
         return (index >= 0 && index < kModCount) ? kModFirst + index : -1;
+    if (page == Page::Presets)
+        return (index >= 0 && index < kPresetCount) ? kPresetFirst + index : -1;
     return (index >= 0 && index < kGlobalCount) ? kGlobalFirst + index : -1;
 }
 
 int get(const Preset& p, const GlobalSettings& g, int track, int id)
 {
+    if (id == PLoadDelay)
+        return g.loadDelay;
+    if (id == PQueuePulses)
+        return g.queuePulses;
     if (id >= kModFirst)
     {
         const ModLaneData& l = p.lane[track];
@@ -295,6 +308,16 @@ void set(Preset& p, GlobalSettings& g, int track, int id, int v)
 {
     v = clampi(v, kDesc[id].min, kDesc[id].max);
     const uint8_t u = static_cast<uint8_t>(v);
+    if (id == PLoadDelay)
+    {
+        g.loadDelay = u;
+        return;
+    }
+    if (id == PQueuePulses)
+    {
+        g.queuePulses = static_cast<uint16_t>(v);
+        return;
+    }
     if (id >= kModFirst)
     {
         ModLaneData& l = p.lane[track];
@@ -397,6 +420,8 @@ bool validTrack(int track)
 
 bool validIndex(int id, int track)
 {
+    if (id >= kPresetFirst)
+        return true;
     if (id >= kModFirst)
         return track >= 0 && track < kModLanes;
     return validTrack(track);
@@ -410,6 +435,7 @@ int paramCount(Page page)
     {
         case Page::Track: return kTrackCount;
         case Page::Mod: return kModCount;
+        case Page::Presets: return kPresetCount;
         default: return kGlobalCount;
     }
 }
@@ -513,6 +539,7 @@ void paramText(const Preset& p, const GlobalSettings& g, Page page, int track, i
             else
                 snprintf(out, n, "%s", kNotes[clampi(v, 0, 11)]);
             break;
+        case PQueuePulses:
         case GTotalPulses:
             if (v == 0)
                 snprintf(out, n, "--");

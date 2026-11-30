@@ -299,6 +299,7 @@ void polixConfigCheck()
         c.auxNumber[i] = clampU8(c.auxNumber[i], 0, 127);
     }
     c.ctrlChannel = clampU8(c.ctrlChannel, 0, 16);
+    c.pcChannel = clampU8(c.pcChannel, 0, 16);
     for (int o = 0; o < 2; o++)
     {
         c.ctrlCc[o] = clampU8(c.ctrlCc[o], 0, 127);
@@ -321,6 +322,7 @@ void polixInit()
     new (s_midiOutSlot.bytes) MidiOut();
     new (s_clockSlot.bytes) TickClock();
     loadDemoPreset(s_preset);
+    polixStorageInit(); // the live state replaces the demo once the SD card is read (polixUpdate)
     s_midiOut.setWriter(&s_writer);
     s_engine.init(&s_preset, &s_settings, &s_midiOut, 0x5EED1234u);
     s_initialized = true;
@@ -342,6 +344,7 @@ void polixAudioTick(float blockSeconds)
         applySettings();
     }
 
+    polixStorageAudio(false); // a queued preset load while stopped happens at once
     for (int i = 0; i < kAuxInputs; i++)
         s_engine.setAuxInput(i, s_auxIn[i]);
     while (s_auditionTail != s_auditionHead)
@@ -414,6 +417,8 @@ void polixAudioTick(float blockSeconds)
                 {
                     s_engine.stop(true);
                 }
+                if (s_engine.isRunning())
+                    polixStorageAudio(true); // queued preset loads land on a pulse
             }
             s_engine.tick();
             s_gridTick++;
@@ -443,6 +448,12 @@ const polix::Engine& polixEngine()
 }
 
 void polixReset()
+{
+    s_engine.requestReset(0x7, true);
+    polixStorageManualReset(); // Queue Pulses "--": queued presets load on a manual reset
+}
+
+void polixResetForLoad()
 {
     s_engine.requestReset(0x7, true);
 }

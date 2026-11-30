@@ -8,7 +8,7 @@ CXX      ?= g++
 CXXFLAGS ?= -std=c++17 -O2 -g -Wall -Wextra -Werror
 BUILD    := build
 
-ENGINE_SRC := $(wildcard engine/*.cpp) $(wildcard io/*.cpp) $(wildcard edit/*.cpp)
+ENGINE_SRC := $(wildcard engine/*.cpp) $(wildcard io/*.cpp) $(wildcard edit/*.cpp) $(wildcard store/*.cpp)
 TEST_SRC   := $(wildcard tests/*.cpp)
 
 TOOLCHAIN ?= /home/cyop/toolchains/gcc-arm-none-eabi-10.3-2021.10/bin/arm-none-eabi-
@@ -17,7 +17,7 @@ ARM_FLAGS := -std=gnu++17 -Os -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv
 
 .PHONY: test arm clean check
 
-$(BUILD)/test_engine: $(ENGINE_SRC) $(TEST_SRC) $(wildcard engine/*.h) $(wildcard io/*.h) $(wildcard edit/*.h) $(wildcard tests/*.h)
+$(BUILD)/test_engine: $(ENGINE_SRC) $(TEST_SRC) $(wildcard engine/*.h) $(wildcard io/*.h) $(wildcard edit/*.h) $(wildcard store/*.h) $(wildcard tests/*.h)
 	@mkdir -p $(BUILD)
 	$(CXX) $(CXXFLAGS) $(ENGINE_SRC) $(TEST_SRC) -o $@
 

@@ -35,6 +35,7 @@ enum class Screen : uint8_t
     Track,
     Mod,
     Global,
+    Presets, // LOAD / SAVE (function pad PRESETS)
 };
 
 uint8_t s_track = 0;       // selected note track (EDIT lanes, Track page, playhead on pads)
@@ -42,11 +43,21 @@ uint8_t s_stage = 0;       // selected stage (jog without a held pad, Stages pag
 Lane s_lane = Lane::Slide; // EDIT lane on pad row 4
 Screen s_screen = Screen::Stages;
 uint8_t s_modLane = 0;     // MOD page: selected lane
-int16_t s_row[3] = {};     // selected row on the Track / Global / MOD page
-int16_t s_top[3] = {};     // first visible row
+int16_t s_row[4] = {};     // selected row on the Track / Global / MOD / Presets page
+int16_t s_top[4] = {};     // first visible row
+Screen s_prevScreen = Screen::Stages; // PRESETS pad toggles back to it
+uint8_t s_bankGroup = 0;   // Presets page: pads show banks 1-4 (0) or 5-8 (1)
+uint64_t s_presetHeld = 0; // Presets page: pads held (load on release unless Delete was used)
+bool s_presetDeleted = false;
+uint8_t s_confirm = 0;     // Shift + pad on a used slot: press again to overwrite (slot + 1, 0 none)
+char s_msg[48] = "";       // short message in the footer
+uint8_t s_msgTicks = 0;    // update() ticks (30 ms) left to show it
+uint8_t s_blinkTicks = 0;
+bool s_blink = false;
 constexpr int kPadRows = 4, kPadCols = 12;
 constexpr int kListRows = 13;
 constexpr int kModListRows = 9;
+constexpr int kPresetListRows = 2;
 
 // Function pads: pad row 1, columns 9-12 (plan §5.2).
 constexpr int kFnCol = kStages;
@@ -64,6 +75,7 @@ enum FnPad2 : uint8_t
     FnRand,
     FnMorph,
     FnUndo,
+    FnPresets, // Presets page on / off
     Fn2Count
 };
 
@@ -97,17 +109,35 @@ Lane laneOfRow(int row)
 
 Page pageOf(Screen s)
 {
-    return s == Screen::Global ? Page::Global : (s == Screen::Mod ? Page::Mod : Page::Track);
+    switch (s)
+    {
+        case Screen::Global: return Page::Global;
+        case Screen::Mod: return Page::Mod;
+        case Screen::Presets: return Page::Presets;
+        default: return Page::Track;
+    }
 }
 
 int listIndex(Screen s)
 {
-    return s == Screen::Global ? 1 : (s == Screen::Mod ? 2 : 0);
+    switch (s)
+    {
+        case Screen::Global: return 1;
+        case Screen::Mod: return 2;
+        case Screen::Presets: return 3;
+        default: return 0;
+    }
 }
 
 int visibleRows(Screen s)
 {
-    return s == Screen::Mod ? kModListRows : kListRows;
+    return s == Screen::Mod ? kModListRows : (s == Screen::Presets ? kPresetListRows : kListRows);
+}
+
+void message(const char* text)
+{
+    snprintf(s_msg, sizeof s_msg, "%s", text);
+    s_msgTicks = 70; // ~2 s
 }
 
 // Track index for the parameter functions: the lane on the MOD page.
@@ -137,6 +167,11 @@ struct ViewModel
     int8_t modPlaying;
     uint8_t modRamp;
     uint8_t modPool;
+    // Presets page
+    uint64_t presetUsed;
+    int8_t presetCur, presetQueued;
+    uint8_t bankGroup;
+    bool blink, storageReady;
     // footer: CTRL knobs and AUX inputs
     char footer[128];
     // Track / Global / MOD pages
@@ -167,6 +202,7 @@ constexpr int kBoxH = 140;
 constexpr int kListY = 72, kListH = 24;
 constexpr int kModBoxY = 66, kModBoxH = 70, kModListY = 150;
 constexpr int kFooterY = 396;
+constexpr int kPresetY = 64, kPresetH = 30, kPresetStep = 34, kPresetListY = 346;
 
 void rect(int x, int y, int w, int h, uint32_t c)
 {
@@ -206,6 +242,11 @@ class PolixView : public cDisplayControl
         {
             drawMod();
             drawList(kModListY, kModListRows);
+        }
+        else if (vm->screen == static_cast<uint8_t>(Screen::Presets))
+        {
+            drawPresets();
+            drawList(kPresetListY, kPresetListRows);
         }
         else
         {
@@ -260,6 +301,39 @@ class PolixView : public cDisplayControl
             API_COLOR(playing ? col::dark : col::dim);
             API_CMD_TEXT(x + kBoxW / 2, kModBoxY + 54, small, OPT_CENTERX | OPT_CENTERY,
                          (vm->modRamp >> s) & 1u ? "ramp" : "");
+        }
+    }
+
+    void drawPresets()
+    {
+        const int small = fonts[4].handle;
+        char t[8];
+        for (int b = 0; b < 8; b++)
+        {
+            const int y = kPresetY + b * kPresetStep;
+            const bool onPads = b / 4 == vm->bankGroup;
+            snprintf(t, sizeof t, "%d", b + 1);
+            API_COLOR(onPads ? col::select : col::dim);
+            API_CMD_TEXT(24, y + kPresetH / 2, small, OPT_CENTERY, t);
+            for (int sl = 0; sl < 8; sl++)
+            {
+                const int slot = b * 8 + sl;
+                const int x = kBoxX + sl * (kBoxW + kBoxGap);
+                const bool used = (vm->presetUsed >> slot) & 1u;
+                const bool cur = slot == vm->presetCur;
+                const bool queued = slot == vm->presetQueued;
+                uint32_t fill = used ? col::box : col::boxDim;
+                if (cur)
+                    fill = col::rowSel;
+                if (queued && vm->blink)
+                    fill = col::play;
+                if (cur)
+                    rect(x - 2, y - 2, kBoxW + 4, kPresetH + 4, col::select);
+                rect(x, y, kBoxW, kPresetH, fill);
+                snprintf(t, sizeof t, "%d-%d", b + 1, sl + 1);
+                API_COLOR(queued && vm->blink ? col::dark : (used ? col::text : col::dim));
+                API_CMD_TEXT(x + kBoxW / 2, y + kPresetH / 2, small, OPT_CENTERX | OPT_CENTERY, t);
+            }
         }
     }
 
@@ -408,6 +482,17 @@ bool currentScope(RandScope& sc)
 void onFunctionPad2(int fn)
 {
     Preset& p = polixPreset();
+    if (fn == FnPresets)
+    {
+        if (s_screen == Screen::Presets)
+            s_screen = s_prevScreen;
+        else
+        {
+            s_prevScreen = s_screen;
+            s_screen = Screen::Presets;
+        }
+        return;
+    }
     if (fn == FnUndo)
     {
         undoRestore(s_undo, p);
@@ -450,6 +535,71 @@ void onCopyPad(int row, int c)
     editedByHand();
 }
 
+int presetSlotOf(int row, int c)
+{
+    return (s_bankGroup * 4 + row) * 8 + c;
+}
+
+void slotName(int slot, char* out, size_t n)
+{
+    snprintf(out, n, "%d-%d", slot / 8 + 1, slot % 8 + 1);
+}
+
+// Presets page pads: tap = load (on release), Shift + tap = save (a used slot asks for a
+// second Shift + tap), hold + Delete = clear.
+void onPresetPad(int row, int c, bool press)
+{
+    const int slot = presetSlotOf(row, c);
+    const uint64_t bit = 1ull << (row * kPadCols + c);
+    char name[8], text[48];
+    slotName(slot, name, sizeof name);
+    if (!polixStorageReady())
+    {
+        if (press)
+            message("SD card not ready");
+        return;
+    }
+    if (press)
+    {
+        if (s_presetHeld == 0)
+            s_presetDeleted = false;
+        s_presetHeld |= bit;
+        if (!shiftHeld())
+            return;
+        s_presetDeleted = true; // no load on release
+        const bool used = (polixPresetsUsed() >> slot) & 1u;
+        if (used && s_confirm != slot + 1 && slot != polixPresetCurrent())
+        {
+            s_confirm = static_cast<uint8_t>(slot + 1);
+            snprintf(text, sizeof text, "%s is used: Shift + press again to overwrite", name);
+            message(text);
+            return;
+        }
+        s_confirm = 0;
+        if (polixPresetQueued() >= 0)
+            message("Not while a load is queued");
+        else if (polixPresetSave(slot))
+        {
+            snprintf(text, sizeof text, "Saved %s", name);
+            message(text);
+        }
+        else
+            message("Save failed (SD card?)");
+        return;
+    }
+    if (!(s_presetHeld & bit))
+        return;
+    s_presetHeld &= ~bit;
+    if (s_presetDeleted)
+        return;
+    s_confirm = 0;
+    const bool used = (polixPresetsUsed() >> slot) & 1u;
+    const bool wasQueued = polixPresetQueued() == slot;
+    polixPresetLoad(slot);
+    if (wasQueued || (!used && polixPresetQueued() < 0))
+        message(used ? "Load cancelled" : "Empty slot");
+}
+
 uint8_t loopTargetMask()
 {
     return polixPreset().loopy.both ? 0x3 : static_cast<uint8_t>(1u << s_track);
@@ -471,7 +621,7 @@ void releaseLoop()
 
 bool loopyPadsActive(Screen sc)
 {
-    return s_loopyMode && sc != Screen::Mod;
+    return s_loopyMode && sc != Screen::Mod && sc != Screen::Presets;
 }
 
 void onFunctionPad(int fn)
@@ -620,6 +770,7 @@ void cPolixScreen::stop()
     if (s_heldLoop)
         s_loopyLatched = true; // leaving the screen while holding latches the loop (p.45)
     s_heldLoop = 0;
+    s_presetHeld = 0;
     for (int c = 0; c < kStages; c++)
         if (s_auditionMask[c])
         {
@@ -684,6 +835,28 @@ void cPolixScreen::update()
         else
             refreshPads();
     }
+    if (s_msgTicks && --s_msgTicks == 0)
+        dirty = true;
+    if (++s_blinkTicks >= 10) // ~300 ms
+    {
+        s_blinkTicks = 0;
+        if (polixPresetQueued() >= 0 || s_blink)
+        {
+            s_blink = !s_blink;
+            dirty = true;
+        }
+    }
+    if (s_screen == Screen::Presets)
+    {
+        const uint32_t ps = static_cast<uint32_t>(polixPresetsUsed() ^ (polixPresetsUsed() >> 32)) ^
+                            static_cast<uint32_t>((polixPresetCurrent() + 1) << 8) ^
+                            static_cast<uint32_t>((polixPresetQueued() + 1) << 16) ^ (polixStorageReady() ? 1u : 0u);
+        if (ps != lastPresets)
+        {
+            lastPresets = ps;
+            dirty = true;
+        }
+    }
     const bool copying = copyHeld();
     if (!copying && (s_copyRow >= 0 || s_copyTrack >= 0))
     {
@@ -713,7 +886,8 @@ void cPolixScreen::refreshLabels()
     for (int i = 0; i < 8; i++)
     {
         display.setControlText(label[i], texts[i]);
-        const bool active = (i == s_track) || (i == 2 + static_cast<int>(s_screen)) || (i == 6 && mtConfig.polix.run);
+        const bool page = s_screen != Screen::Presets && i == 2 + static_cast<int>(s_screen);
+        const bool active = (i == s_track) || page || (i == 6 && mtConfig.polix.run);
         display.setControlColors(label[i], active ? display.getTheme().activeLabelsColors
                                                   : display.getTheme().inactiveLabelsColors);
         display.refreshControl(label[i]);
@@ -762,7 +936,26 @@ void cPolixScreen::refreshView()
         const int li = listIndex(s_screen);
         const int n = paramCount(page);
         const int vis = visibleRows(s_screen);
-        if (s_screen == Screen::Mod)
+        if (s_screen == Screen::Presets)
+        {
+            char cur[8] = "--", q[8] = "";
+            if (polixPresetCurrent() >= 0)
+                slotName(polixPresetCurrent(), cur, sizeof cur);
+            if (polixPresetQueued() >= 0)
+                slotName(polixPresetQueued(), q, sizeof q);
+            if (!polixStorageReady())
+                snprintf(s_vm.header, sizeof s_vm.header, "PRESETS   reading the SD card...");
+            else
+                snprintf(s_vm.header, sizeof s_vm.header,
+                         "PRESETS %s%s%s   pads: banks %s (Left/Right)   tap load   Shift+tap save   hold+Delete clear", cur,
+                         q[0] ? "  queued " : "", q, s_bankGroup ? "5-8" : "1-4");
+            s_vm.presetUsed = polixPresetsUsed();
+            s_vm.presetCur = static_cast<int8_t>(polixPresetCurrent());
+            s_vm.presetQueued = static_cast<int8_t>(polixPresetQueued());
+            s_vm.bankGroup = s_bankGroup;
+            s_vm.blink = s_blink;
+        }
+        else if (s_screen == Screen::Mod)
         {
             const ModLaneData& l = p.lane[s_modLane];
             snprintf(s_vm.header, sizeof s_vm.header, "MOD lane %d   %s > %s%s   (Left/Right: lane   pads: value / ramp / lane / mute)",
@@ -800,8 +993,10 @@ void cPolixScreen::refreshView()
         ctrlText(p, 1, c2, sizeof c2);
         for (int i = 0; i < kAuxInputs; i++)
             voltsText(polixAuxInput(i), ax[i], sizeof ax[i]);
-        char lp[40] = "";
-        if (copyHeld())
+        char lp[56] = "";
+        if (s_msgTicks)
+            snprintf(lp, sizeof lp, "%s   ", s_msg);
+        else if (copyHeld())
             snprintf(lp, sizeof lp, "COPY: %s   ", s_copyRow >= 0 || s_copyTrack >= 0 ? "press targets" : "press a source");
         else if (s_loopyMode)
         {
@@ -834,7 +1029,19 @@ void cPolixScreen::refreshPads()
         {
             const int pad = row * kPadCols + c;
             int level = 0;
-            if (mod && c < kStages)
+            if (s_screen == Screen::Presets && c < kStages)
+            {
+                const int slot = presetSlotOf(row, c);
+                const bool used = (polixPresetsUsed() >> slot) & 1u;
+                level = used ? 2 : 0;
+                if (slot == polixPresetCurrent())
+                    level = 3;
+                if (slot == polixPresetQueued())
+                    level = s_blink ? 3 : 0;
+                if ((s_presetHeld >> (row * kPadCols + c)) & 1u)
+                    level = 3;
+            }
+            else if (mod && c < kStages)
             {
                 const ModLaneData& l = p.lane[s_modLane];
                 switch (row)
@@ -882,7 +1089,14 @@ void cPolixScreen::refreshPads()
             }
             else if (row == 1 && c >= kFnCol && c < kFnCol + Fn2Count)
             {
-                level = (c - kFnCol == FnUndo) ? (s_undo.valid ? 2 : 1) : (s_screen == Screen::Global ? 0 : 1);
+                switch (c - kFnCol)
+                {
+                    case FnUndo: level = s_undo.valid ? 2 : 1; break;
+                    case FnPresets: level = s_screen == Screen::Presets ? 3 : 1; break;
+                    default:
+                        level = (s_screen == Screen::Global || s_screen == Screen::Presets) ? 0 : 1;
+                        break;
+                }
             }
             else if (c < kStages)
             {
@@ -916,6 +1130,12 @@ void cPolixScreen::onPad(uint8_t pad, uint8_t state)
             onFunctionPad(c - kFnCol);
         if (row == 1 && c < kFnCol + Fn2Count && state == padPress)
             onFunctionPad2(c - kFnCol);
+        dirty = true;
+        return;
+    }
+    if (s_screen == Screen::Presets)
+    {
+        onPresetPad(row, c, state == padPress);
         dirty = true;
         return;
     }
@@ -1067,6 +1287,11 @@ void cPolixScreen::onArrow(uint8_t button)
         const int step = shiftHeld() ? visibleRows(s_screen) : 1;
         moveRow(button == interfaceButtonDown ? step : -step);
     }
+    else if (s_screen == Screen::Presets && (button == interfaceButtonLeft || button == interfaceButtonRight))
+    {
+        s_bankGroup = button == interfaceButtonRight ? 1 : 0;
+        s_presetHeld = 0;
+    }
     else if (s_screen == Screen::Mod && (button == interfaceButtonLeft || button == interfaceButtonRight))
     {
         if (button == interfaceButtonLeft && s_modLane > 0)
@@ -1094,6 +1319,22 @@ void cPolixScreen::onArrow(uint8_t button)
 void cPolixScreen::onDelete()
 {
     Preset& p = polixPreset();
+    if (s_screen == Screen::Presets && s_presetHeld)
+    {
+        s_presetDeleted = true; // no load on release
+        for (int pad = 0; pad < kPadRows * kPadCols; pad++)
+            if ((s_presetHeld >> pad) & 1u)
+            {
+                char name[8], text[32];
+                const int slot = presetSlotOf(pad / kPadCols, pad % kPadCols);
+                slotName(slot, name, sizeof name);
+                polixPresetClear(slot);
+                snprintf(text, sizeof text, "Cleared %s", name);
+                message(text);
+            }
+        dirty = true;
+        return;
+    }
     editedByHand();
     if (heldPads && s_screen == Screen::Mod)
     {
