@@ -11,7 +11,7 @@
 
 ## Where we are (2026-11-30)
 
-* **Branch `develop`**: Phases 1–5 and the Velocity lane committed. Not pushed: the only remote is `upstream` (Polyend), so a fork remote is still to be set up.
+* **Branch `tracker-polix/develop`**: Phases 1–5 and the Velocity lane committed. `tracker-polix/main` = 1.0.2 (last fully device-tested). Not pushed: the only remote is `upstream` (Polyend), so a fork remote is still to be set up.
 * **Host tests:** `make test` in `core/polix` → 304 checks, 0 failures. `make check` (layering) passes.
 * **Firmware:** `build/PolyendTracker_Polix_1.0.5.ptf`. Flash 956,448 B (91.2%, ~92 KB free);
   Polix costs +44 KB over the CE baseline so far. The lower SRAM bank still has 360 B spare.
@@ -22,6 +22,18 @@
 * **Known MIDI timing:** in Ableton, MIDI from the Tracker arrives ~100 ms before the Tracker's audio, with the stock sequencer
   too, so it is not Polix. Deferred (fix: Ableton Track Delay, or a Polix MIDI delay setting later).
 * **Next: Phase 6** (Loopy, Stage Player, mutes, randomize/morph/undo, copy/paste).
+
+### Branches (D13)
+tracker-polix is a permanent fork: it never merges back into Tracker CE. Upstream changes only flow *in*.
+
+| Branch | Role |
+|---|---|
+| `tracker-polix/develop` | Day-to-day work; every test build (1.0.x) is built from here. |
+| `tracker-polix/main` | Stable: only fast-forwarded to a develop commit whose build has passed its device test. |
+| `tracker-polix/release/<major.minor>` | Cut from main when we publish a release (e.g. `release/1.0`); release fixes go here and are merged back into develop. Tag each published build `polix-v<ver>`. |
+| `main` | Untouched mirror of upstream CE `main` (`upstream/main`). To take CE changes: merge `main` into `tracker-polix/develop`. |
+
+The CE CI workflows (`.github/workflows`) only trigger on `main`; we'll point them at `tracker-polix/*` once the fork is hosted.
 
 ### Builds
 The patch number goes up by one for every image handed over for testing (`ORIGINAL_VER_PATCH` in `version.mk`).
@@ -66,6 +78,7 @@ This means the port is a **re-interpretation of the behaviour, not a hardware cl
 | D9 | **Presets are global** (on SD, not saved in tracker projects): 64 presets, 8 chains, 100 user scales, shortcuts, plus the "live state" autosave that stands in for the Metropolix's EEPROM. |
 | D10 | **Hook into the sequencer through a thin adapter, so that the sequencer can be removed later** without touching the Polix engine or UI (§5.3.1). |
 | D12 | **Per-stage Velocity lane, separate from the CV lane** (an addition to the Metropolix, where per-stage velocity needs Velocity = Track CV). `--` = the track's Velocity setting; 1–127 overrides it for that stage. Velocity modulation (CTRL/AUX/MOD Velocity ±) still offsets it. |
+| D13 | **Permanent fork with its own branch namespace** `tracker-polix/` (develop, main, release/&lt;ver&gt;); never merges back into CE (see "Branches"). |
 | D11 | **Tracker Play starts both; Polix has its own Run toggle.** With Run off, Polix stays silent while patterns play. Turning Run on while the transport is playing starts Polix on the next step, phase-aligned to the step grid. Turning it off stops Polix on the next step and sends note-offs and gates low. Stop stops both. The toggle is part of the global live state (D9). |
 
 Rename (2026-11-30): repo folder `tracker-polix`, edition name `Polix` (`version.mk`), so the firmware image is
