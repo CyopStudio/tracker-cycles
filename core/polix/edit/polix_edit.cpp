@@ -19,7 +19,7 @@ int clampi(int v, int lo, int hi)
 
 const char* const kLaneNames[static_cast<int>(Lane::Count)] = {
     "Pitch slider", "Pulse count", "Gate type", "Slide", "Skip", "Pitch",
-    "Gate",         "Ratchet",     "Probability", "Accum", "CV",
+    "Gate",         "Ratchet",     "Probability", "Accum", "CV", "Velocity",
 };
 
 const char* const kOrderNames[static_cast<int>(Order::Count)] = {
@@ -152,6 +152,19 @@ void stepLane(Preset& p, const GlobalSettings& g, int track, int stage, Lane lan
                 sd.cvMillivolts = static_cast<int16_t>(clampi(sd.cvMillivolts + delta * (coarse ? 1000 : 100),
                                                               td.cvType == CvType::Unipolar ? 0 : -5000, 5000));
             break;
+        case Lane::Velocity:
+        {
+            // From "--" the first detent (either way) lands on 100, the rest move from there.
+            // Jog never goes below 1; Delete gives "--" back.
+            int v = sd.velocity;
+            if (v == 0)
+            {
+                v = 100;
+                delta += delta > 0 ? -1 : 1;
+            }
+            sd.velocity = static_cast<uint8_t>(clampi(v + delta * (coarse ? 10 : 1), 1, 127));
+            break;
+        }
         default:
             break;
     }
@@ -229,6 +242,9 @@ void clearLane(Preset& p, int track, int stage, Lane lane)
             sd.cvMillivolts = def.cvMillivolts;
             sd.cvRamp = def.cvRamp;
             break;
+        case Lane::Velocity:
+            sd.velocity = def.velocity;
+            break;
         default:
             break;
     }
@@ -289,6 +305,12 @@ void laneValueText(const Preset& p, const GlobalSettings& g, int track, int stag
                 snprintf(out, n, "%s%d.%dV", sd.cvMillivolts < 0 ? "-" : "", (sd.cvMillivolts < 0 ? -sd.cvMillivolts : sd.cvMillivolts) / 1000,
                          ((sd.cvMillivolts < 0 ? -sd.cvMillivolts : sd.cvMillivolts) % 1000) / 100);
             break;
+        case Lane::Velocity:
+            if (sd.velocity == 0)
+                snprintf(out, n, "--");
+            else
+                snprintf(out, n, "%d", sd.velocity);
+            break;
         default:
             out[0] = 0;
             break;
@@ -327,6 +349,8 @@ int laneLevel(const Preset& p, int track, int stage, Lane lane)
             return sd.accumAmount != 0 ? 3 : 0;
         case Lane::Cv:
             return sd.cvMillivolts != 0 ? 3 : 0;
+        case Lane::Velocity:
+            return sd.velocity == 0 ? 0 : 1 + (sd.velocity - 1) * 3 / 127; // 1..3
         default:
             return 0;
     }

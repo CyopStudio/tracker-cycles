@@ -219,6 +219,23 @@ void testOuts()
     }
 }
 
+void testVelocityLane()
+{
+    MRig r; // stage 1 = 40, stage 2 = -- (track Velocity 75 -> 95), CTRL Velocity +- adds
+    r.preset.track[0].stages = 2;
+    r.preset.track[0].velocity = VelocitySource::Fixed75;
+    r.preset.track[0].stage[0].velocity = 40;
+    r.begin();
+    r.block(1);
+    CHECK_EQ_STR(r.w.takeCh(1), "on1:24:40", "stage velocity overrides the track");
+    r.block(kTicksPerPulse);
+    CHECK_EQ_STR(r.w.takeCh(1), "off1:24 on1:24:95", "-- falls back to the track velocity");
+    r.preset.ctrl[0] = { CtrlParam::VelocityPm, 0x1, kCtrlNoon };
+    r.preset.ctrl[0].value = 77;                             // +1.03 V = +21 %
+    r.block(kTicksPerPulse);
+    CHECK_EQ_STR(r.w.takeCh(1), "off1:24 on1:24:67", "velocity +- offsets the stage value (40/127 + 21 %)");
+}
+
 void testModEdit()
 {
     Preset p;
@@ -325,6 +342,7 @@ void runMatrixTests()
     testCtrl();
     testAux();
     testOuts();
+    testVelocityLane();
     testModEdit();
     testMatrixParams();
 }

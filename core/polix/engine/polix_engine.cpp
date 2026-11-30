@@ -633,23 +633,26 @@ float Engine::stagePitch(int t, int stage) const
 uint8_t Engine::velocity(int t) const
 {
     const TrackData& td = p->track[t];
+    const int st = trk[t].stage;
+    const uint8_t stageVel = (st >= 0 && st < kStages) ? td.stage[st].velocity : 0;
     float v; // 0..1
-    switch (td.velocity)
+    if (stageVel > 0)
     {
-        case VelocitySource::Fixed50:
-            v = 0.5f;
-            break;
-        case VelocitySource::Fixed75:
-            v = 0.75f;
-            break;
-        case VelocitySource::Fixed100:
-            v = 1.0f;
-            break;
-        default:
+        v = stageVel / 127.0f; // per-stage Velocity lane overrides the track setting
+    }
+    else
+    {
+        switch (td.velocity)
         {
-            const float cv = trackCv(t);
-            v = td.cvType == CvType::Bipolar ? (cv + 5.0f) / 10.0f : cv / 5.0f;
-            break;
+            case VelocitySource::Fixed50: v = 0.5f; break;
+            case VelocitySource::Fixed75: v = 0.75f; break;
+            case VelocitySource::Fixed100: v = 1.0f; break;
+            default:
+            {
+                const float cv = trackCv(t);
+                v = td.cvType == CvType::Bipolar ? (cv + 5.0f) / 10.0f : cv / 5.0f;
+                break;
+            }
         }
     }
     v += trk[t].bus.offset(Dest::Velocity) / 100.0f;

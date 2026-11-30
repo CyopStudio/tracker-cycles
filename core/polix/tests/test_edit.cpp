@@ -97,6 +97,20 @@ void testLanes()
 
     stepLane(p, g, 0, 0, Lane::Accum, -2, false);
     CHECK_EQ_STR(text(p, g, 0, Lane::Accum), "-2", "accum signed");
+
+    CHECK_EQ_STR(text(p, g, 1, Lane::Velocity), "--", "velocity default: track setting");
+    CHECK(laneLevel(p, 0, 1, Lane::Velocity) == 0, "velocity -- unlit");
+    stepLane(p, g, 0, 1, Lane::Velocity, 1, false);
+    CHECK_EQ_STR(text(p, g, 1, Lane::Velocity), "100", "first detent from -- starts at 100");
+    stepLane(p, g, 0, 1, Lane::Velocity, 3, true);
+    CHECK_EQ_STR(text(p, g, 1, Lane::Velocity), "127", "coarse, clamped at 127");
+    CHECK(laneLevel(p, 0, 1, Lane::Velocity) == 3, "loud = bright");
+    stepLane(p, g, 0, 1, Lane::Velocity, -200, false);
+    CHECK_EQ_STR(text(p, g, 1, Lane::Velocity), "1", "never below 1 by jog");
+    stepLane(p, g, 0, 2, Lane::Velocity, -1, false);
+    CHECK_EQ_STR(text(p, g, 2, Lane::Velocity), "100", "first detent down from -- also lands on 100");
+    clearLane(p, 0, 1, Lane::Velocity);
+    CHECK_EQ_STR(text(p, g, 1, Lane::Velocity), "--", "delete clears to --");
 }
 
 } // namespace

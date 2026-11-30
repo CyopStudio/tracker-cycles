@@ -170,3 +170,17 @@ Known limits of 1.0.4:
 * AUX from MIDI pitch bend isn't supported (the tracker's MIDI drivers don't pass pitch bend in).
 * CTRL "BPM (INT)" does nothing yet (the tracker owns the tempo). Accum Reverse (CTRL Accum Dir CCW) is not implemented yet.
 * OUT A/B to internal instrument parameters is not done (stretch goal).
+
+---
+
+# Build 1.0.5: Velocity lane
+
+New EDIT lane **Velocity** (Stages page: Up/Down until the header says "Lane: Velocity"; it comes after CV).
+* Pad row 4: hold a stage + jog. The first detent from `--` lands on 100, then 1 per detent (Shift = 10), range 1-127.
+* Delete clears it back to `--`, which means "use the track's Velocity setting" (Track page: 50 / 75 / 100 / Track CV).
+* Brighter pads = louder stages; unlit = `--`.
+* CTRL / AUX / MOD lane **Velocity +-** still offsets it, on top of the per-stage value.
+* The CV lane is now free for other things (CV→CC, OUT A/B) while each stage keeps its own velocity.
+
+**Please check:** set a few stages to different velocities and watch the note-on velocities in Ableton; set Track Velocity to 50 and
+confirm the `--` stages play at 64 and the set ones keep their value.

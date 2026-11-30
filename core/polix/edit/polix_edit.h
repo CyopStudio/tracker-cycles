@@ -24,6 +24,7 @@ enum class Lane : uint8_t
     Prob,    // 0..100 %
     Accum,   // -28..+28 scale degrees
     Cv,      // -5..+5 V (0..5 V unipolar; on/off for Gate Toggle)
+    Velocity, // -- (track Velocity) or 1..127; not on the Metropolix (it uses the CV lane)
     Count
 };
 

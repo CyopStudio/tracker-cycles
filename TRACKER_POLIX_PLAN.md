@@ -11,13 +11,13 @@
 
 ## Where we are (2026-11-30)
 
-* **Branch `develop`**: Phases 1–4 committed (`18c73fe`); Phase 5 is in the working tree (not committed yet).
-* **Host tests:** `make test` in `core/polix` → 293 checks, 0 failures. `make check` (layering) passes.
-* **Firmware:** `build/PolyendTracker_Polix_1.0.4.ptf` (Phase 5). Flash 956,192 B (91.2%, ~92 KB free);
+* **Branch `develop`**: Phases 1–5 and the Velocity lane committed. Not pushed: the only remote is `upstream` (Polyend), so a fork remote is still to be set up.
+* **Host tests:** `make test` in `core/polix` → 304 checks, 0 failures. `make check` (layering) passes.
+* **Firmware:** `build/PolyendTracker_Polix_1.0.5.ptf`. Flash 956,448 B (91.2%, ~92 KB free);
   Polix costs +44 KB over the CE baseline so far. The lower SRAM bank still has 360 B spare.
 * **Confirmed on the device:** Polix MIDI playback (Phase 2), and the Polix screen via Shift+Pattern with Order/Direction
   changes (1.0.2).
-* **Not yet tested on the device:** 1.0.3 (Track/Global pages) and 1.0.4 (MOD page, CTRL, AUX, OUT A/B). Checklists in
+* **Not yet tested on the device:** 1.0.3 (Track/Global pages), most of 1.0.4 (MOD page, CTRL, AUX, OUT A/B), and 1.0.5 (Velocity lane). Checklists in
   `docs/polix_device_test.md`.
 * **Known MIDI timing:** in Ableton, MIDI from the Tracker arrives ~100 ms before the Tracker's audio, with the stock sequencer
   too, so it is not Polix. Deferred (fix: Ableton Track Delay, or a Polix MIDI delay setting later).
@@ -32,7 +32,8 @@ The patch number goes up by one for every image handed over for testing (`ORIGIN
 | 1.0.1 | Phase 3: Polix screen (Shift + Pattern) | – |
 | 1.0.2 | Order / Direction on screen buttons 7 and 8 | ✅ Order / Direction |
 | 1.0.3 | Phase 4: Track and Global pages | pending |
-| 1.0.4 | Phase 5: MOD page, CTRL 1/2, AUX X/Y/Z from MIDI, OUT A/B to MIDI | pending |
+| 1.0.4 | Phase 5: MOD page, CTRL 1/2, AUX X/Y/Z from MIDI, OUT A/B to MIDI | ✅ velocity via the CV lane |
+| 1.0.5 | Velocity EDIT lane (per-stage velocity, separate from CV; D12) | pending |
 
 (1.0.0–1.0.3 were all built as "1.0.0"; the numbers were assigned afterwards.)
 
@@ -64,6 +65,7 @@ This means the port is a **re-interpretation of the behaviour, not a hardware cl
 | D8 | **Shift + Pattern opens tracker-polix** (Pattern alone still opens the pattern editor; from the Polix screen, Pattern returns to it). |
 | D9 | **Presets are global** (on SD, not saved in tracker projects): 64 presets, 8 chains, 100 user scales, shortcuts, plus the "live state" autosave that stands in for the Metropolix's EEPROM. |
 | D10 | **Hook into the sequencer through a thin adapter, so that the sequencer can be removed later** without touching the Polix engine or UI (§5.3.1). |
+| D12 | **Per-stage Velocity lane, separate from the CV lane** (an addition to the Metropolix, where per-stage velocity needs Velocity = Track CV). `--` = the track's Velocity setting; 1–127 overrides it for that stage. Velocity modulation (CTRL/AUX/MOD Velocity ±) still offsets it. |
 | D11 | **Tracker Play starts both; Polix has its own Run toggle.** With Run off, Polix stays silent while patterns play. Turning Run on while the transport is playing starts Polix on the next step, phase-aligned to the step grid. Turning it off stops Polix on the next step and sends note-offs and gates low. Stop stops both. The toggle is part of the global live state (D9). |
 
 Rename (2026-11-30): repo folder `tracker-polix`, edition name `Polix` (`version.mk`), so the firmware image is

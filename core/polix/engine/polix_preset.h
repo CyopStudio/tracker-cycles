@@ -31,6 +31,7 @@ struct StageData
     AccumTrigger accumTrigger = AccumTrigger::Stage;
     int16_t cvMillivolts = 0;           // -5000..5000 (0..5000 unipolar); Gate Toggle: > 0 = high
     Ramp cvRamp = Ramp::Step;
+    uint8_t velocity = 0;               // tracker-polix extra lane: 0 = "--" (track Velocity), else 1..127
 };
 
 struct TrackData
