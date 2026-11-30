@@ -16,6 +16,10 @@
 // Function pads (row 1, columns 9-12): LOOPY, mute TRK 1, mute TRK 2, mute all MOD lanes.
 // Loopy mode: pad row 1 = hold 1 or 2 stages to loop them (running), or play a stage (Stage
 // Player, stopped); LOOPY again while holding (or leaving the screen) latches, LOOPY unlatches.
+// Function pads row 2, columns 9-11: RAND, MORPH, UNDO for the current page (Stages: the EDIT
+// lane, Shift = the panel rows; Track: the settings; MOD: the lane's values).
+// Copy (hold): press a source pad, then target pads in the same row; Copy + TRK 1/2 copies a
+// track's stage lanes (Stages page) or settings (Track page).
 // Layout and gestures are a first cut (decided as we go, D4).
 #pragma once
 
@@ -39,6 +43,7 @@ class cPolixScreen : public ModuleBase
     void onDelete();
 
     void requestRefresh() { dirty = true; }
+    uint32_t refreshStamp() const { return static_cast<uint32_t>(refreshTimer); }
 
   private:
     void refreshView();

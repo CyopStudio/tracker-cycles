@@ -5,6 +5,7 @@
 #include "../engine/polix_scale.h"
 #include "polix_edit.h"
 #include "polix_modedit.h"
+#include "polix_perform.h"
 
 namespace polix
 {
@@ -432,6 +433,18 @@ void paramStep(Preset& p, GlobalSettings& g, Page page, int track, int index, in
         return;
     const Desc& d = kDesc[id];
     set(p, g, track, id, get(p, g, track, id) + delta * (coarse ? d.coarse : 1));
+}
+
+void paramRandomize(Preset& p, GlobalSettings& g, Page page, int track, Rng& rng, bool morph)
+{
+    for (int i = 0; i < paramCount(page); i++)
+    {
+        const int id = toId(page, i);
+        if (id < 0 || !validIndex(id, track) || id == TPulses || id == TMute)
+            continue;
+        const Desc& d = kDesc[id];
+        set(p, g, track, id, randomValue(get(p, g, track, id), d.min, d.max, morph, rng));
+    }
 }
 
 void paramReset(Preset& p, GlobalSettings& g, Page page, int track, int index)

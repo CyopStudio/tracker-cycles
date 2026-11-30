@@ -9,6 +9,7 @@
 #include <stdint.h>
 
 #include "../engine/polix_preset.h"
+#include "../engine/polix_rng.h"
 
 namespace polix
 {
@@ -27,6 +28,9 @@ const char* paramName(Page page, int index);  // e.g. "Pulses"
 void paramStep(Preset& p, GlobalSettings& g, Page page, int track, int index, int delta, bool coarse);
 // Delete: back to the default value.
 void paramReset(Preset& p, GlobalSettings& g, Page page, int track, int index);
+// Randomize / morph every row of a page (polix_perform rules). Track page: except LEN Pulses
+// and Mute (the Metropolix never randomizes LEN Pulses).
+void paramRandomize(Preset& p, GlobalSettings& g, Page page, int track, Rng& rng, bool morph);
 // Current value as text.
 void paramText(const Preset& p, const GlobalSettings& g, Page page, int track, int index, char* out, int cap);
 

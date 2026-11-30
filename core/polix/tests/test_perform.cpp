@@ -2,7 +2,11 @@
 #include <string>
 #include <vector>
 
+#include <cstring>
+
+#include "../edit/polix_perform.h"
 #include "../engine/polix_engine.h"
+#include "../engine/polix_scale.h"
 #include "../io/polix_midi_out.h"
 #include "test_util.h"
 
@@ -196,10 +200,169 @@ void testStagePlayer()
     CHECK_EQ_STR(r.log.s, "", "no stage player while running");
 }
 
+void testRandomValue()
+{
+    Rng rng(7);
+    int lo = 99, hi = -99;
+    bool inRange = true;
+    for (int i = 0; i < 2000; i++)
+    {
+        const int v = randomValue(0, 1, 8, false, rng);
+        inRange &= v >= 1 && v <= 8;
+        lo = v < lo ? v : lo;
+        hi = v > hi ? v : hi;
+    }
+    CHECK(inRange && lo == 1 && hi == 8, "randomize covers the whole range");
+
+    int flips = 0;
+    for (int i = 0; i < 2000; i++)
+        flips += randomValue(0, 0, 1, true, rng);
+    CHECK(flips > 300 && flips < 500, "morph flips a toggle ~20 % of the time");
+
+    int moved = 0;
+    bool small = true;
+    for (int i = 0; i < 2000; i++)
+    {
+        const int v = randomValue(4, 1, 8, true, rng);
+        moved += v != 4;
+        small &= v >= 3 && v <= 5;
+    }
+    CHECK(small && moved > 300 && moved < 500, "morph < 10 options: +-1, ~20 %");
+
+    bool always = true, bounded = true;
+    for (int i = 0; i < 2000; i++)
+    {
+        const int v = randomValue(50, 0, 100, true, rng);
+        always &= v != 50;
+        bounded &= v >= 40 && v <= 60;
+    }
+    CHECK(always && bounded, "morph > 10 options: always 1..10 % of the range");
+    bool edge = true;
+    for (int i = 0; i < 500; i++)
+        edge &= randomValue(100, 0, 100, true, rng) < 100;
+    CHECK(edge, "morph at the top bounces back into range");
+}
+
+void testRandomize()
+{
+    Rng rng(3);
+    GlobalSettings g;
+    {
+        Preset p;
+        RandScope sc;
+        sc.target = RandTarget::StageLane;
+        sc.index = 1;
+        sc.lane = Lane::Ratchet;
+        randomize(p, g, sc, rng, false);
+        bool ok = true, changed = false;
+        for (int s = 0; s < kStages; s++)
+        {
+            ok &= p.track[1].stage[s].ratchets >= 1 && p.track[1].stage[s].ratchets <= 8;
+            ok &= p.track[1].stage[s].probability == 100 && p.track[0].stage[s].ratchets == 1;
+            changed |= p.track[1].stage[s].ratchets != 1;
+        }
+        CHECK(ok && changed, "randomize one EDIT lane of one track only");
+    }
+    {
+        Preset p; // C major (default scale): random pitch overrides are in the scale
+        RandScope sc;
+        sc.lane = Lane::Pitch;
+        bool inScale = true;
+        for (int k = 0; k < 20; k++)
+        {
+            randomize(p, g, sc, rng, false);
+            for (int s = 0; s < kStages; s++)
+            {
+                const int v = p.track[0].stage[s].pitchOverride;
+                inScale &= v == -1 || (v >= 0 && v <= 60 && ((0xAB5 >> (v % 12)) & 1));
+            }
+        }
+        CHECK(inScale, "random pitch overrides are quantized to the scale");
+    }
+    {
+        Preset p; // morph keeps "--"
+        RandScope sc;
+        sc.lane = Lane::Velocity;
+        p.track[0].stage[3].velocity = 90;
+        for (int k = 0; k < 10; k++)
+            randomize(p, g, sc, rng, true);
+        CHECK(p.track[0].stage[0].velocity == 0 && p.track[0].stage[3].velocity != 90, "morph keeps -- and moves set values");
+    }
+    {
+        Preset p; // Track page: LEN Pulses and Mute are never randomized
+        p.track[0].pulses = 5;
+        p.track[0].muted = true;
+        RandScope sc;
+        sc.target = RandTarget::Track;
+        for (int k = 0; k < 10; k++)
+            randomize(p, g, sc, rng, false);
+        CHECK(p.track[0].pulses == 5 && p.track[0].muted, "track randomize skips Pulses and Mute");
+        CHECK(p.track[0].swing >= 50 && p.track[0].swing <= 78 && p.track[0].stages >= 1 && p.track[0].stages <= 8,
+              "track randomize stays in range");
+    }
+    {
+        Preset p; // undo restores the scope, keeps later mutes
+        p.lane[2].millivolts[1] = 1200;
+        const Preset before = p;
+        RandScope sc;
+        sc.target = RandTarget::ModLane;
+        sc.index = 2;
+        UndoBuf u;
+        undoSave(u, p, sc);
+        randomize(p, g, sc, rng, false);
+        randomize(p, g, sc, rng, true);
+        p.lane[2].muted = true;
+        undoRestore(u, p);
+        CHECK(std::memcmp(p.lane[2].millivolts, before.lane[2].millivolts, sizeof p.lane[2].millivolts) == 0 &&
+                p.lane[2].muted,
+              "undo restores lane values (not the mute)");
+
+        RandScope tr;
+        tr.target = RandTarget::Track;
+        undoSave(u, p, tr);
+        randomize(p, g, tr, rng, false);
+        undoRestore(u, p);
+        CHECK(p.track[0].order == before.track[0].order && p.track[0].clockDiv == before.track[0].clockDiv &&
+                p.track[0].swing == before.track[0].swing,
+              "undo restores track settings");
+    }
+}
+
+void testCopy()
+{
+    Preset p;
+    p.panel.slider[0] = 700;
+    copyStageLane(p, 0, 0, 5, Lane::Slider);
+    CHECK(p.panel.slider[5] == 700, "copy slider stage");
+    p.track[1].stage[2].ratchets = 4;
+    copyStageLane(p, 1, 2, 3, Lane::Ratchet);
+    CHECK(p.track[1].stage[3].ratchets == 4 && p.track[0].stage[3].ratchets == 1, "copy edit lane stage");
+
+    p.lane[0].millivolts[1] = -2000;
+    p.lane[0].rampMask = 0x2;
+    copyModStage(p, 0, 1, 6);
+    CHECK(p.lane[0].millivolts[6] == -2000 && p.lane[0].rampMask == 0x42, "copy mod stage with ramp");
+    p.lane[0].dest = Dest::Swing;
+    copyModLane(p, 0, 7);
+    CHECK(p.lane[7].dest == Dest::Swing && p.lane[7].millivolts[6] == -2000, "copy mod lane");
+
+    p.track[0].clockDiv = 3;
+    p.track[0].stage[0].skip = true;
+    p.track[1].muted = true;
+    copyTrackSettings(p, 0, 1);
+    CHECK(p.track[1].clockDiv == 3 && !p.track[1].stage[0].skip && p.track[1].muted && p.track[1].stage[2].ratchets == 4,
+          "copy track settings keeps stages and mute");
+    copyTrackStages(p, 0, 1);
+    CHECK(p.track[1].stage[0].skip && p.track[1].stage[2].ratchets == 1, "copy track stages");
+}
+
 } // namespace
 
 void runPerformTests()
 {
+    testRandomValue();
+    testRandomize();
+    testCopy();
     testLoopyManualExamples();
     testLoopyBehaviour();
     testStagePlayer();

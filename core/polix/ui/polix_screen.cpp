@@ -1,6 +1,7 @@
 // See polix_screen.h. Firmware-only: the editing rules live in core/polix/edit (host-tested).
 #include "polix_screen.h"
 
+#include <new>
 #include <stdio.h>
 #include <string.h>
 
@@ -14,6 +15,7 @@
 
 #include "../edit/polix_edit.h"
 #include "../edit/polix_modedit.h"
+#include "../edit/polix_perform.h"
 #include "../edit/polix_params.h"
 #include "../engine/polix_engine.h"
 #include "../host/polix_host.h"
@@ -56,11 +58,30 @@ enum FnPad : uint8_t
     FnMuteMod, // mute / unmute all MOD lanes
     FnCount
 };
+// Function pads row 2: randomize / morph / undo the current page (manual p.179).
+enum FnPad2 : uint8_t
+{
+    FnRand,
+    FnMorph,
+    FnUndo,
+    Fn2Count
+};
 
 // Loopy (manual p.39-45): in Loopy mode pad row 1 holds loops while running and plays stages
 // (Stage Player) while stopped.
 bool s_loopyMode = false;
 bool s_loopyLatched = false;
+// Randomize: RNG and the undo buffer. Raw zero-initialized storage, constructed on the first
+// start() (UndoBuf has default member initializers, which would land in .data).
+Rng s_rng;
+alignas(UndoBuf) uint8_t s_undoBytes[sizeof(UndoBuf)];
+#define s_undo (*reinterpret_cast<UndoBuf*>(s_undoBytes))
+
+// Copy / paste (hold Copy): source pad (row, column) or source track, -1 none. Pads used by a
+// copy gesture don't do their normal release action.
+int8_t s_copyRow, s_copyCol, s_copyTrack;
+uint64_t s_copyPads;
+
 // Loop stages (held or latched), -1 none. Zero-initialized storage (MK66: no new .data in the
 // nearly full lower SRAM bank); set to -1 on the first start().
 int8_t s_loopA, s_loopB;
@@ -352,6 +373,83 @@ void ctrlText(const Preset& p, int k, char* out, size_t n)
         snprintf(out, n, "%s %d", ctrlName(c.param), c.value);
 }
 
+bool copyHeld()
+{
+    return polixScreen.buttons->isButtonPressed(interfaceButtonCopy);
+}
+
+// A hand edit ends a randomize session: UNDO then has nothing to restore.
+void editedByHand()
+{
+    s_undo.valid = false;
+}
+
+bool currentScope(RandScope& sc)
+{
+    switch (s_screen)
+    {
+        case Screen::Stages:
+            sc.target = shiftHeld() ? RandTarget::Panel : RandTarget::StageLane;
+            sc.index = s_track;
+            sc.lane = s_lane;
+            return true;
+        case Screen::Track:
+            sc.target = RandTarget::Track;
+            sc.index = s_track;
+            return true;
+        case Screen::Mod:
+            sc.target = RandTarget::ModLane;
+            sc.index = s_modLane;
+            return true;
+        default: return false; // Global page: nothing to randomize
+    }
+}
+
+void onFunctionPad2(int fn)
+{
+    Preset& p = polixPreset();
+    if (fn == FnUndo)
+    {
+        undoRestore(s_undo, p);
+        return;
+    }
+    RandScope sc;
+    if (!currentScope(sc))
+        return;
+    if (!s_undo.valid || !(s_undo.scope == sc))
+        undoSave(s_undo, p, sc);
+    s_rng.reseed(s_rng.next() ^ (polixEngine().pulseCount() * 2654435761u) ^ static_cast<uint32_t>(polixScreen.refreshStamp()));
+    randomize(p, polixSettings(), sc, s_rng, fn == FnMorph);
+}
+
+// Hold Copy: the first pad pressed in a row is the source, then every other pad in that row
+// is a paste target (the row picks the lane; MOD page row 3 copies whole lanes).
+void onCopyPad(int row, int c)
+{
+    s_copyPads |= 1ull << (row * kPadCols + c);
+    if (s_copyRow != row)
+    {
+        s_copyRow = static_cast<int8_t>(row);
+        s_copyCol = static_cast<int8_t>(c);
+        return;
+    }
+    if (c == s_copyCol)
+        return;
+    Preset& p = polixPreset();
+    if (s_screen == Screen::Mod)
+    {
+        if (row == 2)
+            copyModLane(p, s_copyCol, c);
+        else if (row < 2)
+            copyModStage(p, s_modLane, s_copyCol, c);
+    }
+    else
+    {
+        copyStageLane(p, s_track, s_copyCol, c, laneOfRow(row));
+    }
+    editedByHand();
+}
+
 uint8_t loopTargetMask()
 {
     return polixPreset().loopy.both ? 0x3 : static_cast<uint8_t>(1u << s_track);
@@ -479,6 +577,8 @@ void cPolixScreen::start(uint32_t)
     {
         s_loopInit = true;
         s_loopA = s_loopB = -1;
+        s_copyRow = s_copyCol = s_copyTrack = -1;
+        new (s_undoBytes) UndoBuf();
     }
     moduleRefresh = 1;
     dirty = true;
@@ -584,7 +684,13 @@ void cPolixScreen::update()
         else
             refreshPads();
     }
-    const uint32_t fsig = footerSignature(polixPreset());
+    const bool copying = copyHeld();
+    if (!copying && (s_copyRow >= 0 || s_copyTrack >= 0))
+    {
+        s_copyRow = s_copyCol = s_copyTrack = -1;
+        dirty = true;
+    }
+    const uint32_t fsig = footerSignature(polixPreset()) ^ (copying ? 0x80000000u : 0u);
     if (fsig != lastFooter)
     {
         lastFooter = fsig;
@@ -694,8 +800,10 @@ void cPolixScreen::refreshView()
         ctrlText(p, 1, c2, sizeof c2);
         for (int i = 0; i < kAuxInputs; i++)
             voltsText(polixAuxInput(i), ax[i], sizeof ax[i]);
-        char lp[24] = "";
-        if (s_loopyMode)
+        char lp[40] = "";
+        if (copyHeld())
+            snprintf(lp, sizeof lp, "COPY: %s   ", s_copyRow >= 0 || s_copyTrack >= 0 ? "press targets" : "press a source");
+        else if (s_loopyMode)
         {
             if (s_loopA < 0)
                 snprintf(lp, sizeof lp, "LOOPY   ");
@@ -772,6 +880,10 @@ void cPolixScreen::refreshPads()
                     }
                 }
             }
+            else if (row == 1 && c >= kFnCol && c < kFnCol + Fn2Count)
+            {
+                level = (c - kFnCol == FnUndo) ? (s_undo.valid ? 2 : 1) : (s_screen == Screen::Global ? 0 : 1);
+            }
             else if (c < kStages)
             {
                 level = laneLevel(p, s_track, c, laneOfRow(row));
@@ -780,6 +892,8 @@ void cPolixScreen::refreshPads()
                 if ((heldPads >> pad) & 1u)
                     level = 3;
             }
+            if (row == s_copyRow && c == s_copyCol && c < kStages)
+                level = 3; // copy source
             if (padLevel[pad] != level)
             {
                 padLevel[pad] = static_cast<uint8_t>(level);
@@ -800,6 +914,21 @@ void cPolixScreen::onPad(uint8_t pad, uint8_t state)
     {
         if (row == 0 && c < kFnCol + FnCount && state == padPress)
             onFunctionPad(c - kFnCol);
+        if (row == 1 && c < kFnCol + Fn2Count && state == padPress)
+            onFunctionPad2(c - kFnCol);
+        dirty = true;
+        return;
+    }
+    const uint64_t bit = 1ull << pad;
+    if (state == padPress && copyHeld())
+    {
+        onCopyPad(row, c);
+        dirty = true;
+        return;
+    }
+    if (state != padPress && (s_copyPads & bit))
+    {
+        s_copyPads &= ~bit; // release of a copy / paste pad: no tap action
         dirty = true;
         return;
     }
@@ -819,6 +948,8 @@ void cPolixScreen::onPad(uint8_t pad, uint8_t state)
     else
     {
         heldPads &= ~(1ull << pad);
+        if (!jogged)
+            editedByHand();
         if (!jogged && s_screen == Screen::Mod)
         {
             Preset& p = polixPreset();
@@ -851,6 +982,7 @@ void cPolixScreen::onJog(int16_t delta)
     else if (heldPads && s_screen == Screen::Mod)
     {
         jogged = true;
+        editedByHand();
         for (int pad = 0; pad < kPadCols; pad++) // row 1: stage values
             if ((heldPads >> pad) & 1u)
                 stepModStage(p, s_modLane, pad, delta, coarse);
@@ -858,16 +990,19 @@ void cPolixScreen::onJog(int16_t delta)
     else if (heldPads)
     {
         jogged = true;
+        editedByHand();
         for (int pad = 0; pad < kPadRows * kPadCols; pad++)
             if ((heldPads >> pad) & 1u)
                 stepLane(p, g, s_track, pad % kPadCols, laneOfRow(pad / kPadCols), delta, coarse);
     }
     else if (s_screen == Screen::Stages)
     {
+        editedByHand();
         stepLane(p, g, s_track, s_stage, s_lane, delta, coarse);
     }
     else
     {
+        editedByHand();
         paramStep(p, g, pageOf(s_screen), paramTarget(), s_row[listIndex(s_screen)], delta, coarse);
     }
     dirty = true;
@@ -879,6 +1014,23 @@ void cPolixScreen::onScreenButton(uint8_t button)
     {
         case interfaceButton0:
         case interfaceButton1:
+            if (copyHeld())
+            {
+                // Copy + TRK n (source), then the other TRK (paste): stage lanes on the Stages
+                // page, track settings on the Track page (manual p.164).
+                const int t = button - interfaceButton0;
+                if (s_copyTrack < 0)
+                    s_copyTrack = static_cast<int8_t>(t);
+                else if (t != s_copyTrack)
+                {
+                    if (s_screen == Screen::Stages)
+                        copyTrackStages(polixPreset(), s_copyTrack, t);
+                    else if (s_screen == Screen::Track)
+                        copyTrackSettings(polixPreset(), s_copyTrack, t);
+                    editedByHand();
+                }
+                break;
+            }
             s_track = static_cast<uint8_t>(button - interfaceButton0);
             if (s_loopA >= 0)
                 applyLoop(); // "Current" target follows the selected track
@@ -942,6 +1094,7 @@ void cPolixScreen::onArrow(uint8_t button)
 void cPolixScreen::onDelete()
 {
     Preset& p = polixPreset();
+    editedByHand();
     if (heldPads && s_screen == Screen::Mod)
     {
         jogged = true;

@@ -219,3 +219,36 @@ Mutes switch on the next pulse, as on the Metropolix.
 4. Loop target TRK 1+2 loops both tracks.
 5. Stop the transport (or set Run off): pads play stages like a keyboard.
 6. Mute pads: mute/unmute on the beat; the Track page Mute row and MOD page mute pads agree.
+
+---
+
+# Build 1.0.7: Phase 6b — randomize / morph / undo, copy / paste
+
+**Function pads row 2** (second pad row, columns 9-11): **RAND · MORPH · UNDO**. They act on the page you're on:
+
+| Page | RAND / MORPH changes |
+|---|---|
+| Stages | the current EDIT lane of the selected track (all 8 stages). **Hold Shift**: the panel rows instead (pitch sliders, pulse counts, gate types). |
+| Track | every setting of the selected track except LEN Pulses and Mute |
+| MOD | the selected lane's 8 stage values |
+| Global | nothing (the pads are dark) |
+
+* **RAND**: fully random values. Random pitch overrides snap to the scale.
+* **MORPH**: small changes. On/off values flip 20 % of the time, small ranges move ±1 20 % of the time, big ranges always move 1-10 %.
+  Stages at `--` (no override) stay `--`.
+* **UNDO** (lit brighter when there's something to undo): back to how the page was before the first RAND/MORPH. Any hand edit
+  (jog, tap, Delete, paste) ends the session, so UNDO won't undo your own edits.
+
+**Copy / paste** with the Tracker's **Copy** button (hold it):
+* Press a source pad (it lights up), then press other pads **in the same row** to paste. The row decides what's copied: row 1 slider,
+  row 2 pulse count, row 3 gate type, row 4 the EDIT lane.
+* MOD page: row 1 copies a stage value (and its ramp), **row 3 copies a whole lane** to another lane.
+* **Copy + TRK 1, then TRK 2** (or the other way): on the Stages page copies all the stage lanes; on the Track page all the track
+  settings (not the stages or Mute).
+* The footer says "COPY: press a source / press targets" while Copy is held.
+
+**Please check:**
+1. Stages page, EDIT lane Ratchet: RAND a few times, then UNDO: back to the start.
+2. Shift + RAND: new melody and rhythm; MORPH repeatedly: it drifts slowly.
+3. Track page RAND: LEN Pulses and Mute stay as they were.
+4. Copy: stage 1 slider to stages 3, 5, 7. MOD lane 1 to lane 4. TRK 1 settings to TRK 2.
