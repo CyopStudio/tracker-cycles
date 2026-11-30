@@ -2,6 +2,7 @@
 #include <string>
 
 #include "../edit/polix_params.h"
+#include "../edit/polix_scaleedit.h"
 #include "test_util.h"
 
 using namespace polix;
@@ -101,6 +102,34 @@ void testPresetsPage()
     CHECK_EQ_STR(txt(p, g, P, 0, "Queue pulses"), "--", "queue pulses -- (manual reset only)");
 }
 
+void testScaleEdit()
+{
+    Preset p;
+    GlobalSettings g;
+    CHECK(!scaleIsUser(p) && !toggleScaleNote(p, g, 1), "factory scales are read-only");
+    CHECK(scaleAbsoluteMask(p, g) == 0x0AB5, "C major absolute mask");
+    p.root = 2; // D major
+    copyScaleToUser(p, g, 4);
+    CHECK(userScaleIndex(p) == 4 && g.userScale[4].root == 2 && scaleAbsoluteMask(p, g) == ((0x0AB5 << 2 | 0x0AB5 >> 10) & 0xFFF),
+          "copy D major into user 1-5 and select it");
+    CHECK(toggleScaleNote(p, g, 0) && ((scaleAbsoluteMask(p, g) >> 0) & 1), "add C to the user scale (absolute)");
+    CHECK(toggleScaleNote(p, g, 0) && !((scaleAbsoluteMask(p, g) >> 0) & 1), "remove it again");
+    g.userScale[4].mask = 0x1;
+    CHECK(!toggleScaleNote(p, g, 2), "can't empty a scale");
+
+    const Page S = Page::Scale;
+    CHECK(paramCount(S) == 3, "scale page rows");
+    CHECK_EQ_STR(txt(p, g, S, 0, "Scale"), "User 1-5", "scale row");
+    paramStep(p, g, S, 0, find(S, "Root"), 3, false);
+    CHECK(g.userScale[4].root == 5 && p.root == 2, "root row edits the user scale's own root");
+    paramStep(p, g, S, 0, find(S, "Lock (User mod)"), 1, false);
+    CHECK(g.lockedUserScale == 4, "lock row");
+    paramStep(p, g, S, 0, find(S, "Scale"), -20, false);
+    paramStep(p, g, S, 0, find(S, "Root"), 1, false);
+    CHECK(p.root == 3, "factory scale: root row edits the preset root");
+    CHECK_EQ_STR(txt(p, g, S, 0, "Lock (User mod)"), "Off", "lock shows off for factory scales");
+}
+
 } // namespace
 
 void runParamTests()
@@ -108,4 +137,5 @@ void runParamTests()
     testTrackPage();
     testGlobalPage();
     testPresetsPage();
+    testScaleEdit();
 }

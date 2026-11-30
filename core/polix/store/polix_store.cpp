@@ -212,6 +212,103 @@ void presetFileName(int slot, char* out, size_t cap)
     snprintf(out, cap, "P%d%d.plx", slot / kPresetSlots + 1, slot % kPresetSlots + 1);
 }
 
+size_t encodeChain(const Chain& c, uint8_t* out)
+{
+    return encode(FileKind::Chain, &c, sizeof c, out);
+}
+
+bool decodeChain(const uint8_t* in, size_t len, Chain& out)
+{
+    const uint8_t* p = payloadOf(in, len, FileKind::Chain, sizeof(Chain));
+    if (!p)
+        return false;
+    memcpy(&out, p, sizeof out);
+    sanitize(out);
+    return true;
+}
+
+void sanitize(Chain& c)
+{
+    clampNum(c.length, 0, kChainLinks);
+    for (ChainLink& l : c.link)
+    {
+        clampNum(l.preset, -1, kPresetCount - 1);
+        clampNum(l.repeats, 1, 64);
+        l.mutes &= 0x7;
+    }
+}
+
+void chainFileName(int slot, char* out, size_t cap)
+{
+    snprintf(out, cap, "C%d.plx", (slot < 0 || slot >= kChainSlots ? 0 : slot) + 1);
+}
+
+bool chainInsert(Chain& c, int at, const ChainLink& l)
+{
+    if (c.length >= kChainLinks)
+        return false;
+    if (at < 0)
+        at = 0;
+    if (at > c.length)
+        at = c.length;
+    for (int i = c.length; i > at; i--)
+        c.link[i] = c.link[i - 1];
+    c.link[at] = l;
+    c.length++;
+    return true;
+}
+
+void chainDelete(Chain& c, int at)
+{
+    if (at < 0 || at >= c.length)
+        return;
+    for (int i = at; i + 1 < c.length; i++)
+        c.link[i] = c.link[i + 1];
+    c.length--;
+    c.link[c.length] = ChainLink{};
+}
+
+int chainTap(Chain& c, int sel, int preset, bool again)
+{
+    if (preset < 0 || preset >= kPresetCount)
+        return sel;
+    if (sel >= 0 && sel < c.length)
+    {
+        c.link[sel].preset = static_cast<int8_t>(preset);
+        return sel;
+    }
+    if (again && c.length > 0 && c.link[c.length - 1].preset == preset)
+    {
+        if (c.link[c.length - 1].repeats < 64)
+            c.link[c.length - 1].repeats++;
+        return c.length;
+    }
+    ChainLink l;
+    l.preset = static_cast<int8_t>(preset);
+    // a new link keeps the previous link's mutes (Quick Chain sets mutes before the preset)
+    if (c.length > 0)
+        l.mutes = c.link[c.length - 1].mutes;
+    chainInsert(c, c.length, l);
+    return c.length;
+}
+
+uint32_t chainLinkPulses(const ChainLink& l, uint16_t presetTotalPulses, uint16_t queuePulses)
+{
+    const uint32_t unit = presetTotalPulses ? presetTotalPulses : queuePulses;
+    return unit * (l.repeats < 1 ? 1u : l.repeats);
+}
+
+int chainNext(const Chain& c, int i)
+{
+    for (int k = 1; k <= c.length; k++)
+    {
+        const int j = ((i < 0 ? -1 : i) + k) % c.length;
+        if (c.link[j].preset >= 0)
+            return j;
+    }
+    return -1;
+}
+
 bool loadDue(LoadDelay delay, uint16_t queuePulses, uint16_t totalPulses, uint32_t pulsesSinceReset,
              bool manualReset, bool running)
 {

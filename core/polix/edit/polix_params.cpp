@@ -6,6 +6,7 @@
 #include "polix_edit.h"
 #include "polix_modedit.h"
 #include "polix_perform.h"
+#include "polix_scaleedit.h"
 
 namespace polix
 {
@@ -86,13 +87,18 @@ enum P : uint8_t
     // Presets page
     PLoadDelay,
     PQueuePulses,
+    // Scale page
+    SScale,
+    SRoot,
+    SLock,
     PCount
 };
 
 constexpr int kTrackFirst = TOrder, kTrackCount = GScale - TOrder;
 constexpr int kGlobalFirst = GScale, kGlobalCount = MDest - GScale;
 constexpr int kModFirst = MDest, kModCount = PLoadDelay - MDest;
-constexpr int kPresetFirst = PLoadDelay, kPresetCount = PCount - PLoadDelay;
+constexpr int kPresetFirst = PLoadDelay, kPresetCount = SScale - PLoadDelay;
+constexpr int kScaleFirst = SScale, kScaleCount = PCount - SScale;
 
 struct Desc
 {
@@ -189,6 +195,9 @@ const Desc kDesc[PCount] = {
     { "MOD", "Mute", 0, 1, 1, 0, kOnOff },
     { "LOAD", "Load delay", 0, 2, 1, 0, kLoadDelay },
     { "SETUP", "Queue pulses", 0, 4096, 16, 16, nullptr },
+    { "SCALE", "Scale", 0, kTotalScales - 1, 7, 0, nullptr },
+    { "SCALE", "Root", 0, 11, 1, 0, kNotes },
+    { "SCALE", "Lock (User mod)", 0, 1, 1, 0, kOnOff },
 };
 
 // OUT A/B source range for the current output type: tracks 0..1, lanes 0..7, none.
@@ -215,11 +224,19 @@ int toId(Page page, int index)
         return (index >= 0 && index < kModCount) ? kModFirst + index : -1;
     if (page == Page::Presets)
         return (index >= 0 && index < kPresetCount) ? kPresetFirst + index : -1;
+    if (page == Page::Scale)
+        return (index >= 0 && index < kScaleCount) ? kScaleFirst + index : -1;
     return (index >= 0 && index < kGlobalCount) ? kGlobalFirst + index : -1;
 }
 
 int get(const Preset& p, const GlobalSettings& g, int track, int id)
 {
+    if (id == SScale)
+        return p.scaleIndex;
+    if (id == SRoot)
+        return userScaleIndex(p) >= 0 ? g.userScale[userScaleIndex(p)].root % 12 : p.root;
+    if (id == SLock)
+        return userScaleIndex(p) >= 0 && g.lockedUserScale == userScaleIndex(p) ? 1 : 0;
     if (id == PLoadDelay)
         return g.loadDelay;
     if (id == PQueuePulses)
@@ -308,6 +325,26 @@ void set(Preset& p, GlobalSettings& g, int track, int id, int v)
 {
     v = clampi(v, kDesc[id].min, kDesc[id].max);
     const uint8_t u = static_cast<uint8_t>(v);
+    if (id == SScale)
+    {
+        p.scaleIndex = u;
+        return;
+    }
+    if (id == SRoot)
+    {
+        if (userScaleIndex(p) >= 0)
+            g.userScale[userScaleIndex(p)].root = u;
+        else
+            p.root = u;
+        return;
+    }
+    if (id == SLock)
+    {
+        // the locked user scale is 0 V for Scale (User) modulation (manual p.66)
+        if (userScaleIndex(p) >= 0)
+            g.lockedUserScale = static_cast<int8_t>(v ? userScaleIndex(p) : -1);
+        return;
+    }
     if (id == PLoadDelay)
     {
         g.loadDelay = u;
@@ -436,6 +473,7 @@ int paramCount(Page page)
         case Page::Track: return kTrackCount;
         case Page::Mod: return kModCount;
         case Page::Presets: return kPresetCount;
+        case Page::Scale: return kScaleCount;
         default: return kGlobalCount;
     }
 }
@@ -526,6 +564,7 @@ void paramText(const Preset& p, const GlobalSettings& g, Page page, int track, i
             break;
         case TAccumNeg: snprintf(out, n, "-%d", v); break;
         case TAccumPos: snprintf(out, n, "+%d", v); break;
+        case SScale:
         case GScale:
             if (v < kFactoryScales)
                 snprintf(out, n, "%s", factoryScaleName(v));

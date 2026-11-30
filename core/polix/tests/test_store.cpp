@@ -93,10 +93,51 @@ void testNamesAndTiming()
           "total pulses '--' falls back to queue pulses (p.111)");
 }
 
+void testChains()
+{
+    Chain c;
+    int sel = 0;
+    sel = chainTap(c, sel, 3, false);  // append 1-4
+    sel = chainTap(c, sel, 3, true);   // same again: repeat
+    sel = chainTap(c, sel, 3, true);
+    sel = chainTap(c, sel, 10, false); // append 2-3
+    CHECK(c.length == 2 && c.link[0].preset == 3 && c.link[0].repeats == 3 && c.link[1].preset == 10 && sel == 2,
+          "quick chain: taps append, the same preset again adds repeats");
+    chainTap(c, 0, 7, false);
+    CHECK(c.link[0].preset == 7 && c.length == 2, "tap on a link sets its preset");
+    c.link[1].mutes = 0x5;
+    sel = chainTap(c, 2, 1, false);
+    CHECK(c.link[2].mutes == 0x5, "new link inherits the mutes");
+    ChainLink e;
+    CHECK(chainInsert(c, 1, e) && c.length == 4 && c.link[1].preset == -1 && c.link[2].preset == 10, "insert");
+    CHECK(chainNext(c, 0) == 2 && chainNext(c, 3) == 0 && chainNext(c, -1) == 0, "next skips empty links and wraps");
+    chainDelete(c, 1);
+    CHECK(c.length == 3 && c.link[1].preset == 10, "delete");
+    for (int i = 0; i < 40; i++)
+        chainInsert(c, 0, e);
+    CHECK(c.length == kChainLinks, "chain is capped at 32 links");
+
+    ChainLink l;
+    l.repeats = 4;
+    CHECK(chainLinkPulses(l, 32, 16) == 128 && chainLinkPulses(l, 0, 16) == 64 && chainLinkPulses(l, 0, 0) == 0,
+          "link length: total pulses x repeats, queue pulses fallback, hold (p.172)");
+
+    Chain d;
+    std::vector<uint8_t> buf(kChainFileSize);
+    encodeChain(c, buf.data());
+    CHECK(decodeChain(buf.data(), buf.size(), d) && std::memcmp(&d, &c, sizeof c) == 0, "chain round trip");
+    Chain empty;
+    CHECK(chainNext(empty, -1) == -1, "empty chain has no next link");
+    char n[12];
+    chainFileName(7, n, sizeof n);
+    CHECK_EQ_STR(n, "C8.plx", "chain file name");
+}
+
 } // namespace
 
 void runStoreTests()
 {
+    testChains();
     testFormat();
     testSanitize();
     testNamesAndTiming();

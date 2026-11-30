@@ -3,6 +3,14 @@
 #pragma once
 #include <stdint.h>
 
+namespace polix
+{
+struct Chain;
+struct Preset;
+struct GlobalSettings;
+class Engine;
+} // namespace polix
+
 void polixInit();
 // Audio callback, right after sequencer.tick(): advances Polix by one audio block.
 void polixAudioTick(float blockSeconds);
@@ -30,6 +38,17 @@ int polixPresetQueued();          // slot waiting for its LOAD DELAY, -1 none
 void polixPresetLoad(int slot);   // per LOAD DELAY; the queued (or an empty) slot cancels
 bool polixPresetSave(int slot);
 bool polixPresetClear(int slot);
+// Preset chains (manual p.171-178). The working chain may only be edited while disabled;
+// while enabled presets are read-only (no load / save).
+polix::Chain& polixChain();
+bool polixChainEnabled();
+void polixChainEnable(bool on); // playback starts at link 1 (now if stopped, else next pulse)
+int polixChainLink();           // playing link, -1 none
+uint8_t polixChainsUsed();      // bit per chain slot 0..7
+int polixChainSlot();           // slot the working chain came from / was saved to, -1 none
+bool polixChainSave(int slot);
+bool polixChainLoad(int slot);
+bool polixChainClearSlot(int slot);
 // Internal (polix_host.cpp <-> polix_storage.cpp).
 void polixStorageInit();
 void polixStorageAudio(bool boundary);
@@ -37,12 +56,6 @@ void polixStorageManualReset();
 void polixResetForLoad();
 
 // For the Polix screen (core/polix/ui). Edits to the preset take effect on the next pulse.
-namespace polix
-{
-struct Preset;
-struct GlobalSettings;
-class Engine;
-} // namespace polix
 polix::Preset& polixPreset();
 polix::GlobalSettings& polixSettings();
 const polix::Engine& polixEngine();

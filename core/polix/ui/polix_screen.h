@@ -18,6 +18,11 @@
 // Player, stopped); LOOPY again while holding (or leaving the screen) latches, LOOPY unlatches.
 // Function pad row 2, column 12: PRESETS page (pads = 4 banks x 8 slots, Left/Right = banks 1-4 /
 // 5-8; tap = load per Load Delay, Shift + tap = save, hold + Delete = clear).
+// Shift + PRESETS: Chain page (pads = presets: tap appends a link / the same again adds a repeat,
+// jog = repeats, mute pads = link mutes, Insert / Delete links, Shift + Delete clears; pads rows
+// 3-4 columns 9-12 = 8 chain slots: tap load, Shift + tap save, hold + Delete clear; the RAND pad
+// turns the chain on / off). SCALE pad (row 3, column 9): Scale page with a piano keyboard on
+// pad rows 2-3 (user scales), Copy = copy the scale into a user slot (Left/Right pick it).
 // Function pads row 2, columns 9-11: RAND, MORPH, UNDO for the current page (Stages: the EDIT
 // lane, Shift = the panel rows; Track: the settings; MOD: the lane's values).
 // Copy (hold): press a source pad, then target pads in the same row; Copy + TRK 1/2 copies a
@@ -43,6 +48,8 @@ class cPolixScreen : public ModuleBase
     void onScreenButton(uint8_t button);
     void onArrow(uint8_t button);
     void onDelete();
+    void onInsert();
+    void onCopyButton();
 
     void requestRefresh() { dirty = true; }
     uint32_t refreshStamp() const { return static_cast<uint32_t>(refreshTimer); }

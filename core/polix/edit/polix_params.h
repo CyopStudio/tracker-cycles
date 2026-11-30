@@ -20,6 +20,7 @@ enum class Page : uint8_t
     Global,
     Mod,
     Presets, // LOAD DELAY and Queue Pulses (global settings, manual p.108 / SETUP)
+    Scale,   // Scale page: scale, root (user scales: their own root), lock for Scale (User)
 };
 
 int paramCount(Page page);

@@ -25,6 +25,7 @@ enum class FileKind : uint8_t
 {
     Preset = 1,
     Live = 2,
+    Chain = 3,
 };
 
 struct FileHeader
@@ -63,6 +64,44 @@ void sanitize(GlobalSettings& g);
 
 // "P35.plx" style file name for slot 0..63 (bank 3, slot 5); cap >= 8.
 void presetFileName(int slot, char* out, size_t cap);
+
+// ---------------------------------------------------------------------------- preset chains
+// (manual p.171-178). A link plays its preset for Total Pulses x repeats (Total Pulses "--":
+// Queue Pulses x repeats; both "--": the link holds until a reset). Mutes: bit 0 TRK 1,
+// bit 1 TRK 2, bit 2 MOD lanes (set = muted).
+static constexpr int kChainLinks = 32;
+static constexpr int kChainSlots = 8;
+
+struct ChainLink
+{
+    int8_t preset = -1; // slot 0..63, -1 empty
+    uint8_t repeats = 1; // 1..64
+    uint8_t mutes = 0;
+};
+
+struct Chain
+{
+    uint8_t length = 0;
+    ChainLink link[kChainLinks];
+};
+
+static constexpr size_t kChainFileSize = sizeof(FileHeader) + sizeof(Chain);
+size_t encodeChain(const Chain& c, uint8_t* out);
+bool decodeChain(const uint8_t* in, size_t len, Chain& out);
+void sanitize(Chain& c);
+void chainFileName(int slot, char* out, size_t cap); // "C1.plx" .. "C8.plx"
+
+// Editing.
+bool chainInsert(Chain& c, int at, const ChainLink& l); // false if full
+void chainDelete(Chain& c, int at);
+// Quick-chain tap of a preset with the cursor at `sel`: on a link, sets its preset; on the
+// "new link" row (sel == length) appends a link, unless `again` (the same preset tapped right
+// after appending it), which adds a repeat to the last link instead. Returns the new cursor.
+int chainTap(Chain& c, int sel, int preset, bool again);
+// Pulses link `i` plays for (0 = holds until a reset).
+uint32_t chainLinkPulses(const ChainLink& l, uint16_t presetTotalPulses, uint16_t queuePulses);
+// Next link with a preset after `i` (wrapping; i = -1 gives the first), -1 if there is none.
+int chainNext(const Chain& c, int i);
 
 // LOAD DELAY (manual p.108-111).
 enum class LoadDelay : uint8_t

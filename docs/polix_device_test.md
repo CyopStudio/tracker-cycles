@@ -294,3 +294,41 @@ page button, to leave.
 3. Cancel a queued load by tapping it again.
 4. Program Change from Ableton loads presets.
 5. Any hiccups in audio or the UI when saving / autosaving while patterns play (SD writes run in the main loop).
+
+---
+
+# Build 1.0.10: Phase 7b — preset chains, user-scale editor
+
+## Chain page: **Shift + PRESETS** pad (Shift + PRESETS again, or PRESETS, to leave)
+The list shows the working chain (up to 32 links): link number, preset, repeats (×1-64) and mutes (M1 = TRK 1, M2 = TRK 2, MOD).
+The last row is "+ new link". Up/Down select a row.
+* **Build a chain (Quick Chain):** with the "+ new link" row selected, tap preset pads (same layout as the Presets page,
+  Left/Right = banks 5-8): each tap appends a link; tapping the same preset again right away adds a repeat.
+  On an existing link, tapping a preset changes that link's preset.
+* **Jog:** repeats of the selected link (Shift = steps of 8).
+* **Mute pads** (top row, columns 10-12): the selected link's TRK 1 / TRK 2 / MOD mutes. On the "+ new link" row they set the
+  mutes for the next links you add.
+* **Insert:** inserts a copy of the selected link. **Delete:** deletes it. **Shift + Delete:** clears the whole chain.
+* **CHAIN on/off:** the RAND pad position (second row, column 9) lights while the chain is on.
+  * Chain on + Play: link 1 loads, then each link plays its preset's **Total pulses × repeats** (Global page), or Queue pulses ×
+    repeats if Total pulses is "--" (if both are "--" the link holds until Reset). Then the next link loads, resetting the
+    sequence, with the link's mutes applied. After the last link it loops to link 1.
+  * Stop or Reset goes back to link 1. The playing link is shown in orange.
+  * While the chain is on, presets are read-only (no load / save / clear) and the chain can't be edited.
+* **Chain slots:** the 8 pads in rows 3-4, columns 9-12. Tap = load into the working chain (chain off only), Shift + tap = save
+  (a used slot asks for a second Shift + tap), hold + Delete = clear. Bright = saved, brightest = the one loaded.
+* The working chain is autosaved (`/System/Polix/chain.plx`); saved chains are in `/System/Polix/Chains/`.
+
+## Scale page: **SCALE** pad (row 3, column 9; again to leave)
+* The screen shows a piano with the scale's notes (blue) and root (orange). Rows: Scale, Root, Lock (User mod).
+* **Pads rows 2-3 = piano keys** (row 3 white keys C-B on columns 1-7, row 2 black keys above them). Tap toggles a note
+  — for **user scales** only. Factory scales are read-only:
+* **Copy button:** copies the scale in use (notes + root) into User slot x-y (Left/Right picks it, Shift = jump 10) and
+  switches to it, ready to edit.
+* **Root** on a user scale edits that scale's own root. **Lock** marks the user scale used as 0 V for Scale (User) modulation.
+
+**Please check:**
+1. Make a chain of 3 presets with Total pulses 16 / 32 / 16 and different repeats; turn it on and play: the changes land on time.
+2. Link mutes work; Reset jumps back to link 1.
+3. Save the chain to slot 1, clear it, load it back. Reboot: the working chain is still there.
+4. Scale page: copy Minor Pentatonic to User 1-1, add a note with the pads, and hear it in the sequence.
