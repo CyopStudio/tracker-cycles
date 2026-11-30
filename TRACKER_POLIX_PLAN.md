@@ -1,11 +1,40 @@
 # tracker-polix — Metropolix-style Sequencer for the Polyend Tracker (plan)
 
-> Status: **Draft 1 — research summary + first decisions** (2026-11-30)
+> Status: **Phases 1–5 done on `develop` (Phase 5 needs a device test); Phase 6 next** (updated 2026-11-30)
 > Fork name: **tracker-polix**. Target: **Original Tracker (MK66)** only.
 > Base: `polyend/tracker-ce` @ `995918a` (Tracker Community Edition, post-1.0.0)
 > Reference: *Intellijel Metropolix Manual, FW 1.6.5, rev. 2026.08.28* (local copy in
 > `../reference/metropolix_manual_v1.6.5.pdf` / `.txt`, page numbers below refer to it).
 > We keep the manual out of the repo (copyright). Manual page numbers are given as `[p.NN]`.
+
+---
+
+## Where we are (2026-11-30)
+
+* **Branch `develop`**: Phases 1–4 committed (`18c73fe`); Phase 5 is in the working tree (not committed yet).
+* **Host tests:** `make test` in `core/polix` → 293 checks, 0 failures. `make check` (layering) passes.
+* **Firmware:** `build/PolyendTracker_Polix_1.0.4.ptf` (Phase 5). Flash 956,192 B (91.2%, ~92 KB free);
+  Polix costs +44 KB over the CE baseline so far. The lower SRAM bank still has 360 B spare.
+* **Confirmed on the device:** Polix MIDI playback (Phase 2), and the Polix screen via Shift+Pattern with Order/Direction
+  changes (1.0.2).
+* **Not yet tested on the device:** 1.0.3 (Track/Global pages) and 1.0.4 (MOD page, CTRL, AUX, OUT A/B). Checklists in
+  `docs/polix_device_test.md`.
+* **Known MIDI timing:** in Ableton, MIDI from the Tracker arrives ~100 ms before the Tracker's audio, with the stock sequencer
+  too, so it is not Polix. Deferred (fix: Ableton Track Delay, or a Polix MIDI delay setting later).
+* **Next: Phase 6** (Loopy, Stage Player, mutes, randomize/morph/undo, copy/paste).
+
+### Builds
+The patch number goes up by one for every image handed over for testing (`ORIGINAL_VER_PATCH` in `version.mk`).
+
+| Version | Contents | Device test |
+|---|---|---|
+| 1.0.0 | Phase 2: firmware hook, MIDI mirror, Config > Polix MIDI | ✅ MIDI playback |
+| 1.0.1 | Phase 3: Polix screen (Shift + Pattern) | – |
+| 1.0.2 | Order / Direction on screen buttons 7 and 8 | ✅ Order / Direction |
+| 1.0.3 | Phase 4: Track and Global pages | pending |
+| 1.0.4 | Phase 5: MOD page, CTRL 1/2, AUX X/Y/Z from MIDI, OUT A/B to MIDI | pending |
+
+(1.0.0–1.0.3 were all built as "1.0.0"; the numbers were assigned afterwards.)
 
 ---
 
@@ -498,7 +527,7 @@ We store it as a versioned binary with a CRC, like the existing `.mtp`/`.pti` fi
 | **2. Hook into firmware** ✅ (needs a device test) | Done:<br>• `core/polix/host`: `polix_host.cpp` owns the engine, the demo preset and the MIDI out, and runs them from the audio callback (`polixAudioTick` right after `sequencer.tick`, `Tracker.cpp`). Polix Run starts and stops on a step (D11).<br>• `SequencerTransport.cpp` is the only file that includes `mtSequencer.h`. `make check` enforces this.<br>• MIDI clock in comes through `receiveClock` in `mtMidi.cpp`.<br>• `core/polix/io/polix_midi_out`: notes, legato, pitch-bend slides and Pitch Offset, slide toggle CC, rate-limited CV-lane and MOD-lane CCs.<br>• `mtConfig.polix` (EEPROM, size-prefixed block) and **Config > Polix MIDI** (29 items).<br>• Fixed a stock bug: number lists with min > 0 opened at the wrong row.<br>• Test steps: `docs/polix_device_test.md`. | Flash 912,236 → 933,012 B (+20.8 KB). RAM +5.8 KB. 177 host checks pass. **Gotcha:** the MK66 lower SRAM bank (`.data` + platform `.bss`) has only ~360 B left below 0x20000000. Never add initialized globals to Polix: use zero-initialized storage + placement new (as `polix_host.cpp` does). |
 | **3. Minimal UI** ✅ first cut (needs a device test) | `core/polix/ui/polix_screen` (Interface::modules[14]). Shift+Pattern goes through `Interface::switchModuleByButton` and the pattern editor's `functPattern`. The screen shows 2 tracks × 8 stage boxes (note, pulse count/gate type, EDIT lane value, playhead, selection, skip, LEN). Pads: row 1 slider, row 2 pulse count, row 3 gate type, row 4 EDIT lane; tap and hold+jog gestures; jog alone; Shift = coarse; Delete clears; Play; screen buttons for track, lane, Run, Reset. The editing rules are portable and host-tested in `core/polix/edit` (`polix_edit`). | Flash 940,480 B (+7.5 KB). 207 host checks pass. Lower SRAM margin still 360 B. Steps: `docs/polix_device_test.md`. |
 | **4. Track settings and menus** ✅ (needs a device test) | The Polix screen has three pages: Stages / Track / Global. The Track page is a 30-row list: ORDER, LEN, DIV, SWING, SLIDE, GATE, the Track Menu, LIM and TYPE. The Global page has Scale (49 factory + 100 user), Root, Bottom pitch and Total pulses. Up/Down pick a row, the jog changes it (Shift = coarse), Delete resets it. The rules are portable and host-tested in `core/polix/edit/polix_params`. Deferred: Metropolix stage-button shortcuts (hold ORDER/LEN/... + stage), copy/paste of track settings and track menu (Phase 6), and encoder-confirm (the Tracker applies jog changes at once). | Flash 945,032 B (+4.0 KB). 242 host checks pass. |
-| **5. MOD lanes and the modulation matrix** | 8 lanes, all destinations, CTRL (jog/CC), virtual AUX sources, OUT A/B → CC or instrument parameter. | |
+| **5. MOD lanes and the modulation matrix** ✅ (needs a device test; build 1.0.4) | **MOD page** (screen button 5): one lane's 8 stage values, shown in the destination's units (`edit/polix_modedit`), plus its settings (destination, tracks, order, direction, LEN, DIV, TYPE, mute). Pads: values, ramps, lane select, lane mutes.<br>**CTRL 1/2** (`engine/polix_ctrl`): all 30 Metropolix knob parameters. Unipolar ones set the preset value (`applyCtrl`); ± ones offset it via the mod bus; Accum Dir/Polar are tri-state. Turned by Note/Instr + jog, or by MIDI CC.<br>**AUX X/Y/Z**: routing, tracks and attenuverter are in the preset; the input comes from MIDI CC, note gate or note pitch (`polixMidiIn`, hooked into the note and CC handlers in `mtMidi.cpp`).<br>**OUT A/B**: all 17 output types to MIDI (CC for voltages; note or CC 127/0 for gates and 1-block triggers), honouring Trk Out Swap. New engine trigger `LaneClock` for MOD Clock.<br>`mtConfig.polix` layout 2 (+19 items on Config > Polix MIDI); layout-1 settings are migrated. Screen buttons are now TRK 1, TRK 2, Stages, Track, MOD, Global, Run, Reset (EDIT lane = Up/Down). Not done: AUX from pitch bend (the MIDI drivers drop it), CTRL BPM, Accum Reverse (phase 6), OUT A/B → internal instrument parameters (stretch). | Flash 956,192 B (+11.2 KB). 293 host checks pass. Lower SRAM margin still 360 B. |
 | **6. Performance** | Loopy (1-/2-finger, latch, target), Stage Player, mutes, randomize/morph/undo, copy/paste. | |
 | **7. Storage** | Presets (64), queued loads, Total/Queue Pulses, chains, user scales, SD format, MIDI PC → preset. | |
 | **8. MIDI extras and polish** | CV→CC, slide CCs, MX over MIDI, transport/SPP, Root via MIDI, CC learn-when-stopped, SysEx (optional). | |

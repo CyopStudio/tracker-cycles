@@ -1206,6 +1206,17 @@ struct strMtConfig
         uint8_t laneCc[8];     // 0 = off
         uint8_t ccIntervalMs;  // 1..50
         uint8_t reserved[8];
+        // phase 5 (layout 2): MIDI in for AUX X/Y/Z and CTRL 1/2, MIDI out for OUT A/B
+        uint8_t inPort;        // 0 off, 1 USB, 2 MIDI jack, 3 USB + jack
+        uint8_t auxChannel[3]; // 0 off, 1..16
+        uint8_t auxSource[3];  // 0 CC, 1 note gate, 2 note pitch (1V/oct)
+        uint8_t auxNumber[3];  // CC number, or the note for "note gate"
+        uint8_t ctrlChannel;   // 0 off, 1..16
+        uint8_t ctrlCc[2];     // 0 = off
+        uint8_t outChannel[2]; // 0 off, 1..16
+        uint8_t outCc[2];      // 0 = off
+        uint8_t outNote[2];    // 0 = gates / triggers use the CC
+        uint8_t reserved2[6];
     } polix;
 
     // /\ dodawac nowe wartosci do podstruktur powyżej na końcach każdej ze struktur

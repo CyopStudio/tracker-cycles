@@ -1,12 +1,16 @@
 // tracker-polix: firmware entry points. These are the only Polix symbols the stock firmware
 // calls (hooks in Tracker.cpp, mtMidi.cpp, mtConfig.cpp, configMenu.cpp).
 #pragma once
+#include <stdint.h>
 
 void polixInit();
 // Audio callback, right after sequencer.tick(): advances Polix by one audio block.
 void polixAudioTick(float blockSeconds);
 // Incoming MIDI clock (from mtMidi.cpp, after the tracker's own clock-source filtering).
 void polixMidiClock();
+// Incoming notes and CCs (from mtMidi.cpp, before the tracker's own filtering) for the AUX
+// X/Y/Z inputs and the CTRL 1/2 CCs. port: 1 USB, 2 MIDI jack. status: 0x80 / 0x90 / 0xB0.
+void polixMidiIn(uint8_t port, uint8_t status, uint8_t channel, uint8_t data1, uint8_t data2);
 // mtConfig.polix defaults / validation (from mtConfig.cpp).
 void polixConfigDefaults();
 void polixConfigCheck();
@@ -24,5 +28,7 @@ polix::Preset& polixPreset();
 polix::GlobalSettings& polixSettings();
 const polix::Engine& polixEngine();
 void polixReset();                // RESET: all tracks and lanes, on the next pulse
+void polixSetCtrl(int knob, int value); // CTRL 1/2 knob position 0..127 (applies unipolar params)
+float polixAuxInput(int input);   // AUX X/Y/Z input volts (for the screen)
 void polixTogglePlay(bool song);  // the tracker transport (Polix follows it)
 bool polixPlaying();

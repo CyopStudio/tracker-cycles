@@ -25,6 +25,7 @@ enum class Trig : uint8_t
     FirstPulse,  // source = track
     LastPulse,   // source = track
     GlobalReset, // source -1
+    LaneClock,   // a MOD lane's (divided) clock pulse, source = lane
 };
 
 struct NoteOut
@@ -67,8 +68,9 @@ class Engine
     // global = true honours each track's "Global Reset" setting (RESET button / jack).
     void requestReset(uint8_t mask, bool global);
 
-    // AUX X/Y/Z after the attenuverter (volts), routed to dest on tracks in `assign`.
-    void setAux(int input, float volts, Dest dest, uint8_t assign);
+    // AUX X/Y/Z input voltage (before the attenuverter). Routing, tracks and the attenuverter
+    // amount come from the preset (Preset::aux).
+    void setAuxInput(int input, float volts);
     // Seconds per pulse at the current tempo (Tempo slides).
     void setPulseSeconds(float seconds) { pulseSeconds = seconds; }
 
@@ -83,6 +85,7 @@ class Engine
     int currentStage(int track) const { return trk[track].stage; }
     int currentLaneStage(int lane) const { return lanes[lane].stage; }
     bool trackMuted(int track) const { return trk[track].mutedNow; }
+    uint8_t trackVelocity(int track) const { return velocity(track); }
     uint32_t pulseCount() const { return globalPulses; }
 
   private:
@@ -151,12 +154,7 @@ class Engine
     Rng rng;
     TrackRt trk[kNoteTracks];
     LaneRt lanes[kModLanes];
-    struct Aux
-    {
-        float volts = 0.0f;
-        Dest dest = Dest::None;
-        uint8_t assign = 0;
-    } aux[kAuxInputs];
+    float auxVolts[kAuxInputs] = {};
 
     bool running = false;
     uint32_t now = 0;        // ticks since init

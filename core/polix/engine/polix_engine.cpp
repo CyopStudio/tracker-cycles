@@ -107,13 +107,11 @@ void Engine::requestReset(uint8_t mask, bool global)
     resetGlobal |= global;
 }
 
-void Engine::setAux(int input, float volts, Dest dest, uint8_t assign)
+void Engine::setAuxInput(int input, float volts)
 {
     if (input < 0 || input >= kAuxInputs)
         return;
-    aux[input].volts = volts;
-    aux[input].dest = dest;
-    aux[input].assign = assign;
+    auxVolts[input] = volts;
 }
 
 void Engine::tick()
@@ -182,6 +180,8 @@ void Engine::globalPulse()
         c.clockDiv = static_cast<uint8_t>(clampi(d.clockDiv, 1, 64));
         lr.player.configure(c, rng);
         const PulseEvent ev = lr.player.onGlobalPulse(rng);
+        if (ev.fired)
+            sink->trigger(Trig::LaneClock, l);
         if (ev.played && ev.newStage)
         {
             lr.prev = laneVolts(l);
@@ -289,9 +289,47 @@ void Engine::buildBuses()
     {
         ModBus& bus = trk[t].bus;
         bus.clear();
-        for (const Aux& a : aux)
+        for (int i = 0; i < kAuxInputs; i++)
+        {
+            const AuxData& a = p->aux[i];
             if (a.dest != Dest::None && ((a.assign >> t) & 1u))
-                bus.add(a.dest, a.volts);
+                bus.add(a.dest, auxVolts[i] * a.amount / 100.0f);
+        }
+        // CTRL knobs: bipolar parameters offset like AUX (noon = programmed value); tri-state
+        // ones drive accumulator gates. Unipolar ones were written into the preset (applyCtrl).
+        for (const CtrlData& c : p->ctrl)
+        {
+            if (!((c.assign >> t) & 1u))
+                continue;
+            const int zone = ctrlZone(c.value);
+            switch (ctrlKind(c.param))
+            {
+                case CtrlKind::Bipolar:
+                {
+                    const Dest d = ctrlDest(c.param);
+                    if (destInfo(d).kind == DestKind::Gate)
+                        // CW = active, except Direction: CW forward, CCW reverse (manual p.150)
+                        bus.add(d, (d == Dest::Direction ? zone < 0 : zone > 0) ? 5.0f : 0.0f);
+                    else
+                        bus.add(d, ctrlVolts(c.value));
+                    break;
+                }
+                case CtrlKind::TriState:
+                    if (c.param == CtrlParam::AccumDir)
+                    {
+                        // CW accumulate, noon freeze, CCW reverse (Accum Reverse: phase 6)
+                        bus.add(Dest::Accumulate, zone == 0 ? 0.0f : 5.0f);
+                        if (zone < 0)
+                            bus.add(Dest::AccumReverse, 5.0f);
+                    }
+                    else if (c.param == CtrlParam::AccumPolar && zone < 0)
+                    {
+                        bus.add(Dest::AccumInvert, 5.0f);
+                    }
+                    break;
+                default: break;
+            }
+        }
         for (int l = 0; l < kModLanes; l++)
         {
             const ModLaneData& d = p->lane[l];

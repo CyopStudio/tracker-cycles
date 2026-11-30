@@ -110,3 +110,63 @@ Pads keep editing stages on every page. While you're on a list page, the pads on
   * Gate length "Hold", and gate stretching with ratchets.
   * Scale / root / bottom pitch on the notes shown on the Stages page.
 * Is the list readable?
+
+---
+
+# Phase 5: MOD lanes and the modulation matrix (build 1.0.4)
+
+Flash `build/PolyendTracker_Polix_1.0.4.ptf`, and copy `sd-card/System/Text/config_hints.txt` to `/System/Text/` again
+(it has new help texts). Config > Firmware should show **1.0.4**. Your Polix MIDI settings carry over; the new items start at their defaults.
+
+**Screen buttons have moved:** TRK 1 · TRK 2 · Stages · Track · **MOD** · Global · Run · Reset.
+The EDIT lane button is gone: on the Stages page, **Up/Down** pick the EDIT lane (as before), and the header shows it.
+
+**MOD page** (one lane at a time; **Left/Right** pick lane 1-8):
+* Top: the lane's 8 stage values (in the destination's units: semitones for Pitch Pre/Post/Offset and Root, octaves, steps of the
+  parameter such as "+2" on Stages Len, or volts with no destination; "On"/"--" for gate destinations). The playing stage is orange.
+* Below: the lane's settings: Destination, Tracks (TRK 1 / 2 / 1+2), Play order, Direction, Stages, Offset, Pulses, Clock div, CV type, Mute.
+  Up/Down pick a row, the jog changes it, Delete resets it.
+* Pads, columns 1-8:
+
+| Row | What | Tap | Hold + jog |
+|---|---|---|---|
+| 1 (top) | stage value | gate lanes: toggle the stage | change the value (Shift = coarse) |
+| 2 | ramp (glide from the previous stage's value) | toggle | – |
+| 3 | lane select | pick that lane (lit = has a destination) | – |
+| 4 | lane mute | toggle (lit = muted) | – |
+
+* Delete with row 1 pads held: clears those stages.
+
+**CTRL 1 / CTRL 2 knobs** (any Polix page): hold **Note** and turn the jog = CTRL 1; hold **Instr** and turn the jog = CTRL 2 (Shift = big steps).
+The footer shows both knobs and the three AUX inputs. Defaults are as on the Metropolix: CTRL 1 = Gate Length, CTRL 2 = Slide Amount (both tracks).
+* Unipolar parameters (Gate Length, Swing, Stages Len, ...) **set** the value directly: fully CCW = min, fully CW = max.
+* "+-" parameters offset the programmed value: noon (64) = no change.
+* Accum Dir / Accum Polar have CCW / noon / CW positions.
+
+**Global page** has new rows: CTRL 1 / CTRL 2 (parameter, tracks, knob), AUX X / Y / Z (destination, tracks, amount -100..+100 %),
+OUT A / OUT B (output type, source).
+
+**Config > Polix MIDI** has new items:
+* **MIDI in port** (default USB + jack).
+* **AUX X/Y/Z channel / source / CC or note** — source CC (0 = -5 V, 64 = 0 V, 127 = +5 V), Note gate (that note held = high),
+  or Note pitch (1 V/oct from the 0 V note). Channel Off by default.
+* **CTRL channel, CTRL 1 CC, CTRL 2 CC** (defaults Off, CC 14, CC 15).
+* **OUT A/B channel, CC, gate note** (defaults Off, CC 1, CC 2, no note). Voltages go out as the CC; gates and triggers use the gate note if set, else CC 127/0.
+
+**Please check:**
+1. MOD lane → Pitch Pre on TRK 1, a few stages at +7st / +12st: the melody shifts per lane stage. Try Clock div /2 on the lane.
+2. MOD lane → Mute or Skip Invert (gate): tap row 1 to set gates; TRK 1 mutes / inverts on those lane stages.
+3. Ramp: lane → Pitch Offset with ramps (needs pitch bend on the converter) or lane CC out (MOD lane channel/CC on Config) — CC glides.
+4. Lane mute (row 4) stops its effect; Reset restarts lanes with the tracks.
+5. CTRL 1 (Note + jog) on Gate Length: gates get longer/shorter. Set CTRL 2 to Octave +-: noon = no change, CW = octaves up.
+6. Send CC 14 / 15 on the CTRL channel from a controller: the knobs follow (footer updates).
+7. AUX X: channel 1, CC 16, destination Pitch Post on the Global page; move the CC: transposes ±5 oct (amount scales it).
+   Try Note gate → Mute, and Note pitch → Root.
+8. OUT A: channel e.g. 10, Output = New Stage: a CC 1 = 127/0 blip (or the gate note) on each new stage. Try Run, MOD Clock, Slider 0-5V.
+9. Reboot: the Polix MIDI settings are kept. **Note:** the MOD lanes, CTRL and AUX/OUT assignments are part of the Polix preset and
+   are not saved yet (Phase 7) — they reset to the demo after a reboot.
+
+Known limits of 1.0.4:
+* AUX from MIDI pitch bend isn't supported (the tracker's MIDI drivers don't pass pitch bend in).
+* CTRL "BPM (INT)" does nothing yet (the tracker owns the tempo). Accum Reverse (CTRL Accum Dir CCW) is not implemented yet.
+* OUT A/B to internal instrument parameters is not done (stretch goal).

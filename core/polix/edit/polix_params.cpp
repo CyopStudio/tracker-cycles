@@ -4,6 +4,7 @@
 
 #include "../engine/polix_scale.h"
 #include "polix_edit.h"
+#include "polix_modedit.h"
 
 namespace polix
 {
@@ -49,11 +50,42 @@ enum P : uint8_t
     GRoot,
     GBottom,
     GTotalPulses,
+    GCtrl1Param,
+    GCtrl1Assign,
+    GCtrl1Value,
+    GCtrl2Param,
+    GCtrl2Assign,
+    GCtrl2Value,
+    GAuxXDest,
+    GAuxXAssign,
+    GAuxXAmount,
+    GAuxYDest,
+    GAuxYAssign,
+    GAuxYAmount,
+    GAuxZDest,
+    GAuxZAssign,
+    GAuxZAmount,
+    GOutAType,
+    GOutASource,
+    GOutBType,
+    GOutBSource,
+    // Mod page (track = lane)
+    MDest,
+    MAssign,
+    MOrder,
+    MDirection,
+    MStages,
+    MOffset,
+    MPulses,
+    MClockDiv,
+    MCvType,
+    MMute,
     PCount
 };
 
 constexpr int kTrackFirst = TOrder, kTrackCount = GScale - TOrder;
-constexpr int kGlobalFirst = GScale, kGlobalCount = PCount - GScale;
+constexpr int kGlobalFirst = GScale, kGlobalCount = MDest - GScale;
+constexpr int kModFirst = MDest, kModCount = PCount - MDest;
 
 struct Desc
 {
@@ -115,7 +147,47 @@ const Desc kDesc[PCount] = {
     { "SCALE", "Root", 0, 11, 1, 0, kNotes },
     { "SETUP", "Bottom pitch", -1, 11, 1, -1, nullptr },
     { "SETUP", "Total pulses", 0, 1024, 16, 0, nullptr },
+    { "CTRL 1", "Parameter", 0, static_cast<int16_t>(CtrlParam::Count) - 1, 5, static_cast<int16_t>(CtrlParam::GateLength), nullptr },
+    { "CTRL 1", "Tracks", 1, 3, 1, 3, nullptr },
+    { "CTRL 1", "Knob", 0, 127, 8, kCtrlNoon, nullptr },
+    { "CTRL 2", "Parameter", 0, static_cast<int16_t>(CtrlParam::Count) - 1, 5, static_cast<int16_t>(CtrlParam::SlideAmount), nullptr },
+    { "CTRL 2", "Tracks", 1, 3, 1, 3, nullptr },
+    { "CTRL 2", "Knob", 0, 127, 8, kCtrlNoon, nullptr },
+    { "AUX X", "Destination", 0, static_cast<int16_t>(Dest::Count) - 1, 5, 0, nullptr },
+    { "AUX X", "Tracks", 1, 3, 1, 1, nullptr },
+    { "AUX X", "Amount", -100, 100, 10, 100, nullptr },
+    { "AUX Y", "Destination", 0, static_cast<int16_t>(Dest::Count) - 1, 5, 0, nullptr },
+    { "AUX Y", "Tracks", 1, 3, 1, 1, nullptr },
+    { "AUX Y", "Amount", -100, 100, 10, 100, nullptr },
+    { "AUX Z", "Destination", 0, static_cast<int16_t>(Dest::Count) - 1, 5, 0, nullptr },
+    { "AUX Z", "Tracks", 1, 3, 1, 1, nullptr },
+    { "AUX Z", "Amount", -100, 100, 10, 100, nullptr },
+    { "OUT A", "Output", 0, static_cast<int16_t>(OutType::Count) - 1, 4, static_cast<int16_t>(OutType::Cv), nullptr },
+    { "OUT A", "Source", 0, 7, 1, 0, nullptr },
+    { "OUT B", "Output", 0, static_cast<int16_t>(OutType::Count) - 1, 4, static_cast<int16_t>(OutType::FirstPulse), nullptr },
+    { "OUT B", "Source", 0, 7, 1, 0, nullptr },
+    { "MOD", "Destination", 0, static_cast<int16_t>(Dest::Count) - 1, 5, 0, nullptr },
+    { "MOD", "Tracks", 1, 3, 1, 1, nullptr },
+    { "ORDER", "Play order", 0, static_cast<int16_t>(Order::Count) - 1, 1, 0, nullptr },
+    { "ORDER", "Direction", 0, 1, 1, 0, kDir },
+    { "LEN", "Stages", 1, 8, 1, 8, nullptr },
+    { "LEN", "Offset", 0, 7, 1, 0, nullptr },
+    { "LEN", "Pulses", 0, 64, 8, 0, nullptr },
+    { "DIV", "Clock div", 1, 64, 4, 1, nullptr },
+    { "TYPE", "CV type", 0, 2, 1, 0, kCvType },
+    { "MOD", "Mute", 0, 1, 1, 0, kOnOff },
 };
+
+// OUT A/B source range for the current output type: tracks 0..1, lanes 0..7, none.
+int outSourceMax(OutType t)
+{
+    switch (outSource(t))
+    {
+        case OutSource::Track: return 1;
+        case OutSource::Lane: return kModLanes - 1;
+        default: return 0;
+    }
+}
 
 int clampi(int v, int lo, int hi)
 {
@@ -126,11 +198,31 @@ int toId(Page page, int index)
 {
     if (page == Page::Track)
         return (index >= 0 && index < kTrackCount) ? kTrackFirst + index : -1;
+    if (page == Page::Mod)
+        return (index >= 0 && index < kModCount) ? kModFirst + index : -1;
     return (index >= 0 && index < kGlobalCount) ? kGlobalFirst + index : -1;
 }
 
 int get(const Preset& p, const GlobalSettings& g, int track, int id)
 {
+    if (id >= kModFirst)
+    {
+        const ModLaneData& l = p.lane[track];
+        switch (id)
+        {
+            case MDest: return static_cast<int>(l.dest);
+            case MAssign: return l.assign & 3;
+            case MOrder: return static_cast<int>(l.order);
+            case MDirection: return static_cast<int>(l.direction);
+            case MStages: return l.stages;
+            case MOffset: return l.offset;
+            case MPulses: return l.pulses;
+            case MClockDiv: return l.clockDiv;
+            case MCvType: return static_cast<int>(l.cvType);
+            case MMute: return l.muted ? 1 : 0;
+            default: return 0;
+        }
+    }
     const TrackData& t = p.track[track];
     switch (id)
     {
@@ -168,15 +260,53 @@ int get(const Preset& p, const GlobalSettings& g, int track, int id)
         case GRoot: return p.root;
         case GBottom: return g.bottomPitch;
         case GTotalPulses: return p.totalPulses;
+        case GCtrl1Param: return static_cast<int>(p.ctrl[0].param);
+        case GCtrl1Assign: return p.ctrl[0].assign & 3;
+        case GCtrl1Value: return p.ctrl[0].value;
+        case GCtrl2Param: return static_cast<int>(p.ctrl[1].param);
+        case GCtrl2Assign: return p.ctrl[1].assign & 3;
+        case GCtrl2Value: return p.ctrl[1].value;
+        case GAuxXDest:
+        case GAuxYDest:
+        case GAuxZDest: return static_cast<int>(p.aux[(id - GAuxXDest) / 3].dest);
+        case GAuxXAssign:
+        case GAuxYAssign:
+        case GAuxZAssign: return p.aux[(id - GAuxXDest) / 3].assign & 3;
+        case GAuxXAmount:
+        case GAuxYAmount:
+        case GAuxZAmount: return p.aux[(id - GAuxXDest) / 3].amount;
+        case GOutAType:
+        case GOutBType: return static_cast<int>(p.out[(id - GOutAType) / 2].type);
+        case GOutASource:
+        case GOutBSource: return p.out[(id - GOutAType) / 2].source;
         default: return 0;
     }
 }
 
 void set(Preset& p, GlobalSettings& g, int track, int id, int v)
 {
-    TrackData& t = p.track[track];
     v = clampi(v, kDesc[id].min, kDesc[id].max);
     const uint8_t u = static_cast<uint8_t>(v);
+    if (id >= kModFirst)
+    {
+        ModLaneData& l = p.lane[track];
+        switch (id)
+        {
+            case MDest: l.dest = static_cast<Dest>(v); break;
+            case MAssign: l.assign = u; break;
+            case MOrder: l.order = static_cast<Order>(v); break;
+            case MDirection: l.direction = static_cast<Direction>(v); break;
+            case MStages: l.stages = u; break;
+            case MOffset: l.offset = u; break;
+            case MPulses: l.pulses = u; break;
+            case MClockDiv: l.clockDiv = u; break;
+            case MCvType: l.cvType = static_cast<CvType>(v); break;
+            case MMute: l.muted = v != 0; break;
+            default: break;
+        }
+        return;
+    }
+    TrackData& t = p.track[track];
     switch (id)
     {
         case TOrder: t.order = static_cast<Order>(v); break;
@@ -213,6 +343,39 @@ void set(Preset& p, GlobalSettings& g, int track, int id, int v)
         case GRoot: p.root = u; break;
         case GBottom: g.bottomPitch = static_cast<int8_t>(v); break;
         case GTotalPulses: p.totalPulses = static_cast<uint16_t>(v); break;
+        case GCtrl1Param:
+        case GCtrl2Param: p.ctrl[(id - GCtrl1Param) / 3].param = static_cast<CtrlParam>(v); break;
+        case GCtrl1Assign:
+        case GCtrl2Assign: p.ctrl[(id - GCtrl1Param) / 3].assign = u; break;
+        case GCtrl1Value:
+        case GCtrl2Value:
+            p.ctrl[(id - GCtrl1Param) / 3].value = u;
+            applyCtrl(p, (id - GCtrl1Param) / 3);
+            break;
+        case GAuxXDest:
+        case GAuxYDest:
+        case GAuxZDest: p.aux[(id - GAuxXDest) / 3].dest = static_cast<Dest>(v); break;
+        case GAuxXAssign:
+        case GAuxYAssign:
+        case GAuxZAssign: p.aux[(id - GAuxXDest) / 3].assign = u; break;
+        case GAuxXAmount:
+        case GAuxYAmount:
+        case GAuxZAmount: p.aux[(id - GAuxXDest) / 3].amount = static_cast<int8_t>(v); break;
+        case GOutAType:
+        case GOutBType:
+        {
+            OutData& o = p.out[(id - GOutAType) / 2];
+            o.type = static_cast<OutType>(v);
+            o.source = static_cast<uint8_t>(clampi(o.source, 0, outSourceMax(o.type)));
+            break;
+        }
+        case GOutASource:
+        case GOutBSource:
+        {
+            OutData& o = p.out[(id - GOutAType) / 2];
+            o.source = static_cast<uint8_t>(clampi(v, 0, outSourceMax(o.type)));
+            break;
+        }
         default: break;
     }
 }
@@ -222,11 +385,23 @@ bool validTrack(int track)
     return track >= 0 && track < kNoteTracks;
 }
 
+bool validIndex(int id, int track)
+{
+    if (id >= kModFirst)
+        return track >= 0 && track < kModLanes;
+    return validTrack(track);
+}
+
 } // namespace
 
 int paramCount(Page page)
 {
-    return page == Page::Track ? kTrackCount : kGlobalCount;
+    switch (page)
+    {
+        case Page::Track: return kTrackCount;
+        case Page::Mod: return kModCount;
+        default: return kGlobalCount;
+    }
 }
 
 const char* paramGroup(Page page, int index)
@@ -244,7 +419,7 @@ const char* paramName(Page page, int index)
 void paramStep(Preset& p, GlobalSettings& g, Page page, int track, int index, int delta, bool coarse)
 {
     const int id = toId(page, index);
-    if (id < 0 || !validTrack(track) || delta == 0)
+    if (id < 0 || !validIndex(id, track) || delta == 0)
         return;
     const Desc& d = kDesc[id];
     set(p, g, track, id, get(p, g, track, id) + delta * (coarse ? d.coarse : 1));
@@ -253,7 +428,7 @@ void paramStep(Preset& p, GlobalSettings& g, Page page, int track, int index, in
 void paramReset(Preset& p, GlobalSettings& g, Page page, int track, int index)
 {
     const int id = toId(page, index);
-    if (id < 0 || !validTrack(track))
+    if (id < 0 || !validIndex(id, track))
         return;
     set(p, g, track, id, kDesc[id].def);
 }
@@ -265,7 +440,7 @@ void paramText(const Preset& p, const GlobalSettings& g, Page page, int track, i
     if (cap <= 0)
         return;
     out[0] = 0;
-    if (id < 0 || !validTrack(track))
+    if (id < 0 || !validIndex(id, track))
         return;
     const Desc& d = kDesc[id];
     const int v = get(p, g, track, id);
@@ -322,6 +497,56 @@ void paramText(const Preset& p, const GlobalSettings& g, Page page, int track, i
             else
                 snprintf(out, n, "%d", v);
             break;
+        case GCtrl1Param:
+        case GCtrl2Param: snprintf(out, n, "%s", ctrlName(static_cast<CtrlParam>(v))); break;
+        case GCtrl1Value:
+        case GCtrl2Value:
+        {
+            const CtrlParam c = p.ctrl[(id - GCtrl1Param) / 3].param;
+            const int z = ctrlZone(static_cast<uint8_t>(v));
+            if (ctrlKind(c) == CtrlKind::Bipolar)
+                snprintf(out, n, "%+d", v - kCtrlNoon);
+            else if (ctrlKind(c) == CtrlKind::TriState)
+                snprintf(out, n, "%d (%s)", v, z < 0 ? "CCW" : (z > 0 ? "CW" : "noon"));
+            else
+                snprintf(out, n, "%d", v);
+            break;
+        }
+        case GCtrl1Assign:
+        case GCtrl2Assign:
+        case GAuxXAssign:
+        case GAuxYAssign:
+        case GAuxZAssign:
+        case MAssign: snprintf(out, n, "%s", assignName(static_cast<uint8_t>(v))); break;
+        case GAuxXDest:
+        case GAuxYDest:
+        case GAuxZDest:
+        case MDest: snprintf(out, n, "%s", destInfo(static_cast<Dest>(v)).name); break;
+        case GAuxXAmount:
+        case GAuxYAmount:
+        case GAuxZAmount: snprintf(out, n, "%+d%%", v); break;
+        case GOutAType:
+        case GOutBType: snprintf(out, n, "%s", outTypeName(static_cast<OutType>(v))); break;
+        case GOutASource:
+        case GOutBSource:
+        {
+            const OutType t = p.out[(id - GOutAType) / 2].type;
+            switch (outSource(t))
+            {
+                case OutSource::Track: snprintf(out, n, "TRK %d", v + 1); break;
+                case OutSource::Lane: snprintf(out, n, "Lane %d", v + 1); break;
+                default: snprintf(out, n, "--"); break;
+            }
+            break;
+        }
+        case MOrder: snprintf(out, n, "%s", orderName(static_cast<Order>(v))); break;
+        case MPulses:
+            if (v == 0)
+                snprintf(out, n, "Auto");
+            else
+                snprintf(out, n, "%d", v);
+            break;
+        case MClockDiv: snprintf(out, n, "/%d", v); break;
         default: snprintf(out, n, "%d", v); break;
     }
 }

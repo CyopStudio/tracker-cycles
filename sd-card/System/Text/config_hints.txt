@@ -142,3 +142,15 @@ MIDI CC number. 0 = off.
 
 [polixRate]
 Minimum time between two updates of the same CC or pitch bend. Raise it if the MIDI jack gets too busy.
+
+[polixIn]
+Where Polix listens for its AUX X/Y/Z inputs and CTRL 1/2 CCs. Incoming notes and CCs still reach the tracker as well.
+
+[polixAux]
+AUX X/Y/Z input from MIDI. CC: 0 = -5 V, 64 = 0 V, 127 = +5 V. Note gate: the chosen note held = high. Note pitch: any note on the channel, 1 V per octave from the 0 V note. Destination, tracks and amount are set on the Polix Global page.
+
+[polixCtrl]
+MIDI CCs that turn the CTRL 1 / CTRL 2 knobs (0 = fully CCW, 64 = noon, 127 = fully CW). On the Polix screen, hold Note (CTRL 1) or Instr (CTRL 2) and turn the jog wheel.
+
+[polixOut]
+OUT A / OUT B to MIDI. Voltages are sent as the CC (bipolar: 64 = 0 V). Gates and triggers (Run, First Pulse, New Stage...) use the gate note if it is set, otherwise the CC (127 / 0).

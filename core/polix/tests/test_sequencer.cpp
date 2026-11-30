@@ -435,22 +435,25 @@ void testEngineModulation()
         Rig r; // AUX Pitch Post +1 V = +12 st, Pitch Pre on a major scale
         r.setDegrees({ 0 });
         r.preset.track[0].stages = 1;
-        r.engine.setAux(0, 1.0f, Dest::PitchPost, 0x1);
+        r.preset.aux[0] = { Dest::PitchPost, 0x1, 100 };
+        r.engine.setAuxInput(0, 1.0f);
         r.begin();
         r.run(1);
-        r.engine.setAux(0, 0.0f, Dest::None, 0);
+        r.preset.aux[0].dest = Dest::None;
         CHECK_EQ_STR(join(r.sink.notes), "12", "aux pitch post");
     }
     {
         Rig r; // Skip Invert: only the skipped stage plays (and the track resets)
         r.preset.track[0].stage[1].skip = true;
-        r.engine.setAux(1, 5.0f, Dest::SkipInvert, 0x1);
+        r.preset.aux[1] = { Dest::SkipInvert, 0x1, 100 };
+        r.engine.setAuxInput(1, 5.0f);
         r.begin();
         CHECK_EQ_STR(r.stagesPerPulse(3), "2 2 2", "skip invert");
     }
     {
         Rig r; // Mute gate toggles the programmed mute
-        r.engine.setAux(2, 5.0f, Dest::Mute, 0x1);
+        r.preset.aux[2] = { Dest::Mute, 0x1, 100 };
+        r.engine.setAuxInput(2, 5.0f);
         r.begin();
         r.run(384);
         CHECK_EQ_STR(r.sink.str(), "", "mute gate");

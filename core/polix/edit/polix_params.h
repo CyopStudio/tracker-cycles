@@ -1,7 +1,9 @@
 // tracker-polix: parameter lists for the Polix screen's Track and Global pages (Phase 4).
 // Track page = the Metropolix TRACK SETTINGS buttons (ORDER, LEN, DIV, SWING, SLIDE TIME, GATE,
 // manual p.69-84), the Track Menu (p.34-37), LIM accumulator options (p.126-135) and CV TYPE
-// (p.136). Global page = SCALE / ROOT (p.62), Bottom Pitch (p.49) and Total Pulses (p.51).
+// (p.136). Global page = SCALE / ROOT (p.62), Bottom Pitch (p.49), Total Pulses (p.51) and the
+// modulation matrix: CTRL 1/2 (p.146), AUX X/Y/Z routing (p.154), OUT A/B (p.115).
+// Mod page = one MOD lane's settings (p.137-145); `track` is the lane index there.
 // Portable and host-tested; the screen only lists rows and forwards jog / Delete.
 #pragma once
 #include <stdint.h>
@@ -15,6 +17,7 @@ enum class Page : uint8_t
 {
     Track,
     Global,
+    Mod,
 };
 
 int paramCount(Page page);

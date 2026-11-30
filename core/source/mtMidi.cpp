@@ -101,6 +101,7 @@ void handleJackNoteOn(byte channel, byte pitch, byte velocity)
         handleJackNoteOff(channel, pitch, 0);
         return;
     }
+    polixMidiIn(2, 0x90, channel, pitch, velocity); // tracker-polix AUX inputs
 
     if (mtConfig.midi.notesInMode == notesIn_jack ||
         mtConfig.midi.notesInMode == notesIn_usb_and_jack)
@@ -147,6 +148,7 @@ void handleUsbNoteOn(byte channel, byte pitch, byte velocity)
         handleUsbNoteOff(channel, pitch, 0);
         return;
     }
+    polixMidiIn(1, 0x90, channel, pitch, velocity); // tracker-polix AUX inputs
 
     if (mtConfig.midi.notesInMode == notesIn_usb ||
         mtConfig.midi.notesInMode == notesIn_usb_and_jack)
@@ -183,6 +185,7 @@ void handleUsbNoteOn(byte channel, byte pitch, byte velocity)
 
 void handleJackNoteOff(byte channel, byte pitch, [[maybe_unused]] byte velocity)
 {
+    polixMidiIn(2, 0x80, channel, pitch, 0); // tracker-polix AUX inputs
 
     //	Serial.printf("OFF\tch: %d, pitch: %d, velo: %d\r\n", channel, pitch,
     //					velocity);
@@ -229,6 +232,7 @@ void handleJackNoteOff(byte channel, byte pitch, [[maybe_unused]] byte velocity)
 
 void handleUsbNoteOff(byte channel, byte pitch, [[maybe_unused]] byte velocity)
 {
+    polixMidiIn(1, 0x80, channel, pitch, 0); // tracker-polix AUX inputs
 
     //	Serial.printf("OFF\tch: %d, pitch: %d, velo: %d\r\n", channel, pitch,
     //					velocity);
@@ -273,6 +277,7 @@ void handleUsbNoteOff(byte channel, byte pitch, [[maybe_unused]] byte velocity)
 
 void handleJackControlChange(byte channel, byte number, byte value)
 {
+    polixMidiIn(2, 0xB0, channel, number, value); // tracker-polix AUX inputs / CTRL CCs
 
     if ((mtConfig.midi.ccInMode == ccIn_None) || (mtConfig.midi.ccInMode == ccIn_usb))
         return;
@@ -291,6 +296,7 @@ void handleJackControlChange(byte channel, byte number, byte value)
 
 void handleUSBControlChange(byte channel, byte number, byte value)
 {
+    polixMidiIn(1, 0xB0, channel, number, value); // tracker-polix AUX inputs / CTRL CCs
     if ((mtConfig.midi.ccInMode == ccIn_None) || (mtConfig.midi.ccInMode == ccIn_jack))
         return;
 

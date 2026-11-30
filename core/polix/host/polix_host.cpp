@@ -4,6 +4,7 @@
 
 #include "Platform.h"
 #include <new>
+#include <stddef.h>
 #include <string.h>
 #include "mtConfig.h"
 #include "mtMidi.h"
@@ -46,6 +47,10 @@ bool s_initialized = false;
 bool s_wasPlaying = false;
 uint32_t s_gridTick = 0; // ticks since the transport started (96 per step)
 volatile bool s_settingsDirty = true;
+// MIDI in (written by the MIDI receive handlers, read in the audio tick).
+volatile float s_auxIn[kAuxInputs];
+volatile uint8_t s_auxNotesHeld[kAuxInputs];
+volatile uint8_t s_ctrlIn[2]; // pending CTRL CC: value + 1, 0 = none (zero-init: no .data)
 // Last applied copy of mtConfig.polix: the Config menu writes the struct directly, so changes are
 // picked up by comparing it once per audio block (40 bytes).
 decltype(mtConfig.polix) s_appliedConfig;
@@ -113,6 +118,12 @@ void applySettings()
         s.laneCc[l] = c.laneCc[l];
     }
     s.ccIntervalMs = c.ccIntervalMs;
+    for (int o = 0; o < 2; o++)
+    {
+        s.outChannel[o] = c.outChannel[o];
+        s.outCc[o] = c.outCc[o];
+        s.outNote[o] = c.outNote[o];
+    }
     s_midiOut.allNotesOff(); // channels may have changed: release notes on the old ones
     s_midiOut.setSettings(s);
 }
@@ -149,7 +160,77 @@ void loadDemoPreset(Preset& p)
     t2.accum.positive = 4;
 }
 
+using PolixConfig = decltype(mtConfig.polix);
+// sizeof(mtConfig.polix) in phases 2-4, before the phase 5 fields were added.
+constexpr uint16_t kLayout1Size = 40;
+static_assert(offsetof(PolixConfig, inPort) == kLayout1Size - 1, "phase 5 fields follow the layout 1 fields");
+
+void newFieldDefaults(PolixConfig& c)
+{
+    c.inPort = 3;
+    for (int i = 0; i < 3; i++)
+    {
+        c.auxChannel[i] = 0;
+        c.auxSource[i] = 0;
+        c.auxNumber[i] = static_cast<uint8_t>(16 + i); // CC 16/17/18 (general purpose)
+    }
+    c.ctrlChannel = 0;
+    c.ctrlCc[0] = 14;
+    c.ctrlCc[1] = 15;
+    for (int o = 0; o < 2; o++)
+    {
+        c.outChannel[o] = 0;
+        c.outCc[o] = static_cast<uint8_t>(1 + o);
+        c.outNote[o] = 0;
+    }
+}
+
+float ccVolts(uint8_t v)
+{
+    // bipolar: 0 -> -5 V, 64 -> 0 V, 127 -> +5 V (the inverse of the OUT mapping)
+    return v >= 64 ? (v - 64) * 5.0f / 63.0f : (v - 64) * 5.0f / 64.0f;
+}
+
 } // namespace
+
+void polixMidiIn(uint8_t port, uint8_t status, uint8_t channel, uint8_t d1, uint8_t d2)
+{
+    const auto& c = mtConfig.polix;
+    if (!s_initialized || !(c.inPort & port))
+        return;
+    const bool noteOn = status == 0x90 && d2 > 0;
+    const bool noteOff = status == 0x80 || (status == 0x90 && d2 == 0);
+    for (int i = 0; i < kAuxInputs; i++)
+    {
+        if (c.auxChannel[i] == 0 || c.auxChannel[i] != channel)
+            continue;
+        switch (c.auxSource[i])
+        {
+            case 0: // CC
+                if (status == 0xB0 && d1 == c.auxNumber[i])
+                    s_auxIn[i] = ccVolts(d2);
+                break;
+            case 1: // note gate: held = +5 V
+                if (d1 == c.auxNumber[i] && (noteOn || noteOff))
+                {
+                    if (noteOn)
+                        s_auxNotesHeld[i] = static_cast<uint8_t>(s_auxNotesHeld[i] + 1);
+                    else if (s_auxNotesHeld[i] > 0)
+                        s_auxNotesHeld[i] = static_cast<uint8_t>(s_auxNotesHeld[i] - 1);
+                    s_auxIn[i] = s_auxNotesHeld[i] ? 5.0f : 0.0f;
+                }
+                break;
+            default: // note pitch: 1V/oct from the 0 V note, held after note off
+                if (noteOn)
+                    s_auxIn[i] = (static_cast<int>(d1) - static_cast<int>(c.zeroVoltNote)) / 12.0f;
+                break;
+        }
+    }
+    if (status == 0xB0 && c.ctrlChannel != 0 && c.ctrlChannel == channel)
+        for (int k = 0; k < 2; k++)
+            if (c.ctrlCc[k] != 0 && d1 == c.ctrlCc[k])
+                s_ctrlIn[k] = static_cast<uint8_t>(d2 + 1);
+}
 
 void polixConfigDefaults()
 {
@@ -165,11 +246,22 @@ void polixConfigDefaults()
     for (int i = 0; i < 8; i++)
         c.laneCc[i] = static_cast<uint8_t>(20 + i);
     c.ccIntervalMs = 10;
+    newFieldDefaults(c);
 }
 
 void polixConfigCheck()
 {
     auto& c = mtConfig.polix;
+    if (c.size == kLayout1Size)
+    {
+        // Layout 1 (phases 2-4): keep its settings, default the phase 5 fields.
+        const size_t keep = offsetof(PolixConfig, inPort);
+        uint8_t old[sizeof(PolixConfig)];
+        memcpy(old, &c, keep);
+        polixConfigDefaults();
+        memcpy(&c, old, keep);
+        c.size = sizeof(c);
+    }
     if (c.size != sizeof(c))
     {
         polixConfigDefaults();
@@ -192,6 +284,21 @@ void polixConfigCheck()
         c.laneCc[l] = clampU8(c.laneCc[l], 0, 127);
     }
     c.ccIntervalMs = clampU8(c.ccIntervalMs, 1, 50);
+    c.inPort = clampU8(c.inPort, 0, 3);
+    for (int i = 0; i < 3; i++)
+    {
+        c.auxChannel[i] = clampU8(c.auxChannel[i], 0, 16);
+        c.auxSource[i] = clampU8(c.auxSource[i], 0, 2);
+        c.auxNumber[i] = clampU8(c.auxNumber[i], 0, 127);
+    }
+    c.ctrlChannel = clampU8(c.ctrlChannel, 0, 16);
+    for (int o = 0; o < 2; o++)
+    {
+        c.ctrlCc[o] = clampU8(c.ctrlCc[o], 0, 127);
+        c.outChannel[o] = clampU8(c.outChannel[o], 0, 16);
+        c.outCc[o] = clampU8(c.outCc[o], 0, 127);
+        c.outNote[o] = clampU8(c.outNote[o], 0, 127);
+    }
 }
 
 void polixConfigChanged()
@@ -226,6 +333,19 @@ void polixAudioTick(float blockSeconds)
         s_settingsDirty = false;
         memcpy(&s_appliedConfig, &mtConfig.polix, sizeof(s_appliedConfig));
         applySettings();
+    }
+
+    for (int i = 0; i < kAuxInputs; i++)
+        s_engine.setAuxInput(i, s_auxIn[i]);
+    for (int k = 0; k < 2; k++)
+    {
+        const int v = s_ctrlIn[k];
+        if (v > 0)
+        {
+            s_ctrlIn[k] = 0;
+            s_preset.ctrl[k].value = static_cast<uint8_t>(v - 1);
+            applyCtrl(s_preset, k);
+        }
     }
 
     Transport& tr = sequencerTransport();
@@ -310,6 +430,19 @@ const polix::Engine& polixEngine()
 void polixReset()
 {
     s_engine.requestReset(0x7, true);
+}
+
+void polixSetCtrl(int knob, int value)
+{
+    if (knob < 0 || knob > 1)
+        return;
+    s_preset.ctrl[knob].value = clampU8(value, 0, 127);
+    applyCtrl(s_preset, knob);
+}
+
+float polixAuxInput(int input)
+{
+    return (input >= 0 && input < kAuxInputs) ? s_auxIn[input] : 0.0f;
 }
 
 void polixTogglePlay(bool song)

@@ -110,8 +110,145 @@ void MidiOut::pitchChange(int t, float pitch, float)
     trk[t].hasPitch = true;
 }
 
+void MidiOut::trigger(Trig trig, int source)
+{
+    const uint8_t bit = (source >= 0 && source < 8) ? static_cast<uint8_t>(1u << source) : 0;
+    switch (trig)
+    {
+        case Trig::FirstPulse: trigFirst |= bit; break;
+        case Trig::LastPulse: trigLast |= bit; break;
+        case Trig::NewStage: trigNewStage |= bit; break;
+        case Trig::LaneClock: trigLaneClock |= bit; break;
+        case Trig::GlobalReset: trigReset = true; break;
+        default: break;
+    }
+}
+
+void MidiOut::outLevel(int o, bool high)
+{
+    OutState& st = out[o];
+    if (high == st.high)
+        return;
+    if (high)
+    {
+        st.channel = settings.outChannel[o];
+        st.note = settings.outNote[o];
+        st.cc = settings.outCc[o];
+        if (st.channel == 0 || (st.note == 0 && st.cc == 0))
+            return;
+        if (st.note)
+            writer->noteOn(st.channel, st.note, 127);
+        else
+            writer->controlChange(st.channel, st.cc, 127);
+    }
+    else if (st.channel != 0)
+    {
+        if (st.note)
+            writer->noteOff(st.channel, st.note);
+        else if (st.cc)
+            writer->controlChange(st.channel, st.cc, 0);
+    }
+    st.high = high;
+}
+
+void MidiOut::updateOut(int o, float seconds, const Engine& engine, const Preset& preset)
+{
+    OutState& st = out[o];
+    st.since += seconds;
+    const OutType type = preset.out[o].type;
+    const int src = preset.out[o].source;
+    int t = src & 1;
+    if (engine.trackOutSwap())
+        t ^= 1; // Trk Out Swap swaps the track assignments too (manual p.118)
+    const int l = src & 7;
+
+    if (outIsTrigger(type))
+    {
+        bool fired = false;
+        switch (type)
+        {
+            case OutType::FirstPulse: fired = (trigFirst >> t) & 1u; break;
+            case OutType::LastPulse: fired = (trigLast >> t) & 1u; break;
+            case OutType::NewStage: fired = (trigNewStage >> t) & 1u; break;
+            case OutType::ModClock: fired = (trigLaneClock >> l) & 1u; break;
+            case OutType::Reset: fired = trigReset; break;
+            case OutType::ModTrigs:
+            {
+                const bool h = gateHigh(engine.trackCv(t));
+                fired = h && !st.cvHigh;
+                st.cvHigh = h;
+                break;
+            }
+            default: break;
+        }
+        // A trigger lasts one update (one audio block, ~3 ms).
+        if (st.high)
+            outLevel(o, false);
+        if (fired)
+            outLevel(o, true);
+        return;
+    }
+    if (outIsGate(type)) // Run
+    {
+        outLevel(o, engine.isRunning());
+        return;
+    }
+    if (st.high)
+        outLevel(o, false); // the type changed from a gate / trigger
+
+    const uint8_t ch = settings.outChannel[o], cc = settings.outCc[o];
+    if (ch == 0 || cc == 0 || cc >= 128 || st.since * 1000.0f < settings.ccIntervalMs)
+        return;
+    float volts = 0.0f;
+    bool bipolar = false;
+    const TrackData& td = preset.track[t];
+    const int stage = engine.currentStage(t);
+    const float slider = stage >= 0 ? preset.panel.slider[stage] / static_cast<float>(kSliderMax) : 0.0f;
+    switch (type)
+    {
+        case OutType::Ctrl1Bi: volts = ctrlVolts(preset.ctrl[0].value); bipolar = true; break;
+        case OutType::Ctrl1Uni: volts = preset.ctrl[0].value * 5.0f / 127.0f; break;
+        case OutType::Ctrl2Bi: volts = ctrlVolts(preset.ctrl[1].value); bipolar = true; break;
+        case OutType::Ctrl2Uni: volts = preset.ctrl[1].value * 5.0f / 127.0f; break;
+        case OutType::Cv:
+            volts = engine.trackCv(t);
+            bipolar = td.cvType == CvType::Bipolar;
+            break;
+        case OutType::Mod:
+        {
+            const ModLaneData& lane = preset.lane[l];
+            const DestKind kind = destInfo(lane.dest).kind;
+            if (kind == DestKind::Gate || kind == DestKind::Trigger || lane.cvType == CvType::GateToggle)
+                volts = engine.laneGate(l) ? 5.0f : 0.0f;
+            else
+            {
+                volts = engine.laneVolts(l);
+                bipolar = lane.cvType == CvType::Bipolar;
+            }
+            break;
+        }
+        case OutType::Root: volts = (preset.root % 12) / 12.0f; break;
+        case OutType::Slider05: volts = slider * 5.0f; break;
+        case OutType::SliderRange:
+            volts = (td.sliderInverted ? 1.0f - slider : slider) * td.sliderOctaves;
+            break;
+        case OutType::Velocity: volts = engine.trackVelocity(t) * 5.0f / 127.0f; break;
+        default: break;
+    }
+    const int v = voltsToCc(volts, bipolar);
+    if (v != st.sent)
+    {
+        writer->controlChange(ch, cc, static_cast<uint8_t>(v));
+        st.sent = v;
+        st.since = 0.0f;
+    }
+}
+
 void MidiOut::allNotesOff()
 {
+    if (writer)
+        for (int o = 0; o < 2; o++)
+            outLevel(o, false);
     for (int t = 0; t < kNoteTracks; t++)
     {
         noteOff(t);
@@ -187,6 +324,11 @@ void MidiOut::update(float seconds, const Engine& engine, const Preset& preset)
             sinceLane[l] = 0.0f;
         }
     }
+
+    for (int o = 0; o < 2; o++)
+        updateOut(o, seconds, engine, preset);
+    trigFirst = trigLast = trigNewStage = trigLaneClock = 0;
+    trigReset = false;
 }
 
 } // namespace polix

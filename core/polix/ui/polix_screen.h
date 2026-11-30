@@ -6,10 +6,13 @@
 //   row 3  gate type       tap = next type, hold + jog
 //   row 4  EDIT lane       the lane picked with Up/Down (Slide, Skip, Pitch, Gate, Ratchet,
 //                          Probability, Accum, CV) of the selected track: tap toggles, hold + jog
-// Jog alone edits the EDIT lane of the selected stage (Left/Right); Shift + jog = coarse.
-// Delete clears the EDIT lane value of the selected (or held) stages. Play = tracker transport.
-// Screen buttons: TRK 1, TRK 2, Stages, Track, Global, Run, Reset, EDIT lane (Shift = back).
-// Track / Global pages (polix_params): Up/Down pick a row, jog changes it, Delete resets it.
+// Jog alone edits the EDIT lane of the selected stage (Left/Right; Up/Down pick the lane);
+// Shift + jog = coarse. Delete clears the EDIT lane value of the selected (or held) stages.
+// Play = tracker transport. Hold Note / Instr + jog = CTRL 1 / CTRL 2 knob (any page).
+// Screen buttons: TRK 1, TRK 2, Stages, Track, MOD, Global, Run, Reset.
+// Track / Global / MOD pages (polix_params): Up/Down pick a row, jog changes it, Delete resets it.
+// MOD page pads: row 1 stage value (hold + jog; tap toggles gate lanes), row 2 ramp, row 3
+// select lane 1-8, row 4 mute lane 1-8. Left/Right pick the lane.
 // Layout and gestures are a first cut (decided as we go, D4).
 #pragma once
 
@@ -45,6 +48,7 @@ class cPolixScreen : public ModuleBase
     elapsedMillis refreshTimer;
     bool dirty = true;
     uint32_t lastSignature = 0;
+    uint32_t lastFooter = 0;
     uint8_t padLevel[48] = {};
     uint64_t heldPads = 0;
     bool jogged = false; // a pad was held while the jog moved: no tap action on release

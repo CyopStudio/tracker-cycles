@@ -13,6 +13,7 @@
 #include "mtStructs.h"
 
 #include "../edit/polix_edit.h"
+#include "../edit/polix_modedit.h"
 #include "../edit/polix_params.h"
 #include "../engine/polix_engine.h"
 #include "../host/polix_host.h"
@@ -30,6 +31,7 @@ enum class Screen : uint8_t
 {
     Stages,
     Track,
+    Mod,
     Global,
 };
 
@@ -37,10 +39,12 @@ uint8_t s_track = 0;       // selected note track (EDIT lanes, Track page, playh
 uint8_t s_stage = 0;       // selected stage (jog without a held pad, Stages page)
 Lane s_lane = Lane::Slide; // EDIT lane on pad row 4
 Screen s_screen = Screen::Stages;
-int16_t s_row[2] = {};     // selected row on the Track / Global page
-int16_t s_top[2] = {};     // first visible row
+uint8_t s_modLane = 0;     // MOD page: selected lane
+int16_t s_row[3] = {};     // selected row on the Track / Global / MOD page
+int16_t s_top[3] = {};     // first visible row
 constexpr int kPadRows = 4, kPadCols = 12;
-constexpr int kListRows = 14;
+constexpr int kListRows = 13;
+constexpr int kModListRows = 9;
 const Lane kRowLane[3] = { Lane::Slider, Lane::PulseCount, Lane::GateType };
 
 Lane laneOfRow(int row)
@@ -50,12 +54,23 @@ Lane laneOfRow(int row)
 
 Page pageOf(Screen s)
 {
-    return s == Screen::Global ? Page::Global : Page::Track;
+    return s == Screen::Global ? Page::Global : (s == Screen::Mod ? Page::Mod : Page::Track);
 }
 
 int listIndex(Screen s)
 {
-    return s == Screen::Global ? 1 : 0;
+    return s == Screen::Global ? 1 : (s == Screen::Mod ? 2 : 0);
+}
+
+int visibleRows(Screen s)
+{
+    return s == Screen::Mod ? kModListRows : kListRows;
+}
+
+// Track index for the parameter functions: the lane on the MOD page.
+int paramTarget()
+{
+    return s_screen == Screen::Mod ? s_modLane : s_track;
 }
 
 // ------------------------------------------------------------------------------- view
@@ -74,7 +89,14 @@ struct ViewModel
     uint8_t inPool[2]; // bit per stage: inside LEN (from the offset)
     uint8_t selTrack;
     uint8_t selStage;
-    // Track / Global pages
+    // MOD page: the selected lane's stages
+    char mod[kStages][8];
+    int8_t modPlaying;
+    uint8_t modRamp;
+    uint8_t modPool;
+    // footer: CTRL knobs and AUX inputs
+    char footer[128];
+    // Track / Global / MOD pages
     char group[kListRows][8];
     char name[kListRows][20];
     char value[kListRows][20];
@@ -97,9 +119,11 @@ constexpr uint32_t rowSel = 0x22426E;
 } // namespace col
 
 constexpr int kBoxX = 52, kBoxW = 86, kBoxGap = 7;
-constexpr int kRowY[2] = { 78, 236 };
+constexpr int kRowY[2] = { 72, 226 };
 constexpr int kBoxH = 140;
 constexpr int kListY = 72, kListH = 24;
+constexpr int kModBoxY = 66, kModBoxH = 70, kModListY = 150;
+constexpr int kFooterY = 396;
 
 void rect(int x, int y, int w, int h, uint32_t c)
 {
@@ -130,11 +154,22 @@ class PolixView : public cDisplayControl
             return;
         API_SAVE_CONTEXT();
         API_COLOR(col::text);
-        API_CMD_TEXT(20, 44, fonts[4].handle, 0, vm->header);
+        API_CMD_TEXT(20, 40, fonts[4].handle, 0, vm->header);
         if (vm->screen == static_cast<uint8_t>(Screen::Stages))
+        {
             drawStages();
+        }
+        else if (vm->screen == static_cast<uint8_t>(Screen::Mod))
+        {
+            drawMod();
+            drawList(kModListY, kModListRows);
+        }
         else
-            drawList();
+        {
+            drawList(kListY, kListRows);
+        }
+        API_COLOR(col::dim);
+        API_CMD_TEXT(20, kFooterY, fonts[4].handle, 0, vm->footer);
         API_RESTORE_CONTEXT();
     }
 
@@ -168,12 +203,29 @@ class PolixView : public cDisplayControl
         }
     }
 
-    void drawList()
+    void drawMod()
+    {
+        const int small = fonts[4].handle, mid = fonts[2].handle;
+        for (int s = 0; s < kStages; s++)
+        {
+            const int x = kBoxX + s * (kBoxW + kBoxGap);
+            const bool in = (vm->modPool >> s) & 1u;
+            const bool playing = vm->modPlaying == s;
+            rect(x, kModBoxY, kBoxW, kModBoxH, playing ? col::play : (in ? col::box : col::boxDim));
+            API_COLOR(playing ? col::dark : (in ? col::text : col::dim));
+            API_CMD_TEXT(x + kBoxW / 2, kModBoxY + 28, mid, OPT_CENTERX | OPT_CENTERY, vm->mod[s]);
+            API_COLOR(playing ? col::dark : col::dim);
+            API_CMD_TEXT(x + kBoxW / 2, kModBoxY + 54, small, OPT_CENTERX | OPT_CENTERY,
+                         (vm->modRamp >> s) & 1u ? "ramp" : "");
+        }
+    }
+
+    void drawList(int top, int maxRows)
     {
         const int small = fonts[4].handle, mid = fonts[2].handle;
         for (int r = 0; r < vm->rows; r++)
         {
-            const int y = kListY + r * kListH;
+            const int y = top + r * kListH;
             if (r == vm->selRow)
                 rect(14, y - 2, 760, kListH - 2, col::rowSel);
             API_COLOR(col::dim);
@@ -186,9 +238,9 @@ class PolixView : public cDisplayControl
         // scroll bar
         if (vm->scrollTotal > vm->scrollSize && vm->scrollTotal > 0)
         {
-            const int h = kListRows * kListH;
-            rect(784, kListY, 4, h, col::boxDim);
-            rect(784, kListY + h * vm->scrollPos / vm->scrollTotal, 4, h * vm->scrollSize / vm->scrollTotal,
+            const int h = maxRows * kListH;
+            rect(784, top, 4, h, col::boxDim);
+            rect(784, top + h * vm->scrollPos / vm->scrollTotal, 4, h * vm->scrollSize / vm->scrollTotal,
                  col::dim);
         }
     }
@@ -243,11 +295,47 @@ void moveRow(int delta)
 {
     const int li = listIndex(s_screen);
     const int n = paramCount(pageOf(s_screen));
+    const int vis = visibleRows(s_screen);
     s_row[li] = static_cast<int16_t>(s_row[li] + delta < 0 ? 0 : (s_row[li] + delta >= n ? n - 1 : s_row[li] + delta));
     if (s_row[li] < s_top[li])
         s_top[li] = s_row[li];
-    if (s_row[li] >= s_top[li] + kListRows)
-        s_top[li] = static_cast<int16_t>(s_row[li] - kListRows + 1);
+    if (s_row[li] >= s_top[li] + vis)
+        s_top[li] = static_cast<int16_t>(s_row[li] - vis + 1);
+}
+
+// CTRL knob held (Note = CTRL 1, Instr = CTRL 2), -1 none.
+int heldCtrl()
+{
+    if (polixScreen.buttons->isButtonPressed(interfaceButtonNote))
+        return 0;
+    if (polixScreen.buttons->isButtonPressed(interfaceButtonInstr))
+        return 1;
+    return -1;
+}
+
+// "-1.5" style volts without float printf.
+void voltsText(float v, char* out, size_t n)
+{
+    const int tenths = static_cast<int>(v >= 0.0f ? v * 10.0f + 0.5f : v * 10.0f - 0.5f);
+    const int a = tenths < 0 ? -tenths : tenths;
+    snprintf(out, n, "%s%d.%d", tenths < 0 ? "-" : "", a / 10, a % 10);
+}
+
+void ctrlText(const Preset& p, int k, char* out, size_t n)
+{
+    const CtrlData& c = p.ctrl[k];
+    if (ctrlKind(c.param) == CtrlKind::Bipolar)
+        snprintf(out, n, "%s %+d", ctrlName(c.param), c.value - kCtrlNoon);
+    else
+        snprintf(out, n, "%s %d", ctrlName(c.param), c.value);
+}
+
+uint32_t footerSignature(const Preset& p)
+{
+    uint32_t h = p.ctrl[0].value | (p.ctrl[1].value << 7);
+    for (int i = 0; i < kAuxInputs; i++)
+        h = h * 31u + static_cast<uint32_t>(static_cast<int>(polixAuxInput(i) * 10.0f) + 1000);
+    return h;
 }
 
 } // namespace
@@ -340,15 +428,22 @@ void cPolixScreen::update()
 
     const Engine& e = polixEngine();
     const uint32_t sig = static_cast<uint32_t>((e.currentStage(0) + 1) | ((e.currentStage(1) + 1) << 4) |
-                                               (mtConfig.polix.run << 8) | (polixPlaying() << 9));
+                                               (mtConfig.polix.run << 8) | (polixPlaying() << 9) |
+                                               ((e.currentLaneStage(s_modLane) + 1) << 10));
     if (sig != lastSignature)
     {
         lastSignature = sig;
-        // the list pages don't show the playhead: only the pads need it
-        if (s_screen == Screen::Stages)
+        // the Track / Global pages don't show the playhead: only the pads need it
+        if (s_screen == Screen::Stages || s_screen == Screen::Mod)
             dirty = true;
         else
             refreshPads();
+    }
+    const uint32_t fsig = footerSignature(polixPreset());
+    if (fsig != lastFooter)
+    {
+        lastFooter = fsig;
+        dirty = true;
     }
     if (!dirty)
         return;
@@ -361,14 +456,13 @@ void cPolixScreen::update()
 
 void cPolixScreen::refreshLabels()
 {
-    static char runText[16], laneText[24];
+    static char runText[16];
     snprintf(runText, sizeof runText, "Run: %s", mtConfig.polix.run ? "On" : "Off");
-    snprintf(laneText, sizeof laneText, "%s", s_screen == Screen::Stages ? laneName(s_lane) : "");
-    const char* texts[8] = { "TRK 1", "TRK 2", "Stages", "Track", "Global", runText, "Reset", laneText };
+    const char* texts[8] = { "TRK 1", "TRK 2", "Stages", "Track", "MOD", "Global", runText, "Reset" };
     for (int i = 0; i < 8; i++)
     {
         display.setControlText(label[i], texts[i]);
-        const bool active = (i == s_track) || (i == 2 + static_cast<int>(s_screen)) || (i == 5 && mtConfig.polix.run);
+        const bool active = (i == s_track) || (i == 2 + static_cast<int>(s_screen)) || (i == 6 && mtConfig.polix.run);
         display.setControlColors(label[i], active ? display.getTheme().activeLabelsColors
                                                   : display.getTheme().inactiveLabelsColors);
         display.refreshControl(label[i]);
@@ -385,7 +479,7 @@ void cPolixScreen::refreshView()
 
     if (s_screen == Screen::Stages)
     {
-        snprintf(s_vm.header, sizeof s_vm.header, "TRK %d   Lane: %s   Stage %d   TRK 1 %s %s / TRK 2 %s %s   %s",
+        snprintf(s_vm.header, sizeof s_vm.header, "TRK %d   Lane: %s (Up/Down)   Stage %d   TRK 1 %s %s / TRK 2 %s %s   %s",
                  s_track + 1, laneName(s_lane), s_stage + 1, orderName(p.track[0].order),
                  p.track[0].direction == Direction::Forward ? ">" : "<", orderName(p.track[1].order),
                  p.track[1].direction == Direction::Forward ? ">" : "<", polixPlaying() ? "Playing" : "Stopped");
@@ -416,24 +510,47 @@ void cPolixScreen::refreshView()
         const Page page = pageOf(s_screen);
         const int li = listIndex(s_screen);
         const int n = paramCount(page);
-        if (s_screen == Screen::Track)
+        const int vis = visibleRows(s_screen);
+        if (s_screen == Screen::Mod)
+        {
+            const ModLaneData& l = p.lane[s_modLane];
+            snprintf(s_vm.header, sizeof s_vm.header, "MOD lane %d   %s > %s%s   (Left/Right: lane   pads: value / ramp / lane / mute)",
+                     s_modLane + 1, destInfo(l.dest).name, assignName(l.assign), l.muted ? "   MUTED" : "");
+            s_vm.modPlaying = static_cast<int8_t>(e.isRunning() ? e.currentLaneStage(s_modLane) : -1);
+            s_vm.modRamp = modLaneIsGate(l) ? 0 : l.rampMask;
+            s_vm.modPool = 0;
+            for (int i = 0; i < l.stages && i < kStages; i++)
+                s_vm.modPool |= static_cast<uint8_t>(1u << ((l.offset + i) % kStages));
+            for (int st = 0; st < kStages; st++)
+                modStageText(p, s_modLane, st, s_vm.mod[st], sizeof s_vm.mod[st]);
+        }
+        else if (s_screen == Screen::Track)
             snprintf(s_vm.header, sizeof s_vm.header, "TRK %d settings   (Up/Down: row   jog: value   Shift: coarse   Delete: default)",
                      s_track + 1);
         else
             snprintf(s_vm.header, sizeof s_vm.header, "Global settings   (Up/Down: row   jog: value   Shift: coarse   Delete: default)");
         s_vm.rows = 0;
-        for (int r = 0; r < kListRows && s_top[li] + r < n; r++)
+        for (int r = 0; r < vis && s_top[li] + r < n; r++)
         {
             const int idx = s_top[li] + r;
             snprintf(s_vm.group[r], sizeof s_vm.group[r], "%s", paramGroup(page, idx));
             snprintf(s_vm.name[r], sizeof s_vm.name[r], "%s", paramName(page, idx));
-            paramText(p, g, page, s_track, idx, s_vm.value[r], sizeof s_vm.value[r]);
+            paramText(p, g, page, paramTarget(), idx, s_vm.value[r], sizeof s_vm.value[r]);
             s_vm.rows++;
         }
         s_vm.selRow = static_cast<int8_t>(s_row[li] - s_top[li]);
         s_vm.scrollPos = static_cast<uint8_t>(s_top[li]);
-        s_vm.scrollSize = kListRows;
+        s_vm.scrollSize = static_cast<uint8_t>(vis);
         s_vm.scrollTotal = static_cast<uint8_t>(n);
+    }
+    {
+        char c1[32], c2[32], ax[3][8];
+        ctrlText(p, 0, c1, sizeof c1);
+        ctrlText(p, 1, c2, sizeof c2);
+        for (int i = 0; i < kAuxInputs; i++)
+            voltsText(polixAuxInput(i), ax[i], sizeof ax[i]);
+        snprintf(s_vm.footer, sizeof s_vm.footer, "CTRL 1 (Note+jog): %s   CTRL 2 (Instr+jog): %s   AUX %s / %s / %s V", c1, c2,
+                 ax[0], ax[1], ax[2]);
     }
     display.setControlData(view, &s_vm);
     display.refreshControl(view);
@@ -445,14 +562,31 @@ void cPolixScreen::refreshPads()
     const Engine& e = polixEngine();
     const int full = mtConfig.values.padsLightFront;
     const int levels[4] = { 0, full / 8 > 0 ? full / 8 : 1, full / 3 > 0 ? full / 3 : 1, full };
-    const int playing = e.isRunning() ? e.currentStage(s_track) : -1;
+    const bool mod = s_screen == Screen::Mod;
+    const int playing = e.isRunning() ? (mod ? e.currentLaneStage(s_modLane) : e.currentStage(s_track)) : -1;
     for (int row = 0; row < kPadRows; row++)
     {
         for (int c = 0; c < kPadCols; c++)
         {
             const int pad = row * kPadCols + c;
             int level = 0;
-            if (c < kStages)
+            if (mod && c < kStages)
+            {
+                const ModLaneData& l = p.lane[s_modLane];
+                switch (row)
+                {
+                    case 0:
+                        level = modStageLevel(p, s_modLane, c);
+                        level = (c == playing) ? 3 : (level > 2 ? 2 : level);
+                        break;
+                    case 1: level = (!modLaneIsGate(l) && ((l.rampMask >> c) & 1u)) ? 2 : 0; break;
+                    case 2: level = c == s_modLane ? 3 : (p.lane[c].dest != Dest::None ? 1 : 0); break;
+                    default: level = p.lane[c].muted ? 3 : 0; break;
+                }
+                if ((heldPads >> pad) & 1u)
+                    level = 3;
+            }
+            else if (c < kStages)
             {
                 level = laneLevel(p, s_track, c, laneOfRow(row));
                 if (row == 0)
@@ -486,8 +620,21 @@ void cPolixScreen::onPad(uint8_t pad, uint8_t state)
     else
     {
         heldPads &= ~(1ull << pad);
-        if (!jogged)
+        if (!jogged && s_screen == Screen::Mod)
+        {
+            Preset& p = polixPreset();
+            switch (row)
+            {
+                case 0: tapModStage(p, s_modLane, c); break;
+                case 1: toggleModRamp(p, s_modLane, c); break;
+                case 2: s_modLane = static_cast<uint8_t>(c); break;
+                default: p.lane[c].muted = !p.lane[c].muted; break;
+            }
+        }
+        else if (!jogged)
+        {
             tapLane(polixPreset(), s_track, c, laneOfRow(row));
+        }
     }
     dirty = true;
 }
@@ -497,7 +644,19 @@ void cPolixScreen::onJog(int16_t delta)
     Preset& p = polixPreset();
     GlobalSettings& g = polixSettings();
     const bool coarse = shiftHeld();
-    if (heldPads)
+    const int knob = heldCtrl();
+    if (knob >= 0)
+    {
+        polixSetCtrl(knob, p.ctrl[knob].value + delta * (coarse ? 8 : 1));
+    }
+    else if (heldPads && s_screen == Screen::Mod)
+    {
+        jogged = true;
+        for (int pad = 0; pad < kPadCols; pad++) // row 1: stage values
+            if ((heldPads >> pad) & 1u)
+                stepModStage(p, s_modLane, pad, delta, coarse);
+    }
+    else if (heldPads)
     {
         jogged = true;
         for (int pad = 0; pad < kPadRows * kPadCols; pad++)
@@ -510,7 +669,7 @@ void cPolixScreen::onJog(int16_t delta)
     }
     else
     {
-        paramStep(p, g, pageOf(s_screen), s_track, s_row[listIndex(s_screen)], delta, coarse);
+        paramStep(p, g, pageOf(s_screen), paramTarget(), s_row[listIndex(s_screen)], delta, coarse);
     }
     dirty = true;
 }
@@ -530,24 +689,18 @@ void cPolixScreen::onScreenButton(uint8_t button)
             s_screen = Screen::Track;
             break;
         case interfaceButton4:
-            s_screen = Screen::Global;
+            s_screen = Screen::Mod;
             break;
         case interfaceButton5:
+            s_screen = Screen::Global;
+            break;
+        case interfaceButton6:
             mtConfig.polix.run = mtConfig.polix.run ? 0 : 1;
             saveConfig();
             break;
-        case interfaceButton6:
+        case interfaceButton7:
             polixReset();
             break;
-        case interfaceButton7: // EDIT lane: next, Shift = previous (Stages page)
-        {
-            if (s_screen != Screen::Stages)
-                break;
-            const int n = static_cast<int>(Lane::Count) - kEditLaneFirst;
-            const int i = static_cast<int>(s_lane) - kEditLaneFirst + (shiftHeld() ? n - 1 : 1);
-            s_lane = static_cast<Lane>(kEditLaneFirst + i % n);
-            break;
-        }
         default:
             break;
     }
@@ -558,8 +711,15 @@ void cPolixScreen::onArrow(uint8_t button)
 {
     if (s_screen != Screen::Stages && (button == interfaceButtonUp || button == interfaceButtonDown))
     {
-        const int step = shiftHeld() ? kListRows : 1;
+        const int step = shiftHeld() ? visibleRows(s_screen) : 1;
         moveRow(button == interfaceButtonDown ? step : -step);
+    }
+    else if (s_screen == Screen::Mod && (button == interfaceButtonLeft || button == interfaceButtonRight))
+    {
+        if (button == interfaceButtonLeft && s_modLane > 0)
+            s_modLane--;
+        else if (button == interfaceButtonRight && s_modLane < kModLanes - 1)
+            s_modLane++;
     }
     else if (button == interfaceButtonLeft && s_stage > 0)
     {
@@ -581,7 +741,14 @@ void cPolixScreen::onArrow(uint8_t button)
 void cPolixScreen::onDelete()
 {
     Preset& p = polixPreset();
-    if (heldPads)
+    if (heldPads && s_screen == Screen::Mod)
+    {
+        jogged = true;
+        for (int pad = 0; pad < kPadCols; pad++)
+            if ((heldPads >> pad) & 1u)
+                clearModStage(p, s_modLane, pad);
+    }
+    else if (heldPads)
     {
         jogged = true;
         for (int pad = 0; pad < kPadRows * kPadCols; pad++)
@@ -594,7 +761,7 @@ void cPolixScreen::onDelete()
     }
     else
     {
-        paramReset(p, polixSettings(), pageOf(s_screen), s_track, s_row[listIndex(s_screen)]);
+        paramReset(p, polixSettings(), pageOf(s_screen), paramTarget(), s_row[listIndex(s_screen)]);
     }
     dirty = true;
 }

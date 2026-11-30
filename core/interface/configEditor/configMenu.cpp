@@ -327,6 +327,52 @@ cMenuItem melPolixL8Ch(menuPolix, "MOD lane 8 channel", nullptr, menuTypeItemLis
 cMenuItem melPolixL8Cc(menuPolix, "MOD lane 8 CC", polixCcDesc, menuTypeItemListValues, &polixLaneCcSetup[7]);
 cMenuItem melPolixRate(menuPolix, "CC/bend interval ms", polixRateDesc, menuTypeItemListValues, &polixRateSetup);
 
+// Phase 5: AUX X/Y/Z and CTRL 1/2 from MIDI in, OUT A/B to MIDI out.
+const char* const polixAuxSrcTexts[3] = { "CC", "Note gate", "Note pitch" };
+constexpr const char polixInDesc[] = "polixIn";
+constexpr const char polixAuxDesc[] = "polixAux";
+constexpr const char polixCtrlDesc[] = "polixCtrl";
+constexpr const char polixOutDesc[] = "polixOut";
+const strItemTypeListText polixInPortSetup{ &mtConfig.polix.inPort, 4, polixPortTexts };
+const strItemTypeListText polixAuxChSetup[3] = { { &mtConfig.polix.auxChannel[0], 17, polixChannelTexts },
+                                                 { &mtConfig.polix.auxChannel[1], 17, polixChannelTexts },
+                                                 { &mtConfig.polix.auxChannel[2], 17, polixChannelTexts } };
+const strItemTypeListText polixAuxSrcSetup[3] = { { &mtConfig.polix.auxSource[0], 3, polixAuxSrcTexts },
+                                                  { &mtConfig.polix.auxSource[1], 3, polixAuxSrcTexts },
+                                                  { &mtConfig.polix.auxSource[2], 3, polixAuxSrcTexts } };
+const strItemTypeListValues polixAuxNumSetup[3] = { { &mtConfig.polix.auxNumber[0], 0, 127, 1, 0 },
+                                                    { &mtConfig.polix.auxNumber[1], 0, 127, 1, 0 },
+                                                    { &mtConfig.polix.auxNumber[2], 0, 127, 1, 0 } };
+const strItemTypeListText polixCtrlChSetup{ &mtConfig.polix.ctrlChannel, 17, polixChannelTexts };
+const strItemTypeListValues polixCtrlCcSetup[2] = { { &mtConfig.polix.ctrlCc[0], 0, 127, 1, 0 },
+                                                    { &mtConfig.polix.ctrlCc[1], 0, 127, 1, 0 } };
+const strItemTypeListText polixOutChSetup[2] = { { &mtConfig.polix.outChannel[0], 17, polixChannelTexts },
+                                                 { &mtConfig.polix.outChannel[1], 17, polixChannelTexts } };
+const strItemTypeListValues polixOutCcSetup[2] = { { &mtConfig.polix.outCc[0], 0, 127, 1, 0 },
+                                                   { &mtConfig.polix.outCc[1], 0, 127, 1, 0 } };
+const strItemTypeListValues polixOutNoteSetup[2] = { { &mtConfig.polix.outNote[0], 0, 127, 1, 0 },
+                                                     { &mtConfig.polix.outNote[1], 0, 127, 1, 0 } };
+
+cMenuItem melPolixInPort(menuPolix, "MIDI in port", polixInDesc, menuTypeItemListText, &polixInPortSetup);
+cMenuItem melPolixAuxXCh(menuPolix, "AUX X channel", polixAuxDesc, menuTypeItemListText, &polixAuxChSetup[0]);
+cMenuItem melPolixAuxXSrc(menuPolix, "AUX X source", polixAuxDesc, menuTypeItemListText, &polixAuxSrcSetup[0]);
+cMenuItem melPolixAuxXNum(menuPolix, "AUX X CC / note", polixAuxDesc, menuTypeItemListValues, &polixAuxNumSetup[0]);
+cMenuItem melPolixAuxYCh(menuPolix, "AUX Y channel", polixAuxDesc, menuTypeItemListText, &polixAuxChSetup[1]);
+cMenuItem melPolixAuxYSrc(menuPolix, "AUX Y source", polixAuxDesc, menuTypeItemListText, &polixAuxSrcSetup[1]);
+cMenuItem melPolixAuxYNum(menuPolix, "AUX Y CC / note", polixAuxDesc, menuTypeItemListValues, &polixAuxNumSetup[1]);
+cMenuItem melPolixAuxZCh(menuPolix, "AUX Z channel", polixAuxDesc, menuTypeItemListText, &polixAuxChSetup[2]);
+cMenuItem melPolixAuxZSrc(menuPolix, "AUX Z source", polixAuxDesc, menuTypeItemListText, &polixAuxSrcSetup[2]);
+cMenuItem melPolixAuxZNum(menuPolix, "AUX Z CC / note", polixAuxDesc, menuTypeItemListValues, &polixAuxNumSetup[2]);
+cMenuItem melPolixCtrlCh(menuPolix, "CTRL channel", polixCtrlDesc, menuTypeItemListText, &polixCtrlChSetup);
+cMenuItem melPolixCtrl1Cc(menuPolix, "CTRL 1 CC", polixCtrlDesc, menuTypeItemListValues, &polixCtrlCcSetup[0]);
+cMenuItem melPolixCtrl2Cc(menuPolix, "CTRL 2 CC", polixCtrlDesc, menuTypeItemListValues, &polixCtrlCcSetup[1]);
+cMenuItem melPolixOutACh(menuPolix, "OUT A channel", polixOutDesc, menuTypeItemListText, &polixOutChSetup[0]);
+cMenuItem melPolixOutACc(menuPolix, "OUT A CC", polixOutDesc, menuTypeItemListValues, &polixOutCcSetup[0]);
+cMenuItem melPolixOutANote(menuPolix, "OUT A gate note", polixOutDesc, menuTypeItemListValues, &polixOutNoteSetup[0]);
+cMenuItem melPolixOutBCh(menuPolix, "OUT B channel", polixOutDesc, menuTypeItemListText, &polixOutChSetup[1]);
+cMenuItem melPolixOutBCc(menuPolix, "OUT B CC", polixOutDesc, menuTypeItemListValues, &polixOutCcSetup[1]);
+cMenuItem melPolixOutBNote(menuPolix, "OUT B gate note", polixOutDesc, menuTypeItemListValues, &polixOutNoteSetup[1]);
+
 //==================================================================================================================================================================
 // Firmware
 const strItemTypeActionButton updateFirmwareSetup{ firmwareUpgradeActivate, nullptr };

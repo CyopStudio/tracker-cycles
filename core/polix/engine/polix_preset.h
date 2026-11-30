@@ -3,6 +3,7 @@
 // header and version, phase 7).
 #pragma once
 #include "polix_accum.h"
+#include "polix_ctrl.h"
 #include "polix_mod.h"
 #include "polix_types.h"
 
@@ -101,6 +102,10 @@ struct Preset
     uint8_t scaleIndex = 0; // 0..48 factory, 49..148 user
     uint8_t root = 0;       // pitch class (factory scales; user scales carry their own root)
     uint16_t totalPulses = 0; // 0 = "--"
+    // Modulation matrix (phase 5): CTRL knobs, AUX X/Y/Z routing, OUT A/B.
+    CtrlData ctrl[2] = { { CtrlParam::GateLength, 0x3, kCtrlNoon }, { CtrlParam::SlideAmount, 0x3, kCtrlNoon } };
+    AuxData aux[kAuxInputs];
+    OutData out[2] = { { OutType::Cv, 0 }, { OutType::FirstPulse, 0 } };
 };
 
 struct UserScale
