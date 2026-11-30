@@ -101,8 +101,26 @@ void testLanes()
 
 } // namespace
 
+namespace
+{
+void testOrder()
+{
+    Preset p;
+    CHECK_EQ_STR(orderName(p.track[0].order), "Linear", "default order");
+    stepOrder(p, 0, 2);
+    CHECK_EQ_STR(orderName(p.track[0].order), "Pendulum", "order +2");
+    stepOrder(p, 0, -3);
+    CHECK_EQ_STR(orderName(p.track[0].order), "Random", "order wraps backwards");
+    CHECK(p.track[1].order == Order::Linear, "order is per track");
+    toggleDirection(p, 1);
+    CHECK(p.track[1].direction == Direction::Reverse, "direction toggles");
+}
+
+} // namespace
+
 void runEditTests()
 {
+    testOrder();
     testNames();
     testSlider();
     testLanes();

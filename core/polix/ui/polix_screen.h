@@ -8,7 +8,7 @@
 //                          Probability, Accum, CV) of the selected track: tap toggles, hold + jog
 // Jog alone edits the EDIT lane of the selected stage (Left/Right); Shift + jog = coarse.
 // Delete clears the EDIT lane value of the selected (or held) stages. Play = tracker transport.
-// Screen buttons: TRK 1, TRK 2, Lane <, Lane >, Polix Run, Reset.
+// Screen buttons: TRK 1, TRK 2, Lane <, Lane >, Polix Run, Reset, Order (Shift = back), Direction.
 // Layout and gestures are a first cut (decided as we go, D4).
 #pragma once
 

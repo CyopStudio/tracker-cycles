@@ -22,6 +22,12 @@ const char* const kLaneNames[static_cast<int>(Lane::Count)] = {
     "Gate",         "Ratchet",     "Probability", "Accum", "CV",
 };
 
+const char* const kOrderNames[static_cast<int>(Order::Count)] = {
+    "Linear",     "Ping Pong",  "Pendulum",   "Odd/Even",  "Jump by 2", "Jump by 3", "Jump by 4",
+    "Jump by 5",  "Hopscotch",  "Arp3 Sh-1",  "Arp4 Sh-2", "Arp4 Sh-1", "Converge",  "Diverge",
+    "Growing",    "Shrinking",  "Pedal Pt",   "Brownian",  "Shuffle",   "Quasi Rnd", "Random",
+};
+
 const char* const kNoteNames[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
 
 // Slider position <-> scale degree (the slider covers notesPerOctave * octaves steps).
@@ -37,6 +43,29 @@ const char* laneName(Lane lane)
 {
     const int i = static_cast<int>(lane);
     return (i >= 0 && i < static_cast<int>(Lane::Count)) ? kLaneNames[i] : "";
+}
+
+const char* orderName(Order order)
+{
+    const int i = static_cast<int>(order);
+    return (i >= 0 && i < static_cast<int>(Order::Count)) ? kOrderNames[i] : "";
+}
+
+void stepOrder(Preset& p, int track, int delta)
+{
+    if (track < 0 || track >= kNoteTracks)
+        return;
+    const int n = static_cast<int>(Order::Count);
+    const int i = static_cast<int>(p.track[track].order);
+    p.track[track].order = static_cast<Order>(((i + delta) % n + n) % n);
+}
+
+void toggleDirection(Preset& p, int track)
+{
+    if (track < 0 || track >= kNoteTracks)
+        return;
+    Direction& d = p.track[track].direction;
+    d = d == Direction::Forward ? Direction::Reverse : Direction::Forward;
 }
 
 bool laneIsPanel(Lane lane)

@@ -46,6 +46,12 @@ void laneValueText(const Preset& p, const GlobalSettings& g, int track, int stag
 // Pad brightness level 0 (off) .. 3 (full) for a stage's value.
 int laneLevel(const Preset& p, int track, int stage, Lane lane);
 
+// ORDER screen names (manual p.71-74).
+const char* orderName(Order order);
+// Next / previous play order (wraps), and Forward/Reverse toggle, for a track.
+void stepOrder(Preset& p, int track, int delta);
+void toggleDirection(Preset& p, int track);
+
 // "C#3" style name; octave numbering: semitone 0 = C0.
 void noteName(int semis, char* out, int cap);
 

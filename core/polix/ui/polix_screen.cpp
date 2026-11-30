@@ -281,9 +281,12 @@ void cPolixScreen::update()
 
 void cPolixScreen::refreshLabels()
 {
-    static char runText[16];
+    static char runText[16], orderText[24], dirText[16];
+    const TrackData& td = polixPreset().track[s_track];
     snprintf(runText, sizeof runText, "Run: %s", mtConfig.polix.run ? "On" : "Off");
-    const char* texts[8] = { "TRK 1", "TRK 2", "< Lane", "Lane >", runText, "Reset", "", "" };
+    snprintf(orderText, sizeof orderText, "%s", orderName(td.order));
+    snprintf(dirText, sizeof dirText, "%s", td.direction == Direction::Forward ? "Forward" : "Reverse");
+    const char* texts[8] = { "TRK 1", "TRK 2", "< Lane", "Lane >", runText, "Reset", orderText, dirText };
     for (int i = 0; i < 8; i++)
     {
         display.setControlText(label[i], texts[i]);
@@ -301,8 +304,10 @@ void cPolixScreen::refreshView()
     const Engine& e = polixEngine();
     static const char* const kGate[4] = { "Hold", "Multi", "Single", "Rest" };
 
-    snprintf(s_vm.header, sizeof s_vm.header, "TRK %d   Lane: %s   Stage %d   %s   %s", s_track + 1, laneName(s_lane),
-             s_stage + 1, mtConfig.polix.run ? "Polix run" : "Polix off", polixPlaying() ? "Playing" : "Stopped");
+    snprintf(s_vm.header, sizeof s_vm.header, "TRK %d   Lane: %s   Stage %d   TRK 1 %s %s / TRK 2 %s %s   %s",
+             s_track + 1, laneName(s_lane), s_stage + 1, orderName(p.track[0].order),
+             p.track[0].direction == Direction::Forward ? ">" : "<", orderName(p.track[1].order),
+             p.track[1].direction == Direction::Forward ? ">" : "<", polixPlaying() ? "Playing" : "Stopped");
     for (int t = 0; t < 2; t++)
     {
         const TrackData& td = p.track[t];
@@ -422,6 +427,12 @@ void cPolixScreen::onScreenButton(uint8_t button)
             break;
         case interfaceButton5:
             polixReset();
+            break;
+        case interfaceButton6: // ORDER (interim, until the Phase 4 ORDER screen): next, Shift = previous
+            stepOrder(polixPreset(), s_track, shiftHeld() ? -1 : 1);
+            break;
+        case interfaceButton7: // DIRECTION
+            toggleDirection(polixPreset(), s_track);
             break;
         default:
             break;
