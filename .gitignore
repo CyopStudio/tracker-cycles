@@ -29,3 +29,6 @@ __pycache__/
 .vscode/
 .idea/
 .DS_Store
+
+# tracker-polix host builds
+core/polix/build/
