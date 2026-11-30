@@ -11,17 +11,17 @@
 
 ## Where we are (2026-11-30)
 
-* **Branch `tracker-polix/develop`**: Phases 1–5 and the Velocity lane committed. `tracker-polix/main` = 1.0.2 (last fully device-tested). Pushed to `origin` = github.com/CyopStudio/tracker-cycles (shared with the Cycles fork; Polix lives only under `tracker-polix/`).
+* **Branch `tracker-polix/develop`**: Phases 1–5 and the Velocity lane committed. `tracker-polix/main` = 1.0.5 (device-tested). Pushed to `origin` = github.com/CyopStudio/tracker-cycles (shared with the Cycles fork; Polix lives only under `tracker-polix/`).
 * **Host tests:** `make test` in `core/polix` → 304 checks, 0 failures. `make check` (layering) passes.
 * **Firmware:** `build/PolyendTracker_Polix_1.0.5.ptf`. Flash 956,448 B (91.2%, ~92 KB free);
   Polix costs +44 KB over the CE baseline so far. The lower SRAM bank still has 360 B spare.
 * **Confirmed on the device:** Polix MIDI playback (Phase 2), and the Polix screen via Shift+Pattern with Order/Direction
   changes (1.0.2).
-* **Not yet tested on the device:** 1.0.3 (Track/Global pages), most of 1.0.4 (MOD page, CTRL, AUX, OUT A/B), and 1.0.5 (Velocity lane). Checklists in
+* **Device-tested:** 1.0.5 works (includes the Phase 4 pages and Phase 5 matrix). Checklists in
   `docs/polix_device_test.md`.
 * **Known MIDI timing:** in Ableton, MIDI from the Tracker arrives ~100 ms before the Tracker's audio, with the stock sequencer
   too, so it is not Polix. Deferred (fix: Ableton Track Delay, or a Polix MIDI delay setting later).
-* **Next: Phase 6** (Loopy, Stage Player, mutes, randomize/morph/undo, copy/paste).
+* **In progress: Phase 6** (Loopy, Stage Player, mutes, randomize/morph/undo, copy/paste).
 
 ### Branches (D13)
 tracker-polix is a permanent fork: it never merges back into Tracker CE. Upstream changes only flow *in*.
@@ -45,7 +45,7 @@ The patch number goes up by one for every image handed over for testing (`ORIGIN
 | 1.0.2 | Order / Direction on screen buttons 7 and 8 | ✅ Order / Direction |
 | 1.0.3 | Phase 4: Track and Global pages | pending |
 | 1.0.4 | Phase 5: MOD page, CTRL 1/2, AUX X/Y/Z from MIDI, OUT A/B to MIDI | ✅ velocity via the CV lane |
-| 1.0.5 | Velocity EDIT lane (per-stage velocity, separate from CV; D12) | pending |
+| 1.0.5 | Velocity EDIT lane (per-stage velocity, separate from CV; D12) | ✅ works (2026-11-30) |
 
 (1.0.0–1.0.3 were all built as "1.0.0"; the numbers were assigned afterwards.)
 
