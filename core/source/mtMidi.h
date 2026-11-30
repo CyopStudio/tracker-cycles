@@ -67,6 +67,9 @@ class UartMidi;
 class UsbMidi;
 
 void midiInit(UartMidi* uartMidi, UsbMidi* usbMidi);
+// Raw port access for tracker-polix (its own port selection, no sequencer coupling).
+UsbMidi* midiUsbPort();
+UartMidi* midiJackPort();
 void midiUpdate();
 void handleJackNoteOn(byte channel, byte pitch, byte velocity);
 void handleJackNoteOff(byte channel, byte pitch, byte velocity);

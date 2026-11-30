@@ -21,6 +21,8 @@ CPP_SRCS 	+= $(shell find ./FileManager/ -name *.cpp)
 CPP_SRCS 	+= $(shell find ./Exporter/ -name *.cpp)
 CPP_SRCS 	+= $(shell find ./AudioEngine/ -name *.cpp)
 CPP_SRCS 	+= $(shell find ./synth/ -name *.cpp)
+# tracker-polix: engine, MIDI output and firmware glue (core/polix/tests is host-only)
+CPP_SRCS 	+= $(shell find ./polix/engine/ ./polix/io/ ./polix/host/ -name *.cpp)
 C_SRCS 	 	+= $(shell find ./libs/ -name *.c)
 
 _CPP_OBJS	= $(patsubst ./%.cpp, %.o, $(CPP_SRCS))

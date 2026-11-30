@@ -123,3 +123,22 @@ when stopped.
 
 [confirmFileDelete]
 Controls confirmation prompts in the File Manager: Confirm all (Copy, Move, Delete), Confirm delete (Delete only), or Never ask (skip confirmations; collisions and protected folders still guarded).
+
+# tracker-polix (Config > Polix MIDI)
+[polixRun]
+Polix run: when On, the Polix sequencer plays whenever the tracker is playing. It starts and stops on the next step.
+
+[polixZero]
+MIDI note sent for pitch 0 V (C0). Set it to the note your MIDI-to-CV converter outputs as 0 V.
+
+[polixBend]
+Pitch bend range in semitones. Must match the pitch bend range of your MIDI-to-CV converter (used for slides and Pitch Offset).
+
+[polixSlide]
+How slides are sent: Pitch bend glides between notes; CCs sends the slide CC (127 on slid notes, 0 otherwise); Off ignores slides.
+
+[polixCc]
+MIDI CC number. 0 = off.
+
+[polixRate]
+Minimum time between two updates of the same CC or pitch bend. Raise it if the MIDI jack gets too busy.

@@ -30,6 +30,7 @@ cMenuGroup menuBase(menuBase, 0);
 cMenuGroup menuProject(menuBase, "Project Settings");
 cMenuGroup menuGeneral(menuBase, "General");
 cMenuGroup menuMidi(menuBase, "MIDI");
+cMenuGroup menuPolix(menuBase, "Polix MIDI"); // tracker-polix
 
 cMenuGroup menuUsb(menuBase, "USB");
 
@@ -253,6 +254,78 @@ cMenuItem melSlaveClockComp(menuMidi,
                             slaveClockCompDesc,
                             menuTypeItemListTextWithAction,
                             &slaveClockCompSetup);
+
+//==================================================================================================================================================================
+// tracker-polix: Config > Polix MIDI (all Polix MIDI channels and MIDI-CV settings, plan D6/D7).
+// Values live in mtConfig.polix; core/polix/host/polix_host.cpp picks up changes every audio block.
+// CC number 0 means "off".
+const char* const polixChannelTexts[17] = {
+    "Off", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16",
+};
+const char* const polixPortTexts[4] = { "Off", "USB", "MIDI jack", "USB + jack" };
+const char* const polixSlideTexts[3] = { "Pitch bend", "CCs", "Off" };
+constexpr const char polixRunDesc[] = "polixRun";
+constexpr const char polixZeroDesc[] = "polixZero";
+constexpr const char polixBendDesc[] = "polixBend";
+constexpr const char polixSlideDesc[] = "polixSlide";
+constexpr const char polixCcDesc[] = "polixCc";
+constexpr const char polixRateDesc[] = "polixRate";
+
+const strItemTypeListText polixRunSetup{ &mtConfig.polix.run, 2, onOffStateTexts };
+const strItemTypeListText polixPortSetup{ &mtConfig.polix.outPort, 4, polixPortTexts };
+const strItemTypeListText polixT1ChSetup{ &mtConfig.polix.trackChannel[0], 17, polixChannelTexts };
+const strItemTypeListText polixT2ChSetup{ &mtConfig.polix.trackChannel[1], 17, polixChannelTexts };
+const strItemTypeListValues polixZeroSetup{ &mtConfig.polix.zeroVoltNote, 0, 96, 1, 0 };
+const strItemTypeListValues polixBendSetup{ &mtConfig.polix.bendRange, 1, 24, 1, 0 };
+const strItemTypeListText polixT1SlideSetup{ &mtConfig.polix.slideMode[0], 3, polixSlideTexts };
+const strItemTypeListText polixT2SlideSetup{ &mtConfig.polix.slideMode[1], 3, polixSlideTexts };
+const strItemTypeListValues polixT1SlideCcSetup{ &mtConfig.polix.slideToggleCc[0], 0, 127, 1, 0 };
+const strItemTypeListValues polixT2SlideCcSetup{ &mtConfig.polix.slideToggleCc[1], 0, 127, 1, 0 };
+const strItemTypeListValues polixT1CvCcSetup{ &mtConfig.polix.cvCc[0], 0, 127, 1, 0 };
+const strItemTypeListValues polixT2CvCcSetup{ &mtConfig.polix.cvCc[1], 0, 127, 1, 0 };
+const strItemTypeListText polixLaneChSetup[8] = {
+    { &mtConfig.polix.laneChannel[0], 17, polixChannelTexts }, { &mtConfig.polix.laneChannel[1], 17, polixChannelTexts },
+    { &mtConfig.polix.laneChannel[2], 17, polixChannelTexts }, { &mtConfig.polix.laneChannel[3], 17, polixChannelTexts },
+    { &mtConfig.polix.laneChannel[4], 17, polixChannelTexts }, { &mtConfig.polix.laneChannel[5], 17, polixChannelTexts },
+    { &mtConfig.polix.laneChannel[6], 17, polixChannelTexts }, { &mtConfig.polix.laneChannel[7], 17, polixChannelTexts },
+};
+const strItemTypeListValues polixLaneCcSetup[8] = {
+    { &mtConfig.polix.laneCc[0], 0, 127, 1, 0 }, { &mtConfig.polix.laneCc[1], 0, 127, 1, 0 },
+    { &mtConfig.polix.laneCc[2], 0, 127, 1, 0 }, { &mtConfig.polix.laneCc[3], 0, 127, 1, 0 },
+    { &mtConfig.polix.laneCc[4], 0, 127, 1, 0 }, { &mtConfig.polix.laneCc[5], 0, 127, 1, 0 },
+    { &mtConfig.polix.laneCc[6], 0, 127, 1, 0 }, { &mtConfig.polix.laneCc[7], 0, 127, 1, 0 },
+};
+const strItemTypeListValues polixRateSetup{ &mtConfig.polix.ccIntervalMs, 1, 50, 1, 0 };
+
+cMenuItem melPolixRun(menuPolix, "Polix run", polixRunDesc, menuTypeItemListText, &polixRunSetup);
+cMenuItem melPolixPort(menuPolix, "MIDI out port", nullptr, menuTypeItemListText, &polixPortSetup);
+cMenuItem melPolixT1Ch(menuPolix, "Track 1 channel", nullptr, menuTypeItemListText, &polixT1ChSetup);
+cMenuItem melPolixT2Ch(menuPolix, "Track 2 channel", nullptr, menuTypeItemListText, &polixT2ChSetup);
+cMenuItem melPolixZero(menuPolix, "0 V = MIDI note", polixZeroDesc, menuTypeItemListValues, &polixZeroSetup);
+cMenuItem melPolixBend(menuPolix, "Pitch bend range", polixBendDesc, menuTypeItemListValues, &polixBendSetup);
+cMenuItem melPolixT1Slide(menuPolix, "Track 1 slide", polixSlideDesc, menuTypeItemListText, &polixT1SlideSetup);
+cMenuItem melPolixT2Slide(menuPolix, "Track 2 slide", polixSlideDesc, menuTypeItemListText, &polixT2SlideSetup);
+cMenuItem melPolixT1SlideCc(menuPolix, "Track 1 slide CC", polixCcDesc, menuTypeItemListValues, &polixT1SlideCcSetup);
+cMenuItem melPolixT2SlideCc(menuPolix, "Track 2 slide CC", polixCcDesc, menuTypeItemListValues, &polixT2SlideCcSetup);
+cMenuItem melPolixT1CvCc(menuPolix, "Track 1 CV lane CC", polixCcDesc, menuTypeItemListValues, &polixT1CvCcSetup);
+cMenuItem melPolixT2CvCc(menuPolix, "Track 2 CV lane CC", polixCcDesc, menuTypeItemListValues, &polixT2CvCcSetup);
+cMenuItem melPolixL1Ch(menuPolix, "MOD lane 1 channel", nullptr, menuTypeItemListText, &polixLaneChSetup[0]);
+cMenuItem melPolixL1Cc(menuPolix, "MOD lane 1 CC", polixCcDesc, menuTypeItemListValues, &polixLaneCcSetup[0]);
+cMenuItem melPolixL2Ch(menuPolix, "MOD lane 2 channel", nullptr, menuTypeItemListText, &polixLaneChSetup[1]);
+cMenuItem melPolixL2Cc(menuPolix, "MOD lane 2 CC", polixCcDesc, menuTypeItemListValues, &polixLaneCcSetup[1]);
+cMenuItem melPolixL3Ch(menuPolix, "MOD lane 3 channel", nullptr, menuTypeItemListText, &polixLaneChSetup[2]);
+cMenuItem melPolixL3Cc(menuPolix, "MOD lane 3 CC", polixCcDesc, menuTypeItemListValues, &polixLaneCcSetup[2]);
+cMenuItem melPolixL4Ch(menuPolix, "MOD lane 4 channel", nullptr, menuTypeItemListText, &polixLaneChSetup[3]);
+cMenuItem melPolixL4Cc(menuPolix, "MOD lane 4 CC", polixCcDesc, menuTypeItemListValues, &polixLaneCcSetup[3]);
+cMenuItem melPolixL5Ch(menuPolix, "MOD lane 5 channel", nullptr, menuTypeItemListText, &polixLaneChSetup[4]);
+cMenuItem melPolixL5Cc(menuPolix, "MOD lane 5 CC", polixCcDesc, menuTypeItemListValues, &polixLaneCcSetup[4]);
+cMenuItem melPolixL6Ch(menuPolix, "MOD lane 6 channel", nullptr, menuTypeItemListText, &polixLaneChSetup[5]);
+cMenuItem melPolixL6Cc(menuPolix, "MOD lane 6 CC", polixCcDesc, menuTypeItemListValues, &polixLaneCcSetup[5]);
+cMenuItem melPolixL7Ch(menuPolix, "MOD lane 7 channel", nullptr, menuTypeItemListText, &polixLaneChSetup[6]);
+cMenuItem melPolixL7Cc(menuPolix, "MOD lane 7 CC", polixCcDesc, menuTypeItemListValues, &polixLaneCcSetup[6]);
+cMenuItem melPolixL8Ch(menuPolix, "MOD lane 8 channel", nullptr, menuTypeItemListText, &polixLaneChSetup[7]);
+cMenuItem melPolixL8Cc(menuPolix, "MOD lane 8 CC", polixCcDesc, menuTypeItemListValues, &polixLaneCcSetup[7]);
+cMenuItem melPolixRate(menuPolix, "CC/bend interval ms", polixRateDesc, menuTypeItemListValues, &polixRateSetup);
 
 //==================================================================================================================================================================
 // Firmware

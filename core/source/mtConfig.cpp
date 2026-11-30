@@ -12,6 +12,7 @@
 
 #include "convertOldFileVersionVolume.h"
 #include "mtConfig.h"
+#include "../polix/host/polix_host.h"
 
 void firmwareVersionChangeMini();
 void firmwareVersionChange();
@@ -27,7 +28,7 @@ elapsedMillis save_delay;
 static uint8_t saveFlag = 0;
 static uint8_t saveAsapFlag = 0;
 
-static const uint8_t eepromStructsCount = 9;
+static const uint8_t eepromStructsCount = 10;
 static uint8_t* eepromStructsPtr[eepromStructsCount]{
     (uint8_t*)&mtConfig.audioCodecConfig,
     (uint8_t*)&mtConfig.firmware,
@@ -38,12 +39,14 @@ static uint8_t* eepromStructsPtr[eepromStructsCount]{
     (uint8_t*)&mtConfig.metronome,
     (uint8_t*)&mtConfig.debug,
     (uint8_t*)&mtConfig.common,
+    (uint8_t*)&mtConfig.polix,
 };
 
 static uint16_t eepromStructsSizes[]{
     sizeof(mtConfig.audioCodecConfig), sizeof(mtConfig.firmware), sizeof(mtConfig.midi),
     sizeof(mtConfig.values),           sizeof(mtConfig.general),  sizeof(mtConfig.interface),
     sizeof(mtConfig.metronome),        sizeof(mtConfig.debug),    sizeof(mtConfig.common),
+    sizeof(mtConfig.polix),
 };
 
 void initConfig(Platform* platform)
@@ -92,6 +95,7 @@ void forceSaveConfig()
     mtConfig.metronome.size = sizeof(mtConfig.metronome);
     mtConfig.debug.size = sizeof(mtConfig.debug);
     mtConfig.common.size = sizeof(mtConfig.common);
+    mtConfig.polix.size = sizeof(mtConfig.polix);
 
     //	uint16_t writedSize = 0;
     //
@@ -133,6 +137,9 @@ void forceSaveConfig()
     configManager->writeData(((uint32_t)&mtConfig.common - (uint32_t)&mtConfig),
                              &mtConfig.common,
                              sizeof(mtConfig.common));
+    configManager->writeData(((uint32_t)&mtConfig.polix - (uint32_t)&mtConfig),
+                             &mtConfig.polix,
+                             sizeof(mtConfig.polix));
 }
 
 //###############################################################
@@ -232,6 +239,7 @@ void readConfig()
     {
         forceSaveConfig();
     }
+    polixConfigChanged(); // tracker-polix picks up the loaded settings
 }
 
 void checkConfig()
@@ -487,6 +495,8 @@ void checkConfig()
     if (mtConfig.common.usbAudioMode >= 4)
         mtConfig.common.usbAudioMode = 0;
 
+    polixConfigCheck(); // tracker-polix: defaults if the block is missing or from another layout
+
     // TODO dodac zapis spowrotem do configu jesli np przy sprawdzaniu wazne dane sie nie zgadzały
     // TODO
     // TODO
@@ -601,6 +611,9 @@ void resetConfig()
     // common ----------------------------------------
     mtConfig.common.equalSliceNumber = 8;
     mtConfig.common.usbAudioMode = 0;
+
+    // tracker-polix ----------------------------------------
+    polixConfigDefaults();
 }
 
 uint16_t sizes[10];

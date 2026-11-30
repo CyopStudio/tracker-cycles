@@ -1189,6 +1189,25 @@ struct strMtConfig
 
     } common;
 
+    // tracker-polix: Config > Polix MIDI (core/polix/host/polix_host.cpp)
+    struct strPolixConfig
+    {
+        uint16_t size; // zawsze na poczatku wielkosc struktury
+
+        uint8_t run;           // Polix Run: 0 off, 1 on
+        uint8_t outPort;       // 0 off, 1 USB, 2 MIDI jack, 3 USB + jack
+        uint8_t trackChannel[2]; // 0 off, 1..16
+        uint8_t zeroVoltNote;  // MIDI note for C0 / 0 V
+        uint8_t bendRange;     // 1..24 semitones
+        uint8_t slideMode[2];  // 0 pitch bend, 1 CCs, 2 off
+        uint8_t slideToggleCc[2]; // 0 = off
+        uint8_t cvCc[2];       // 0 = off
+        uint8_t laneChannel[8]; // 0 off, 1..16
+        uint8_t laneCc[8];     // 0 = off
+        uint8_t ccIntervalMs;  // 1..50
+        uint8_t reserved[8];
+    } polix;
+
     // /\ dodawac nowe wartosci do podstruktur powyżej na końcach każdej ze struktur
     // \/ jesli chcemy dodawac nowe podstruktury wymagana jest edycja mtConfig.cpp
 };

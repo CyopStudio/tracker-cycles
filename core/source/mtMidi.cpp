@@ -12,6 +12,7 @@
 #include "TrackerImpl.h"
 #include "core/interface.h"
 #include "util_math.h"
+#include "../polix/host/polix_host.h"
 #include <cmath>
 
 extern cPatternEditor patternEditor;
@@ -515,6 +516,17 @@ uint16_t lastSongPosition = 0;
 void receiveClock()
 {
     sequencer.handleMidiInClock();
+    polixMidiClock();
+}
+
+UsbMidi* midiUsbPort()
+{
+    return usbMidi;
+}
+
+UartMidi* midiJackPort()
+{
+    return uartMidi;
 }
 
 void receiveStart()

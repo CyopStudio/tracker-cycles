@@ -14,6 +14,7 @@
 #include "mtSequencer.h"
 #include "mtSleep.h"
 #include "mtSliceDetector.h"
+#include "../polix/host/polix_host.h"
 
 #include <cr_section_macros.h>
 
@@ -126,6 +127,7 @@ void TrackerImpl::init(Platform* platform)
     newFileManager.setCrcCalculator(platform->getCrcCalculator());
 
     initConfig(platform);
+    polixInit(); // tracker-polix
     if (mtConfig.common.usbAudioMode != 0)
     {
         extern void usbAudioChange();
@@ -202,6 +204,7 @@ void TrackerImpl::updateAudioBuffers(void* left, void* right, int length)
 
     float updateIntervalSeconds = length / kAudioSampleRate;
     sequencer.tick(updateIntervalSeconds);
+    polixAudioTick(updateIntervalSeconds); // tracker-polix (core/polix/host)
 
     engine.update();
 
