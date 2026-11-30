@@ -22,6 +22,7 @@
 #include "samplePlayback/samplePlayback.h"
 #include "sampleRecorder/sampleRecorder.h"
 #include "songEditor/songEditor.h"
+#include "../polix/ui/polix_screen.h" // tracker-polix
 
 #include "fileManager.h"
 #include "mtConfig.h"
@@ -55,7 +56,7 @@ extern uint8_t isAudioOutMuted();
 //=======================================================================
 //=======================================================================
 
-const uint8_t Interface::modulesCount = 14;
+const uint8_t Interface::modulesCount = 15;
 const hModule Interface::modules[modulesCount] = {
     &projectEditor,    // 0
     &sampleImporter,   // 1
@@ -71,6 +72,7 @@ const hModule Interface::modules[modulesCount] = {
     &globalFileBrowser, // 11
     &masterParams,      // 12
     &fileManagerModule, // 13
+    &polixScreen,       // 14 tracker-polix (Shift + Pattern)
 };
 
 const uint8_t Interface::modulesButtonsCount = 11;
@@ -547,6 +549,16 @@ void Interface::setPreviousModule(hModule module, uint32_t options)
 
 void Interface::switchModuleByButton(hModule module, uint8_t button, uint32_t options)
 {
+    // tracker-polix: Shift + Pattern opens the Polix screen (plan D8).
+    if (button == interfaceButtonPattern && buttons.isButtonPressed(interfaceButtonShift))
+    {
+        if (module != &polixScreen)
+        {
+            deactivateModule(module);
+            activateModule(&polixScreen, 0);
+        }
+        return;
+    }
     int8_t index = getButtonIndex(button);
     if (index < 0)
         return;

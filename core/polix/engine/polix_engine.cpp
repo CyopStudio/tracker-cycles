@@ -520,34 +520,50 @@ void Engine::accumulate(int t, int stage)
     }
 }
 
-ScaleRef Engine::effectiveScale(const ModBus& bus, int* bottomPitch) const
+ScaleRef resolveScale(const Preset& p, const GlobalSettings& g, int userSteps, int shift, int* bottomPitch)
 {
     ScaleRef s;
     int root;
-    if (p->scaleIndex < kFactoryScales)
+    if (p.scaleIndex < kFactoryScales)
     {
-        s.mask = factoryScaleMask(p->scaleIndex);
-        root = p->root % 12;
+        s.mask = factoryScaleMask(p.scaleIndex);
+        root = p.root % 12;
     }
     else
     {
-        int idx = clampi(p->scaleIndex - kFactoryScales, 0, kUserScales - 1);
-        const int steps = scaleSteps(bus.get(Dest::ScaleUser));
-        if (steps != 0)
+        int idx = clampi(p.scaleIndex - kFactoryScales, 0, kUserScales - 1);
+        if (userSteps != 0)
         {
             const int bank = idx / kUserScalesPerBank;
-            const int in = ((idx % kUserScalesPerBank + steps) % kUserScalesPerBank + kUserScalesPerBank) %
+            const int in = ((idx % kUserScalesPerBank + userSteps) % kUserScalesPerBank + kUserScalesPerBank) %
                            kUserScalesPerBank;
             idx = bank * kUserScalesPerBank + in;
         }
-        s.mask = g->userScale[idx].mask;
-        root = g->userScale[idx].root % 12;
+        s.mask = g.userScale[idx].mask;
+        root = g.userScale[idx].root % 12;
     }
-    const int shift = rootShift(bus.get(Dest::Root));
     s.root = static_cast<uint8_t>(((root + shift) % 12 + 12) % 12);
     if (bottomPitch)
-        *bottomPitch = g->bottomPitch < 0 ? root + shift : g->bottomPitch;
+        *bottomPitch = g.bottomPitch < 0 ? root + shift : g.bottomPitch;
     return s;
+}
+
+int displayPitch(const Preset& p, const GlobalSettings& g, int track, int stage)
+{
+    const TrackData& td = p.track[track];
+    PitchSettings ps;
+    ps.scale = resolveScale(p, g, 0, 0, &ps.bottomPitch);
+    ps.sliderOctaves = clampi(td.sliderOctaves, 1, 4);
+    ps.sliderInverted = td.sliderInverted;
+    PitchInput in;
+    in.slider = p.panel.slider[stage];
+    in.pitchOverride = td.stage[stage].pitchOverride;
+    return stageBasePitch(in, ps) + td.transpose;
+}
+
+ScaleRef Engine::effectiveScale(const ModBus& bus, int* bottomPitch) const
+{
+    return resolveScale(*p, *g, scaleSteps(bus.get(Dest::ScaleUser)), rootShift(bus.get(Dest::Root)), bottomPitch);
 }
 
 float Engine::stagePitch(int t, int stage) const

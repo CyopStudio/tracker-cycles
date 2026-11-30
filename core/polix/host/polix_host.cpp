@@ -291,3 +291,33 @@ void polixAudioTick(float blockSeconds)
 
     s_midiOut.update(blockSeconds, s_engine, s_preset);
 }
+
+polix::Preset& polixPreset()
+{
+    return s_preset;
+}
+
+polix::GlobalSettings& polixSettings()
+{
+    return s_settings;
+}
+
+const polix::Engine& polixEngine()
+{
+    return s_engine;
+}
+
+void polixReset()
+{
+    s_engine.requestReset(0x7, true);
+}
+
+void polixTogglePlay(bool song)
+{
+    sequencerTransport().togglePlay(song);
+}
+
+bool polixPlaying()
+{
+    return sequencerTransport().playing();
+}

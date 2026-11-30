@@ -1,0 +1,52 @@
+// tracker-polix: the Polix screen (Shift + Pattern, plan D8). Interface::modules[14].
+//
+// Pads (4 rows x 12, columns 1-8 = stages 1-8):
+//   row 1  pitch slider    hold pad(s) + jog = move the "slider" by scale degrees
+//   row 2  pulse count     tap = +1 (wraps), hold + jog
+//   row 3  gate type       tap = next type, hold + jog
+//   row 4  EDIT lane       the lane picked with Up/Down (Slide, Skip, Pitch, Gate, Ratchet,
+//                          Probability, Accum, CV) of the selected track: tap toggles, hold + jog
+// Jog alone edits the EDIT lane of the selected stage (Left/Right); Shift + jog = coarse.
+// Delete clears the EDIT lane value of the selected (or held) stages. Play = tracker transport.
+// Screen buttons: TRK 1, TRK 2, Lane <, Lane >, Polix Run, Reset.
+// Layout and gestures are a first cut (decided as we go, D4).
+#pragma once
+
+#include "core/modulesBase.h"
+#include "elapsedMillis.h"
+
+class cPolixScreen : public ModuleBase
+{
+  public:
+    void update() override;
+    void start(uint32_t options) override;
+    void stop() override;
+    void initDisplayControls() override;
+    void destroyDisplayControls() override {}
+
+    // input (called from the static handlers)
+    void onPad(uint8_t pad, uint8_t state);
+    void onJog(int16_t delta);
+    void onScreenButton(uint8_t button);
+    void onArrow(uint8_t button);
+    void onDelete();
+
+    void requestRefresh() { dirty = true; }
+
+  private:
+    void refreshView();
+    void refreshLabels();
+    void refreshPads();
+
+    hControl label[8] = {};
+    hControl bgLabel = -1;
+    hControl view = -1;
+    elapsedMillis refreshTimer;
+    bool dirty = true;
+    uint32_t lastSignature = 0;
+    uint8_t padLevel[48] = {};
+    uint64_t heldPads = 0;
+    bool jogged = false; // a pad was held while the jog moved: no tap action on release
+};
+
+extern cPolixScreen polixScreen;

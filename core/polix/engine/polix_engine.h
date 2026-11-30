@@ -46,6 +46,12 @@ class EngineSink
     virtual void trigger(Trig trig, int source) = 0;
 };
 
+// Scale in use (factory or user scale, root), with optional Scale (User) steps and root shift.
+ScaleRef resolveScale(const Preset& p, const GlobalSettings& g, int userSteps, int rootShift, int* bottomPitch);
+// The stage pitch as shown on the Note Overview (manual p.29): scale, sliders, override and
+// transpose; no modulation or accumulation. Semitones above C0.
+int displayPitch(const Preset& p, const GlobalSettings& g, int track, int stage);
+
 class Engine
 {
   public:

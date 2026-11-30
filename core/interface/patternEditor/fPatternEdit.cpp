@@ -2900,6 +2900,13 @@ static void functFx2(uint8_t state)
 
 static void functPattern(uint8_t state)
 {
+    // tracker-polix: Shift + Pattern opens the Polix screen (plan D8).
+    if (state == buttonPress && PTE->buttons->isButtonPressed(interfaceButtonShift))
+    {
+        uint8_t button = interfaceButtonPattern;
+        PTE->eventFunct(eventSwitchModule, PTE, &button, 0);
+        return;
+    }
     if (state == buttonPress)
     {
         if (PTE->fillState == 1)

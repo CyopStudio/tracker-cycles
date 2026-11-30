@@ -14,6 +14,20 @@ class SequencerTransport final : public Transport
     bool playing() const override { return sequencer.getSeqState() != Sequencer::SEQ_STATE_STOP; }
     float tempo() const override { return sequencer.getCurrentTempo(); }
     bool internalClock() const override { return sequencer.isSetInternalClock(); }
+    void togglePlay(bool song) override
+    {
+        if (sequencer.getSeqState() == Sequencer::SEQ_STATE_STOP)
+        {
+            if (song)
+                sequencer.playSong();
+            else
+                sequencer.playPattern();
+        }
+        else
+        {
+            sequencer.stop();
+        }
+    }
 };
 
 SequencerTransport s_transport;

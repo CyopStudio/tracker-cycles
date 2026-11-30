@@ -38,3 +38,42 @@ Please report: anything stuck, notes out of time with the pattern, MIDI flooding
 * No Polix UI yet: the demo preset is fixed and is not saved.
 * No clock, transport, OUT A/B, MX or AUX mirroring yet (Phase 8). The tracker's own MIDI clock out still works.
 * Rest Pitch = Update cannot be heard over MIDI (MIDI has no pitch without a note).
+
+---
+
+# Phase 3: the Polix screen (Shift + Pattern), first cut
+
+Flash the new `build/PolyendTracker_Polix_1.0.0.ptf`.
+
+**Open it:** hold **Shift** and press **Pattern** (from any screen). **Pattern** alone goes back to the pattern editor, and
+the other module buttons work as usual.
+
+**Screen:**
+* The two rows of 8 boxes are TRK 1 and TRK 2. Each box shows:
+  * the stage note
+  * the pulse count and gate type
+  * the value of the current EDIT lane
+* The playing stage is orange, and the selected stage has a blue frame.
+* Skipped stages show an "x". Stages outside the LEN range are dimmed.
+
+**Screen buttons:** TRK 1 · TRK 2 · < Lane · Lane > · Run: On/Off · Reset
+
+**Pads** (columns 1-8 = stages 1-8; the top row is assumed to be row 1, so please tell me if it's upside down):
+| Row | What | Tap | Hold pad(s) + jog |
+|---|---|---|---|
+| 1 (top) | pitch "slider" | select the stage | move by scale degrees (Shift = octaves) |
+| 2 | pulse count | +1 (8 → 1) | up/down |
+| 3 | gate type | Hold → Multi → Single → Rest | up/down |
+| 4 | current EDIT lane of the selected track | toggle (Slide, Skip, CV gate) | change the value |
+
+* Jog with no pad held: edits the EDIT lane of the selected stage (Left/Right pick the stage, Up/Down pick the lane).
+* **Delete:** clears the lane value of the selected (or held) stages.
+* **Play:** tracker play/stop (Shift = song).
+* Pad brightness shows the values; on row 1 the playing stage is full brightness.
+
+**Please check:**
+* Does Shift+Pattern open the screen from every screen, including the pattern editor and the file browser?
+* Are the pad rows oriented as described?
+* Does the jog feel right, or is it too slow or too fast for sliders?
+* Are the screen and the pads readable and responsive while playing?
+* Anything that crashes or freezes.
