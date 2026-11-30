@@ -252,3 +252,14 @@ Mutes switch on the next pulse, as on the Metropolix.
 2. Shift + RAND: new melody and rhythm; MORPH repeatedly: it drifts slowly.
 3. Track page RAND: LEN Pulses and Mute stay as they were.
 4. Copy: stage 1 slider to stages 3, 5, 7. MOD lane 1 to lane 4. TRK 1 settings to TRK 2.
+
+---
+
+# Build 1.0.8: Accum Reverse
+
+Includes everything in 1.0.6 and 1.0.7. **Accum Reverse** (MOD lane / AUX gate destination, or CTRL **Accum Dir** turned CCW) now works:
+while it's high, the accumulated transposition plays mirrored (+3 degrees → −3). When it drops, the pitches go back. The accumulator
+itself keeps counting as normal.
+
+**Please check:** TRK 1 stage 1 Accum +1 (Track mode or Stage mode), let it climb a few rounds, then hold a note-gate AUX routed to
+Accum Reverse (or turn CTRL Accum Dir fully CCW): the melody drops below where it started by the same amount, and comes back on release.

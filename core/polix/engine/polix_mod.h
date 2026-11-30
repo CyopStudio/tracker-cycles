@@ -15,7 +15,7 @@ enum class Dest : uint8_t
 {
     None,
     Accumulate,   // gate: accumulation only while high (if assigned)
-    AccumReverse, // gate (not implemented yet)
+    AccumReverse, // gate: the accumulated offset plays negated (+ becomes -) while high
     AccumInvert,  // gate: amounts change sign
     AccumMode,    // gate: toggles Stage/Track
     AccumPolar,   // gate: toggles Unipolar/Bipolar

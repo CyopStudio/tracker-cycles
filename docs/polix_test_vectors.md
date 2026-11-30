@@ -39,7 +39,9 @@ Example limits +9 / −5:
 * The unipolar range is [0, +limit] for a positive amount and [−limit, 0] for a negative one.
 * **Timing:** the first trigger after a reset plays the stage pitch. Each later trigger moves first, then plays.
   This reproduces both p.126 (Stage mode: `CDEF|DDEF|EDEF|FDEF`) and p.127 (Track mode: `CDEF|DEFG|EFGA|FGAB`).
-* **Open:** "Accum Reverse" ("play the pitches calculated by the accumulator in the reverse order") is not implemented yet.
+* **Accum Reverse** (decided by the user, 2026-11-30): while the gate is high, the *accumulated* offset plays negated
+  (+3 degrees → −3). The stored accumulator is untouched, so the pitches come back when the gate drops. Accum Invert is different:
+  it flips the sign of the amount added on each new accumulation. CTRL Accum Dir CCW = accumulate + Reverse.
   It is probably playing the accumulation history backwards (see the p.158 graph).
 
 ## Play orders (p.71-74)

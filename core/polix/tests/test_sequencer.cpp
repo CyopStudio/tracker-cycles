@@ -356,6 +356,19 @@ void testEngineAccumulator()
         CHECK_EQ_STR(join(r.sink.notes), "0 2 4 5 2 4 5 7 4 5 7 9", "engine track-mode accumulation");
     }
     {
+        Rig r; // Accum Reverse held high: the p.127 example mirrored (offset +1 plays as -1)
+        r.setDegrees({ 0, 1, 2, 3 });
+        r.preset.track[0].stages = 4;
+        r.preset.track[0].transpose = 12;
+        r.preset.track[0].stage[0].accumAmount = 1;
+        r.preset.track[0].accumMode = AccumMode::Track;
+        r.preset.aux[0] = { Dest::AccumReverse, 0x1, 100 };
+        r.engine.setAuxInput(0, 5.0f);
+        r.begin();
+        r.run(12 * kTicksPerPulse);
+        CHECK_EQ_STR(join(r.sink.notes), "12 14 16 17 11 12 14 16 9 11 12 14", "accum reverse mirrors the offset");
+    }
+    {
         Rig r; // Pulse trigger on a 2-pulse MULTI stage: every pulse moves (p.102)
         r.setDegrees({ 0 });
         r.preset.track[0].stages = 1;

@@ -19,7 +19,7 @@ struct Preset;
 enum class CtrlParam : uint8_t
 {
     None,
-    AccumDir,    // tri-state: CW accumulate, noon freeze, CCW reverse (reverse: phase 6)
+    AccumDir,    // tri-state: CW accumulate, noon freeze, CCW reverse (accumulated values mirrored)
     AccumMode,   // CCW Stage, CW Track
     AccumPolar,  // tri-state: CW Unipolar, noon Bipolar, CCW Unipolar + inverted amounts
     BpmInt,      // host (not wired yet: the tracker owns the tempo)

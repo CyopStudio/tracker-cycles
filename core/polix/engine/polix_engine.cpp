@@ -459,7 +459,7 @@ void Engine::buildBuses()
                 case CtrlKind::TriState:
                     if (c.param == CtrlParam::AccumDir)
                     {
-                        // CW accumulate, noon freeze, CCW reverse (Accum Reverse: phase 6)
+                        // CW accumulate, noon freeze, CCW reverse (accumulated values mirrored)
                         bus.add(Dest::Accumulate, zone == 0 ? 0.0f : 5.0f);
                         if (zone < 0)
                             bus.add(Dest::AccumReverse, 5.0f);
@@ -762,6 +762,10 @@ float Engine::stagePitch(int t, int stage) const
     in.pitchOverride = td.stage[stage].pitchOverride;
     const bool trackMode = (td.accumMode == AccumMode::Track) != bus.gate(Dest::AccumMode);
     in.accumDegrees = trackMode ? r.trackAcc.current() : r.stageAcc[stage].current();
+    // Accum Reverse: the accumulated transposition plays mirrored (+3 degrees -> -3) while high.
+    // (Accum Invert instead flips the amount added on each new accumulation.)
+    if (bus.gate(Dest::AccumReverse))
+        in.accumDegrees = -in.accumDegrees;
 
     PitchMods m;
     m.preSemis = bus.get(Dest::PitchPre) * 12.0f;
