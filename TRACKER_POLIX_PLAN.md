@@ -11,7 +11,7 @@
 
 ## Where we are (2026-11-30)
 
-* **Branch `tracker-polix/develop`**: Phases 1–5 and the Velocity lane committed. `tracker-polix/main` = 1.0.2 (last fully device-tested). Not pushed: the only remote is `upstream` (Polyend), so a fork remote is still to be set up.
+* **Branch `tracker-polix/develop`**: Phases 1–5 and the Velocity lane committed. `tracker-polix/main` = 1.0.2 (last fully device-tested). Pushed to `origin` = github.com/CyopStudio/tracker-cycles (shared with the Cycles fork; Polix lives only under `tracker-polix/`).
 * **Host tests:** `make test` in `core/polix` → 304 checks, 0 failures. `make check` (layering) passes.
 * **Firmware:** `build/PolyendTracker_Polix_1.0.5.ptf`. Flash 956,448 B (91.2%, ~92 KB free);
   Polix costs +44 KB over the CE baseline so far. The lower SRAM bank still has 360 B spare.
