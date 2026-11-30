@@ -77,3 +77,36 @@ the other module buttons work as usual.
 * Does the jog feel right, or is it too slow or too fast for sliders?
 * Are the screen and the pads readable and responsive while playing?
 * Anything that crashes or freezes.
+
+---
+
+# Phase 4: Track and Global pages
+
+**Screen buttons are new:** TRK 1 · TRK 2 · **Stages** · **Track** · **Global** · Run · Reset · *EDIT lane* (Stages page; Shift = back).
+Order and Direction moved to the Track page.
+
+**Track page** (for the selected track): Up/Down pick a row (Shift = a page at a time), the jog changes it (Shift = big steps), and
+Delete resets it. The rows:
+* **ORDER:** play order, direction
+* **LEN:** stages, offset, pulses (Auto / 1-64)
+* **DIV:** clock div /1-64, pulse count div /1-8
+* **SWING:** 50-78 %
+* **SLIDE:** amount, type (Analog / Tempo / Acid)
+* **GATE:** gate length (1-99 %, Hold), gate scale
+* **TRACK (Track Menu):** transpose, slider octaves, slider dir, pulse count (Switch / 1-8), gate type (Switch / Single / …+Rst), gate
+  stretching, ratchet mode, rest pitch, global reset, velocity, mute
+* **LIM:** positive / negative limit, mode, order, polarity, reset
+* **TYPE:** CV type
+
+**Global page:** scale (49 factory, then user 1-1…10-10), root, bottom pitch (Root / C…B), total pulses (-- / 1-1024).
+
+Pads keep editing stages on every page. While you're on a list page, the pads only redraw the playhead.
+
+**Please check:**
+* Does every row change what you hear?
+  * Swing.
+  * Clock div on TRK 2 against TRK 1.
+  * LEN pulses (for example 5 against 8 stages).
+  * Gate length "Hold", and gate stretching with ratchets.
+  * Scale / root / bottom pitch on the notes shown on the Stages page.
+* Is the list readable?
