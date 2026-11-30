@@ -1,0 +1,165 @@
+// tracker-polix engine: the sequencer. Plays a Preset tick by tick (96 ticks per pulse) and
+// reports notes, gates and triggers to an EngineSink; CV values are polled.
+//
+// Per global pulse: resets requested since the last pulse are applied (the Metropolix syncs
+// RESET to the next pulse), MOD lanes step, modulation is summed per track, each note track
+// steps (CLOCK DIV, then SWING delays every second track pulse), and a new stage schedules all
+// its gate edges (warped by swing) for the ticks that follow.
+//
+// Not in this engine yet (later phases): Loopy / Stage Player, preset loading and chains,
+// randomize, Accum Reverse, BPM modulation (the host owns the tempo).
+#pragma once
+#include "polix_gates.h"
+#include "polix_pitch.h"
+#include "polix_preset.h"
+#include "polix_rng.h"
+#include "polix_track.h"
+
+namespace polix
+{
+
+enum class Trig : uint8_t
+{
+    Clock,       // every global pulse (source -1)
+    NewStage,    // source = track
+    FirstPulse,  // source = track
+    LastPulse,   // source = track
+    GlobalReset, // source -1
+};
+
+struct NoteOut
+{
+    float pitch = 0.0f;        // semitones above C0
+    uint8_t velocity = 100;    // 0..127
+    float slideSeconds = 0.0f; // glide into this pitch (0 = jump)
+    bool legato = false;       // the previous gate is still high (tied): no gate-off before this note
+};
+
+class EngineSink
+{
+  public:
+    virtual ~EngineSink() = default;
+    virtual void noteOn(int track, const NoteOut& note) = 0;
+    virtual void noteOff(int track) = 0;
+    // Pitch change without a new gate (Rest Pitch = Update).
+    virtual void pitchChange(int track, float pitch, float slideSeconds) = 0;
+    virtual void trigger(Trig trig, int source) = 0;
+};
+
+class Engine
+{
+  public:
+    // preset and settings are owned by the host and may be edited between ticks.
+    void init(Preset* preset, GlobalSettings* settings, EngineSink* sink, uint32_t seed);
+
+    // Transport. start() begins at the current position (after stop(true) that is the start).
+    void start();
+    void stop(bool resetPosition);
+    bool isRunning() const { return running; }
+
+    // Reset on the next pulse. mask: bit 0 = TRK 1, bit 1 = TRK 2, bit 2 = MOD lanes.
+    // global = true honours each track's "Global Reset" setting (RESET button / jack).
+    void requestReset(uint8_t mask, bool global);
+
+    // AUX X/Y/Z after the attenuverter (volts), routed to dest on tracks in `assign`.
+    void setAux(int input, float volts, Dest dest, uint8_t assign);
+    // Seconds per pulse at the current tempo (Tempo slides).
+    void setPulseSeconds(float seconds) { pulseSeconds = seconds; }
+
+    // Advances one tick (1/96 pulse).
+    void tick();
+
+    // Polled outputs.
+    float trackCv(int track) const;   // volts
+    float laneVolts(int lane) const;  // volts
+    bool laneGate(int lane) const;
+    bool trackOutSwap() const { return outSwap; }
+    int currentStage(int track) const { return trk[track].stage; }
+    int currentLaneStage(int lane) const { return lanes[lane].stage; }
+    bool trackMuted(int track) const { return trk[track].mutedNow; }
+    uint32_t pulseCount() const { return globalPulses; }
+
+  private:
+    struct TrackRt
+    {
+        TrackPlayer player;
+        Accumulator stageAcc[kStages];
+        Accumulator trackAcc;
+        ModBus bus;
+        uint32_t trackPulseIndex = 0;
+        int pendingDelay = -1;
+        PulseEvent pending;
+        // current stage
+        int stage = -1;
+        GateType gateType = GateType::Rest;
+        Gate gates[kMaxStageGates];
+        uint16_t onAt[kMaxStageGates];
+        uint16_t offAt[kMaxStageGates];
+        int gateCount = 0;
+        uint32_t stageStart = 0;
+        int openGate = -1;      // index of the gate that is high, -1 none
+        bool gateHigh = false;
+        bool tiedHigh = false;  // gate held over from the previous stage
+        bool firstNoteDone = false;
+        float slideForStage = 0.0f;
+        bool acidSlideNext = false;
+        float lastPitch = 0.0f;
+        bool hasPitch = false;
+        // CV lane
+        float cvPrev = 0.0f, cvTarget = 0.0f;
+        Ramp cvRamp = Ramp::Step;
+        uint32_t cvStart = 0, cvStageTicks = 1, cvPulseTicks = 1;
+        // modulation edge memory
+        bool prevReset = false, prevAccumReset = false, prevSkipInvert = false;
+        bool mutedNow = false;
+        bool justReset = false;
+    };
+
+    struct LaneRt
+    {
+        TrackPlayer player;
+        int stage = -1;
+        float prev = 0.0f, target = 0.0f;
+        bool ramp = false;
+        uint32_t start = 0, ticks = 1;
+    };
+
+    void globalPulse();
+    void resetTrack(int t, bool manual);
+    void resetLanes();
+    void buildBuses();
+    TrackConfig trackConfig(int t) const;
+    void trackPulse(int t, const PulseEvent& ev);
+    void startStage(int t, int stage);
+    void processEdges(int t);
+    void accumulate(int t, int stage);
+    float stagePitch(int t, int stage) const;
+    uint8_t velocity(int t) const;
+    void closeGate(int t);
+    ScaleRef effectiveScale(const ModBus& bus, int* bottomPitch) const;
+    uint32_t warp(int t, uint32_t x) const;
+
+    Preset* p = nullptr;
+    GlobalSettings* g = nullptr;
+    EngineSink* sink = nullptr;
+    Rng rng;
+    TrackRt trk[kNoteTracks];
+    LaneRt lanes[kModLanes];
+    struct Aux
+    {
+        float volts = 0.0f;
+        Dest dest = Dest::None;
+        uint8_t assign = 0;
+    } aux[kAuxInputs];
+
+    bool running = false;
+    uint32_t now = 0;        // ticks since init
+    int tickInPulse = 0;
+    uint32_t globalPulses = 0;     // since the last global reset
+    uint8_t resetMask = 0;
+    bool resetGlobal = false;
+    bool outSwap = false;
+    float pulseSeconds = 0.125f;
+};
+
+} // namespace polix

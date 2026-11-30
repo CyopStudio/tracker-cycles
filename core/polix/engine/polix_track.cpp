@@ -17,15 +17,26 @@ void TrackPlayer::rebuildPool()
 
 void TrackPlayer::configure(const TrackConfig& newCfg, Rng& rng)
 {
-    const bool structural = newCfg.order != cfg.order || newCfg.direction != cfg.direction ||
-                            newCfg.stages != cfg.stages || newCfg.offset != cfg.offset ||
-                            newCfg.skipMask != cfg.skipMask || poolLen == 0;
+    const bool poolChange = !configured || newCfg.stages != cfg.stages || newCfg.offset != cfg.offset ||
+                            newCfg.skipMask != cfg.skipMask;
+    const bool orderChange = !configured || newCfg.order != cfg.order || newCfg.direction != cfg.direction;
     cfg = newCfg;
-    if (structural)
-    {
+    if (poolChange)
         rebuildPool();
+    if (!configured)
+    {
         walker.configure(cfg.order, cfg.direction, poolLen, rng);
+        configured = true;
+        return;
     }
+    if (!poolChange && !orderChange)
+        return;
+    // Keep playing from the current stage (if it is still in the pool).
+    int pos = -1;
+    for (int i = 0; i < poolLen; i++)
+        if (pool[i] == stage)
+            pos = i;
+    walker.reconfigure(cfg.order, cfg.direction, poolLen, rng, pos);
 }
 
 void TrackPlayer::reset(Rng& rng)
@@ -53,7 +64,9 @@ PulseEvent TrackPlayer::onGlobalPulse(Rng& rng)
     divCounter = (divCounter + 1) % div;
     if (!fire)
         return PulseEvent{};
-    return onTrackPulse(rng);
+    PulseEvent ev = onTrackPulse(rng);
+    ev.fired = true;
+    return ev;
 }
 
 PulseEvent TrackPlayer::onTrackPulse(Rng& rng)

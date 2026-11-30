@@ -24,6 +24,10 @@ class OrderWalker
   public:
     // Sets the order over n positions and restarts it (as a reset does).
     void configure(Order order, Direction dir, int n, Rng& rng);
+    // Changes order/direction/size while playing: continues after `currentPos` in the new cycle
+    // (so a Direction flip walks back from the current stage). A size change re-draws Shuffle
+    // (manual p.73). currentPos < 0 restarts.
+    void reconfigure(Order order, Direction dir, int n, Rng& rng, int currentPos);
     // Restarts the cycle (reset). Shuffle draws a new permutation.
     void restart(Rng& rng);
     // Returns the next position (0..n-1), or -1 if n == 0.

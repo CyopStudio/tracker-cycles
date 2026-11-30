@@ -55,3 +55,29 @@ Example limits +9 / −5:
 ## LEN / DIV (p.75-78)
 * PULSES = N resets after N *played* pulses, even mid-stage (`S1 S2 S2 S2 | …`). Skipped stages don't count.
 * A PULSES reset keeps the CLOCK DIV phase.
+
+## Scales (p.62-64)
+49 factory scales were checked note by note against the keyboard diagrams: 35 scales and 14 chords, in the manual's bank order
+(`core/polix/engine/polix_scale.cpp`). "Altered" (harmonic minor family) is 0 1 3 4 6 8 9; "Super Locrian" (melodic minor family) is
+0 1 3 4 6 8 10. User scales store their own root.
+
+## Pitch pipeline
+slider → degree above the Bottom Pitch (quantized up, p.49) → or PITCH override → + accumulator degrees → + Pitch Pre
+(semitones, re-quantized to the nearest note, ties go up) → + Transpose + Octave×12 + Pitch Post → + Pitch Offset (fractional).
+The slider spans `notesPerOctave × Slider Octaves` steps.
+
+## Engine assumptions (not settled by the manual)
+* **Swing:** the second pulse of each pair is delayed by (swing − 50) × 2 % of a track pulse (so 75 % delays it by half a pulse).
+  Gates inside the pair are stretched or squeezed in proportion.
+* **Slide curves** (the manual gives no times):
+  * Analog: up to 0.25 s per semitone at 100, as a constant rate.
+  * Tempo: up to 1 beat at 100.
+  * Acid: up to 0.5 s at 100, as a constant time.
+  * All three use a quadratic response, except Tempo, which is linear.
+* **MOD lanes:** every lane stage lasts one lane pulse (CLOCK DIV applies; panel pulse counts do not).
+* **Accum Pulse trigger** counts gate events, so a MULTI stage with Pulse Div 2 accumulates once per 2-pulse gate.
+* **Accum Track mode:** only stages with a non-zero amount move the shared counter.
+* **Root modulation** with Bottom Pitch = ROOT moves the slider bottom too, which transposes the output.
+* **Order / Direction changes while playing** continue from the current stage (a Direction flip walks back). A reset restarts the order.
+* **Gate Scale** never makes a gate shorter than 1 %.
+* **Defaults:** Slider Octaves 2, LIM limits ±7.

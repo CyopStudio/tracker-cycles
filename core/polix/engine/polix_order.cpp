@@ -150,6 +150,39 @@ void OrderWalker::configure(Order order, Direction dir, int n, Rng& rng)
     restart(rng);
 }
 
+void OrderWalker::reconfigure(Order order, Direction dir, int n, Rng& rng, int currentPos)
+{
+    n = n < 0 ? 0 : (n > kStages ? kStages : n);
+    if (order == ord && dir == direction && n == count)
+        return;
+    const bool keepShuffle = order == Order::Shuffle && ord == Order::Shuffle && n == count;
+    ord = order;
+    direction = dir;
+    count = n;
+    if (!keepShuffle)
+        cycleLen = buildOrderCycle(ord, direction, count, cycle, rng);
+    else if (cycleLen > 0) // direction flip of a shuffle: mirror it
+        for (int i = 0; i < cycleLen; i++)
+            cycle[i] = static_cast<uint8_t>(count - 1 - cycle[i]);
+
+    if (currentPos < 0 || currentPos >= count)
+    {
+        index = 0;
+        current = -1;
+        return;
+    }
+    current = currentPos;
+    index = 0;
+    for (int i = 0; i < cycleLen; i++)
+    {
+        if (cycle[i] == currentPos)
+        {
+            index = (i + 1) % cycleLen;
+            break;
+        }
+    }
+}
+
 void OrderWalker::restart(Rng& rng)
 {
     cycleLen = buildOrderCycle(ord, direction, count, cycle, rng);

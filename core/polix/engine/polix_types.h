@@ -79,4 +79,70 @@ enum class AccumPolarity : uint8_t
     Bipolar,
 };
 
+enum class AccumMode : uint8_t // LIM "Mode": per-stage counters or one shared track counter
+{
+    Stage,
+    Track,
+};
+
+enum class AccumReset : uint8_t // LIM "Reset"
+{
+    Manual, // RESET button / jack / Run-Stop only
+    Auto,   // any sequence reset, including PULSES length and Total Pulses
+    AuxMod, // only the Accum Reset modulation destination
+};
+
+enum class AccumTrigger : uint8_t // ACCUM lane "Transpose Trigger"
+{
+    Stage,
+    Pulse,
+    Ratchet,
+};
+
+enum class ProbTarget : uint8_t
+{
+    Stage,
+    Pulse,
+};
+
+enum class GateTypeSource : uint8_t // Track Menu "Gate Type"
+{
+    Switch,
+    Single,
+    SingleRest,
+    Multi,
+    MultiRest,
+    Hold,
+    HoldRest,
+};
+
+enum class SlideType : uint8_t
+{
+    Analog, // constant rate
+    Tempo,  // time relative to tempo, independent of interval
+    Acid,   // constant time, applied at the start of the next stage; slid stage forced to HOLD
+};
+
+enum class CvType : uint8_t // TYPE screen
+{
+    Bipolar,
+    Unipolar,
+    GateToggle,
+};
+
+enum class Ramp : uint8_t
+{
+    Step,
+    SRamp, // over the whole stage
+    PRamp, // over one pulse
+};
+
+enum class VelocitySource : uint8_t
+{
+    Fixed50,
+    Fixed75,
+    Fixed100,
+    TrackCv,
+};
+
 } // namespace polix

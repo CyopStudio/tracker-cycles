@@ -29,6 +29,7 @@ struct TrackConfig
 
 struct PulseEvent
 {
+    bool fired = false;    // a track pulse happened (false between CLOCK DIV pulses)
     bool played = false;   // false: no stage (all stages skipped) or between divided pulses
     int8_t stage = -1;     // 0..7
     uint8_t pulseInStage = 0;
@@ -49,6 +50,9 @@ class TrackPlayer
 
     const TrackConfig& config() const { return cfg; }
     int poolSize() const { return poolLen; }
+    int currentStage() const { return stage; }
+    // Pulses left in the current stage after the last pulse played.
+    int remainingPulses() const { return remaining; }
 
   private:
     PulseEvent onTrackPulse(Rng& rng);
@@ -60,6 +64,7 @@ class TrackPlayer
     int poolLen = 0;
     OrderWalker walker;
 
+    bool configured = false;
     int divCounter = 0;
     int stage = -1;
     int remaining = 0;      // pulses left in the current stage
