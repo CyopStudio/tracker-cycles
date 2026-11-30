@@ -30,5 +30,9 @@ const polix::Engine& polixEngine();
 void polixReset();                // RESET: all tracks and lanes, on the next pulse
 void polixSetCtrl(int knob, int value); // CTRL 1/2 knob position 0..127 (applies unipolar params)
 float polixAuxInput(int input);   // AUX X/Y/Z input volts (for the screen)
+void polixSetLoopy(int track, int first, int second); // Loopy stages (first -1 = release)
+bool polixLoopyActive(int track);
+// Stage Player (while Polix is stopped): gate on / off for a stage on the tracks in `mask`.
+void polixAudition(uint8_t mask, int stage, bool on);
 void polixTogglePlay(bool song);  // the tracker transport (Polix follows it)
 bool polixPlaying();

@@ -50,6 +50,13 @@ volatile bool s_settingsDirty = true;
 // MIDI in (written by the MIDI receive handlers, read in the audio tick).
 volatile float s_auxIn[kAuxInputs];
 volatile uint8_t s_auxNotesHeld[kAuxInputs];
+// Stage Player requests from the UI, played in the audio tick (MIDI is sent from there).
+struct AuditionReq
+{
+    uint8_t mask, stage, on;
+};
+AuditionReq s_audition[8];
+volatile uint8_t s_auditionHead, s_auditionTail;
 volatile uint8_t s_ctrlIn[2]; // pending CTRL CC: value + 1, 0 = none (zero-init: no .data)
 // Last applied copy of mtConfig.polix: the Config menu writes the struct directly, so changes are
 // picked up by comparing it once per audio block (40 bytes).
@@ -337,6 +344,14 @@ void polixAudioTick(float blockSeconds)
 
     for (int i = 0; i < kAuxInputs; i++)
         s_engine.setAuxInput(i, s_auxIn[i]);
+    while (s_auditionTail != s_auditionHead)
+    {
+        const AuditionReq& a = s_audition[s_auditionTail & 7u];
+        for (int t = 0; t < kNoteTracks; t++)
+            if ((a.mask >> t) & 1u)
+                s_engine.audition(t, a.stage, a.on != 0);
+        s_auditionTail = static_cast<uint8_t>(s_auditionTail + 1);
+    }
     for (int k = 0; k < 2; k++)
     {
         const int v = s_ctrlIn[k];
@@ -443,6 +458,24 @@ void polixSetCtrl(int knob, int value)
 float polixAuxInput(int input)
 {
     return (input >= 0 && input < kAuxInputs) ? s_auxIn[input] : 0.0f;
+}
+
+void polixSetLoopy(int track, int first, int second)
+{
+    s_engine.setLoopy(track, first, second);
+}
+
+bool polixLoopyActive(int track)
+{
+    return track >= 0 && track < kNoteTracks && s_engine.loopyActive(track);
+}
+
+void polixAudition(uint8_t mask, int stage, bool on)
+{
+    if (static_cast<uint8_t>(s_auditionHead - s_auditionTail) >= 8)
+        return; // full (the audio tick drains it every block)
+    s_audition[s_auditionHead & 7u] = { mask, static_cast<uint8_t>(stage), static_cast<uint8_t>(on ? 1 : 0) };
+    s_auditionHead = static_cast<uint8_t>(s_auditionHead + 1);
 }
 
 void polixTogglePlay(bool song)

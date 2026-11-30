@@ -184,3 +184,38 @@ New EDIT lane **Velocity** (Stages page: Up/Down until the header says "Lane: Ve
 
 **Please check:** set a few stages to different velocities and watch the note-on velocities in Ableton; set Track Velocity to 50 and
 confirm the `--` stages play at 64 and the set ones keep their value.
+
+---
+
+# Build 1.0.6: Phase 6a — Loopy, Stage Player, quick mutes
+
+**Function pads** (top pad row, columns 9-12):
+
+| Pad | What | Light |
+|---|---|---|
+| col 9 | **LOOPY** | dim = off, mid = Loopy mode, bright = a loop is playing |
+| col 10 | mute TRK 1 | bright = muted |
+| col 11 | mute TRK 2 | bright = muted |
+| col 12 | mute / unmute all MOD lanes | bright = any lane muted |
+
+Mutes switch on the next pulse, as on the Metropolix.
+
+**Loopy mode** (tap LOOPY): the top pad row (stages 1-8) stops editing sliders and becomes the Loopy row, on every page except MOD.
+* **Running, 1 finger:** hold a stage. From the next pulse it repeats (LOOP PULSES = Auto), or plays N pulses forward from that stage and wraps.
+* **Running, 2 fingers:** hold two stages. It loops linearly between them (left → right, or right → left if the track Direction is Reverse).
+  Auto = every looped stage plays all its pulses; with a pulse count it wraps after N pulses.
+* **Release:** playback carries on where the sequence would have been.
+* **Latch:** tap LOOPY while holding, or leave the Polix screen while holding. With a loop latched, holding new stages replaces it;
+  tap LOOPY to unlatch. Tap LOOPY with nothing held or latched to leave Loopy mode.
+* **Stopped (Stage Player):** the row lights evenly; press a stage to hear it (pitch, override, velocity, CV). The note lasts as long as you hold it.
+* **Global page → LOOPY:** Loop pulses (Auto / 1-64) and Loop target (Current track / TRK 1+2).
+* The footer shows "LOOPY 2-5 (latched)" etc.
+* MOD-lane / AUX destinations **Loopy** (gate: loop from stage 1 while high), **Loopy Offset** and **Loopy Pulses** now work.
+
+**Please check:**
+1. 2 fingers on stages 1 and 4 with all pulse counts at 1: you hear 1 2 3 4 1 2 3 4; with Loop pulses 3: 1 2 3 1 2 3.
+2. Release mid-loop: the sequence comes back in time, at the place it would have reached.
+3. Latch with LOOPY, go to the Track page: the loop keeps playing. Come back, tap LOOPY: it unlatches.
+4. Loop target TRK 1+2 loops both tracks.
+5. Stop the transport (or set Run off): pads play stages like a keyboard.
+6. Mute pads: mute/unmute on the beat; the Track page Mute row and MOD page mute pads agree.

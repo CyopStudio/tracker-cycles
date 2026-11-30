@@ -69,6 +69,8 @@ enum P : uint8_t
     GOutASource,
     GOutBType,
     GOutBSource,
+    GLoopyPulses,
+    GLoopyTarget,
     // Mod page (track = lane)
     MDest,
     MAssign,
@@ -110,6 +112,7 @@ const char* const kAccOrder[] = { "Wrap", "Pendulum", "Random", "Hold" };
 const char* const kAccPol[] = { "Unipolar", "Bipolar" };
 const char* const kAccReset[] = { "Manual", "Auto", "Aux/Mod" };
 const char* const kCvType[] = { "Bipolar", "Unipolar", "Gate Toggle" };
+const char* const kLoopTarget[] = { "Current", "TRK 1+2" };
 const char* const kNotes[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
 
 const Desc kDesc[PCount] = {
@@ -166,6 +169,8 @@ const Desc kDesc[PCount] = {
     { "OUT A", "Source", 0, 7, 1, 0, nullptr },
     { "OUT B", "Output", 0, static_cast<int16_t>(OutType::Count) - 1, 4, static_cast<int16_t>(OutType::FirstPulse), nullptr },
     { "OUT B", "Source", 0, 7, 1, 0, nullptr },
+    { "LOOPY", "Loop pulses", 0, 64, 8, 0, nullptr },
+    { "LOOPY", "Loop target", 0, 1, 1, 0, kLoopTarget },
     { "MOD", "Destination", 0, static_cast<int16_t>(Dest::Count) - 1, 5, 0, nullptr },
     { "MOD", "Tracks", 1, 3, 1, 1, nullptr },
     { "ORDER", "Play order", 0, static_cast<int16_t>(Order::Count) - 1, 1, 0, nullptr },
@@ -279,6 +284,8 @@ int get(const Preset& p, const GlobalSettings& g, int track, int id)
         case GOutBType: return static_cast<int>(p.out[(id - GOutAType) / 2].type);
         case GOutASource:
         case GOutBSource: return p.out[(id - GOutAType) / 2].source;
+        case GLoopyPulses: return p.loopy.pulses;
+        case GLoopyTarget: return p.loopy.both ? 1 : 0;
         default: return 0;
     }
 }
@@ -376,6 +383,8 @@ void set(Preset& p, GlobalSettings& g, int track, int id, int v)
             o.source = static_cast<uint8_t>(clampi(v, 0, outSourceMax(o.type)));
             break;
         }
+        case GLoopyPulses: p.loopy.pulses = u; break;
+        case GLoopyTarget: p.loopy.both = v != 0; break;
         default: break;
     }
 }
@@ -540,6 +549,7 @@ void paramText(const Preset& p, const GlobalSettings& g, Page page, int track, i
             break;
         }
         case MOrder: snprintf(out, n, "%s", orderName(static_cast<Order>(v))); break;
+        case GLoopyPulses:
         case MPulses:
             if (v == 0)
                 snprintf(out, n, "Auto");

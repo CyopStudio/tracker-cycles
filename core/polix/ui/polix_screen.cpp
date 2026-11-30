@@ -45,6 +45,28 @@ int16_t s_top[3] = {};     // first visible row
 constexpr int kPadRows = 4, kPadCols = 12;
 constexpr int kListRows = 13;
 constexpr int kModListRows = 9;
+
+// Function pads: pad row 1, columns 9-12 (plan §5.2).
+constexpr int kFnCol = kStages;
+enum FnPad : uint8_t
+{
+    FnLoopy,   // Loopy mode on / latch (press while holding a loop) / unlatch / off
+    FnMute1,   // mute TRK 1 (on the next pulse)
+    FnMute2,   // mute TRK 2
+    FnMuteMod, // mute / unmute all MOD lanes
+    FnCount
+};
+
+// Loopy (manual p.39-45): in Loopy mode pad row 1 holds loops while running and plays stages
+// (Stage Player) while stopped.
+bool s_loopyMode = false;
+bool s_loopyLatched = false;
+// Loop stages (held or latched), -1 none. Zero-initialized storage (MK66: no new .data in the
+// nearly full lower SRAM bank); set to -1 on the first start().
+int8_t s_loopA, s_loopB;
+bool s_loopInit;
+uint8_t s_heldLoop = 0;            // row-1 pads held for the loop (bit per stage)
+uint8_t s_auditionMask[kStages] = {}; // Stage Player: tracks sounding per pad
 const Lane kRowLane[3] = { Lane::Slider, Lane::PulseCount, Lane::GateType };
 
 Lane laneOfRow(int row)
@@ -330,6 +352,115 @@ void ctrlText(const Preset& p, int k, char* out, size_t n)
         snprintf(out, n, "%s %d", ctrlName(c.param), c.value);
 }
 
+uint8_t loopTargetMask()
+{
+    return polixPreset().loopy.both ? 0x3 : static_cast<uint8_t>(1u << s_track);
+}
+
+void applyLoop()
+{
+    const uint8_t mask = loopTargetMask();
+    for (int t = 0; t < kNoteTracks; t++)
+        polixSetLoopy(t, ((mask >> t) & 1u) ? s_loopA : -1, s_loopB);
+}
+
+void releaseLoop()
+{
+    s_loopA = s_loopB = -1;
+    s_loopyLatched = false;
+    applyLoop();
+}
+
+bool loopyPadsActive(Screen sc)
+{
+    return s_loopyMode && sc != Screen::Mod;
+}
+
+void onFunctionPad(int fn)
+{
+    Preset& p = polixPreset();
+    switch (fn)
+    {
+        case FnLoopy:
+            if (!s_loopyMode)
+                s_loopyMode = true;
+            else if (s_heldLoop)
+                s_loopyLatched = true; // LOOPY again while holding = latch (p.45)
+            else if (s_loopyLatched)
+                releaseLoop();
+            else
+                s_loopyMode = false;
+            break;
+        case FnMute1:
+        case FnMute2:
+            p.track[fn - FnMute1].muted = !p.track[fn - FnMute1].muted;
+            break;
+        case FnMuteMod:
+        {
+            bool any = false;
+            for (const ModLaneData& l : p.lane)
+                any |= !l.muted;
+            for (ModLaneData& l : p.lane)
+                l.muted = any;
+            break;
+        }
+        default: break;
+    }
+}
+
+// Loopy-mode row-1 pad: loop while running, Stage Player while stopped.
+void onLoopyPad(int c, bool press)
+{
+    const uint8_t bit = static_cast<uint8_t>(1u << c);
+    if (press)
+    {
+        if (!polixEngine().isRunning())
+        {
+            s_auditionMask[c] = loopTargetMask();
+            polixAudition(s_auditionMask[c], c, true);
+            return;
+        }
+        if (s_heldLoop == 0 && (s_loopyLatched || s_loopA < 0))
+        {
+            s_loopA = static_cast<int8_t>(c); // new region (also replaces a latched one)
+            s_loopB = -1;
+        }
+        else if (s_loopB < 0 && c != s_loopA)
+        {
+            s_loopB = static_cast<int8_t>(c); // second finger
+        }
+        s_heldLoop |= bit;
+        applyLoop();
+        return;
+    }
+    if (s_auditionMask[c])
+    {
+        polixAudition(s_auditionMask[c], c, false);
+        s_auditionMask[c] = 0;
+        return;
+    }
+    if (!(s_heldLoop & bit))
+        return;
+    s_heldLoop &= static_cast<uint8_t>(~bit);
+    if (s_loopyLatched)
+        return;
+    if (s_heldLoop == 0)
+    {
+        releaseLoop(); // playback resumes where the sequence would have been
+        return;
+    }
+    if (c == s_loopA) // back to 1 finger on the remaining pad
+    {
+        s_loopA = s_loopB;
+        s_loopB = -1;
+    }
+    else if (c == s_loopB)
+    {
+        s_loopB = -1;
+    }
+    applyLoop();
+}
+
 uint32_t footerSignature(const Preset& p)
 {
     uint32_t h = p.ctrl[0].value | (p.ctrl[1].value << 7);
@@ -344,6 +475,11 @@ uint32_t footerSignature(const Preset& p)
 
 void cPolixScreen::start(uint32_t)
 {
+    if (!s_loopInit)
+    {
+        s_loopInit = true;
+        s_loopA = s_loopB = -1;
+    }
     moduleRefresh = 1;
     dirty = true;
     heldPads = 0;
@@ -381,6 +517,15 @@ void cPolixScreen::stop()
 {
     moduleRefresh = 0;
     heldPads = 0;
+    if (s_heldLoop)
+        s_loopyLatched = true; // leaving the screen while holding latches the loop (p.45)
+    s_heldLoop = 0;
+    for (int c = 0; c < kStages; c++)
+        if (s_auditionMask[c])
+        {
+            polixAudition(s_auditionMask[c], c, false);
+            s_auditionMask[c] = 0;
+        }
     padsBacklight.clearGlobalPads(1, 1, 1);
 }
 
@@ -429,7 +574,7 @@ void cPolixScreen::update()
     const Engine& e = polixEngine();
     const uint32_t sig = static_cast<uint32_t>((e.currentStage(0) + 1) | ((e.currentStage(1) + 1) << 4) |
                                                (mtConfig.polix.run << 8) | (polixPlaying() << 9) |
-                                               ((e.currentLaneStage(s_modLane) + 1) << 10));
+                                               ((e.currentLaneStage(s_modLane) + 1) << 10) | (e.isRunning() << 14));
     if (sig != lastSignature)
     {
         lastSignature = sig;
@@ -549,8 +694,19 @@ void cPolixScreen::refreshView()
         ctrlText(p, 1, c2, sizeof c2);
         for (int i = 0; i < kAuxInputs; i++)
             voltsText(polixAuxInput(i), ax[i], sizeof ax[i]);
-        snprintf(s_vm.footer, sizeof s_vm.footer, "CTRL 1 (Note+jog): %s   CTRL 2 (Instr+jog): %s   AUX %s / %s / %s V", c1, c2,
-                 ax[0], ax[1], ax[2]);
+        char lp[24] = "";
+        if (s_loopyMode)
+        {
+            if (s_loopA < 0)
+                snprintf(lp, sizeof lp, "LOOPY   ");
+            else if (s_loopB < 0)
+                snprintf(lp, sizeof lp, "LOOPY %d%s   ", s_loopA + 1, s_loopyLatched ? " (latched)" : "");
+            else
+                snprintf(lp, sizeof lp, "LOOPY %d-%d%s   ", (s_loopA < s_loopB ? s_loopA : s_loopB) + 1,
+                         (s_loopA < s_loopB ? s_loopB : s_loopA) + 1, s_loopyLatched ? " (latched)" : "");
+        }
+        snprintf(s_vm.footer, sizeof s_vm.footer, "%sCTRL 1 (Note+jog): %s   CTRL 2 (Instr+jog): %s   AUX %s / %s / %s V", lp, c1,
+                 c2, ax[0], ax[1], ax[2]);
     }
     display.setControlData(view, &s_vm);
     display.refreshControl(view);
@@ -586,6 +742,36 @@ void cPolixScreen::refreshPads()
                 if ((heldPads >> pad) & 1u)
                     level = 3;
             }
+            else if (c < kStages && row == 0 && loopyPadsActive(s_screen))
+            {
+                if (!e.isRunning())
+                    level = 2; // Stage Player
+                else
+                {
+                    const int lo = s_loopB < 0 ? s_loopA : (s_loopA < s_loopB ? s_loopA : s_loopB);
+                    const int hi = s_loopB < 0 ? s_loopA : (s_loopA < s_loopB ? s_loopB : s_loopA);
+                    level = c == playing ? 3 : ((s_loopA >= 0 && c >= lo && c <= hi) ? 2 : 1);
+                }
+                if ((s_heldLoop >> c) & 1u || s_auditionMask[c])
+                    level = 3;
+            }
+            else if (row == 0 && c >= kFnCol && c < kFnCol + FnCount)
+            {
+                switch (c - kFnCol)
+                {
+                    case FnLoopy: level = !s_loopyMode ? 1 : (s_loopA >= 0 ? 3 : 2); break;
+                    case FnMute1:
+                    case FnMute2: level = p.track[c - kFnCol - FnMute1].muted ? 3 : 1; break;
+                    default:
+                    {
+                        bool any = false;
+                        for (const ModLaneData& l : p.lane)
+                            any |= l.muted;
+                        level = any ? 3 : 1;
+                        break;
+                    }
+                }
+            }
             else if (c < kStages)
             {
                 level = laneLevel(p, s_track, c, laneOfRow(row));
@@ -608,8 +794,21 @@ void cPolixScreen::refreshPads()
 void cPolixScreen::onPad(uint8_t pad, uint8_t state)
 {
     const int row = pad / kPadCols, c = pad % kPadCols;
-    if (c >= kStages || row >= kPadRows)
+    if (row >= kPadRows)
         return;
+    if (c >= kFnCol)
+    {
+        if (row == 0 && c < kFnCol + FnCount && state == padPress)
+            onFunctionPad(c - kFnCol);
+        dirty = true;
+        return;
+    }
+    if (row == 0 && loopyPadsActive(s_screen))
+    {
+        onLoopyPad(c, state == padPress);
+        dirty = true;
+        return;
+    }
     if (state == padPress)
     {
         if (heldPads == 0)
@@ -681,6 +880,8 @@ void cPolixScreen::onScreenButton(uint8_t button)
         case interfaceButton0:
         case interfaceButton1:
             s_track = static_cast<uint8_t>(button - interfaceButton0);
+            if (s_loopA >= 0)
+                applyLoop(); // "Current" target follows the selected track
             break;
         case interfaceButton2:
             s_screen = Screen::Stages;

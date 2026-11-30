@@ -82,6 +82,8 @@ void Engine::init(Preset* preset, GlobalSettings* settings, EngineSink* s, uint3
 
 void Engine::start()
 {
+    for (int t = 0; t < kNoteTracks; t++)
+        closeGate(t); // a Stage Player note still held
     running = true;
 }
 
@@ -228,9 +230,10 @@ void Engine::globalPulse()
         r.mutedNow = muted;
 
         r.player.configure(trackConfig(t), rng);
-        const PulseEvent ev = r.player.onGlobalPulse(rng);
+        PulseEvent ev = r.player.onGlobalPulse(rng);
         if (!ev.fired)
             continue;
+        ev = loopyStep(t, ev);
 
         const TrackData& td = p->track[t];
         const int div = clampi(r.player.config().clockDiv, 1, 64);
@@ -264,6 +267,9 @@ void Engine::resetTrack(int t, bool manual)
     r.gateCount = 0;
     r.stage = -1;
     r.acidSlideNext = false;
+    r.loopy.idx = 0; // a held loop restarts from its first stage
+    r.loopy.remaining = 0;
+    r.loopy.pulses = 0;
     const AccumReset mode = p->track[t].accumReset;
     if (mode == AccumReset::Auto || (manual && mode == AccumReset::Manual))
     {
@@ -272,6 +278,142 @@ void Engine::resetTrack(int t, bool manual)
         r.trackAcc.reset();
     }
     r.justReset = true;
+}
+
+void Engine::setLoopy(int t, int first, int second)
+{
+    if (t < 0 || t >= kNoteTracks)
+        return;
+    trk[t].loopy.reqA = static_cast<int8_t>(first >= 0 && first < kStages ? first : -1);
+    trk[t].loopy.reqB = static_cast<int8_t>(first >= 0 && second >= 0 && second < kStages ? second : -1);
+}
+
+PulseEvent Engine::loopyStep(int t, const PulseEvent& ev)
+{
+    TrackRt& r = trk[t];
+    TrackRt::Loopy& L = r.loopy;
+    const ModBus& bus = r.bus;
+    int a = L.reqA, b = L.reqB;
+    if (a < 0 && bus.gate(Dest::Loopy)) // hands-free Loopy from stage 1 (manual p.159)
+    {
+        a = 0;
+        b = -1;
+    }
+    if (a < 0)
+    {
+        if (!L.active)
+            return ev;
+        // Released: resume where the sequence is now (mid-stage: restart that stage's gates).
+        L.active = false;
+        PulseEvent res = ev;
+        if (res.played)
+            res.newStage = true;
+        return res;
+    }
+    const int off = bus.offset(Dest::LoopyOffset);
+    a = clampi(a + off, 0, kStages - 1);
+    if (b >= 0)
+        b = clampi(b + off, 0, kStages - 1);
+    if (!L.active || a != L.a || b != L.b)
+    {
+        L.active = true;
+        L.a = static_cast<int8_t>(a);
+        L.b = static_cast<int8_t>(b);
+        L.idx = 0;
+        L.remaining = 0;
+        L.pulses = 0;
+    }
+
+    // 2-finger: the linear span between the fingers, left -> right forward, right -> left
+    // reverse, wrapping inside the span. 1-finger: from the held stage onwards (wrapping past
+    // stage 8) for LOOP PULSES pulses; with Auto just the held stage.
+    const TrackConfig& cfg = r.player.config();
+    const bool rev = cfg.direction == Direction::Reverse;
+    int limit = p->loopy.pulses; // 0 = Auto: every looped stage plays all its pulses
+    const int pulseMod = bus.offset(Dest::LoopyPulses);
+    if (pulseMod != 0)
+    {
+        int base = limit;
+        if (base == 0)
+        {
+            const int lo0 = b < 0 ? a : (a < b ? a : b), hi0 = b < 0 ? a : (a < b ? b : a);
+            for (int s = lo0; s <= hi0; s++)
+                base += cfg.pulseCount[s];
+        }
+        limit = clampi(base + pulseMod, 1, 64);
+    }
+    int lo, hi;
+    if (b >= 0)
+    {
+        lo = a < b ? a : b;
+        hi = a < b ? b : a;
+    }
+    else if (limit > 0)
+    {
+        lo = rev ? a - (kStages - 1) : a; // a whole wrapped cycle starting at the held stage
+        hi = rev ? a : a + (kStages - 1);
+    }
+    else
+    {
+        lo = hi = a;
+    }
+    const int len = hi - lo + 1;
+    if (limit > 0 && L.pulses >= limit)
+    {
+        L.idx = 0;
+        L.remaining = 0;
+        L.pulses = 0;
+    }
+
+    PulseEvent le;
+    le.fired = true;
+    le.played = true;
+    if (L.remaining == 0)
+    {
+        const int i = L.idx % len;
+        L.stage = static_cast<int8_t>(((rev ? hi - i : lo + i) % kStages + kStages) % kStages);
+        L.idx = static_cast<uint8_t>((i + 1) % len);
+        L.remaining = static_cast<uint8_t>(clampi(cfg.pulseCount[L.stage], 1, kMaxPulseCount));
+        L.inStage = 0;
+        le.newStage = true;
+    }
+    le.stage = L.stage;
+    le.pulseInStage = L.inStage++;
+    L.remaining--;
+    L.pulses++;
+    return le;
+}
+
+void Engine::audition(int t, int stage, bool on)
+{
+    if (running || t < 0 || t >= kNoteTracks || stage < 0 || stage >= kStages)
+        return;
+    TrackRt& r = trk[t];
+    if (!on)
+    {
+        if (r.stage == stage)
+            closeGate(t);
+        return;
+    }
+    closeGate(t);
+    const TrackData& td = p->track[t];
+    const StageData& sd = td.stage[stage];
+    r.stage = stage;
+    NoteOut note;
+    note.pitch = stagePitch(t, stage);
+    note.velocity = velocity(t);
+    // Slides are honoured, always as Analog while stopped (manual p.44).
+    if ((sd.slide || r.bus.gate(Dest::Slide)) && r.hasPitch)
+        note.slideSeconds = slideSeconds(SlideType::Analog, clampi(td.slideAmount, 0, 100),
+                                         note.pitch - r.lastPitch, pulseSeconds);
+    sink->noteOn(t, note);
+    r.gateHigh = true;
+    r.openGate = -1;
+    r.lastPitch = note.pitch;
+    r.hasPitch = true;
+    // The stage's CV goes out too.
+    r.cvPrev = r.cvTarget = stageCvVolts(sd, td.cvType);
+    r.cvRamp = Ramp::Step;
 }
 
 void Engine::resetLanes()

@@ -87,6 +87,13 @@ struct ModLaneData
     uint8_t gateMask = 0; // gate destinations: bit s = high during stage s
 };
 
+// LOOPY settings (manual p.40), saved with the preset.
+struct LoopySettings
+{
+    uint8_t pulses = 0;  // LOOP PULSES: 0 = Auto, 1..64
+    bool both = false;   // LOOP TARGET: false = current track, true = TRK 1+2
+};
+
 struct Panel
 {
     uint16_t slider[kStages] = { 0, 0, 0, 0, 0, 0, 0, 0 }; // 0..1023
@@ -107,6 +114,7 @@ struct Preset
     CtrlData ctrl[2] = { { CtrlParam::GateLength, 0x3, kCtrlNoon }, { CtrlParam::SlideAmount, 0x3, kCtrlNoon } };
     AuxData aux[kAuxInputs];
     OutData out[2] = { { OutType::Cv, 0 }, { OutType::FirstPulse, 0 } };
+    LoopySettings loopy;
 };
 
 struct UserScale

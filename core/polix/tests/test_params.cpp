@@ -71,7 +71,7 @@ void testGlobalPage()
     Preset p;
     GlobalSettings g;
     const Page G = Page::Global;
-    CHECK(paramCount(G) == 23, "global page rows (4 + CTRL 6 + AUX 9 + OUT 4)");
+    CHECK(paramCount(G) == 25, "global page rows (4 + CTRL 6 + AUX 9 + OUT 4 + LOOPY 2)");
     CHECK_EQ_STR(txt(p, g, G, 0, "Scale"), "Major (Ionian)", "scale default");
     paramStep(p, g, G, 0, find(G, "Scale"), 27, false);
     CHECK_EQ_STR(txt(p, g, G, 0, "Scale"), "Chromatic", "scale step");

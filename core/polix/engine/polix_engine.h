@@ -6,8 +6,13 @@
 // steps (CLOCK DIV, then SWING delays every second track pulse), and a new stage schedules all
 // its gate edges (warped by swing) for the ticks that follow.
 //
-// Not in this engine yet (later phases): Loopy / Stage Player, preset loading and chains,
-// randomize, Accum Reverse, BPM modulation (the host owns the tempo).
+// Loopy (manual p.39-45): while a loop is held the track's own player keeps advancing in the
+// background; its pulse events are replaced by a linear sub-loop over the held stages (skips
+// ignored, pulse counts and CLOCK DIV / swing honoured). On release playback resumes where the
+// sequence would have been. Stage Player: audition() plays one stage while stopped.
+//
+// Not in this engine yet (later phases): preset loading and chains, randomize, Accum Reverse,
+// BPM modulation (the host owns the tempo).
 #pragma once
 #include "polix_gates.h"
 #include "polix_pitch.h"
@@ -68,6 +73,13 @@ class Engine
     // global = true honours each track's "Global Reset" setting (RESET button / jack).
     void requestReset(uint8_t mask, bool global);
 
+    // Loopy: loop the stages first..second (second -1 = 1-finger) from the next track pulse;
+    // first -1 releases it. LOOP PULSES comes from Preset::loopy.
+    void setLoopy(int track, int first, int second);
+    bool loopyActive(int track) const { return trk[track].loopy.active; }
+    // Stage Player (only while stopped): gate on / off for one stage of a track.
+    void audition(int track, int stage, bool on);
+
     // AUX X/Y/Z input voltage (before the attenuverter). Routing, tracks and the attenuverter
     // amount come from the preset (Preset::aux).
     void setAuxInput(int input, float volts);
@@ -122,6 +134,17 @@ class Engine
         bool prevReset = false, prevAccumReset = false, prevSkipInvert = false;
         bool mutedNow = false;
         bool justReset = false;
+        struct Loopy
+        {
+            int8_t reqA = -1, reqB = -1; // requested by the UI
+            bool active = false;
+            int8_t a = -1, b = -1;       // loop in use
+            int8_t stage = -1;
+            uint8_t idx = 0;             // next position in the span
+            uint8_t remaining = 0;       // pulses left in the loop stage
+            uint8_t inStage = 0;
+            uint16_t pulses = 0;         // pulses since the loop (re)started
+        } loopy;
     };
 
     struct LaneRt
@@ -139,6 +162,7 @@ class Engine
     void buildBuses();
     TrackConfig trackConfig(int t) const;
     void trackPulse(int t, const PulseEvent& ev);
+    PulseEvent loopyStep(int t, const PulseEvent& ev);
     void startStage(int t, int stage);
     void processEdges(int t);
     void accumulate(int t, int stage);

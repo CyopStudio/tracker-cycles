@@ -13,6 +13,9 @@
 // Track / Global / MOD pages (polix_params): Up/Down pick a row, jog changes it, Delete resets it.
 // MOD page pads: row 1 stage value (hold + jog; tap toggles gate lanes), row 2 ramp, row 3
 // select lane 1-8, row 4 mute lane 1-8. Left/Right pick the lane.
+// Function pads (row 1, columns 9-12): LOOPY, mute TRK 1, mute TRK 2, mute all MOD lanes.
+// Loopy mode: pad row 1 = hold 1 or 2 stages to loop them (running), or play a stage (Stage
+// Player, stopped); LOOPY again while holding (or leaving the screen) latches, LOOPY unlatches.
 // Layout and gestures are a first cut (decided as we go, D4).
 #pragma once
 
