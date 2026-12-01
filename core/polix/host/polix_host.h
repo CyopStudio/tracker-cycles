@@ -66,5 +66,8 @@ void polixSetLoopy(int track, int first, int second); // Loopy stages (first -1 
 bool polixLoopyActive(int track);
 // Stage Player (while Polix is stopped): gate on / off for a stage on the tracks in `mask`.
 void polixAudition(uint8_t mask, int stage, bool on);
+// CC learn: while stopped, sends the CC of an edited value once. kind 0 = MOD lane `index`
+// stage, 1 = CV lane of track `index`.
+void polixLearnCc(int kind, int index, int stage);
 void polixTogglePlay(bool song);  // the tracker transport (Polix follows it)
 bool polixPlaying();

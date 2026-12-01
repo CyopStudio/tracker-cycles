@@ -378,6 +378,36 @@ constexpr const char polixPcDesc[] = "polixPc";
 const strItemTypeListText polixPcChSetup{ &mtConfig.polix.pcChannel, 17, polixChannelTexts };
 cMenuItem melPolixPcCh(menuPolix, "Preset PC channel", polixPcDesc, menuTypeItemListText, &polixPcChSetup);
 
+// Phase 8: MX expander, CLK OUT and Root over MIDI.
+const char* const polixMxTypeTexts[2] = { "Notes 35-42", "CC 102-109" };
+const char* const polixMxModeTexts[9] = { "Transport A", "Transport B", "Transport C", "Prob Clocks", "Mod Clocks",
+                                          "Stage Num",   "Mod Stage Num", "Mod Gate",  "Mod Trig" };
+const char* const polixMxAssignTexts[8] = { "TRK 1 / Lane 1", "TRK 2 / Lane 2", "Lane 3", "Lane 4",
+                                            "Lane 5",         "Lane 6",         "Lane 7", "Lane 8" };
+constexpr const char polixMxDesc[] = "polixMx";
+constexpr const char polixClkDesc[] = "polixClk";
+constexpr const char polixRootDesc[] = "polixRoot";
+const strItemTypeListText polixMxChSetup{ &mtConfig.polix.mxChannel, 17, polixChannelTexts };
+const strItemTypeListText polixMxTypeSetup{ &mtConfig.polix.mxType, 2, polixMxTypeTexts };
+const strItemTypeListText polixMxModeSetup{ &mtConfig.polix.mxMode, 9, polixMxModeTexts };
+const strItemTypeListText polixMxAssignSetup{ &mtConfig.polix.mxAssign, 8, polixMxAssignTexts };
+const strItemTypeListText polixClkChSetup{ &mtConfig.polix.clkChannel, 17, polixChannelTexts };
+const strItemTypeListValues polixClkNoteSetup{ &mtConfig.polix.clkNote, 0, 127, 1, 0 };
+const strItemTypeListValues polixClkCcSetup{ &mtConfig.polix.clkCc, 0, 127, 1, 0 };
+const strItemTypeListValues polixClkDivSetup{ &mtConfig.polix.clkDivM1, 0, 255, 1, 0 };
+const strItemTypeListValues polixClkOffsetSetup{ &mtConfig.polix.clkOffset, 0, 255, 1, 0 };
+const strItemTypeListText polixRootChSetup{ &mtConfig.polix.rootChannel, 17, polixChannelTexts };
+cMenuItem melPolixMxCh(menuPolix, "MX channel", polixMxDesc, menuTypeItemListText, &polixMxChSetup);
+cMenuItem melPolixMxType(menuPolix, "MX messages", polixMxDesc, menuTypeItemListText, &polixMxTypeSetup);
+cMenuItem melPolixMxMode(menuPolix, "MX mode", polixMxDesc, menuTypeItemListText, &polixMxModeSetup);
+cMenuItem melPolixMxAssign(menuPolix, "MX track / lane", polixMxDesc, menuTypeItemListText, &polixMxAssignSetup);
+cMenuItem melPolixClkCh(menuPolix, "CLK OUT channel", polixClkDesc, menuTypeItemListText, &polixClkChSetup);
+cMenuItem melPolixClkNote(menuPolix, "CLK OUT note", polixClkDesc, menuTypeItemListValues, &polixClkNoteSetup);
+cMenuItem melPolixClkCc(menuPolix, "CLK OUT CC", polixClkDesc, menuTypeItemListValues, &polixClkCcSetup);
+cMenuItem melPolixClkDiv(menuPolix, "CLK OUT div - 1", polixClkDesc, menuTypeItemListValues, &polixClkDivSetup);
+cMenuItem melPolixClkOffset(menuPolix, "CLK OUT offset", polixClkDesc, menuTypeItemListValues, &polixClkOffsetSetup);
+cMenuItem melPolixRootCh(menuPolix, "Root channel", polixRootDesc, menuTypeItemListText, &polixRootChSetup);
+
 //==================================================================================================================================================================
 // Firmware
 const strItemTypeActionButton updateFirmwareSetup{ firmwareUpgradeActivate, nullptr };

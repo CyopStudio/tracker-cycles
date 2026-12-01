@@ -5,6 +5,8 @@
 //  * Pitch Offset and slides -> pitch bend (the converter's bend range must match).
 //  * CV lanes and MOD lanes -> CC (send on change, rate limited).
 //  * OUT A / OUT B -> CC (continuous types, gates and triggers) or a note (gates and triggers).
+//  * MX expander (8 gates, manual p.122-124, 182) -> notes 35-42 or CC 102-109 on the MX channel.
+//  * CLK OUT (/1-256 + offset, p.120) -> a trigger note or CC.
 // Portable (no tracker headers): the firmware glue supplies a MidiWriter.
 #pragma once
 #include <stdint.h>
@@ -22,6 +24,21 @@ class MidiWriter
     virtual void noteOff(uint8_t channel, uint8_t note) = 0;
     virtual void controlChange(uint8_t channel, uint8_t cc, uint8_t value) = 0;
     virtual void pitchBend(uint8_t channel, int value) = 0; // -8192..8191
+};
+
+// MX EXPANDER modes (p.122-124).
+enum class MxMode : uint8_t
+{
+    TransportA,  // run, reset, /1 /2 /4 /4+2 /8 /16
+    TransportB,  // run, reset, /1 /3 /4 /5 /8 /16
+    TransportC,  // run, reset, x4 x2 x1 /2 /4 /8
+    ProbClocks,  // x1 at 100/75/50/25 %, /2 at 100/75/50/25 %
+    ModClocks,   // the 8 MOD lane clocks
+    StageNum,    // gate n high while stage n plays on the assigned track
+    ModStageNum, // ... on the assigned MOD lane
+    ModGate,     // gate n high while lane n's value is not 0 (velocity / CC value = the value)
+    ModTrig,     // trigger when lane n steps to a non-zero value
+    Count
 };
 
 enum class SlideMidi : uint8_t
@@ -46,6 +63,17 @@ struct MidiOutSettings
     uint8_t outChannel[2] = {};
     uint8_t outCc[2] = { 1, 2 };
     uint8_t outNote[2] = {};
+    // MX: channel (0 = off), notes 35-42 (true) or CC 102-109, mode, assigned track / lane
+    uint8_t mxChannel = 0;
+    bool mxNotes = true;
+    MxMode mxMode = MxMode::TransportA;
+    uint8_t mxAssign = 0;
+    // CLK OUT: channel (0 = off), note (0 = use the CC), CC, division 1..256, offset 0..div-1
+    uint8_t clkChannel = 0;
+    uint8_t clkNote = 0;
+    uint8_t clkCc = 0;
+    uint16_t clkDiv = 1;
+    uint8_t clkOffset = 0;
 };
 
 // Volts to a 7-bit CC: bipolar -5..+5 V -> 0..127 (64 = 0 V), unipolar 0..5 V -> 0..127.
@@ -88,6 +116,10 @@ class MidiOut : public EngineSink
     void sendBend(int track, bool force);
     void updateOut(int o, float seconds, const Engine& engine, const Preset& preset);
     void outLevel(int o, bool high); // gate / trigger edge on OUT o (note or CC)
+    void updateMx(const Engine& engine, const Preset& preset);
+    void updateClk();
+    uint8_t mxPulseTriggers(uint32_t index) const; // MX bits that fire on global pulse `index`
+    bool chance(uint32_t percent);
     int bendValue(float semis) const;
 
     MidiWriter* writer = nullptr;
@@ -109,6 +141,20 @@ class MidiOut : public EngineSink
         float since = 1.0f;
         bool cvHigh = false;    // Mod Trigs: previous CV lane gate state
     } out[2];
+
+    // MX
+    uint32_t mxPulse = 0;      // global pulses since the last reset (transport clocks)
+    uint8_t mxTrig = 0;        // triggers to send on the next update
+    uint8_t mxTrigLive = 0;    // triggers sent on the last update (go low now)
+    uint8_t mxSent = 0;        // outputs currently high
+    uint8_t mxChannelSent = 0; // channel they were sent on
+    bool mxNotesSent = true;
+    int lastPulseTick = 0;
+    uint32_t rngState = 0x2545F491u;
+    // CLK OUT
+    uint32_t clkPulse = 0;     // global pulses since the transport started
+    bool clkPending = false, clkHigh = false;
+    uint8_t clkChannelSent = 0, clkNoteSent = 0, clkCcSent = 0;
 };
 
 } // namespace polix

@@ -157,3 +157,12 @@ OUT A / OUT B to MIDI. Voltages are sent as the CC (bipolar: 64 = 0 V). Gates an
 
 [polixPc]
 MIDI channel on which Program Change 0-63 loads Polix preset 1-1 ... 8-8 (bank * 8 + slot). Loads follow the Polix Load Delay (Instant / Queue Pulses / Total Pulses). Off = ignore.
+
+[polixMx]
+MX expander over MIDI (8 gates as notes 35-42 or CC 102-109). Modes: Transport A/B/C (run, reset, clocks), Prob Clocks, Mod Clocks (MOD lane clocks), Stage Num / Mod Stage Num (gate n while stage n plays on the chosen track / lane), Mod Gate / Mod Trig (from the MOD lane values; velocity or CC value = the value).
+
+[polixClk]
+CLK OUT as a MIDI trigger on every Nth Polix pulse (16th note): division = value + 1 (/1-/256), offset = pulses late (keep it below the division). Uses the note if set, otherwise the CC. The MIDI clock itself comes from Config > MIDI.
+
+[polixRoot]
+A note-on on this channel sets the Polix root to the note's pitch class (factory scales only; user scales keep their own root).

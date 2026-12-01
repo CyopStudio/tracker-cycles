@@ -12,6 +12,7 @@
 
 #include "../engine/polix_clock.h"
 #include "../engine/polix_engine.h"
+#include "../engine/polix_scale.h"
 #include "../io/polix_midi_out.h"
 #include "polix_transport.h"
 
@@ -57,7 +58,15 @@ struct AuditionReq
 };
 AuditionReq s_audition[8];
 volatile uint8_t s_auditionHead, s_auditionTail;
-volatile uint8_t s_ctrlIn[2]; // pending CTRL CC: value + 1, 0 = none (zero-init: no .data)
+volatile uint8_t s_ctrlIn[2];
+volatile uint8_t s_rootIn; // MIDI Root channel: pitch class + 1, 0 none
+// CC learn (stopped): CCs to send from the audio tick.
+struct LearnCc
+{
+    uint8_t ch, cc, value;
+};
+LearnCc s_learn[8];
+volatile uint8_t s_learnHead, s_learnTail; // pending CTRL CC: value + 1, 0 = none (zero-init: no .data)
 // Last applied copy of mtConfig.polix: the Config menu writes the struct directly, so changes are
 // picked up by comparing it once per audio block (40 bytes).
 decltype(mtConfig.polix) s_appliedConfig;
@@ -131,6 +140,15 @@ void applySettings()
         s.outCc[o] = c.outCc[o];
         s.outNote[o] = c.outNote[o];
     }
+    s.mxChannel = c.mxChannel;
+    s.mxNotes = c.mxType == 0;
+    s.mxMode = static_cast<MxMode>(c.mxMode);
+    s.mxAssign = c.mxAssign;
+    s.clkChannel = c.clkChannel;
+    s.clkNote = c.clkNote;
+    s.clkCc = c.clkCc;
+    s.clkDiv = static_cast<uint16_t>(c.clkDivM1 + 1);
+    s.clkOffset = c.clkOffset;
     s_midiOut.allNotesOff(); // channels may have changed: release notes on the old ones
     s_midiOut.setSettings(s);
 }
@@ -168,12 +186,26 @@ void loadDemoPreset(Preset& p)
 }
 
 using PolixConfig = decltype(mtConfig.polix);
-// sizeof(mtConfig.polix) in phases 2-4, before the phase 5 fields were added.
+// Older layouts of mtConfig.polix: their size, and how many leading bytes are still valid in
+// the current layout (everything before the fields that were added after them).
+// Layout 1 = phases 2-4, layout 2 = phases 5-7.
 constexpr uint16_t kLayout1Size = 40;
+constexpr uint16_t kLayout2Size = 64;
 static_assert(offsetof(PolixConfig, inPort) == kLayout1Size - 1, "phase 5 fields follow the layout 1 fields");
+static_assert(offsetof(PolixConfig, mxChannel) == kLayout2Size - 5, "phase 8 fields replace layout 2's reserved bytes");
 
 void newFieldDefaults(PolixConfig& c)
 {
+    c.mxChannel = 0;
+    c.mxType = 0;
+    c.mxMode = 0;
+    c.mxAssign = 0;
+    c.clkChannel = 0;
+    c.clkNote = 0;
+    c.clkCc = 0;
+    c.clkDivM1 = 0;
+    c.clkOffset = 0;
+    c.rootChannel = 0;
     c.inPort = 3;
     for (int i = 0; i < 3; i++)
     {
@@ -233,6 +265,8 @@ void polixMidiIn(uint8_t port, uint8_t status, uint8_t channel, uint8_t d1, uint
                 break;
         }
     }
+    if (noteOn && c.rootChannel != 0 && c.rootChannel == channel)
+        s_rootIn = static_cast<uint8_t>(d1 % 12 + 1);
     if (status == 0xB0 && c.ctrlChannel != 0 && c.ctrlChannel == channel)
         for (int k = 0; k < 2; k++)
             if (c.ctrlCc[k] != 0 && d1 == c.ctrlCc[k])
@@ -259,10 +293,10 @@ void polixConfigDefaults()
 void polixConfigCheck()
 {
     auto& c = mtConfig.polix;
-    if (c.size == kLayout1Size)
+    if (c.size == kLayout1Size || c.size == kLayout2Size)
     {
-        // Layout 1 (phases 2-4): keep its settings, default the phase 5 fields.
-        const size_t keep = offsetof(PolixConfig, inPort);
+        // An older layout: keep its settings, default the fields added since.
+        const size_t keep = c.size == kLayout1Size ? offsetof(PolixConfig, inPort) : offsetof(PolixConfig, mxChannel);
         uint8_t old[sizeof(PolixConfig)];
         memcpy(old, &c, keep);
         polixConfigDefaults();
@@ -300,6 +334,15 @@ void polixConfigCheck()
     }
     c.ctrlChannel = clampU8(c.ctrlChannel, 0, 16);
     c.pcChannel = clampU8(c.pcChannel, 0, 16);
+    c.mxChannel = clampU8(c.mxChannel, 0, 16);
+    c.mxType = clampU8(c.mxType, 0, 1);
+    c.mxMode = clampU8(c.mxMode, 0, static_cast<int>(MxMode::Count) - 1);
+    c.mxAssign = clampU8(c.mxAssign, 0, 7);
+    c.clkChannel = clampU8(c.clkChannel, 0, 16);
+    c.clkNote = clampU8(c.clkNote, 0, 127);
+    c.clkCc = clampU8(c.clkCc, 0, 127);
+    c.clkOffset = clampU8(c.clkOffset, 0, c.clkDivM1);
+    c.rootChannel = clampU8(c.rootChannel, 0, 16);
     for (int o = 0; o < 2; o++)
     {
         c.ctrlCc[o] = clampU8(c.ctrlCc[o], 0, 127);
@@ -347,6 +390,19 @@ void polixAudioTick(float blockSeconds)
     polixStorageAudio(false); // a queued preset load while stopped happens at once
     for (int i = 0; i < kAuxInputs; i++)
         s_engine.setAuxInput(i, s_auxIn[i]);
+    if (s_rootIn)
+    {
+        // MIDI Root (manual p.181): factory scales only - user scales keep their own root.
+        if (s_preset.scaleIndex < kFactoryScales)
+            s_preset.root = static_cast<uint8_t>(s_rootIn - 1);
+        s_rootIn = 0;
+    }
+    while (s_learnTail != s_learnHead)
+    {
+        const LearnCc& l = s_learn[s_learnTail & 7u];
+        s_writer.controlChange(l.ch, l.cc, l.value);
+        s_learnTail = static_cast<uint8_t>(s_learnTail + 1);
+    }
     while (s_auditionTail != s_auditionHead)
     {
         const AuditionReq& a = s_audition[s_auditionTail & 7u];
@@ -479,6 +535,38 @@ void polixSetLoopy(int track, int first, int second)
 bool polixLoopyActive(int track)
 {
     return track >= 0 && track < kNoteTracks && s_engine.loopyActive(track);
+}
+
+void polixLearnCc(int kind, int index, int stage)
+{
+    // While stopped, a CC-mapped value that is edited is sent once, for MIDI learn (p.186).
+    if (s_engine.isRunning() || index < 0 || stage < 0 || stage >= kStages)
+        return;
+    const auto& c = mtConfig.polix;
+    uint8_t ch = 0, cc = 0, value = 0;
+    if (kind == 0 && index < kModLanes) // MOD lane stage
+    {
+        const ModLaneData& l = s_preset.lane[index];
+        ch = c.laneChannel[index];
+        cc = c.laneCc[index];
+        const DestKind k = destInfo(l.dest).kind;
+        if (k == DestKind::Gate || k == DestKind::Trigger || l.cvType == CvType::GateToggle)
+            value = ((l.gateMask >> stage) & 1u) ? 127 : 0;
+        else
+            value = voltsToCc(l.millivolts[stage] / 1000.0f, l.cvType == CvType::Bipolar);
+    }
+    else if (kind == 1 && index < kNoteTracks) // CV lane stage
+    {
+        const TrackData& t = s_preset.track[index];
+        ch = c.trackChannel[index];
+        cc = c.cvCc[index];
+        const int mv = t.stage[stage].cvMillivolts;
+        value = t.cvType == CvType::GateToggle ? (mv > 0 ? 127 : 0) : voltsToCc(mv / 1000.0f, t.cvType == CvType::Bipolar);
+    }
+    if (ch == 0 || cc == 0 || static_cast<uint8_t>(s_learnHead - s_learnTail) >= 8)
+        return;
+    s_learn[s_learnHead & 7u] = { ch, cc, value };
+    s_learnHead = static_cast<uint8_t>(s_learnHead + 1);
 }
 
 void polixAudition(uint8_t mask, int stage, bool on)

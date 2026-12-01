@@ -332,3 +332,38 @@ The last row is "+ new link". Up/Down select a row.
 2. Link mutes work; Reset jumps back to link 1.
 3. Save the chain to slot 1, clear it, load it back. Reboot: the working chain is still there.
 4. Scale page: copy Minor Pentatonic to User 1-1, add a note with the pads, and hear it in the sequence.
+
+---
+
+# Build 1.0.11: Phase 8 — MX expander, CLK OUT, Root and CC learn over MIDI
+
+Copy `sd-card/System/Text/config_hints.txt` to the card again. Your Config > Polix MIDI settings carry over; the new items start Off.
+
+New items on **Config > Polix MIDI**:
+* **MX channel / MX messages / MX mode / MX track / lane** — the Metropolix MX gate expander as MIDI: 8 gates as notes 35-42 or
+  CC 102-109. Modes:
+  * Transport A: 1 run, 2 reset, 3 /1, 4 /2, 5 /4, 6 /4 (+2), 7 /8, 8 /16
+  * Transport B: 1 run, 2 reset, 3 /1, 4 /3, 5 /4, 6 /5, 7 /8, 8 /16
+  * Transport C: 1 run, 2 reset, 3 ×4, 4 ×2, 5 ×1, 6 /2, 7 /4, 8 /8
+  * Prob Clocks: 1-4 = ×1 at 100/75/50/25 %, 5-8 = /2 at 100/75/50/25 %
+  * Mod Clocks: the 8 MOD lane clocks
+  * Stage Num: gate n is high while stage n plays on the chosen track (muted track = no gates)
+  * Mod Stage Num: the same for the chosen MOD lane
+  * Mod Gate / Mod Trig: gate (or trigger) n from MOD lane n's value; velocity or CC value = the value
+  Clocks count Polix pulses (16ths) since the last reset; triggers last one audio block (~3 ms).
+* **CLK OUT channel / note / CC / div - 1 / offset** — a trigger every Nth pulse (div - 1 = 0..255 → /1../256), offset pulses later.
+  Uses the note if set, otherwise the CC. (The MIDI clock itself still comes from Config > MIDI.)
+* **Root channel** — a note-on there sets the root to that note (factory scales only, like the Metropolix).
+
+**CC learn:** while Polix is stopped, editing a MOD lane stage value (or a CV lane value) sends that lane's CC once, so a synth / DAW
+can MIDI-learn it.
+
+Not done (on purpose): MIDI clock / transport / SPP from Polix — the tracker already sends them, and a second clock would
+double them; SysEx backup — the files on the SD card are the backup.
+
+**Please check:**
+1. MX Transport A on a channel to a MIDI monitor: 8 notes at the right rates; Reset sends note 36.
+2. MX Stage Num follows TRK 1's stages; Mod Clocks follow the lane clock divs.
+3. CLK OUT /4 offset 1: a trigger every quarter note, one 16th late.
+4. Root channel: play notes from a keyboard, the sequence transposes (factory scale).
+5. CC learn: stopped, MOD lane with a CC: turning a stage value moves the mapped control in Ableton's MIDI learn.

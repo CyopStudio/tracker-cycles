@@ -99,6 +99,7 @@ class Engine
     bool trackMuted(int track) const { return trk[track].mutedNow; }
     uint8_t trackVelocity(int track) const { return velocity(track); }
     uint32_t pulseCount() const { return globalPulses; }
+    int pulseTick() const { return tickInPulse; } // 0..95 within the global pulse
 
   private:
     struct TrackRt

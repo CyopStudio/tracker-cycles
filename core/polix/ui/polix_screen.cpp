@@ -1510,7 +1510,10 @@ void cPolixScreen::onPad(uint8_t pad, uint8_t state)
             Preset& p = polixPreset();
             switch (row)
             {
-                case 0: tapModStage(p, s_modLane, c); break;
+                case 0:
+                    tapModStage(p, s_modLane, c);
+                    polixLearnCc(0, s_modLane, c);
+                    break;
                 case 1: toggleModRamp(p, s_modLane, c); break;
                 case 2: s_modLane = static_cast<uint8_t>(c); break;
                 default: p.lane[c].muted = !p.lane[c].muted; break;
@@ -1540,7 +1543,10 @@ void cPolixScreen::onJog(int16_t delta)
         editedByHand();
         for (int pad = 0; pad < kPadCols; pad++) // row 1: stage values
             if ((heldPads >> pad) & 1u)
+            {
                 stepModStage(p, s_modLane, pad, delta, coarse);
+                polixLearnCc(0, s_modLane, pad); // stopped: send the CC once (MIDI learn)
+            }
     }
     else if (heldPads)
     {
@@ -1548,12 +1554,18 @@ void cPolixScreen::onJog(int16_t delta)
         editedByHand();
         for (int pad = 0; pad < kPadRows * kPadCols; pad++)
             if ((heldPads >> pad) & 1u)
+            {
                 stepLane(p, g, s_track, pad % kPadCols, laneOfRow(pad / kPadCols), delta, coarse);
+                if (laneOfRow(pad / kPadCols) == Lane::Cv)
+                    polixLearnCc(1, s_track, pad % kPadCols);
+            }
     }
     else if (s_screen == Screen::Stages)
     {
         editedByHand();
         stepLane(p, g, s_track, s_stage, s_lane, delta, coarse);
+        if (s_lane == Lane::Cv)
+            polixLearnCc(1, s_track, s_stage);
     }
     else if (s_screen == Screen::Chain)
     {

@@ -1217,7 +1217,18 @@ struct strMtConfig
         uint8_t outCc[2];      // 0 = off
         uint8_t outNote[2];    // 0 = gates / triggers use the CC
         uint8_t pcChannel;     // phase 7: Program Change -> Polix preset, 0 off, 1..16
-        uint8_t reserved2[5];
+        // phase 8 (layout 3)
+        uint8_t mxChannel;     // MX expander over MIDI, 0 off, 1..16
+        uint8_t mxType;        // 0 notes 35-42, 1 CC 102-109
+        uint8_t mxMode;        // polix::MxMode
+        uint8_t mxAssign;      // track 0..1 / lane 0..7 (Stage Num / Mod Stage Num)
+        uint8_t clkChannel;    // CLK OUT trigger, 0 off, 1..16
+        uint8_t clkNote;       // 0 = use clkCc
+        uint8_t clkCc;         // 0 = off
+        uint8_t clkDivM1;      // division - 1 (0..255 = /1../256)
+        uint8_t clkOffset;     // 0..division-1
+        uint8_t rootChannel;   // note-on sets the root (factory scales), 0 off, 1..16
+        uint8_t reserved3[6];
     } polix;
 
     // /\ dodawac nowe wartosci do podstruktur powyżej na końcach każdej ze struktur

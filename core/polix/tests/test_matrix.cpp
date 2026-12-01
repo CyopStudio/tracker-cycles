@@ -236,6 +236,62 @@ void testVelocityLane()
     CHECK_EQ_STR(r.w.takeCh(1), "off1:24 on1:24:67", "velocity +- offsets the stage value (40/127 + 21 %)");
 }
 
+void testMxAndClk()
+{
+    {
+        MRig r; // MX Transport A as notes 35-42 on ch 9
+        r.ms.mxChannel = 9;
+        r.begin();
+        r.block(1);
+        CHECK_EQ_STR(r.w.takeCh(9), "on9:35:127 on9:37:127 on9:38:127 on9:39:127 on9:41:127 on9:42:127",
+                     "mx transport A pulse 0: run gate + /1 /2 /4 /8 /16");
+        r.block(1);
+        CHECK_EQ_STR(r.w.takeCh(9), "off9:37 off9:38 off9:39 off9:41 off9:42", "mx triggers last one block");
+        r.block(95);
+        CHECK_EQ_STR(r.w.takeCh(9), "on9:37:127", "pulse 1: /1 only");
+        r.block(96);
+        CHECK_EQ_STR(r.w.takeCh(9), "off9:37 on9:37:127 on9:38:127 on9:40:127", "pulse 2: /1 retriggers, /2, /4 offset 2");
+        r.out.allNotesOff();
+        CHECK_EQ_STR(r.w.takeCh(9), "off9:35 off9:37 off9:38 off9:40", "all notes off releases the MX gates");
+    }
+    {
+        MRig r; // MX Stage Num on TRK 1
+        r.ms.mxChannel = 9;
+        r.ms.mxMode = MxMode::StageNum;
+        r.begin();
+        r.block(1);
+        CHECK_EQ_STR(r.w.takeCh(9), "on9:35:127", "stage num: stage 1 high");
+        r.block(kTicksPerPulse);
+        CHECK_EQ_STR(r.w.takeCh(9), "off9:35 on9:36:127", "stage num follows the stage");
+    }
+    {
+        MRig r; // MX Mod Gate as CC: lane 3 at +2.5 V -> CC 104 = 64
+        r.ms.mxChannel = 11;
+        r.ms.mxNotes = false;
+        r.ms.mxMode = MxMode::ModGate;
+        for (int s = 0; s < kStages; s++)
+            r.preset.lane[2].millivolts[s] = 2500;
+        r.begin();
+        r.block(1);
+        CHECK_EQ_STR(r.w.takeCh(11), "cc11:104=64", "mx mod gate value as the CC value");
+    }
+    {
+        MRig r; // CLK OUT /3 offset 1 as CC 7 on ch 10
+        r.ms.clkChannel = 10;
+        r.ms.clkCc = 7;
+        r.ms.clkDiv = 3;
+        r.ms.clkOffset = 1;
+        r.begin();
+        std::string s;
+        for (int i = 0; i < 6; i++)
+        {
+            r.block(kTicksPerPulse);
+            s += r.w.takeCh(10) + "|";
+        }
+        CHECK_EQ_STR(s, "|cc10:7=127|cc10:7=0||cc10:7=127|cc10:7=0|", "clk out /3 offset 1");
+    }
+}
+
 void testModEdit()
 {
     Preset p;
@@ -343,6 +399,7 @@ void runMatrixTests()
     testAux();
     testOuts();
     testVelocityLane();
+    testMxAndClk();
     testModEdit();
     testMatrixParams();
 }
