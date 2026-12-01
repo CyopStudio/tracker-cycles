@@ -144,7 +144,7 @@
   <span class="name">Polix</span>
   <span class="ver">user manual · firmware 1.0.11</span>
   <span class="spacer"></span>
-  <a href="https://github.com/CyopStudio/tracker-cycles/blob/tracker-polix/main/docs/polix_manual.md">GitHub</a>
+  <a href="https://github.com/CyopStudio/tracker-cycles/blob/tracker-polix/develop/docs/polix_manual.md">GitHub</a>
   <button id="theme" type="button" aria-label="Toggle light / dark theme">◐</button>
 </header>
 <div class="layout">
@@ -152,7 +152,7 @@
   <main>
     <details class="mobile-toc"><summary>Contents</summary><div id="toc-mobile"></div></details>
     <article id="content">
-      <noscript><p class="error">This page needs JavaScript to render. The manual is also on <a href="https://github.com/CyopStudio/tracker-cycles/blob/tracker-polix/main/docs/polix_manual.md">GitHub</a>.</p></noscript>
+      <noscript><p class="error">This page needs JavaScript to render. The manual is also on <a href="https://github.com/CyopStudio/tracker-cycles/blob/tracker-polix/develop/docs/polix_manual.md">GitHub</a>.</p></noscript>
     </article>
   </main>
 </div>
@@ -163,7 +163,7 @@ const MANUAL = "# Polix \u2014 user manual\n\n*Firmware: tracker-polix 1.0.11 fo
 (function () {
   const article = document.getElementById("content");
   if (typeof marked === "undefined") {
-    article.innerHTML = '<p class="error">Could not load the Markdown renderer. The manual is also on <a href="https://github.com/CyopStudio/tracker-cycles/blob/tracker-polix/main/docs/polix_manual.md">GitHub</a>.</p>';
+    article.innerHTML = '<p class="error">Could not load the Markdown renderer. The manual is also on <a href="https://github.com/CyopStudio/tracker-cycles/blob/tracker-polix/develop/docs/polix_manual.md">GitHub</a>.</p>';
     return;
   }
   article.innerHTML = marked.parse(MANUAL);
