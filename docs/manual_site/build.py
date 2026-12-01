@@ -15,7 +15,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
-SOURCE_URL = "https://github.com/CyopStudio/tracker-cycles/blob/tracker-polix/main/docs/polix_manual.md"
+SOURCE_URL = "https://github.com/CyopStudio/tracker-cycles/blob/tracker-polix/develop/docs/polix_manual.md"
 
 ROOT_INDEX = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
