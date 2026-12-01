@@ -21,7 +21,7 @@
   `docs/polix_device_test.md`.
 * **Known MIDI timing:** in Ableton, MIDI from the Tracker arrives ~100 ms before the Tracker's audio, with the stock sequencer
   too, so it is not Polix. Deferred (fix: Ableton Track Delay, or a Polix MIDI delay setting later).
-* **All planned phases (1-8) are implemented.** User manual: `docs/polix_manual.md`. Next: device-test 1.0.6-1.0.11 and fix what comes up.
+* **All planned phases (1-8) are implemented.** User manual: `docs/polix_manual.md`. Web version: https://cyopstudio.github.io/tracker-cycles/polix/ (branch `tracker-polix/pages`; rebuild with `python3 docs/manual_site/build.py <pages checkout>` after editing the manual). Next: device-test 1.0.6-1.0.11 and fix what comes up.
 * **Image name limit:** `PolyendTracker_Polix_1.0.10.ptf` is exactly 31 characters (the bootloader maximum): patch numbers up to 99 fit; go to 1.1.0 before 1.0.100.
 
 ### Branches (D13)
