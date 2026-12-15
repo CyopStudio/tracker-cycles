@@ -637,9 +637,11 @@ struct ExprParser {
                     return l;
                 }
                 for (;;) {
+                    const bool nl = cur.nl;  // one element per line (a stack of drum voices) is kept
                     uint16_t e = expr(0);
                     if (!ok()) return 0;
                     prog.appendChild(l, e);
+                    if (nl) prog.at(e).flags |= kBreak;
                     if (cur.t == Tok::Comma) {
                         next();
                         continue;

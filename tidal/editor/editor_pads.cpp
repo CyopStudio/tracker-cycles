@@ -409,6 +409,115 @@ const Identity* Editor::blockIdentity() const {
     return nullptr;
 }
 
+// The block's s / sound / drum patterns (their Mini nodes) in reading order
+// (preorder: a stack's voices, then a # s after it); `drumOnly`: drum ones.
+static int soundMinis(const Program& p, uint16_t x, uint16_t* out, int cap, bool drumOnly, int depth = 0) {
+    if (!x || depth > 64) return 0;
+    int n = 0;
+    const Node& nd = p.at(x);
+    if (nd.kind == Kind::App && nd.first) {
+        const Node& f = p.at(nd.first);
+        const uint16_t arg = f.next;
+        if (f.kind == Kind::Fn && arg && p.at(arg).kind == Kind::Mini) {
+            const char* name = lib((int)f.a).name;
+            const bool drum = !strcmp(name, "drum");
+            if (drum || (!drumOnly && (!strcmp(name, "s") || !strcmp(name, "sound")))) {
+                if (n < cap) out[n++] = arg;
+                return n;
+            }
+        }
+    }
+    for (uint16_t c = nd.first; c; c = p.at(c).next) n += soundMinis(p, c, out + n, cap - n, drumOnly, depth + 1);
+    return n;
+}
+
+void Editor::cursorToSoundPattern(int k) {
+    const uint16_t b = prog_->block[slot_];
+    uint16_t m[32];
+    const int n = b ? soundMinis(*prog_, b, m, 32, k < 0) : 0;
+    if (!n) return;
+    const uint16_t mini = m[k < 0 ? n - 1 : k % n];
+    uint16_t step = prog_->at(mini).first;
+    while (step && prog_->at(step).kind == Kind::MSeq && prog_->at(step).first) step = prog_->at(step).first;
+    cursor_ = step ? valueOf(*prog_, step) : mini;
+    gapSeq_ = 0;
+}
+
+void Editor::nextSoundPattern() {
+    headGap_ = preSym_ = false;
+    const uint16_t b = prog_->block[slot_];
+    uint16_t m[32];
+    const int n = b ? soundMinis(*prog_, b, m, 32, false) : 0;
+    if (!n) return jumpControl(false);
+    // the pattern the cursor is in (-1: none: the first)
+    uint16_t at = cursor_;
+    while (at && prog_->at(at).kind != Kind::Mini) at = prog_->parentOf(at);
+    int i = -1;
+    for (int k = 0; k < n; k++)
+        if (m[k] == at) i = k;
+    const int next = (i + 1) % n;
+    cursorToSoundPattern(next);
+    const char* what = cursorPatternControl();
+    Label msg;
+    if (what && !strcmp(what, "drum")) {
+        int voice = 0, voices = 0;
+        for (int k = 0; k < n; k++) {
+            const uint16_t app = prog_->parentOf(m[k]);
+            if (strcmp(lib((int)prog_->at(prog_->at(app).first).a).name, "drum")) continue;
+            voices++;
+            if (k == next) voice = voices;
+        }
+        info(msg.printf("drum voice %d of %d: pads pick its sound (Shift+Instrument: the next)", voice, voices));
+    } else {
+        info(msg.printf("%s pattern %d of %d: pads pick %s (Shift+Instrument: the next)", what ? what : "s", next + 1, n,
+                        slot_ >= kSampleSlots ? "devices" : "instruments"));
+    }
+}
+
+bool Editor::drumVoiceSpec(EditSpec& out) const {
+    if (slot_ < kSampleSlots) return false;
+    const char* here = cursorPatternControl();
+    if (!here || strcmp(here, "drum") != 0) return false;
+    uint16_t mini = cursor_;
+    while (mini && prog_->at(mini).kind != Kind::Mini) mini = prog_->parentOf(mini);
+    const uint16_t app = mini ? prog_->parentOf(mini) : 0;
+    if (!app) return false;
+    // the new voice: the device's next sound after the first one this voice plays
+    const Identity* bi = blockIdentity();
+    const char* sound = "~";
+    if (bi && bi->ndrums) {
+        int k = 0;
+        uint16_t w = mini;
+        while (w && prog_->at(w).kind != Kind::MWord) w = prog_->at(w).first;
+        if (w)
+            for (int i = 0; i < bi->ndrums; i++)
+                if (!strcmp(bi->drums[i].name, prog_->str((int)prog_->at(w).a))) k = i + 1;
+        sound = bi->drums[k % bi->ndrums].name;
+    }
+    const Text voice = Text("drum \"") + sound + "\"";
+    // in a stack already: one more element (one voice per line); else this
+    // voice becomes a stack of two
+    const uint16_t list = prog_->parentOf(app);
+    const uint16_t stackApp = list ? prog_->parentOf(list) : 0;
+    const bool inStack = list && prog_->at(list).kind == Kind::List && stackApp &&
+                         prog_->at(stackApp).kind == Kind::App && prog_->at(prog_->at(stackApp).first).kind == Kind::Fn &&
+                         !strcmp(lib((int)prog_->at(prog_->at(stackApp).first).a).name, "stack");
+    Text code;
+    if (inStack) {
+        code = "[";
+        for (uint16_t c = prog_->at(list).first; c; c = prog_->at(c).next) {
+            code += renderNode(*prog_, c);
+            code += ",\n    ";
+        }
+        code += voice + "]";
+        out = spec(EditKind::Replace, list, code);
+    } else {
+        code = Text("stack [") + renderNode(*prog_, app) + ",\n    " + voice + "]";
+        out = spec(EditKind::Replace, app, code);
+    }
+    return true;
+}
+
 // Note / Instrument (v2): the cursor goes to the first step of the block's
 // n / note (or s / sound) pattern; a block without one gets `# n "0"` /
 // `# s "bd"` on its whole pattern first.
@@ -443,11 +552,10 @@ void Editor::jumpControl(bool notes) {
             return error(Label("can't start a block with ") + code.c_str() + (why.empty() ? "" : ": ") + why.c_str());
         }
     }
-    // Instrument on a drum machine's block: its drum pattern; from there
-    // (Instrument again) the s pattern, to change the device
+    // Instrument on a drum machine's block: its (first) drum pattern;
+    // Shift+Instrument goes through the voices and the s pattern
     const Identity* bi = !notes && midi ? blockIdentity() : nullptr;
-    const char* here = cursorPatternControl();
-    const bool drums = drumDevice(bi) && !(here && !strcmp(here, "drum"));
+    const bool drums = drumDevice(bi);
     const char* what = notes ? "n" : drums ? "drum" : "s";
     const char* alt = notes ? "note" : drums ? "drum" : "sound";
     uint16_t b = prog_->block[slot_];
@@ -475,7 +583,7 @@ void Editor::jumpControl(bool notes) {
     cursor_ = step ? valueOf(*prog_, step) : mini;
     info(Text(what) + " pattern: " +
          (notes   ? "pads enter notes"
-          : drums ? "pads pick drum sounds (Instrument again: the device)"
+          : drums ? "pads pick drum sounds (Shift+Instrument: next voice / the device)"
           : midi  ? "pads pick MIDI identities"
                   : "pads pick instruments"));
 }

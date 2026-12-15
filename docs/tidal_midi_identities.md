@@ -59,10 +59,18 @@ m4 $ n "0" # s "td3" # midichan 9              -- explicit midichan still wins
   that isn't `type drum`, or no `s`: the note is skipped and the status
   screen warns "no drum sound 'x' on this block's device". `n` without
   `drum` still plays raw notes. MIDI blocks only (Tracker mode).
-- Editor: Instrument on a drum machine's block jumps to its `drum`
+- Editor: Instrument on a drum machine's block jumps to its (first) `drum`
   pattern (adds `# drum "<first sound>"`); the pads there are its sounds
-  in file order; Instrument again goes to the `s` pattern (pads: devices),
-  and again back. An empty MIDI slot whose first device is a drum machine
+  in file order. Shift+Instrument goes to the next `s` / `drum` pattern:
+  each voice of a stack in turn, then the `s` pattern (pads: devices),
+  then round again.
+- Drum stacks (sequencing): `stack [drum "bd*4", drum "~ sn", drum
+  "ch*8"] # s "drumbrute"` (Tidal's own stack; every voice goes to the
+  device in `s`). In a `drum` pattern the Instrument menu has "+ drum
+  voice (stack)": the voice becomes a stack of two, or the stack gets one
+  more (the device's next sound), and the cursor goes to the new voice.
+  Voices the editor adds sit on their own lines; the file keeps that
+  (a list element after a line break keeps kBreak, parse.cpp / render.cpp). An empty MIDI slot whose first device is a drum machine
   starts `drum "<first sound>" # s "<device>"`. The `#` menu offers
   `# drum "<first sound>"` on a drum machine's block only.
 - Not real Tidal: GHCi needs `let bddecay = pF "bddecay"` etc. (the

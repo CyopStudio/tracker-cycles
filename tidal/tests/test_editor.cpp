@@ -289,10 +289,41 @@ void testEditorModel(int& pass, int& fail) {
                fileOf(e5).c_str());
         e5.enterInstrument(5);
         EXPECT(e5.messageIsError() && strstr(e5.message().c_str(), "no drum sound on pad 6"), "%s", e5.message().c_str());
-        e5.act(Action::JumpSamples);  // again: the device
-        EXPECT(!strcmp(e5.padSound(1), "tanzbar") && e5.cursorInstrument() == 0, "Instrument again: s pattern");
-        e5.act(Action::JumpSamples);  // and back to the drums
-        EXPECT(!strcmp(e5.padSound(0), "bd") && e5.cursorInstrument() == 1, "Instrument once more: drum pattern, on sn");
+        e5.act(Action::NextSounds);  // Shift+Instrument: the next pattern, here the device
+        EXPECT(!strcmp(e5.padSound(1), "tanzbar") && e5.cursorInstrument() == 0, "Shift+Instrument: s pattern");
+        e5.act(Action::NextSounds);  // and round to the drums
+        EXPECT(!strcmp(e5.padSound(0), "bd") && e5.cursorInstrument() == 1, "Shift+Instrument again: drums, on sn");
+        e5.act(Action::MenuSamples);  // Instrument on a drum name: the sounds menu, with "+ drum voice"
+        auto pickLabel = [&](const char* l) {
+            for (int i = 0; i < (int)e5.menu().size(); i++)
+                if (!strcmp(e5.menu()[i].label.c_str(), l)) {
+                    e5.selectMenu(i);
+                    e5.act(Action::Confirm);
+                    return true;
+                }
+            return false;
+        };
+        EXPECT(e5.menuOpen() && pickLabel(kDrumVoiceLabel), "+ drum voice offered");
+        EXPECT(fileOf(e5).find("m3 $ stack [drum \"sn ch\",\n    drum \"ch\"] # s \"dbi\"") != std::string::npos,
+               "a stack of two voices, one per line: %s", fileOf(e5).c_str());
+        EXPECT(e5.cursorInstrument() == 2, "cursor on the new voice (%d)", e5.cursorInstrument());
+        e5.enterInstrument(0);  // the new voice plays bd
+        e5.cursorToSoundPattern(1);
+        e5.act(Action::MenuSamples);
+        EXPECT(e5.menuOpen() && pickLabel(kDrumVoiceLabel), "+ drum voice again");
+        EXPECT(fileOf(e5).find("m3 $ stack [drum \"sn ch\",\n    drum \"bd\",\n    drum \"sn\"] # s \"dbi\"") !=
+                   std::string::npos,
+               "a third voice: %s", fileOf(e5).c_str());
+        e5.act(Action::NextSounds);  // after the last voice: the device
+        EXPECT(!strcmp(e5.padSound(1), "tanzbar"), "next after the last voice: s pattern");
+        e5.act(Action::NextSounds);
+        EXPECT(e5.cursorInstrument() == 1, "then the first voice (sn)");
+        e5.act(Action::NextSounds);
+        EXPECT(e5.cursorInstrument() == 0, "the second voice (bd)");
+        // the file keeps one voice per line
+        Label er2;
+        const std::string f = fileOf(e5);
+        EXPECT(e5.loadText(f.c_str(), (int)f.size(), er2) && fileOf(e5) == f, "voices per line survive a reload");
         e5.act(Action::MenuFx);
         EXPECT(e5.menuOpen(), "fx on a drum block");
         e5.act(Action::Cancel);

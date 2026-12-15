@@ -25,7 +25,7 @@ static const struct { const char* name; Action a; } kActions[] = {
     {"struct4", Action::Struct4}, {"struct5", Action::Struct5},   {"struct6", Action::Struct6},
     {"struct7", Action::Struct7}, {"struct8", Action::Struct8},
     {"modifiers", Action::MenuModifiers}, {"fx", Action::MenuFx},
-    {"jumpn", Action::JumpNotes}, {"jumps", Action::JumpSamples},
+    {"jumpn", Action::JumpNotes}, {"jumps", Action::JumpSamples}, {"nextsounds", Action::NextSounds},
     {"playcancel", Action::PlayCancel},
     {"cps", Action::JumpCps},     {"selleft", Action::SelLeft}, {"selright", Action::SelRight},     {"comment", Action::EditComment},
     {"kbdtype", Action::KbdType}, {"kbdok", Action::KbdOk},       {"kbdcancel", Action::KbdCancel},
@@ -892,6 +892,7 @@ void Editor::actOne(Action a) {
             break;
         case Action::JumpNotes: jumpControl(true); break;
         case Action::JumpSamples: jumpControl(false); break;
+        case Action::NextSounds: nextSoundPattern(); break;
         case Action::MenuFx: openWrap(WrapMode::Fx); break;
         case Action::Quick1: quick(0); break;
         case Action::Quick2: quick(1); break;

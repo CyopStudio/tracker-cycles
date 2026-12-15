@@ -185,6 +185,12 @@ void Editor::applyMenuItem(int i, bool wasOnOp) {
     uint16_t nn = 0;
     if (!doSpec(it.spec, nn)) return error("can't apply " + it.label);
     cursor_ = it.checked && it.cursor ? it.cursor : nn;
+    if (it.label == kDrumVoiceLabel) {  // onto the new voice's first step
+        menuOpen_ = false;
+        cursorToSoundPattern(-1);
+        state_[slot_] = SlotState::Edited;
+        return info("drum voice added: pads pick its sound (Shift+Instrument: the next voice)");
+    }
     // a wrap (# gain 1, fast 2 $ ...): onto the first value of what was
     // added, so the jog edits it at once (UI v3 B2)
     if (const uint16_t v = addedValue(it.spec, nn)) cursor_ = v;
@@ -254,6 +260,11 @@ void Editor::openSamples() {
         } else {
             addReplaceItems(items, "s \"" + s + "\"", "s \"" + s + "\"", false);
         }
+    }
+    EditSpec voice;  // a drum pattern: one more voice (a stack of them)
+    if (mini && drumVoiceSpec(voice) && items.push_back(MenuItem{})) {
+        items.back().label = kDrumVoiceLabel;
+        items.back().spec = voice;
     }
     openMenu("samples");
 }

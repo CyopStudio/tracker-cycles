@@ -1,4 +1,4 @@
-msg: drum pattern: pads pick drum sounds (Instrument again: the device)
+msg: drum pattern: pads pick drum sounds (Shift+Instrument: next voice / the device)
 msg: = ht  (gap: more pads insert more)
 msg: + cb  (gap: more pads insert more)
 menu controls: [# acc "0 0 1 0"] [# amp 0.4] [# ccn 74] [# ccv "0 64 127"] [# gain 1] [# legato 1] [# midibend 0] [# midichan 1] [# miditouch 1] [# n "0 .. 3"] [# note "c e g"] [# nudge 0.1] [# oct "1 1 2 1"] [# progNum 1] [# s "drumbrute"] [# slid "0 0 0 1"] [# sound "drumbrute"] [# sustain 0.5] [# time "1 1 0 1"] [# up 12] [# velocity 0.8]
