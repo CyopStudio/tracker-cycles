@@ -437,6 +437,14 @@ void testMidi() {
     MEXPECT(!o.ok && gMap.warnings(9).unknownDrum == 3, "drum without a device: skipped");
     o = one(9, "n 0 # s \"dbi\"");
     MEXPECT(o.ok && o.e.note == 60, "n on a drum machine: the raw note");
+    // a stack of drum voices sharing one device (drum sequencing)
+    std::vector<Out> sv = mapCode(9, "stack [drum \"bd*2\", drum \"~ sn\" # velocity 0.5] # s \"dbi\"");
+    int bds = 0, sns = 0;
+    for (const Out& x : sv) {
+        if (x.ok && x.e.chan == 9 && x.e.note == 36 && x.e.vel == 127) bds++;
+        if (x.ok && x.e.chan == 9 && x.e.note == 38 && x.e.vel == 64) sns++;
+    }
+    MEXPECT(sv.size() == 3 && bds == 2 && sns == 1, "stack of drum voices: %zu notes, %d bd, %d sn", sv.size(), bds, sns);
     {
         const char* text = "m2 $ drum \"bd\" # s \"dbi\"\nd1 $ s \"bd\" # drum \"bd\"\n";
         Error pe, ce, te;
