@@ -1,4 +1,4 @@
-hw:shift+pad14 hw:instr hw:pad5 msg
+hw:shift+pad14 hw:note hw:instr hw:pad5 msg
 hw:fx2 menulist pick:#%20cutoff%2064 ok msg
 hw:fx2 pick:#%20lfo1rate%2064 ok
 hw:shift+pad1 hw:fx2 menulist cancel

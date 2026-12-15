@@ -270,6 +270,32 @@ void testEditorModel(int& pass, int& fail) {
                    std::find(sfx.begin(), sfx.end(), "# room 0.3") != sfx.end(),
                "sample FX2: the sample effects, no device parameters");
         e5.act(Action::Cancel);
+
+        // drum machines: Instrument starts / jumps to the drum pattern, the
+        // pads there are its sounds; Instrument again: the s pattern
+        const char* dbi = "name dbi\ntype drum\nchannel 10\ndrum bd 36\ndrum sn 38\ndrum ch 42\n";
+        EXPECT(ids.load(dbi, (int)strlen(dbi), ie), "dbi: %s", ie.msg);
+        e5.setMidiIdentity(0, "dbi");
+        e5.setMidiIdentity(1, "tanzbar");
+        e5.gotoSlot(10);
+        e5.act(Action::JumpSamples);
+        EXPECT(fileOf(e5).find("m3 $ drum \"bd\" # s \"dbi\"") != std::string::npos, "drum block started: %s",
+               fileOf(e5).c_str());
+        EXPECT(e5.padInstruments() && !strcmp(e5.padSound(2), "ch") && e5.cursorInstrument() == 0,
+               "pads are the drum sounds (pad 3: %s)", e5.padSound(2));
+        e5.enterInstrument(1);  // sn replaces bd
+        e5.enterInstrument(2);  // ch after it
+        EXPECT(fileOf(e5).find("m3 $ drum \"sn ch\" # s \"dbi\"") != std::string::npos, "pads: %s",
+               fileOf(e5).c_str());
+        e5.enterInstrument(5);
+        EXPECT(e5.messageIsError() && strstr(e5.message().c_str(), "no drum sound on pad 6"), "%s", e5.message().c_str());
+        e5.act(Action::JumpSamples);  // again: the device
+        EXPECT(!strcmp(e5.padSound(1), "tanzbar") && e5.cursorInstrument() == 0, "Instrument again: s pattern");
+        e5.act(Action::JumpSamples);  // and back to the drums
+        EXPECT(!strcmp(e5.padSound(0), "bd") && e5.cursorInstrument() == 1, "Instrument once more: drum pattern, on sn");
+        e5.act(Action::MenuFx);
+        EXPECT(e5.menuOpen(), "fx on a drum block");
+        e5.act(Action::Cancel);
         libClearDeviceParams();
         e5.setIdentities(nullptr);
     }

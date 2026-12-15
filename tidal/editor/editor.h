@@ -572,7 +572,9 @@ private:
     char samples_[kInstrumentSlots][16];
     char midiNames_[kInstrumentSlots][16];
     // the names an s pattern takes in the current block
-    const char (*sounds() const)[16] { return slot_ >= kSampleSlots ? midiNames_ : samples_; }
+    const char (*sounds() const)[16];  // editor_pads.cpp (a drum pattern: the device's drum sounds)
+    const char* cursorPatternControl() const;
+    mutable char drumNames_[kInstrumentSlots][16];
     // A control's default argument in this block (controlDefault, but `s` /
     // `sound` on a MIDI block name its first identity); false: leave the
     // control out of menus here (s on a MIDI block without identities)

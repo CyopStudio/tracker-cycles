@@ -13,7 +13,8 @@ Describe your MIDI gear in text files, one per device, in the project folder's `
 * `# s "td3"` on a MIDI block (m1-m8) sends its notes on the TD-3's channel. `# midichan` still wins; without `s` (or with `s "midi"`) a block plays on its own channel as before. An unknown name skips the note and the status screen says so.
 * Instrument on a MIDI block jumps to its `s` pattern (an empty slot starts `n "0" # s "<first device>"`), and the pads there pick devices.
 * Named parameters: `m2 $ n "0" # s "nymphes" # cutoff 30 # lfo1rate 90` sends the Nymphes' CCs with each note (on the device's channel; the Mono Station's `chan b` parameters on its second). FX2 on a device's block lists its parameters; the default value is the middle of the range.
-* `drum "bd sn"`, `preset` and the Mono Station's `n1` / `n2` come next.
+* Drum machines: `m3 $ drum "bd [~ sn] bd sn, ch*8" # s "drumbrute"` plays the drum names from its file (`drum bd 36`). Instrument on a drum machine's block jumps to the `drum` pattern and the pads pick its sounds; press Instrument again for the `s` pattern (the device).
+* `preset` and the Mono Station's `n1` / `n2` come next.
 
 ### MIDI tracks are m1-m8
 

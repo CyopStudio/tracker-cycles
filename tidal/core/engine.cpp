@@ -82,6 +82,8 @@ static const ControlDef kControls[] = {
     {"progNum", 'f'}, {"miditouch", 'f'},
     // acid lines on MIDI tracks (docs/tidal_acid.md): Tracker Cycles' own
     {"oct", 'i'},     {"acc", 'b'},     {"slid", 'b'},    {"time", 'b'},
+    // MIDI identities (docs/tidal_midi_identities.md): drum sound names
+    {"drum", 's'},
 };
 int controlStaticCount() { return (int)(sizeof kControls / sizeof kControls[0]); }
 // device parameters (library.h): key controlStaticCount() + i is the

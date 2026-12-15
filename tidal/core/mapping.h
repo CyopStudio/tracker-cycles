@@ -90,7 +90,8 @@ struct MapWarnings {
     uint32_t noSound;       // events skipped: no `s` (sample slots)
     uint32_t droppedMods;   // more than kMaxMods overrides: lowest priority dropped
     uint32_t filterClash;   // more than one of cutoff / hcutoff / bandf
-    char lastUnknown[24];   // the last unknown `s` name
+    char lastUnknown[24];   // the last unknown `s` (or `drum`) name
+    uint32_t unknownDrum;   // events skipped: a `drum` name the block's device doesn't have (or no drum device)
 };
 
 // Most device-parameter CCs one note carries (they share kMaxMods with the
@@ -153,7 +154,7 @@ private:
         kCrush_ = -1, kRoom_ = -1, kDelay_ = -1, kBegin_ = -1, kEnd_ = -1, kAttack_ = -1, kRelease_ = -1,
         kLegato_ = -1, kSustain_ = -1, kMidichan_ = -1, kCcn_ = -1, kCcv_ = -1, kBend_ = -1, kVoices_ = -1,
         kSize_ = -1, kDelayTime_ = -1, kDelayFb_ = -1, kDjf_ = -1, kProg_ = -1, kTouch_ = -1,
-        kOct_ = -1, kAcc_ = -1, kSlid_ = -1, kTime_ = -1;
+        kOct_ = -1, kAcc_ = -1, kSlid_ = -1, kTime_ = -1, kDrum_ = -1;
 };
 
 }  // namespace tc

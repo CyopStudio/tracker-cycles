@@ -78,6 +78,12 @@ bool Editor::controlArg(const char* name, Text& out) const {
         out = Text("\"") + midiNames_[0] + "\"";
         return true;
     }
+    if (!strcmp(name, "drum")) {  // a drum machine's first sound (only on its blocks)
+        const Identity* bi = midi ? blockIdentity() : nullptr;
+        if (!bi || bi->type != IdentType::Drum || !bi->ndrums) return false;
+        out = Text("\"") + bi->drums[0].name + "\"";
+        return true;
+    }
     // a device parameter: the middle of its range (the block's device, else
     // the first that has it)
     const IdentParam* p = nullptr;

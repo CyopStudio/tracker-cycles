@@ -1,12 +1,12 @@
 # MIDI identities: file format (draft)
 
 Status (2026-12-15): built: the **loader** (tidal/core/midi_ident.*, device
-glue core/tidal/tidal_midi.*), **`s` -> channel** and **named parameters**:
+glue core/tidal/tidal_midi.*), **`s` -> channel**, **named parameters** and **`drum`**:
 files load with the project and show on the status screen (Shift+Master);
 `s` on a MIDI block picks the identity's channel; its parameters send
 their CCs; Instrument / pads / menus offer the identities and parameters
-on MIDI blocks (prototype: `--midi proto/Midi`). `drum`, `preset` and
-`n1` / `n2` are next. The user's rig:
+on MIDI blocks (prototype: `--midi proto/Midi`). `preset` and `n1` / `n2`
+are next. The user's rig:
 tidal/proto/Midi/*.txt (also the loader's test files). The decisions behind
 the format are in docs/feature_request.md #2.
 
@@ -53,6 +53,18 @@ m4 $ n "0" # s "td3" # midichan 9              -- explicit midichan still wins
   device's parameters (plus `gain` / `amp`) and the `#` menu adds them;
   the default value is the middle of the parameter's range (`64` for
   0..127). A MIDI block without a device offers none.
+- `drum "bd sn"` (Tracker Cycles' own control; boot.ghci `pS "drum"`):
+  each name is the block's drum machine's note (`drum bd 36` lines);
+  `bd:2` or `# n 2` adds to it. A name the device doesn't have, a device
+  that isn't `type drum`, or no `s`: the note is skipped and the status
+  screen warns "no drum sound 'x' on this block's device". `n` without
+  `drum` still plays raw notes. MIDI blocks only (Tracker mode).
+- Editor: Instrument on a drum machine's block jumps to its `drum`
+  pattern (adds `# drum "<first sound>"`); the pads there are its sounds
+  in file order; Instrument again goes to the `s` pattern (pads: devices),
+  and again back. An empty MIDI slot whose first device is a drum machine
+  starts `drum "<first sound>" # s "<device>"`. The `#` menu offers
+  `# drum "<first sound>"` on a drum machine's block only.
 - Not real Tidal: GHCi needs `let bddecay = pF "bddecay"` etc. (the
   prototype's GHCi backend doesn't define them yet).
 - `drum "..."`: drum sound names from the identity's drum map.

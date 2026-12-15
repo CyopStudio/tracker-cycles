@@ -419,6 +419,32 @@ void testMidi() {
         MEXPECT(code[6] == 'c' ? d1ok : (!d1ok && strstr(te.msg, "only works on MIDI blocks")), "d1 %s: %s", code,
                 d1ok ? "ok" : te.msg);
     }
+    // drum: a drum machine's sound names -> its note numbers
+    const char* db = "name dbi\ntype drum\nchannel 10\ndrum bd 36\ndrum sn 38\n";
+    MEXPECT(ids.load(db, (int)strlen(db), ie), "drum identity: %s", ie.msg);
+    std::vector<Out> dv = mapCode(9, "drum \"bd sn bd:2\" # s \"dbi\"");
+    MEXPECT(dv.size() == 3 && dv[0].ok && dv[0].e.chan == 9 && dv[0].e.note == 36 && dv[1].e.note == 38 &&
+                dv[2].e.note == 38,
+            "drum bd sn bd:2 -> 36 38 38 on ch 10");
+    o = one(9, "drum \"bd\" # s \"dbi\" # velocity 0.5 # n 1");
+    MEXPECT(o.ok && o.e.note == 37 && o.e.vel == 64, "drum + n offset, velocity (%d %d)", o.e.note, o.e.vel);
+    gMap.resetWarnings();
+    o = one(9, "drum \"cp\" # s \"dbi\"");
+    MEXPECT(!o.ok && gMap.warnings(9).unknownDrum == 1 && !strcmp(gMap.warnings(9).lastUnknown, "cp"), "unknown drum");
+    o = one(9, "drum \"bd\" # s \"td3\"");
+    MEXPECT(!o.ok && gMap.warnings(9).unknownDrum == 2, "drum on a device that isn't a drum machine: skipped");
+    o = one(9, "drum \"bd\"");
+    MEXPECT(!o.ok && gMap.warnings(9).unknownDrum == 3, "drum without a device: skipped");
+    o = one(9, "n 0 # s \"dbi\"");
+    MEXPECT(o.ok && o.e.note == 60, "n on a drum machine: the raw note");
+    {
+        const char* text = "m2 $ drum \"bd\" # s \"dbi\"\nd1 $ s \"bd\" # drum \"bd\"\n";
+        Error pe, ce, te;
+        MEXPECT(parseFile(gProg, text, (int)strlen(text), pe) && checkProgram(gProg, ce), "drum parses: %s%s", pe.msg,
+                ce.msg);
+        MEXPECT(trackerCheck(gProg, 9, te), "drum on m2: %s", te.msg);
+        MEXPECT(!trackerCheck(gProg, 0, te) && strstr(te.msg, "only works on MIDI"), "drum on d1: %s", te.msg);
+    }
     libClearDeviceParams();
     MEXPECT(libFind("bddecay", 7) < 0 && libCount() == libStaticCount(), "cleared");
     gMap.setIdentities(nullptr);

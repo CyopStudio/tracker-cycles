@@ -110,7 +110,7 @@ const CtlRule kCtlRules[] = {
     {"delayt", kSample, nullptr},   {"delayfeedback", kSample, nullptr}, {"delayfb", kSample, nullptr},
     {"djf", kSample, nullptr},      {"progNum", kMidi, nullptr},    {"miditouch", kMidi, nullptr},
     {"oct", kMidi, nullptr},        {"acc", kMidi, nullptr},        {"slid", kMidi, nullptr},
-    {"time", kMidi, nullptr},
+    {"time", kMidi, nullptr},       {"drum", kMidi, nullptr},
     {"coarse", kNowhere, "isn't available on the Tracker (no sample-rate reduction: use crush)"},
     {"orbit", kNowhere, "isn't available on the Tracker (one effects bus)"},
     {"unit", kNowhere, "isn't available on the Tracker (no cycle-relative speed)"},
@@ -208,6 +208,7 @@ void TrackerMapper::init(const TrackerHost* host, float sampleRate) {
     kAcc_ = controlKey("acc");
     kSlid_ = controlKey("slid");
     kTime_ = controlKey("time");
+    kDrum_ = controlKey("drum");
     instrumentsChanged();
     resetWarnings();
 }
@@ -259,6 +260,8 @@ bool TrackerMapper::map(const Program& p, int slot, const Event& e, float, float
     // gather the controls the mapping uses (the last value of a key wins)
     char name[32] = {0};
     bool hasName = false;
+    char drum[32] = {0};
+    bool hasDrum = false;
     float n = 0, note = 0, speed = 1, gain = 1, amp = kDefaultAmp, velocity = 1;
     bool hasVolume = false;
     int filter = -1;  // key of the last of cutoff / hcutoff / bandf
@@ -282,6 +285,9 @@ bool TrackerMapper::map(const Program& p, int slot, const Event& e, float, float
         if (k == kS_) {
             formatCtl(p, c, name, sizeof name);
             hasName = true;
+        } else if (k == kDrum_) {
+            formatCtl(p, c, drum, sizeof drum);
+            hasDrum = true;
         } else if (k == kN_) {
             n = v, hasN = true;
         } else if (k == kNote_) {
@@ -387,6 +393,16 @@ bool TrackerMapper::map(const Program& p, int slot, const Event& e, float, float
         // oct 1 = as written, 0 / 2 = an octave down / up (docs/tidal_acid.md)
         const int octShift = hasOct ? ((int)lroundf(oct) - 1) * 12 : 0;
         out.note = (uint8_t)clampi(60 + (int)lroundf(note + n) + octShift, 0, 127);
+        // a drum machine's sound name: its note number (+ n, e.g. "bd:1")
+        if (hasDrum) {
+            const IdentDrum* d = id && id->type == IdentType::Drum ? id->drum(drum) : nullptr;
+            if (!d) {
+                w.unknownDrum++;
+                snprintf(w.lastUnknown, sizeof w.lastUnknown, "%s", drum);
+                return false;
+            }
+            out.note = (uint8_t)clampi((int)d->note + (int)lroundf(n), 0, 127);
+        }
         // velocity 1 (the default) = MIDI velocity 127 (user, before 1.0.0);
         // an accent overrides any velocity; an acid line's other notes
         // without a velocity stay under the TD-3's accent threshold

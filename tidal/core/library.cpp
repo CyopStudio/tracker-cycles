@@ -267,6 +267,9 @@ static const LibEntry kLib[] = {
     OP("-", "Num a => Pat a -> Pat a -> Pat a", 6, Left, true),
     OP("*", "Num a => Pat a -> Pat a -> Pat a", 7, Left, true),
     OP("/", "Frac a => Pat a -> Pat a -> Pat a", 7, Left, true),
+    // Tracker Cycles' own (2026-12, docs/tidal_midi_identities.md; boot.ghci:
+    // pS "drum"): a drum machine's sound names -> its note numbers
+    CTL("drum", "String"),
 };
 
 #undef FN
