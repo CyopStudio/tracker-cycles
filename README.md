@@ -119,7 +119,7 @@ make clean
 ```
 
 ### 3. Version Management (`version.mk`)
-All firmware version numbers are defined in [`version.mk`](version.mk). The **Build** identifier displayed on the hardware under **Config > Firmware > Build** is automatically populated from the short Git commit hash (`git rev-parse --short=7 HEAD`):
+All firmware version numbers and per-device beta flags (`ORIGINAL_VER_BETA`, `PLUS_VER_BETA`, `MINI_VER_BETA`) are defined in [`version.mk`](version.mk). Setting a target's `*_VER_BETA := true` marks it as a beta build (displayed as e.g. `1.1.0b CE` on the device and appended with `b` in local `.ptf` filenames); flip it back to `false` before tagging a stable release. The **Build** identifier displayed on the hardware under **Config > Firmware > Build** is automatically populated from the short Git commit hash (`git rev-parse --short=7 HEAD`):
 
 ```bash
 # Show current version, Git build hash & output filenames

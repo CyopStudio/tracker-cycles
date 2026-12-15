@@ -40,6 +40,9 @@ void ThemeManager::ensureDefaultsInitialized()
         return;
     initialized = true;
 
+    memset(themeNamePointers, 0, sizeof(themeNamePointers));
+    memset(fontNamePointers, 0, sizeof(fontNamePointers));
+
     strcpy(themeNames[0], "Original");
     strcpy(themeNames[1], "Monochrome");
     strcpy(themeNames[2], "Anniversary");
@@ -1366,6 +1369,7 @@ static void scanAssetDirectory(
 void ThemeManager::scanThemes()
 {
     ensureDefaultsInitialized();
+    memset(themeNamePointers, 0, sizeof(themeNamePointers));
     themeCount = 3;
     themeNamePointers[0] = themeNames[0];
     themeNamePointers[1] = themeNames[1];
@@ -1395,6 +1399,7 @@ void ThemeManager::scanThemes()
 void ThemeManager::scanFonts()
 {
     ensureDefaultsInitialized();
+    memset(fontNamePointers, 0, sizeof(fontNamePointers));
     fontCount = 1;
     fontNamePointers[0] = fontNames[0];
 

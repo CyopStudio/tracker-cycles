@@ -32,10 +32,10 @@ class AudioOutput
 
   private:
     AudioMux limiterSidechainMux[OutputChannels::kChannelsCount];
-    UsbOutputStream usbOutput;
     AudioEffectLimiter limiter[OutputChannels::kChannelsCount];
-    AudioOutputStream outputStream;
     AudioMixer<FinalMixInputs::kFinalMixerSize> finalMixer[OutputChannels::kChannelsCount];
+    AudioOutputStream outputStream;
+    UsbOutputStream usbOutput;
     std::vector<AudioConnection*> connections;
 };
 

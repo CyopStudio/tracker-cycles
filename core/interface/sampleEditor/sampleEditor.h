@@ -228,6 +228,7 @@ class cSampleEditor : public ModuleBase
     void hideUselessControls();
 
     bool isCurrentSampleStereo();
+    void updateStereoStateOnApply();
     void prepareDisplayDataMainScreen();
 
     void reloadFrameData(enScreenType s);
@@ -416,6 +417,8 @@ class cSampleEditor : public ModuleBase
     bool isProcessedData;
 
     bool confirmedDataIsChanged;
+    bool confirmedSampleIsStereo = false;
+    bool undoSampleIsStereo = false;
     bool reloadOnEndSaving;
     uint8_t afterReloadInstrumentIdx;
     uint8_t beforeReloadInstrumentIdx;

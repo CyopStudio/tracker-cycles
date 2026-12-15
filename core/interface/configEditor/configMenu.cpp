@@ -82,6 +82,15 @@ void refreshThemeAndFontMenuOptions()
     setupDispTheme.ptrText = ThemeManager::getThemeNames();
     setupDispFont.count = ThemeManager::getFontCount();
     setupDispFont.ptrText = ThemeManager::getFontNames();
+
+    if (mtConfig.general.theme >= setupDispTheme.count)
+    {
+        mtConfig.general.theme = 0;
+    }
+    if (mtConfig.general.font >= setupDispFont.count)
+    {
+        mtConfig.general.font = 0;
+    }
 }
 
 const strItemTypeListTextWithAction setupPadsBrightness{ &mtConfig.general.padsBrightness, 3, brightness, setPadsBrightness };
@@ -607,7 +616,8 @@ void cConfigEditor::loadConfigTextList(strItemTypeListText* itemSetup)
     changeLabelText(7, "Apply");
     changeLabelText(6, "Cancel");
 
-    showConfigList4(2, *itemSetup->value, itemSetup->count, (char**)itemSetup->ptrText);
+    uint8_t start = (*itemSetup->value < itemSetup->count) ? *itemSetup->value : 0;
+    showConfigList4(2, start, itemSetup->count, (char**)itemSetup->ptrText);
 }
 
 void cConfigEditor::loadConfigValuesList(strItemTypeListValues* itemSetup)

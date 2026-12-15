@@ -171,11 +171,25 @@ class cMenuItem : public cMenuBase
                 return ptrValueText;
             }
             case menuTypeItemListText:
-                return (char*)((strItemTypeListText*)itemSetup)
-                  ->ptrText[*((strItemTypeListText*)itemSetup)->value];
+            {
+                const auto* setup = (const strItemTypeListText*)itemSetup;
+                if (setup != nullptr && setup->ptrText != nullptr && setup->value != nullptr &&
+                    *setup->value < setup->count && setup->ptrText[*setup->value] != nullptr)
+                {
+                    return (char*)setup->ptrText[*setup->value];
+                }
+                return (char*)ptrEmptyName;
+            }
             case menuTypeItemListTextWithAction:
-                return (char*)((strItemTypeListTextWithAction*)itemSetup)
-                  ->ptrText[*((strItemTypeListTextWithAction*)itemSetup)->value];
+            {
+                const auto* setup = (const strItemTypeListTextWithAction*)itemSetup;
+                if (setup != nullptr && setup->ptrText != nullptr && setup->value != nullptr &&
+                    *setup->value < setup->count && setup->ptrText[*setup->value] != nullptr)
+                {
+                    return (char*)setup->ptrText[*setup->value];
+                }
+                return (char*)ptrEmptyName;
+            }
             case menuTypeItemLabel: return (char*)((strItemTypeLabel*)itemSetup)->text;
             case menuTypeItemLabelPtr: return (char*)*(((strItemTypeLabelPtr*)itemSetup)->text);
 
