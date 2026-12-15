@@ -65,7 +65,7 @@ bool BackendOutput::evaluate(const Program& p, int slot, Label& msg) {
     // remember its steps for highlighting (the old statement's events keep
     // sounding until the switch, so a few are kept)
     Evaluated ev{stmtHash(text), {}};
-    atomOrder(p, p.at(p.block[slot]).first, ev.atoms);
+    atomOrder(p, p.at(p.block[slot]).first, ev.atoms, true);  // n1 / n2: as the engine's split copy
     auto& list = evaluated_[slot];
     list.push_back(std::move(ev));
     if (list.size() > 4) list.erase(list.begin());

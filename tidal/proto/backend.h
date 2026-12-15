@@ -31,7 +31,7 @@ double steadySeconds();
 // Step nodes (the kinds the engine tags events with) of the tree at
 // `root`, in preorder.
 using tc::isStepAtom;
-void atomOrder(const tc::Program& p, uint16_t root, std::vector<uint16_t>& out);
+void atomOrder(const tc::Program& p, uint16_t root, std::vector<uint16_t>& out, bool asSplit = false);
 
 class Backend {
 public:

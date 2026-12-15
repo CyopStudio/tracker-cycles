@@ -1,12 +1,12 @@
 # MIDI identities: file format (draft)
 
 Status (2026-12-15): built: the **loader** (tidal/core/midi_ident.*, device
-glue core/tidal/tidal_midi.*), **`s` -> channel**, **named parameters** and **`drum`**:
+glue core/tidal/tidal_midi.*), **`s` -> channel**, **named parameters**, **`drum`** and **`n1` / `n2`**:
 files load with the project and show on the status screen (Shift+Master);
 `s` on a MIDI block picks the identity's channel; its parameters send
 their CCs; Instrument / pads / menus offer the identities and parameters
-on MIDI blocks (prototype: `--midi proto/Midi`). `preset` and `n1` / `n2`
-are next. The user's rig:
+on MIDI blocks (prototype: `--midi proto/Midi`). `preset` is parked
+(user, 2026-12-15). The user's rig:
 tidal/proto/Midi/*.txt (also the loader's test files). The decisions behind
 the format are in docs/feature_request.md #2.
 
@@ -152,6 +152,21 @@ When a block on a two-channel identity is evaluated it is split:
 Each half keeps its own rhythm (`n2` is not structured by `n1`). Mute,
 solo, silence and hush act on both halves. `n1` or `n2` alone plays only
 that half; a plain `n` counts as `n1`.
+
+How (built 2026-12-15, tidal/core/split.*): `n1` / `n2` are Tracker
+Cycles' own Note controls (boot.ghci `pN`). Scheduler::evaluate turns the
+live copy of a block that uses `n2` into `stack [<without n2>, <without
+n1>]` in the same slot (no hidden slot): taking a control out of an
+operator leaves the other operand, out of a list leaves the other
+elements. The mapper sends an event with `n2` (and no `n1`) to the
+identity's second channel, notes only (no CCs, bend, program, touch;
+`midichan` ignored); n2 on a one-channel device is skipped with a status
+warning. Tracker mode refuses an `n1` / `n2` evaluate couldn't take out
+(the whole block, or inside a function argument like `(fast 2 $ n2 ..)`).
+Highlights map each half to its own steps (splitAtomOrder). Editor: on a
+two-channel device's block, Note goes to `n1` (or a plain `n`), again to
+`n2` (adding `# n2 "0"`), and round; the `#` menu offers `n1` / `n2` only
+there. Jog: device parameters step plainly (not the Hz ladder).
 
 ## 5. Presets
 

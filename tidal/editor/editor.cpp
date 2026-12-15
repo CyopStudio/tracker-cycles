@@ -78,6 +78,12 @@ bool Editor::controlArg(const char* name, Text& out) const {
         out = Text("\"") + midiNames_[0] + "\"";
         return true;
     }
+    if (!strcmp(name, "n1") || !strcmp(name, "n2")) {  // a two-channel device's halves (only on its blocks)
+        const Identity* bi = midi ? blockIdentity() : nullptr;
+        if (!bi || bi->nchan < 2) return false;
+        out = name[1] == '1' ? "\"0 3 5\"" : "\"0 7\"";
+        return true;
+    }
     if (!strcmp(name, "drum")) {  // a drum machine's first sound (only on its blocks)
         const Identity* bi = midi ? blockIdentity() : nullptr;
         if (!bi || bi->type != IdentType::Drum || !bi->ndrums) return false;

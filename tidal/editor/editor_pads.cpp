@@ -111,6 +111,16 @@ const char* Editor::cursorPatternControl() const {
     return f.kind == Kind::Fn ? lib((int)f.a).name : nullptr;
 }
 
+// The control whose pattern holds the cursor, whatever its type ("n1", "n" ...).
+const char* Editor::cursorNumberControl() const {
+    uint16_t m = cursor_;
+    while (m && prog_->at(m).kind != Kind::Mini) m = prog_->parentOf(m);
+    const uint16_t app = m ? prog_->parentOf(m) : 0;
+    if (!app || prog_->at(app).kind != Kind::App) return nullptr;
+    const Node& f = prog_->at(prog_->at(app).first);
+    return f.kind == Kind::Fn ? lib((int)f.a).name : nullptr;
+}
+
 // Instrument mode: pads are the 48 instrument slots (samples_; MIDI blocks:
 // the identities, in a drum pattern the device's drum sounds).
 bool Editor::padInstruments() const {
@@ -556,8 +566,14 @@ void Editor::jumpControl(bool notes) {
     // Shift+Instrument goes through the voices and the s pattern
     const Identity* bi = !notes && midi ? blockIdentity() : nullptr;
     const bool drums = drumDevice(bi);
-    const char* what = notes ? "n" : drums ? "drum" : "s";
-    const char* alt = notes ? "note" : drums ? "drum" : "sound";
+    // Note on a two-channel device's block: its n1 pattern; from there n2
+    const Identity* nbi = notes && midi ? blockIdentity() : nullptr;
+    const bool halves = nbi && nbi->nchan == 2;
+    const char* hereNotes = halves ? cursorNumberControl() : nullptr;
+    // (a plain n is the first half too: the mapper plays it as n1)
+    const bool second = halves && hereNotes && (!strcmp(hereNotes, "n1") || !strcmp(hereNotes, "n"));
+    const char* what = notes ? (halves ? (second ? "n2" : "n1") : "n") : drums ? "drum" : "s";
+    const char* alt = notes ? (halves ? (second ? "n2" : "n") : "note") : drums ? "drum" : "sound";
     uint16_t b = prog_->block[slot_];
     if (!b || !exprRoot()) return error("empty slot: replace to start a pattern");
     uint16_t mini = findControlMini(*prog_, b, what, alt);
@@ -567,7 +583,7 @@ void Editor::jumpControl(bool notes) {
         uint16_t nn;
         EditSpec sp;
         Text rhs;
-        if (notes) rhs = "n \"0\"";
+        if (notes) rhs = Text(what) + " \"0\"";
         else if (drums) rhs = Text("drum \"") + bi->drums[0].name + "\"";
         else rhs = Text("s \"") + firstIns + "\"";
         if (!tryWrapOp("#", rhs, true, nn, &sp)) {
@@ -582,7 +598,9 @@ void Editor::jumpControl(bool notes) {
     while (step && prog_->at(step).kind == Kind::MSeq && prog_->at(step).first) step = prog_->at(step).first;
     cursor_ = step ? valueOf(*prog_, step) : mini;
     info(Text(what) + " pattern: " +
-         (notes   ? "pads enter notes"
+         (halves  ? (second ? "pads enter the second channel's notes (Note again: n1)"
+                            : "pads enter the first channel's notes (Note again: n2)")
+          : notes ? "pads enter notes"
           : drums ? "pads pick drum sounds (Shift+Instrument: next voice / the device)"
           : midi  ? "pads pick MIDI identities"
                   : "pads pick instruments"));

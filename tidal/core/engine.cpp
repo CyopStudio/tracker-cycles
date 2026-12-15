@@ -84,6 +84,8 @@ static const ControlDef kControls[] = {
     {"oct", 'i'},     {"acc", 'b'},     {"slid", 'b'},    {"time", 'b'},
     // MIDI identities (docs/tidal_midi_identities.md): drum sound names
     {"drum", 's'},
+    // two-channel devices (split.h): the halves' notes
+    {"n1", 'n'},      {"n2", 'n'},
 };
 int controlStaticCount() { return (int)(sizeof kControls / sizeof kControls[0]); }
 // device parameters (library.h): key controlStaticCount() + i is the

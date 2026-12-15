@@ -11,6 +11,7 @@
 
 #include "library.h"
 #include "midi_ident.h"
+#include "split.h"
 
 #include <ctype.h>
 #include <math.h>
@@ -110,7 +111,8 @@ const CtlRule kCtlRules[] = {
     {"delayt", kSample, nullptr},   {"delayfeedback", kSample, nullptr}, {"delayfb", kSample, nullptr},
     {"djf", kSample, nullptr},      {"progNum", kMidi, nullptr},    {"miditouch", kMidi, nullptr},
     {"oct", kMidi, nullptr},        {"acc", kMidi, nullptr},        {"slid", kMidi, nullptr},
-    {"time", kMidi, nullptr},       {"drum", kMidi, nullptr},
+    {"time", kMidi, nullptr},       {"drum", kMidi, nullptr},     {"n1", kMidi, nullptr},
+    {"n2", kMidi, nullptr},
     {"coarse", kNowhere, "isn't available on the Tracker (no sample-rate reduction: use crush)"},
     {"orbit", kNowhere, "isn't available on the Tracker (one effects bus)"},
     {"unit", kNowhere, "isn't available on the Tracker (no cycle-relative speed)"},
@@ -163,7 +165,14 @@ bool checkNode(const Program& p, uint16_t x, int slot, int depth, Error& err) {
 
 bool trackerCheck(const Program& p, int slot, Error& err) {
     const uint16_t b = p.block[slot];
-    return !b || checkNode(p, b, slot, 0, err);
+    if (!b || !checkNode(p, b, slot, 0, err)) return !b;
+    // n1 / n2 (two-channel devices): evaluate must be able to split them
+    if (const char* why = slot >= kSampleSlots ? splitIssue(p, p.at(b).first) : nullptr) {
+        err = Error();
+        err.set(-1, "tracker mode: %s", why);
+        return false;
+    }
+    return true;
 }
 
 void TrackerMapper::init(const TrackerHost* host, float sampleRate) {
@@ -209,6 +218,8 @@ void TrackerMapper::init(const TrackerHost* host, float sampleRate) {
     kSlid_ = controlKey("slid");
     kTime_ = controlKey("time");
     kDrum_ = controlKey("drum");
+    kN1_ = controlKey("n1");
+    kN2_ = controlKey("n2");
     instrumentsChanged();
     resetWarnings();
 }
@@ -262,6 +273,8 @@ bool TrackerMapper::map(const Program& p, int slot, const Event& e, float, float
     bool hasName = false;
     char drum[32] = {0};
     bool hasDrum = false;
+    float n1 = 0, n2 = 0;  // a two-channel device's halves (split.h)
+    bool hasN1 = false, hasN2 = false;
     float n = 0, note = 0, speed = 1, gain = 1, amp = kDefaultAmp, velocity = 1;
     bool hasVolume = false;
     int filter = -1;  // key of the last of cutoff / hcutoff / bandf
@@ -290,6 +303,10 @@ bool TrackerMapper::map(const Program& p, int slot, const Event& e, float, float
             hasDrum = true;
         } else if (k == kN_) {
             n = v, hasN = true;
+        } else if (k == kN1_) {
+            n1 = v, hasN1 = true;
+        } else if (k == kN2_) {
+            n2 = v, hasN2 = true;
         } else if (k == kNote_) {
             note = v, hasNote = true;
         } else if (k == kSpeed_) {
@@ -390,9 +407,20 @@ bool TrackerMapper::map(const Program& p, int slot, const Event& e, float, float
             ch = id->chan[0];
         }
         out.chan = (uint8_t)(hasChan ? clampi((int)lroundf(chan), 0, 15) : ch);
+        // a two-channel device (split.h): an event with n2 (and no n1) is the
+        // second half: its note on the identity's second channel, notes only
+        const bool halfB = hasN2 && !hasN1;
+        if (halfB) {
+            if (!id || id->nchan < 2) {
+                w.noSecondChannel++;
+                return false;
+            }
+            out.chan = id->chan[1];
+        }
         // oct 1 = as written, 0 / 2 = an octave down / up (docs/tidal_acid.md)
         const int octShift = hasOct ? ((int)lroundf(oct) - 1) * 12 : 0;
-        out.note = (uint8_t)clampi(60 + (int)lroundf(note + n) + octShift, 0, 127);
+        const float nn = halfB ? n2 : hasN1 ? n1 : n;  // n1 (the first half) plays as n
+        out.note = (uint8_t)clampi(60 + (int)lroundf(note + nn) + octShift, 0, 127);
         // a drum machine's sound name: its note number (+ n, e.g. "bd:1")
         if (hasDrum) {
             const IdentDrum* d = id && id->type == IdentType::Drum ? id->drum(drum) : nullptr;
@@ -417,7 +445,8 @@ bool TrackerMapper::map(const Program& p, int slot, const Event& e, float, float
         // messages, as Tidal users send them; no note (an event with neither
         // plays note 60, n 0, as in Tidal)
         // the identity's named parameters: a CC each, on their cc line's channel
-        if (id) {
+        // (the second half of a two-channel device sends none: the first does)
+        if (id && !halfB) {
             for (int i = 0; i < e.nctl && nParams < kMaxParamCcs; i++) {
                 const Ctl& c = e.ctl[i];
                 if (c.tag == 's') continue;
@@ -431,7 +460,8 @@ bool TrackerMapper::map(const Program& p, int slot, const Event& e, float, float
                 nParams++;
             }
         }
-        if (!hasN && !hasNote && ((hasCcn && hasCcv) || hasBend || hasProg || hasTouch || nParams)) {
+        if (halfB) hasCcn = hasBend = hasProg = hasTouch = false;  // notes only
+        if (!hasN && !hasNote && !hasN1 && !hasN2 && ((hasCcn && hasCcv) || hasBend || hasProg || hasTouch || nParams)) {
             out.kind = EntryKind::Control;
             out.dur = 0;  // no noteOff
         }

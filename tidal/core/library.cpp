@@ -270,6 +270,10 @@ static const LibEntry kLib[] = {
     // Tracker Cycles' own (2026-12, docs/tidal_midi_identities.md; boot.ghci:
     // pS "drum"): a drum machine's sound names -> its note numbers
     CTL("drum", "String"),
+    // Tracker Cycles' own (2026-12): a two-channel device's halves (the Mono
+    // Station's oscillators; split.h; boot.ghci: pN "n1" / "n2")
+    CTL("n1", "Note"),
+    CTL("n2", "Note"),
 };
 
 #undef FN

@@ -314,12 +314,40 @@ void testEditorModel(int& pass, int& fail) {
         EXPECT(fileOf(e5).find("m3 $ stack [drum \"sn ch\",\n    drum \"bd\",\n    drum \"sn\"] # s \"dbi\"") !=
                    std::string::npos,
                "a third voice: %s", fileOf(e5).c_str());
+        const std::string f0 = fileOf(e5);
         e5.act(Action::NextSounds);  // after the last voice: the device
         EXPECT(!strcmp(e5.padSound(1), "tanzbar"), "next after the last voice: s pattern");
         e5.act(Action::NextSounds);
         EXPECT(e5.cursorInstrument() == 1, "then the first voice (sn)");
         e5.act(Action::NextSounds);
         EXPECT(e5.cursorInstrument() == 0, "the second voice (bd)");
+        // two-channel devices: Note on its block goes to n1, again to n2
+        // (adding them); the # menu offers n1 / n2 only there
+        {
+            const char* mono = "m6 $ n1 \"0\" # s \"mono\"\n";
+            Label erm;
+            EXPECT(e5.loadText(mono, (int)strlen(mono), erm), "mono: %s", erm.c_str());
+            e5.gotoSlot(13);
+            e5.act(Action::JumpNotes);
+            EXPECT(fileOf(e5) == mono, "Note on n1 exists: no edit (%s)", fileOf(e5).c_str());
+            e5.act(Action::JumpNotes);
+            EXPECT(fileOf(e5) == "m6 $ n1 \"0\" # s \"mono\" # n2 \"0\"\n", "Note again: n2 added: %s",
+                   fileOf(e5).c_str());
+            e5.act(Action::JumpNotes);
+            e5.act(Action::JumpNotes);
+            EXPECT(fileOf(e5) == "m6 $ n1 \"0\" # s \"mono\" # n2 \"0\"\n", "and round, no more edits");
+            e5.act(Action::MenuControls);
+            const std::vector<std::string> cm = labels(e5);
+            EXPECT(std::find(cm.begin(), cm.end(), "# n2 \"0 7\"") != cm.end(), "# n2 offered on the mono block");
+            e5.act(Action::Cancel);
+            e5.gotoSlot(10);
+            e5.act(Action::MenuControls);
+            const std::vector<std::string> cd = labels(e5);
+            EXPECT(std::find(cd.begin(), cd.end(), "# n2 \"0 7\"") == cd.end(), "no n2 on the drum block");
+            e5.act(Action::Cancel);
+            const std::string back = f0;
+            EXPECT(e5.loadText(back.c_str(), (int)back.size(), erm), "reload");
+        }
         // the file keeps one voice per line
         Label er2;
         const std::string f = fileOf(e5);

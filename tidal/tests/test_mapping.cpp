@@ -17,6 +17,8 @@
 #include "mapping.h"
 #include "midi_ident.h"
 #include "parse.h"
+#include "render.h"
+#include "split.h"
 #include "scheduler.h"
 
 using namespace tc;
@@ -452,6 +454,67 @@ void testMidi() {
                 ce.msg);
         MEXPECT(trackerCheck(gProg, 9, te), "drum on m2: %s", te.msg);
         MEXPECT(!trackerCheck(gProg, 0, te) && strstr(te.msg, "only works on MIDI"), "drum on d1: %s", te.msg);
+    }
+    // two-channel devices (split.h): n1 / n2 halves with their own rhythm;
+    // the second half on the second channel, notes only
+    {
+        const char* code = "m5 $ n1 \"0 3 5\" # n2 \"0 7\" # s \"mst\" # cutoff 10\n";
+        Error pe, ce;
+        MEXPECT(parseFile(gProg, code, (int)strlen(code), pe) && checkProgram(gProg, ce), "n1 / n2 parse: %s%s", pe.msg,
+                ce.msg);
+        const uint16_t blk = gProg.block[12];
+        const uint16_t root = gProg.at(blk).first;
+        Error te;
+        MEXPECT(trackerCheck(gProg, 12, te), "n1 / n2 pass Tracker mode: %s", te.msg);
+        gProg.at(blk).first = 0;
+        const uint16_t split = splitTwoChannel(gProg, root);
+        MEXPECT(split && split != root, "split");
+        gProg.appendChild(blk, split);
+        char buf[256];
+        Renderer r(buf, sizeof buf);
+        r.expr(gProg, split);
+        MEXPECT(!strcmp(buf, "stack [n1 \"0 3 5\" # s \"mst\" # cutoff 10, n2 \"0 7\" # s \"mst\" # cutoff 10]"),
+                "split tree: %s", buf);
+        Error qe;
+        const int ne = queryPattern(gProg, split, Arc{Q{0, 1}, Q{1, 1}}, gEv, 256, qe);
+        int a = 0, b = 0, aCc = 0, bCc = 0;
+        for (int i = 0; i < ne; i++) {
+            Entry x;
+            memset(&x, 0, sizeof x);
+            const Q len = gEv[i].whole.e - gEv[i].whole.s;
+            if (!gMap.map(gProg, 12, gEv[i], kSpc, (float)len.n / (float)len.d * kSpc, x)) continue;
+            bool cc = false;
+            for (int k = 0; k < x.nmods; k++) cc = cc || x.modId[k] == (uint8_t)TMod::ParamCc;
+            if (x.chan == 2 && (x.note == 60 || x.note == 63 || x.note == 65)) a++, aCc += cc;
+            if (x.chan == 3 && (x.note == 60 || x.note == 67)) b++, bCc += cc;
+        }
+        MEXPECT(ne == 5 && a == 3 && b == 2 && aCc == 3 && bCc == 0,
+                "n1: 3 notes on ch 3 with the CC, n2: 2 notes on ch 4 without (%d events, a %d b %d, CCs %d %d)", ne, a, b,
+                aCc, bCc);
+        gMap.resetWarnings();
+        o = one(8, "n2 \"0\" # s \"td3\"");
+        MEXPECT(!o.ok && gMap.warnings(8).noSecondChannel == 1, "n2 on a one-channel device: skipped, warned");
+        o = one(12, "n1 \"2\" # s \"mst\"");
+        MEXPECT(o.ok && o.e.chan == 2 && o.e.note == 62, "n1 alone: the first half (n)");
+        // what can't be split is refused by Tracker mode
+        for (const char* bad : {"m5 $ n2 \"0\"\n", "m5 $ n \"0\" # s \"mst\" # (fast 2 $ n2 \"1\")\n"}) {
+            Error be, bc, bt;
+            MEXPECT(parseFile(gProg, bad, (int)strlen(bad), be) && checkProgram(gProg, bc), "%s: %s%s", bad, be.msg, bc.msg);
+            MEXPECT(!trackerCheck(gProg, 12, bt) && strstr(bt.msg, "n1 / n2"), "%s refused: %s", bad, bt.msg);
+        }
+        // stack voices split too
+        const char* sv = "m5 $ stack [n1 \"0\", n2 \"7*2\"] # s \"mst\"\n";
+        Error se, sc, st;
+        MEXPECT(parseFile(gProg, sv, (int)strlen(sv), se) && checkProgram(gProg, sc) && trackerCheck(gProg, 12, st),
+                "stack voices: %s%s%s", se.msg, sc.msg, st.msg);
+        uint16_t sb = gProg.block[12], sr = gProg.at(sb).first;
+        gProg.at(sb).first = 0;
+        const uint16_t ss = splitTwoChannel(gProg, sr);
+        gProg.appendChild(sb, ss);
+        Renderer r2(buf, sizeof buf);
+        r2.expr(gProg, ss);
+        MEXPECT(!strcmp(buf, "stack [stack [n1 \"0\"] # s \"mst\", stack [n2 \"7*2\"] # s \"mst\"]"), "stack split: %s",
+                buf);
     }
     libClearDeviceParams();
     MEXPECT(libFind("bddecay", 7) < 0 && libCount() == libStaticCount(), "cleared");

@@ -15,7 +15,7 @@ Describe your MIDI gear in text files, one per device, in the project folder's `
 * Named parameters: `m2 $ n "0" # s "nymphes" # cutoff 30 # lfo1rate 90` sends the Nymphes' CCs with each note (on the device's channel; the Mono Station's `chan b` parameters on its second). FX2 on a device's block lists its parameters; the default value is the middle of the range.
 * Drum machines: `m3 $ drum "bd [~ sn] bd sn, ch*8" # s "drumbrute"` plays the drum names from its file (`drum bd 36`). Instrument on a drum machine's block jumps to the `drum` pattern and the pads pick its sounds; press Instrument again for the `s` pattern (the device).
 * Drum stacks: `stack [drum "bd*4", drum "~ sn", drum "ch*8"] # s "drumbrute"`, one voice per line. In a `drum` pattern, Instrument's menu has "+ drum voice (stack)" to add a voice; Shift+Instrument steps through the voices and the device.
-* `preset` and the Mono Station's `n1` / `n2` come next.
+* Two-channel devices (the Mono Station): `m4 $ n1 "0 3 5" # n2 "0 7" # s "mono" # cutoff 40` plays n1 on the first channel and n2 on the second, each with its own rhythm; CCs go once, on their own channels. On its block Note goes to n1, again to n2.
 
 ### MIDI tracks are m1-m8
 

@@ -76,7 +76,7 @@ Step stepFor(const char* f, int arg) {
     if (nameIn(f, {"attack", "release", "att", "rel", "sustain", "hold"})) return Step::Secs;
     if (nameIn(f, {"cutoff", "hcutoff", "bandf", "lpf", "hpf", "bpf"})) return Step::Freq;
     if (nameIn(f, {"speed"})) return Step::Speed;
-    if (nameIn(f, {"n", "note", "up"})) return Step::Note;
+    if (nameIn(f, {"n", "note", "up", "n1", "n2"})) return Step::Note;
     if (nameIn(f, {"crush"})) return Step::Crush;
     if (arg == 1 && nameIn(f, {"degradeBy", "unDegradeBy", "sometimesBy", "sometimesBy'", "someCyclesBy", "juxBy"}))
         return Step::Unit;
@@ -215,7 +215,11 @@ void Editor::wheel(int dir, bool fast) {
             {  // by meaning when the number's owner says (gain, cutoff, fast ...)
                 int arg = 0;
                 const char* owner = numberOwner(*p, cursor_, arg);  // sets arg: not in the same call
-                const Step st = stepFor(owner, arg);
+                // a MIDI device's parameter (`cutoff 64` on a device block): plain
+                // steps, not the sample filter's Hz ladder
+                const int ownerId = owner ? libFind(owner, (int)strlen(owner)) : -1;
+                const Step st = slot_ >= kSampleSlots && ownerId >= 0 && libIsDeviceParam(ownerId) ? Step::Default
+                                                                                                   : stepFor(owner, arg);
                 Rational nr;
                 if (steppedValue(st, r, dir * jogMul_, fast, nr)) {
                     setNodeRational(m, nr, 0);  // as many decimals as the value needs

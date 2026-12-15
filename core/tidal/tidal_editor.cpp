@@ -21,6 +21,7 @@
 #include "../../tidal/core/mapping.h"
 #include "../../tidal/core/library.h"
 #include "../../tidal/core/midi_ident.h"
+#include "../../tidal/core/split.h"
 #include "../../tidal/core/scheduler.h"
 #include "../../tidal/editor/editor.h"
 #include "../../tidal/editor/layout.h"
@@ -105,7 +106,11 @@ public:
         const tc::Program* live = tidalPlayerLive();
         if (live && liveRoot && p.block[slot]) {
             const int nl = tc::atomOrder(*live, liveRoot, gLiveSteps, kMaxSteps);
-            const int ne = tc::atomOrder(p, p.at(p.block[slot]).first, gEdSteps, kMaxSteps);
+            const uint16_t root = p.at(p.block[slot]).first;
+            // a two-channel device's n1 / n2: the live copy is the two halves (split.h)
+            const int ne = tc::usesN2(*live, liveRoot) || !tc::usesN2(p, root)
+                               ? tc::atomOrder(p, root, gEdSteps, kMaxSteps)
+                               : tc::splitAtomOrder(p, root, gEdSteps, kMaxSteps);
             for (int k = 0; k < nl && k < ne; k++)
                 if (gLiveSteps[k] < tc::kMaxNodes) gLiveToEd[gLiveSteps[k]] = gEdSteps[k];
         }

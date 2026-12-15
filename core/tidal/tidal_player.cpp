@@ -349,7 +349,9 @@ const char* tidalPlayerSlotError(int slot) {
 const char* tidalPlayerSlotWarning(int slot, char* buf, int len) {
     if (!gStarted) return nullptr;
     const tc::MapWarnings& w = mapper.warnings(slot);
-    if (w.unknownDrum && !w.unknownName)
+    if (w.noSecondChannel && !w.unknownName)
+        snprintf(buf, len, "n2 needs a two-channel device (channel A B in its file)");
+    else if (w.unknownDrum && !w.unknownName)
         snprintf(buf, len, "no drum sound '%s' on this block's device (s)", w.lastUnknown);
     else if (w.unknownName)
         snprintf(buf, len, slot >= tc::kSampleSlots ? "no MIDI identity named '%s'" : "no instrument named '%s'",
