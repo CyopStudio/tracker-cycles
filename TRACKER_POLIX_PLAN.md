@@ -64,6 +64,7 @@ The patch number goes up by one for every image handed over for testing (`ORIGIN
 | 1.0.9 | Phase 7a: presets (64 on SD), Presets page, Load delay / Queue pulses, live-state autosave, MIDI PC → preset | ✅ via 1.0.11 |
 | 1.0.10 | Phase 7b: preset chains (Chain page, 8 chain slots), user-scale editor (Scale page) | ✅ via 1.0.11 |
 | 1.0.11 | Phase 8: MX expander over MIDI, CLK OUT trigger, MIDI Root channel, CC learn while stopped | ✅ works (2026-12-15); minor bugs to fix separately |
+| 1.0.12 | Merged CE v1.1.0 (`upstream/main` 73c63ff): Oxide / sample-slot synths, USB audio hardening, ~2.9 ms lower output latency, SD content version check (copy the new `sd-card/System` incl. `version.txt` 20261215). Flash 986,320 B (94.06%, +1.3 KB); lower SRAM margin 356 B; 398 host checks | pending |
 
 (1.0.0–1.0.3 were all built as "1.0.0"; the numbers were assigned afterwards.)
 
