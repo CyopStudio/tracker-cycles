@@ -43,16 +43,24 @@ constexpr uint32_t pairTok = 0x2E2440;    // the partner of the bracket / quote 
 }  // namespace col
 
 
+// the code font's advance and the code area's columns
+static const int kCodeX = 16, kCodeW = kW - kCodeX - 10;
+static int codeAdvance(const Framebuffer& fb) {
+    const Font& f = fb.font(FontId::Mono14);
+    return f.widths['m'] ? f.widths['m'] : f.width;  // monospace advance
+}
+int codeCols(const Framebuffer& fb) { return kCodeW / codeAdvance(fb); }
+
 void drawEditor(const Editor& ed, Framebuffer& fb) {
     fb.clear(col::bg);
 
     // code area: tidal/editor/layout.* (shared with the device's view)
     const Font& f = fb.font(FontId::Mono14);
-    const int adv = f.widths['m'] ? f.widths['m'] : f.width;  // monospace advance
+    const int adv = codeAdvance(fb);
     // no title bar and no d1-d16 list (UI notes, Editor14): the code from
     // the top left, a slim scroll bar at the left edge, each block's dN in
     // its slot's state colour
-    const int cx = 16, cw = kW - cx - 10, lineH = f.height + 3;
+    const int cx = kCodeX, cw = kCodeW, lineH = f.height + 3;
     const int areaTop = 6, areaBottom = 404;
     static CodeScreen scr;
     static LayoutScratch scratch;

@@ -304,6 +304,7 @@ int main(int argc, char** argv) {
     }
 
     std::unique_ptr<Framebuffer> fb(new Framebuffer);
+    ed.setWrapCols(codeCols(*fb));  // cursor mode's Up / Down by the rows on screen
     if (!keys.empty() && !runKeys(ed, *fb, keys)) return 1;
     if (!shot.empty()) {
         if (!writeShot(ed, *fb, shot.c_str())) {

@@ -91,8 +91,9 @@ sends slide offs after the next note-on and extends held notes on ties.
 ## Editor controls
 The full, current table is **tidal/README.md, "Controls (window)"**; the
 v2 / v3 UI plans are docs/tidal_ui_v2.md and docs/tidal_ui_v3.md; the user's
-device notes are docs/UI-changes.md (the user's file: never commit or
-revert it). Main points:
+device notes are docs/UI-changes.md (the user's file, tracked: never
+revert or rewrite it; new notes go under a dated heading, `git diff` shows
+what's new). Main points:
 - Every input goes through an Original Tracker control (tidal/editor/
   controls.cpp); prototype keys press a control or do nothing. The
   prototype draws the real front panel (tidal/proto/panel.cpp).
@@ -197,6 +198,10 @@ revert it). Main points:
   `arm-none-eabi-size -A platforms/mk66/build/PolyendTracker.axf`.
 - Device test builds: copy the image to `build/PolyendTrac_<Name>RC<n>.ptf`
   for the user (see the .ptf name rule below).
+  The build workflow also publishes test builds for every push / PR: the
+  Original as `tracker-cycles-firmware`, the Mini as
+  `tracker-cycles-mini-firmware` (TrackerMini_Cyc_<sha>.ptf; not on `v`
+  tags, so releases stay Original-only). Don't commit .ptf images (user).
 
 ## Layout
 - core/      shared app, audio engine, UI (+ synth engines, IMX-only)

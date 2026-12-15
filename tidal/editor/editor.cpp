@@ -597,7 +597,7 @@ Label Editor::cursorInfo() const {
     }
     if (!cursor_)
         return "empty: Instrument, Note, Screen 1-8 or FX start a block; Up / Down leave";
-    if (headGap_) return "start of the pattern: Insert adds a $ function in front, Delete the token after";
+    if (headGap_) return "the block's $: Insert / Screen 1 add a $ function in front of the pattern, Delete the token after";
     if (preSym_) {
         const Node& sn = prog_->at(cursor_);
         if (sn.kind == Kind::App) return "before $: Insert adds a $ function here, Delete unwraps the $";
@@ -648,6 +648,9 @@ void Editor::act(Action a) {
 void Editor::actOne(Action a) {
     if (kbdOpen_) return kbdAction(a);
     if (selSeq_ && !menuOpen_) {  // a selection lives until another kind of key
+        // Shift is still held after Shift+arrows: Shift+Delete (Backspace /
+        // Unwrap) removes the selection too
+        if (a == Action::Backspace || a == Action::Unwrap) a = Action::Delete;
         switch (a) {
             case Action::SelLeft: case Action::SelRight: case Action::Struct3: case Action::Struct4:
             case Action::Struct5: case Action::Struct6: case Action::Struct7: case Action::Delete:
@@ -656,10 +659,13 @@ void Editor::actOne(Action a) {
             default: selA_ = selB_ = selSeq_ = 0; break;
         }
     }
+    // Copy / Paste on an operator (its symbol, or the bar before it in cursor
+    // mode) act on the operator and its right side; the flags go below
+    keyOnOp_ = !menuOpen_ && cursor_ && prog_->at(cursor_).kind == Kind::Op && (onOperator() || preSym_);
     switch (a) {  // the bar before the pattern lasts for the cursor keys and the ones that use it
         case Action::Left: case Action::Right: case Action::Up: case Action::Down: case Action::Insert:
         case Action::Delete: case Action::Backspace: case Action::Evaluate: case Action::PlayCancel: case Action::UnmuteAll:
-        case Action::Hush: case Action::SilenceSlot: case Action::Save:
+        case Action::Hush: case Action::SilenceSlot: case Action::Save: case Action::Copy:
             break;
         default:
             if (!menuOpen_) headGap_ = preSym_ = false;
@@ -672,6 +678,7 @@ void Editor::actOne(Action a) {
         case Action::Replace: case Action::Left: case Action::Right: case Action::Up:
         case Action::Evaluate: case Action::PlayCancel: case Action::UnmuteAll: case Action::Confirm: case Action::Cancel:
         case Action::Delete: case Action::Backspace:  // Delete on a symbol unwraps it (not the whole expression)
+        case Action::Copy:  // Copy leaves the cursor where it is
             break;
         case Action::Down:
             if (!cursorMode_) onOp_ = false;  // cursor mode: the line below from the symbol's column

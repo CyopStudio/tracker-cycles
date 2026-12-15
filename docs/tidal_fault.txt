@@ -1,0 +1,2 @@
+no fault recorded (a hang, or a power cycle during the load)
+the code load didn't finish: Workspace/project.tidal -> crash.tidal
