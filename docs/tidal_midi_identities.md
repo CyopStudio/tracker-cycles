@@ -1,11 +1,12 @@
 # MIDI identities: file format (draft)
 
-Status (2026-11-29): the **loader** (tidal/core/midi_ident.*, device glue
-core/tidal/tidal_midi.*) and **`s` -> channel** are built: files load with
-the project and show on the status screen (Shift+Master); `s` on a MIDI
-block picks the identity's channel; Instrument / pads / menus offer the
-identities on MIDI blocks (prototype: `--midi proto/Midi`). Named CCs,
-`drum`, `preset` and `n1` / `n2` are next. The user's rig:
+Status (2026-12-15): built: the **loader** (tidal/core/midi_ident.*, device
+glue core/tidal/tidal_midi.*), **`s` -> channel** and **named parameters**:
+files load with the project and show on the status screen (Shift+Master);
+`s` on a MIDI block picks the identity's channel; its parameters send
+their CCs; Instrument / pads / menus offer the identities and parameters
+on MIDI blocks (prototype: `--midi proto/Midi`). `drum`, `preset` and
+`n1` / `n2` are next. The user's rig:
 tidal/proto/Midi/*.txt (also the loader's test files). The decisions behind
 the format are in docs/feature_request.md #2.
 
@@ -35,9 +36,25 @@ m4 $ n "0" # s "td3" # midichan 9              -- explicit midichan still wins
   slot starts `n "0" # s "<first identity>"`); there the pads are the
   identities in load order (the status screen's list), and the `#` menu
   offers `# s "<first identity>"`.
-- Named parameters (`cutoff`, `reso` ...) become controls on MIDI blocks
-  and appear in the FX2 (`#`) menu, filtered to the block's identity when
-  `s` is a single name.
+- Named parameters (`cutoff`, `bddecay` ...) are controls on MIDI blocks:
+  each note sends the CCs of the parameters its identity has (value scaled
+  by the cc line's LO HI, on its channel: `chan b` on the second), before
+  the note-on; at most 8 per note (kMaxParamCcs). A parameter the event's
+  identity doesn't have is ignored. Without `n` / `note`
+  (`m2 $ bddecay "20 90" # s "tanzbar"`) only the CCs are sent.
+- How: when a project loads, every identity's parameter names are
+  registered as extra controls (library.h libAddDeviceParam: type Pat
+  Double, ids after the function table, up to 192 names; a name that is
+  already a Tidal control, like `cutoff`, stays one and is only marked).
+  So the identities load **before** the code is parsed. Tracker mode
+  allows them on MIDI blocks only (a Tidal control a device names, like
+  `cutoff`, keeps its sample meaning on d1-d8).
+- Editor: on a MIDI block whose `s` names a device, FX2 lists that
+  device's parameters (plus `gain` / `amp`) and the `#` menu adds them;
+  the default value is the middle of the parameter's range (`64` for
+  0..127). A MIDI block without a device offers none.
+- Not real Tidal: GHCi needs `let bddecay = pF "bddecay"` etc. (the
+  prototype's GHCi backend doesn't define them yet).
 - `drum "..."`: drum sound names from the identity's drum map.
 - `preset "name"`: sends the preset's CC values once when the value
   changes (section 5).

@@ -14,6 +14,9 @@
 #include "../core/render.h"
 
 namespace tc {
+class IdentitySet;  // core/midi_ident.h
+struct Identity;
+
 
 // Where the editor's results go: the prototype sends Tidal statements to a
 // backend (text), the device calls the scheduler directly.
@@ -193,6 +196,9 @@ public:
     // MIDI identity names (docs/tidal_midi_identities.md): on MIDI blocks the
     // s pattern names a device, so pads / menus / jog offer these instead
     void setMidiIdentity(int i, const char* name);
+    // The identities themselves (their parameters' ranges and which device
+    // has which, for the # / FX2 menus on MIDI blocks); nullptr = none.
+    void setIdentities(const IdentitySet* ids) { ids_ = ids; }
     // pad i's name in the current block's s pattern (an instrument, or on a
     // MIDI block an identity)
     const char* padSound(int i) const { return i >= 0 && i < kInstrumentSlots ? sounds()[i] : ""; }
@@ -571,6 +577,13 @@ private:
     // `sound` on a MIDI block name its first identity); false: leave the
     // control out of menus here (s on a MIDI block without identities)
     bool controlArg(const char* name, Text& out) const;
+    // The identity the current MIDI block's s pattern names first (nullptr:
+    // none, or not a MIDI block)
+    const Identity* blockIdentity() const;
+    // May the # / FX2 menus offer control libId here? (device parameters
+    // only on a MIDI block whose s names a device that has them)
+    bool controlFits(int libId) const;
+    const IdentitySet* ids_ = nullptr;
     Text lastCps_;  // the setcps expression last sent (rendered)
     Text clip_;     // copied code (rendered text)
     bool clipMini_ = false;  // clip_ is mini-notation (a step inside "...")

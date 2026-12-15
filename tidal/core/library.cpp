@@ -273,7 +273,47 @@ static const LibEntry kLib[] = {
 #undef CTL
 #undef OP
 
-int libCount() { return (int)(sizeof kLib / sizeof kLib[0]); }
+int libStaticCount() { return (int)(sizeof kLib / sizeof kLib[0]); }
+
+// device parameters: entries past the table (the device keeps them in
+// SDRAM: TC_LIB_USER_ATTR; the count is in ordinary zeroed RAM)
+#ifndef TC_LIB_USER_ATTR
+#define TC_LIB_USER_ATTR
+#endif
+namespace {
+TC_LIB_USER_ATTR LibEntry gUserLib[kMaxUserControls];
+TC_LIB_USER_ATTR char gUserNames[kMaxUserControls][16];
+int gUserCount = 0;
+uint8_t gParamBits[256 / 8];  // table controls a device defines (ids < 256)
+}  // namespace
+
+int libCount() { return libStaticCount() + gUserCount; }
+
+void libClearDeviceParams() {
+    gUserCount = 0;
+    memset(gParamBits, 0, sizeof gParamBits);
+}
+
+bool libAddDeviceParam(const char* name) {
+    const int len = (int)strlen(name);
+    if (len < 1 || len > 15) return false;
+    const int f = libFind(name, len);
+    if (f >= 0) {
+        if (f < libStaticCount() && kLib[f].cat == Cat::Control && f < 256) gParamBits[f / 8] |= (uint8_t)(1 << (f % 8));
+        return true;  // a table control (or a name already added): no new entry
+    }
+    if (gUserCount >= kMaxUserControls) return false;
+    memcpy(gUserNames[gUserCount], name, (size_t)len + 1);
+    gUserLib[gUserCount] = LibEntry{gUserNames[gUserCount], "Pat Double -> Pat Control", Cat::Control, Device::Full,
+                                    nullptr, 0, Assoc::None, false};
+    gUserCount++;
+    return true;
+}
+
+bool libIsDeviceParam(int id) {
+    if (id >= libStaticCount()) return id < libCount();
+    return id >= 0 && id < 256 && (gParamBits[id / 8] >> (id % 8) & 1);
+}
 
 bool libIsAlias(int id) {
     static const char* const kAliases[] = {"somecycles", "eoff", "stutWith", "discretise"};
@@ -281,11 +321,13 @@ bool libIsAlias(int id) {
         if (!strcmp(lib(id).name, a)) return true;
     return false;
 }
-const LibEntry& lib(int id) { return kLib[id]; }
+const LibEntry& lib(int id) { return id < libStaticCount() ? kLib[id] : gUserLib[id - libStaticCount()]; }
 
 int libFind(const char* name, int len) {
-    for (int i = 0; i < libCount(); i++)
-        if ((int)strlen(kLib[i].name) == len && strncmp(kLib[i].name, name, len) == 0) return i;
+    for (int i = 0; i < libCount(); i++) {
+        const char* n = lib(i).name;
+        if ((int)strlen(n) == len && strncmp(n, name, len) == 0) return i;
+    }
     return -1;
 }
 

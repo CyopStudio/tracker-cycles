@@ -370,6 +370,57 @@ void testMidi() {
             "unknown identity: skipped, warned");
     o = one(8, "ccv 64 # ccn 74 # s \"td3\"");
     MEXPECT(o.ok && o.e.kind == EntryKind::Control && o.e.chan == 1, "CC only, to the identity's channel");
+
+    // named parameters: each identity's names are controls (library.h) that
+    // send its CCs; `chan b` ones on its second channel
+    const char* tz = "name tanzbar\ntype drum\nchannel 8\ncc bddecay 64\ncc cutoff 20 0 1\n";
+    const char* ms = "name mst\ntype mono\nchannel 3 4\ncc wave2 81 chan b\ncc cutoff 16\n";
+    MEXPECT(ids.load(tz, (int)strlen(tz), ie) && ids.load(ms, (int)strlen(ms), ie), "param identities: %s", ie.msg);
+    MEXPECT(ids.registerParams() == 0, "registered");
+    MEXPECT(controlStaticCount() + kMaxUserControls < 255, "every control key fits the engine's uint8 keys");
+    const int bd = libFind("bddecay", 7);
+    MEXPECT(bd >= libStaticCount() && libIsDeviceParam(bd) && lib(bd).cat == Cat::Control, "bddecay: an extra control");
+    const int cut = libFind("cutoff", 6);
+    MEXPECT(cut >= 0 && cut < libStaticCount() && libIsDeviceParam(cut), "cutoff: a table control marked as a param");
+    MEXPECT(controlKey("bddecay") >= controlStaticCount() && !strcmp(controlDef(controlKey("bddecay")).name, "bddecay"),
+            "bddecay has an output key");
+    o = one(8, "n 0 # s \"tanzbar\" # bddecay 40");
+    MEXPECT(o.ok && o.e.chan == 7 && o.mod(TMod::ParamCc) == (64 << 8 | 40), "bddecay 40 -> CC 64 = 40 on ch 8 (%d)",
+            o.mod(TMod::ParamCc));
+    o = one(8, "n 0 # s \"tanzbar\" # cutoff 0.5");
+    MEXPECT(o.ok && o.mod(TMod::ParamCc) == (20 << 8 | 64), "cutoff 0.5 (0..1) -> CC 20 = 64 (%d)", o.mod(TMod::ParamCc));
+    std::vector<Out> pv = mapCode(12, "n 0 # s \"mst\" # wave2 2 # cutoff 100");
+    MEXPECT(pv.size() == 1 && pv[0].ok, "mst: one note");
+    if (pv.size() == 1) {
+        const Entry& x = pv[0].e;
+        int chanB = -1, a = -1, b = -1, ib = -1, ic = -1;
+        for (int i = 0; i < x.nmods; i++) {
+            if (x.modId[i] == (uint8_t)TMod::ChanB) chanB = x.modVal[i], ic = i;
+            if (x.modId[i] == (uint8_t)TMod::ParamCc) a = x.modVal[i];
+            if (x.modId[i] == (uint8_t)TMod::ParamCcB) b = x.modVal[i], ib = i;
+        }
+        MEXPECT(x.chan == 2 && chanB == 3 && b == (81 << 8 | 2) && a == (16 << 8 | 100) && ic < ib,
+                "mst: cutoff on ch 3, wave2 on ch 4 (chanB %d a %d b %d)", chanB, a, b);
+    }
+    o = one(8, "n 0 # s \"td3\" # cutoff 0.5");
+    MEXPECT(o.ok && o.mod(TMod::ParamCc) < 0, "td3 has no cutoff: nothing sent");
+    std::vector<Out> cv = mapCode(8, "bddecay \"10 20\" # s \"tanzbar\"");
+    MEXPECT(cv.size() == 2 && cv[0].e.kind == EntryKind::Control && cv[1].mod(TMod::ParamCc) == (64 << 8 | 20),
+            "parameters alone: CC messages, no notes");
+    // Tracker mode: device parameters on MIDI blocks only; a table control a
+    // device names (cutoff) is fine on MIDI blocks now, still sample on d1
+    for (const char* code : {"n 0 # bddecay 40", "n 0 # cutoff 0.5"}) {
+        std::string text = std::string("m1 $ ") + code + "\nd1 $ s \"bd\" # " + (code + 6) + "\n";
+        Error pe, ce, te;
+        MEXPECT(parseFile(gProg, text.c_str(), (int)text.size(), pe) && checkProgram(gProg, ce), "%s: %s%s", code, pe.msg,
+                ce.msg);
+        MEXPECT(trackerCheck(gProg, 8, te), "m1 %s: %s", code, te.msg);
+        const bool d1ok = trackerCheck(gProg, 0, te);
+        MEXPECT(code[6] == 'c' ? d1ok : (!d1ok && strstr(te.msg, "only works on MIDI blocks")), "d1 %s: %s", code,
+                d1ok ? "ok" : te.msg);
+    }
+    libClearDeviceParams();
+    MEXPECT(libFind("bddecay", 7) < 0 && libCount() == libStaticCount(), "cleared");
     gMap.setIdentities(nullptr);
 }
 

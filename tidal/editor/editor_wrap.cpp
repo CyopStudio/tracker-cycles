@@ -391,7 +391,7 @@ void Editor::openWrap(WrapMode mode) {
         for (int id = 0; id < libCount(); id++) {
             const LibEntry& e = lib(id);
             Text arg;
-            if (e.cat != Cat::Control || !controlArg(e.name, arg)) continue;
+            if (e.cat != Cat::Control || !controlFits(id) || !controlArg(e.name, arg)) continue;
             Text rhs = Text(e.name) + " " + arg;
             addOp("#", rhs, true, "# " + rhs);
         }
@@ -402,7 +402,14 @@ void Editor::openWrap(WrapMode mode) {
                                       "hpf",    "hpq",       "bpf",     "room",       "delay", "crush",
                                       "shape",  "distort",   "pan",     "gain",       "amp",   "attack",
                                       "release", "att",      "rel"};
+    // on a MIDI block FX2 also offers the device's parameters (and the
+    // effects that work there: gain / amp; Tracker mode drops the rest)
+    const bool midiFx = slot_ >= kSampleSlots;
     auto isFx = [&](const char* name) {
+        if (midiFx) {
+            const int id = libFind(name, (int)strlen(name));
+            if (id >= 0 && libIsDeviceParam(id)) return controlFits(id);  // the block's device has it?
+        }
         for (const char* f : kFx)
             if (!strcmp(f, name)) return true;
         return false;
@@ -430,7 +437,8 @@ void Editor::openWrap(WrapMode mode) {
             for (int id = 0; id < libCount(); id++) {
                 const LibEntry& e = lib(id);
                 Text arg;
-                if (e.cat != Cat::Control || (mode == WrapMode::Fx && !isFx(e.name)) || !controlArg(e.name, arg))
+                if (e.cat != Cat::Control || (mode == WrapMode::Fx && !isFx(e.name)) || !controlFits(id) ||
+                    !controlArg(e.name, arg))
                     continue;
                 add(Text("(# ") + e.name + " " + arg + ")");
             }

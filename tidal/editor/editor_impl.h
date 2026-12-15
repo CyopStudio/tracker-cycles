@@ -19,6 +19,7 @@
 #include "../core/check.h"
 #include "../core/library.h"
 #include "../core/mapping.h"
+#include "../core/midi_ident.h"
 #include "../core/parse.h"
 #include "../core/render.h"
 #include "editor.h"

@@ -83,11 +83,21 @@ static const ControlDef kControls[] = {
     // acid lines on MIDI tracks (docs/tidal_acid.md): Tracker Cycles' own
     {"oct", 'i'},     {"acc", 'b'},     {"slid", 'b'},    {"time", 'b'},
 };
-int controlCount() { return (int)(sizeof kControls / sizeof kControls[0]); }
-const ControlDef& controlDef(int key) { return kControls[key]; }
+int controlStaticCount() { return (int)(sizeof kControls / sizeof kControls[0]); }
+// device parameters (library.h): key controlStaticCount() + i is the
+// library's extra control libStaticCount() + i, a Double
+int controlCount() { return controlStaticCount() + (libCount() - libStaticCount()); }
+const ControlDef& controlDef(int key) {
+    if (key < controlStaticCount()) return kControls[key];
+    static ControlDef user;  // rebuilt per call: callers read it at once
+    user = ControlDef{lib(libStaticCount() + key - controlStaticCount()).name, 'f'};
+    return user;
+}
 int controlKey(const char* name) {
-    for (int i = 0; i < controlCount(); i++)
+    for (int i = 0; i < controlStaticCount(); i++)
         if (strcmp(kControls[i].name, name) == 0) return i;
+    for (int i = libStaticCount(); i < libCount(); i++)
+        if (strcmp(lib(i).name, name) == 0) return controlStaticCount() + i - libStaticCount();
     return -1;
 }
 // library control function -> output key, where they differ
@@ -221,15 +231,24 @@ enum class Fn : uint8_t {
 };
 enum class Side : uint8_t { Left, Both, Right };
 
+constexpr uint8_t kNoKey = 255;  // FnInfo: not a control (keys 0..254; 44 built in + kMaxUserControls fit)
 struct FnInfo {
     Fn fn = Fn::None;
     NumOp nop = NumOp::Add;
     Side side = Side::Left;
-    int8_t key = -1;  // Control: output key
+    uint8_t key = kNoKey;  // Control: output key (uint8: keeps the 256-entry table at 8 B per entry)
     float prob = 0;  // Sometimes: fixed probability
 };
 
-static const FnInfo& fnInfo(int id) {
+// by value (12 B): callers bind it to a const reference
+static FnInfo fnInfo(int id) {
+    if (id >= libStaticCount()) {  // a device parameter: a Double control (library.h)
+        FnInfo fi;
+        fi.fn = Fn::Control;
+        const int k = controlStaticCount() + id - libStaticCount();
+        fi.key = k < kNoKey ? (uint8_t)k : kNoKey;
+        return fi;
+    }
     static FnInfo table[256];
     static bool init = false;
     if (!init) {
@@ -283,7 +302,7 @@ static const FnInfo& fnInfo(int id) {
             {"trigger", Fn::Trigger},
             {"<~", Fn::ShiftL},         {"~>", Fn::ShiftR},
         };
-        for (int id = 0; id < libCount() && id < 256; id++) {
+        for (int id = 0; id < libStaticCount() && id < 256; id++) {
             const LibEntry& e = lib(id);
             FnInfo& fi = table[id];
             for (auto& n : names)
@@ -294,7 +313,8 @@ static const FnInfo& fnInfo(int id) {
                 if (!strcmp(o.n, e.name)) fi.prob = o.p;
             if (e.cat == Cat::Control) {
                 fi.fn = Fn::Control;
-                fi.key = (int8_t)controlKey(controlFor(e.name));
+                const int k = controlKey(controlFor(e.name));
+                fi.key = k >= 0 && k < kNoKey ? (uint8_t)k : kNoKey;
             }
             // numeric operators: |op, |op|, op|, and Haskell + - * /
             const char* n = e.name;
@@ -2653,10 +2673,10 @@ void Eval::callLib(int id, const Pat* args, int nargs, const Pat* extra, uint16_
     switch (fi.fn) {
         case Fn::Silence: return;
         case Fn::Control: {
-            if (!need(1) || fi.key < 0) return fi.key < 0 ? fail("control not supported", at) : void();
+            if (!need(1) || fi.key == kNoKey) return fi.key == kNoKey ? fail("control not supported", at) : void();
             int m = top;
             query(all[0], a);
-            uint8_t key = (uint8_t)fi.key;
+            uint8_t key = fi.key;
             char tag = controlDef(key).tag;
             int keyN = controlKey("n");
             for (int i = m; i < top; i++) {

@@ -327,7 +327,7 @@ void Editor::openReplace() {
             if (libIsOp(id)) continue;
             Text code = e.name, arg;
             if (e.cat == Cat::Control) {
-                if (!controlArg(e.name, arg)) continue;
+                if (!controlFits(id) || !controlArg(e.name, arg)) continue;
                 code += Text(" ") + arg;
             } else if (e.defaults) code += Text(" ") + e.defaults;
             add(code, code, false);

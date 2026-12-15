@@ -369,6 +369,26 @@ static uint16_t findControlMini(const Program& p, uint16_t n, const char* name, 
     return 0;
 }
 
+const Identity* Editor::blockIdentity() const {
+    if (slot_ < kSampleSlots || !ids_) return nullptr;
+    const uint16_t b = prog_->block[slot_];
+    uint16_t m = b ? findControlMini(*prog_, b, "s", "sound") : 0;
+    // the first word of the pattern (depth-first)
+    uint16_t stack[32];
+    int sp = 0;
+    if (m) stack[sp++] = m;
+    while (sp) {
+        const uint16_t x = stack[--sp];
+        const Node& n = prog_->at(x);
+        if (n.kind == Kind::MWord) return ids_->find(prog_->str((int)n.a));
+        uint16_t kids[32];
+        int nk = 0;
+        for (uint16_t c = n.first; c && nk < 32; c = prog_->at(c).next) kids[nk++] = c;
+        while (nk && sp < 32) stack[sp++] = kids[--nk];
+    }
+    return nullptr;
+}
+
 // Note / Instrument (v2): the cursor goes to the first step of the block's
 // n / note (or s / sound) pattern; a block without one gets `# n "0"` /
 // `# s "bd"` on its whole pattern first.

@@ -113,6 +113,20 @@ const IdentPreset* Identity::preset(const char* n) const {
     return nullptr;
 }
 
+int IdentitySet::registerParams() const {
+    libClearDeviceParams();
+    int dropped = 0;
+    for (int i = 0; i < n_; i++)
+        for (int k = 0; k < id_[i].nparams; k++)
+            if (!libAddDeviceParam(id_[i].params[k].name)) dropped++;
+    return dropped;
+}
+
+const IdentParam* IdentitySet::param(const char* ident, const char* name) const {
+    const Identity* id = find(ident);
+    return id ? id->param(name) : nullptr;
+}
+
 void IdentitySet::clear() {
     n_ = 0;
     nvalues_ = 0;

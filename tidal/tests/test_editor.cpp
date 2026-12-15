@@ -16,6 +16,11 @@
 #include "layout.h"
 #include "library.h"
 
+#include <algorithm>
+
+#include "../core/library.h"
+#include "../core/midi_ident.h"
+
 using namespace tc;
 
 #define EXPECT(cond, ...)                          \
@@ -235,6 +240,38 @@ void testEditorModel(int& pass, int& fail) {
         e5.gotoSlot(0);  // a sample block keeps the instruments
         e5.act(Action::JumpSamples);
         EXPECT(!strcmp(e5.padSound(0), e5.instrument(0)), "sample block: pads are instruments");
+
+        // named parameters: FX2 on a MIDI block offers its device's (middle of
+        // the range as the default); other devices' names aren't offered
+        static IdentitySet ids;
+        ids.clear();
+        IdentError ie;
+        const char* tz = "name tanzbar\ntype drum\nchannel 8\ncc bddecay 64\ncc pitch 20 -1 1\ncc cutoff 21\n";
+        const char* ms = "name mono\nchannel 3 4\ncc wave2 81 chan b\n";
+        EXPECT(ids.load(tz, (int)strlen(tz), ie) && ids.load(ms, (int)strlen(ms), ie), "identities: %s", ie.msg);
+        ids.registerParams();
+        e5.setIdentities(&ids);
+        e5.setMidiIdentity(0, "tanzbar");
+        e5.setMidiIdentity(1, "mono");
+        const char* code = "m1 $ n \"0\" # s \"tanzbar\"\nd1 $ s \"bd\"\n";
+        EXPECT(e5.loadText(code, (int)strlen(code), er), "load: %s", er.c_str());
+        e5.gotoSlot(8);
+        e5.act(Action::MenuFx);
+        const std::vector<std::string> fx = labels(e5);
+        auto has = [&](const char* l) { return std::find(fx.begin(), fx.end(), l) != fx.end(); };
+        EXPECT(e5.menuOpen() && has("# bddecay 64") && has("# pitch 0") && has("# cutoff 64") && !has("# wave2 64") &&
+                   !has("# room 0.3"),
+               "MIDI FX2: %zu items, first %s", fx.size(), fx.empty() ? "-" : fx[0].c_str());
+        e5.act(Action::Cancel);
+        e5.gotoSlot(0);
+        e5.act(Action::MenuFx);
+        const std::vector<std::string> sfx = labels(e5);
+        EXPECT(std::find(sfx.begin(), sfx.end(), "# bddecay 64") == sfx.end() &&
+                   std::find(sfx.begin(), sfx.end(), "# room 0.3") != sfx.end(),
+               "sample FX2: the sample effects, no device parameters");
+        e5.act(Action::Cancel);
+        libClearDeviceParams();
+        e5.setIdentities(nullptr);
     }
 
     // a block started on an empty slot and then cancelled / undone leaves no

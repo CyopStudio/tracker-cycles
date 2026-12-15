@@ -16,6 +16,11 @@
 #define TC_CHECKER_ATTR __NOINIT(EXTERNAL_RAM)
 #endif
 
+// Device parameters (MIDI identities' names as extra controls, ~7 KB)
+#ifndef TC_LIB_USER_ATTR
+#define TC_LIB_USER_ATTR __NOINIT(EXTERNAL_RAM)
+#endif
+
 // The editor bench's scratch text (internal RAM is the heap's)
 #ifndef TC_EDIT_BENCH_ATTR
 #define TC_EDIT_BENCH_ATTR __NOINIT(EXTERNAL_RAM)

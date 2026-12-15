@@ -325,6 +325,8 @@ int main(int argc, char** argv) {
             if (!ids.load(text.data(), (int)text.size(), err)) fprintf(stderr, "%s:%d: %s\n", path.c_str(), err.line, err.msg);
         }
         for (int i = 0; i < tc::kInstrumentSlots; i++) ed.setMidiIdentity(i, i < ids.count() ? ids.at(i).name : "");
+        ids.registerParams();  // before the file is parsed (below)
+        ed.setIdentities(&ids);
     }
     if (!trackerMode) ed.act(Action::ToggleTrackerMode);
     ed.setCursorMode(cursorMode);  // cursor mode at boot (UI v3 D); Rec switches

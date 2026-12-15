@@ -72,13 +72,41 @@ const char* ed::controlDefault(const char* name) {
 }
 
 bool Editor::controlArg(const char* name, Text& out) const {
-    if (slot_ >= kSampleSlots && (!strcmp(name, "s") || !strcmp(name, "sound"))) {
+    const bool midi = slot_ >= kSampleSlots;
+    if (midi && (!strcmp(name, "s") || !strcmp(name, "sound"))) {
         if (!midiNames_[0][0]) return false;
         out = Text("\"") + midiNames_[0] + "\"";
         return true;
     }
+    // a device parameter: the middle of its range (the block's device, else
+    // the first that has it)
+    const IdentParam* p = nullptr;
+    if (midi && ids_) {
+        const Identity* bi = blockIdentity();
+        p = bi ? bi->param(name) : nullptr;
+        for (int i = 0; !p && i < ids_->count(); i++) p = ids_->at(i).param(name);
+    }
+    if (p) {
+        const float mid = (p->lo + p->hi) / 2;
+        const long whole = (long)(mid < 0 ? mid - 0.5f : mid + 0.5f);
+        const bool intRange = p->lo == (float)(long)p->lo && p->hi == (float)(long)p->hi && fabsf(p->hi - p->lo) >= 2;
+        if (intRange || mid == (float)whole) out = tnum(whole);  // 0..127 -> 64
+        else {  // two decimals, without printf's %f
+            const long c = (long)(mid * 100 + (mid < 0 ? -0.5f : 0.5f));
+            const long a = c < 0 ? -c : c;
+            out.printf("%s%ld.%02ld", c < 0 ? "-" : "", a / 100, a % 100);
+        }
+        return true;
+    }
     out = controlDefault(name);
     return true;
+}
+
+bool Editor::controlFits(int libId) const {
+    if (!libIsDeviceParam(libId)) return true;
+    if (slot_ < kSampleSlots) return libId < libStaticCount();  // a table control keeps its sample meaning
+    const Identity* bi = blockIdentity();  // no device named: its parameters do nothing
+    return bi && bi->param(lib(libId).name);
 }
 
 static const char* const kDefaultInstruments[kInstrumentSlots] = {
@@ -114,6 +142,7 @@ void Editor::setMidiIdentity(int i, const char* name) {
 
 bool Editor::loadText(const char* text, int len, Label& err) {
     abortEdit();
+    for (auto& mc : menuCache_) mc.key = mc.used = 0, mc.count = 0;  // controls may differ (device parameters)
     Error e;
     if (!parseFile(*prog_, text, len, e)) {
         int line, col;

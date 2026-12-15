@@ -42,6 +42,11 @@ enum class TMod : uint8_t {
     DelayFb,    // global delay feedback 0..99 %
     Program,    // MIDI: program change 0..127 (sent before the note)
     Touch,      // MIDI: channel aftertouch 0..127
+    // MIDI identities' named parameters (docs/tidal_midi_identities.md);
+    // several per entry, after the ones above
+    ChanB,      // the identity's second channel 0..15 (before any ParamCcB)
+    ParamCc,    // number << 8 | value, on the entry's channel
+    ParamCcB,   // number << 8 | value, on ChanB
     Count
 };
 
@@ -87,6 +92,10 @@ struct MapWarnings {
     uint32_t filterClash;   // more than one of cutoff / hcutoff / bandf
     char lastUnknown[24];   // the last unknown `s` name
 };
+
+// Most device-parameter CCs one note carries (they share kMaxMods with the
+// other overrides; past it they're dropped and counted in droppedMods).
+constexpr int kMaxParamCcs = 8;
 
 // ---- Tracker mode (design section 5) ------------------------------------------
 // Can the device play library entry `libId` (a function or control) in

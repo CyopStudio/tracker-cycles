@@ -19,6 +19,7 @@
 #include "tidal_player.h"
 #include "../../tidal/core/engine.h"
 #include "../../tidal/core/mapping.h"
+#include "../../tidal/core/library.h"
 #include "../../tidal/core/midi_ident.h"
 #include "../../tidal/core/scheduler.h"
 #include "../../tidal/editor/editor.h"
@@ -247,7 +248,10 @@ void loadIdentities() {
     char msg[128];
     tidalIdentitiesLoad(gPlatform, saved ? dir : nullptr, msg, sizeof msg);
     const tc::IdentitySet& ids = tidalIdentities();
+    const int dropped = ids.registerParams();  // parameter names -> controls (before the code is parsed)
+    if (dropped && !msg[0]) snprintf(msg, sizeof msg, "MIDI: %d parameter names past the limit of %d", dropped, tc::kMaxUserControls);
     tidalPlayerSetIdentities(&ids);
+    gEd->setIdentities(&ids);
     for (int i = 0; i < tc::kInstrumentSlots; i++) gEd->setMidiIdentity(i, i < ids.count() ? ids.at(i).name : "");
     if (msg[0]) gEd->showMessage(tc::Label(msg), true);
 }
@@ -605,8 +609,8 @@ void tidalEditorUpdate(Platform* platform) {
         else
 #endif
         // the working copy; before plan 4e the code lived in /project.tidal
+        loadIdentities();  // first: its parameter names are controls the code may use
         if (!loadFile(kWorkspaceTidal) && loadFile(kTidalPlayerFile)) gSavedChanges = gEd->changes() - 1;
-        loadIdentities();
         gDirty = true;
 #ifdef PLATFORM_IMX
         tcBootStageSet(3);
@@ -630,12 +634,12 @@ void tidalEditorUpdate(Platform* platform) {
     if (gLoaded && gOpenPending && newFileManager.getCurrentOperation() == fmNoOperation) {
         gOpenPending = false;  // a project was opened: its code (copied to the workspace) replaces ours
         tidalPlayerHush();
+        loadIdentities();  // first: its parameter names are controls the code may use
         if (!loadFile(kWorkspaceTidal)) {
             tc::Label err;
             gEd->loadText("", 0, err);
             snprintf(gStatus, sizeof gStatus, "%s: no code yet", newFileManager.getCurrentProjectName());
         }
-        loadIdentities();
         gSavedChanges = gEd->changes();
         gDirty = true;
     }
@@ -643,8 +647,8 @@ void tidalEditorUpdate(Platform* platform) {
         gNewPending = false;  // a new project: empty
         tidalPlayerHush();
         tc::Label err;
-        gEd->loadText("", 0, err);
         loadIdentities();  // none yet: the project has no folder
+        gEd->loadText("", 0, err);
         gSavedChanges = gEd->changes();
         snprintf(gStatus, sizeof gStatus, "new project");
         gDirty = true;

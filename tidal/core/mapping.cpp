@@ -123,6 +123,10 @@ const char* trackerLibIssue(int libId, int slot) {
     if (e.device == Device::HostOnly) return "isn't available on the Tracker";
     if (e.cat != Cat::Control) return nullptr;
     const bool midi = slot >= kSampleSlots;
+    // a MIDI identity's parameter (`# bddecay 40`, or `# cutoff` on a device
+    // that names one): MIDI blocks only
+    if (libId >= libStaticCount()) return midi ? nullptr : "only works on MIDI blocks (a device parameter)";
+    if (midi && libIsDeviceParam(libId)) return nullptr;
     for (const CtlRule& r : kCtlRules) {
         if (strcmp(r.name, e.name) != 0) continue;
         if (r.where == kNowhere) return r.why;
@@ -357,14 +361,21 @@ bool TrackerMapper::map(const Program& p, int slot, const Event& e, float, float
 
     ModList m;
     memset(&m, 0, sizeof m);
+    // MIDI identity parameters (several per note; added after the ModList)
+    uint16_t paramVal[kMaxParamCcs];
+    bool paramB[kMaxParamCcs];
+    int nParams = 0;
+    bool anyB = false;
+    uint8_t chanB = 0;
     out.kind = EntryKind::Note;
     out.voices = (uint8_t)clampi((int)lroundf(voices), 1, kMaxVoices);
 
     if (slot >= kSampleSlots) {  // ---- MIDI
         // the channel: `midichan`, else the identity `s` names, else the slot's
         int ch = (slot - kSampleSlots) % 16;
+        const Identity* id = nullptr;
         if (hasName && strcmp(name, "midi") != 0) {  // "midi": SuperDirt's MIDI target, the slot's channel
-            const Identity* id = ids_ ? ids_->find(name) : nullptr;
+            id = ids_ ? ids_->find(name) : nullptr;
             if (!id) {
                 w.unknownName++;
                 snprintf(w.lastUnknown, sizeof w.lastUnknown, "%s", name);
@@ -389,7 +400,22 @@ bool TrackerMapper::map(const Program& p, int slot, const Event& e, float, float
         // no n / note but MIDI controls (`ccv "0 64" # ccn 74`): just those
         // messages, as Tidal users send them; no note (an event with neither
         // plays note 60, n 0, as in Tidal)
-        if (!hasN && !hasNote && ((hasCcn && hasCcv) || hasBend || hasProg || hasTouch)) {
+        // the identity's named parameters: a CC each, on their cc line's channel
+        if (id) {
+            for (int i = 0; i < e.nctl && nParams < kMaxParamCcs; i++) {
+                const Ctl& c = e.ctl[i];
+                if (c.tag == 's') continue;
+                const IdentParam* p = id->param(controlDef(c.key).name);
+                if (!p) continue;
+                const bool b = p->chan == 1 && id->nchan == 2;
+                paramB[nParams] = b;
+                paramVal[nParams] = (uint16_t)(p->cc << 8 | identCcValue(*p, c.f));
+                anyB = anyB || b;
+                chanB = id->chan[1];
+                nParams++;
+            }
+        }
+        if (!hasN && !hasNote && ((hasCcn && hasCcv) || hasBend || hasProg || hasTouch || nParams)) {
             out.kind = EntryKind::Control;
             out.dur = 0;  // no noteOff
         }
@@ -480,6 +506,17 @@ bool TrackerMapper::map(const Program& p, int slot, const Event& e, float, float
         out.modId[cnt] = (uint8_t)t;
         out.modVal[cnt] = m.val[t];
         cnt++;
+    }
+    bool chanBOut = false;
+    if (anyB) {  // the second channel first, so the interrupt knows it
+        total++;
+        if (cnt < kMaxMods) out.modId[cnt] = (uint8_t)TMod::ChanB, out.modVal[cnt++] = chanB, chanBOut = true;
+    }
+    for (int i = 0; i < nParams; i++) {
+        total++;
+        if (cnt == kMaxMods || (paramB[i] && !chanBOut)) continue;
+        out.modId[cnt] = (uint8_t)(paramB[i] ? TMod::ParamCcB : TMod::ParamCc);
+        out.modVal[cnt++] = paramVal[i];
     }
     if (total > cnt) w.droppedMods++;
     out.nmods = (uint8_t)cnt;

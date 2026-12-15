@@ -75,6 +75,12 @@ public:
     const Identity* find(const char* name) const;
     const PresetValue& presetValue(int i) const { return values_[i]; }
     int presetValues() const { return nvalues_; }
+    // Make every identity's parameter names controls (library.h device
+    // parameters), replacing the last set. Returns how many names didn't fit
+    // (kMaxUserControls). Call before parsing code that uses them.
+    int registerParams() const;
+    // The parameter `name` of the identity `ident` (nullptr: none).
+    const IdentParam* param(const char* ident, const char* name) const;
 
 private:
     Identity id_[kMaxIdents];
