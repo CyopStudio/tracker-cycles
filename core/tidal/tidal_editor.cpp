@@ -131,6 +131,10 @@ public:
         if (slot >= 0 && slot < tc::kSlots && tidalPlayerSlotPlaying(slot)) mapLive(p, slot, gSlotLive[slot]);
     }
     bool pageFiles() const override { return true; }
+    char* scratch(int& cap) override {  // free between writeFile calls (it renders a page into it)
+        cap = (int)sizeof saveText;
+        return saveText;
+    }
     bool readFile(int id, const char*& text, int& len, tc::Label& msg) override;
     bool writeFile(int id, const tc::Program* p, const char* text, int len, tc::Label& msg) override;
     // Tidal sample folders (/Tidal/<name>/ -> a sliced instrument, tidal_folders.h)

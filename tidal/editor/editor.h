@@ -65,6 +65,12 @@ public:
     // map its sounding steps to p.block[slot]
     virtual void relink(const Program& p, int slot) { (void)p, (void)slot; }
     virtual bool pageFiles() const { return false; }  // readFile / writeFile work (else: one page)
+    // a buffer the editor may fill between readFile and writeFile (a let
+    // renamed in the other pages' files); nullptr: none
+    virtual char* scratch(int& cap) {
+        cap = 0;
+        return nullptr;
+    }
     // Tidal sample folders (docs/tidal_sample_folders.md): their names, and
     // loading one into an instrument (in the background; msg says what
     // happens or why not).
@@ -623,6 +629,7 @@ private:
     void deletePage();
     void openPageKeyboard();
     void renamePageTo(const Text& name);
+    void renameInPages(const char* from, const char* to);  // a let renamed: in the other pages too
     void forgetPlaying(int s) { playing_[s] = 0, playPage_[s] = -1; }
     // ---- lets (editor_lets.cpp) ----
     int codeSlot_ = 0;  // the slot to go back to from the lets page

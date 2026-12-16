@@ -246,6 +246,7 @@ void Editor::renameLet(uint16_t b, int from, int to) {
     if (!b || !p.isLet(b)) return;
     p.at(b).b = (uint32_t)to;
     for (int i = 0; i < p.allBlockCount(); i++) renameVars(p, p.at(p.allBlockAt(i)).first, from, to);
+    renameInPages(p.str(from), p.str(to));
     changes_++;
 }
 

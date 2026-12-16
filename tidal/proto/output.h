@@ -33,6 +33,11 @@ public:
     bool readFile(int id, const char*& text, int& len, tc::Label& msg) override;
     bool writeFile(int id, const tc::Program* p, const char* text, int len, tc::Label& msg) override;
     void relink(const tc::Program& p, int slot) override;
+    char* scratch(int& cap) override {
+        static char buf[65536];
+        cap = (int)sizeof buf;
+        return buf;
+    }
 
     // The statement for slot's selected block ("d1 $ ..."; MIDI slots are
     // routed to SuperDirt's MIDI target); "" + err if it doesn't fit.

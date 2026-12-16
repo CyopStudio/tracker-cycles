@@ -1167,6 +1167,11 @@ struct PageOutput : RecOutput {
     }
     int relinks = 0;
     void relink(const Program&, int) override { relinks++; }
+    char* scratch(int& cap) override {
+        static char buf[65536];
+        cap = (int)sizeof buf;
+        return buf;
+    }
 };
 }  // namespace
 
@@ -1232,6 +1237,22 @@ void testPages(int& pass, int& fail) {
     char buf[4096];
     e.fileText(buf, sizeof buf);
     EXPECT(!strcmp(buf, f), "page1 as it was:\n%s", buf);
+
+    // a let renamed on page 1: page 2's file uses the new name too
+    e.act(Action::LetsPage);
+    e.act(Action::EditComment);
+    e.act(Action::KbdClear);
+    for (char ch : std::string("beat")) {
+        int k = 0;
+        while (k < kbd::kKeys && kbd::kSmall[k] != ch) k++;
+        e.kbdKey(k);
+    }
+    e.act(Action::KbdOk);
+    e.act(Action::LetsPage);
+    EXPECT(out.files[1] == "d2 $ s beat # gain 0.8\n", "page2 renamed: %s / %s", out.files[1].c_str(),
+           e.message().c_str());
+    e.act(Action::Undo);  // and back
+    EXPECT(out.files[1] == code, "page2 undone: %s", out.files[1].c_str());
 
     // rename page1 (Pattern + Shift+Config)
     e.playDown(false);

@@ -4,6 +4,8 @@
 // sharing the lets (lets.tidal). One page is in the editor at a time; the
 // output keeps the files (EditorOutput::readFile / writeFile). Holding
 // Pattern turns the soft keys into the page names.
+#include <ctype.h>
+
 #include "editor_impl.h"
 #include "cold.h"
 
@@ -266,6 +268,58 @@ void Editor::deletePage() {
     if (pageScroll_ > 0 && pageScroll_ > pages_ - 5) pageScroll_ = std::max(0, pages_ - 5);
     if (!err.empty()) return error(err);
     info("page " + gone + " deleted");
+}
+
+// `from` -> `to` as a whole name in code (not in "..." or -- comments);
+// the new length, -1 if it doesn't fit
+static int renameIdent(const char* in, int len, const char* from, const char* to, char* out, int cap) {
+    const int fl = (int)strlen(from), tl = (int)strlen(to);
+    auto identChar = [](char c) { return isalnum((unsigned char)c) || c == '_' || c == '\''; };
+    int n = 0;
+    bool str = false, comment = false;
+    for (int i = 0; i < len;) {
+        const char c = in[i];
+        if (comment) {
+            comment = c != '\n';
+        } else if (str) {
+            str = c != '"';
+        } else if (c == '"') {
+            str = true;
+        } else if (c == '-' && i + 1 < len && in[i + 1] == '-') {
+            comment = true;
+        } else if ((isalpha((unsigned char)c) || c == '_') && (i == 0 || (!identChar(in[i - 1]) && in[i - 1] != '.'))) {
+            int e = i;
+            while (e < len && identChar(in[e])) e++;
+            const bool hit = e - i == fl && !memcmp(in + i, from, fl);
+            const char* w = hit ? to : in + i;
+            const int wl = hit ? tl : e - i;
+            if (n + wl > cap) return -1;
+            memcpy(out + n, w, wl);
+            n += wl;
+            i = e;
+            continue;
+        }
+        if (n + 1 > cap) return -1;
+        out[n++] = c;
+        i++;
+    }
+    return n;
+}
+
+void Editor::renameInPages(const char* from, const char* to) {
+    if (!out_ || !out_->pageFiles() || pages_ < 2) return;
+    int cap = 0;
+    char* buf = out_->scratch(cap);
+    if (!buf) return;
+    for (int i = 0; i < pages_; i++) {
+        if (i == page_) continue;
+        const char* text = nullptr;
+        int len = 0;
+        Label m;
+        if (!out_->readFile(i, text, len, m)) continue;
+        const int n = renameIdent(text, len, from, to, buf, cap);
+        if (n >= 0 && (n != len || memcmp(buf, text, len))) out_->writeFile(i, nullptr, buf, n, m);
+    }
 }
 
 void Editor::openPageKeyboard() {
