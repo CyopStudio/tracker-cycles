@@ -6,6 +6,30 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+### Block templates
+
+Ready-made blocks from a text file: `/Tidal/Templates.txt` on the SD card for every project, and a project folder's own `Templates.txt` (a template with the same name and kind replaces the shared one). Each template is a `--` name line followed by its block; `{3}` is instrument slot 3 (on an m block: MIDI identity 3) and becomes its name when the template is used. Lines starting with `--` above the name are comments. An example is in [`tidal/proto/Templates.txt`](tidal/proto/Templates.txt).
+
+```haskell
+-- four on the floor
+d1 $ s "{1}*4" # gain 0.9
+
+-- drum stack
+m1 $ stack [drum "bd ~ bd ~",
+  drum "~ sn ~ sn"] # s "{1}"
+```
+
+* **Shift+Instrument on an empty slot** (or the new-block placeholder) lists the templates of the slot's kind: `d` templates on d1-d8, `m` templates on m1-m8. The block goes into the slot you are on. A template that names an empty instrument slot is left out.
+* Lists in a template (or any loaded file) can put the comma at the start of the next line, Haskell style; each element keeps its own line.
+
+### Unmute all on Pattern + pad 12
+
+Hold Pattern and press the top right pad to unmute every slot. The pad lights while any slot is muted. Pattern + Screen 8 still works.
+
+### Flash reserved for TrackerHead
+
+The Original Tracker build keeps 16 KB of flash free for the TrackerHead receiver and fails to link if the firmware grows into it (`TC_FLASH_RESERVE` in `platforms/mk66/makefile`; test images have no reserve).
+
 ### MIDI identities (in progress)
 
 Describe your MIDI gear in text files, one per device: its channel(s), mono / poly / drum machine, named CC parameters, drum sound names and presets. Put your rig in `/Tidal/Midi/` on the SD card and every project uses it; a file in a project folder's own `Midi` folder with the same `name` replaces that device for that project only (other names are added). The format is in [`docs/tidal_midi_identities.md`](docs/tidal_midi_identities.md). The files load with the project and the status screen (Shift+Master) lists them (`*` = the project's own), or the first error with its line number.
