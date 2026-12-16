@@ -94,6 +94,24 @@ Platform* gPlatform = nullptr;
 int gJog = 0;  // jog detents not applied yet (tidalEditorJog)
 bool gJogShift = false;
 
+uint16_t gSlotLive[tc::kSlots];  // each slot's live root at its last evaluate
+
+// live node -> editor node for slot's block (its live copy lists its steps
+// in the same order)
+void mapLive(const tc::Program& p, int slot, uint16_t liveRoot) {
+    const tc::Program* live = tidalPlayerLive();
+    if (!live || !liveRoot || slot < 0 || slot >= tc::kSlots || !p.block[slot]) return;
+    const int nl = tc::atomOrder(*live, liveRoot, gLiveSteps, kMaxSteps);
+    const uint16_t root = p.at(p.block[slot]).first;
+    // a two-channel device's n1 / n2: the live copy is the two halves
+    // (split.h). Not `usesN2(*live, ..)`: the split's second half keeps
+    // its n2, so that took every split block as unsplit and lit the
+    // wrong steps (RC7, the Mono Station)
+    const int ne = tc::liveAtomOrder(p, root, gEdSteps, kMaxSteps);
+    for (int k = 0; k < nl && k < ne; k++)
+        if (gLiveSteps[k] < tc::kMaxNodes) gLiveToEd[gLiveSteps[k]] = gEdSteps[k];
+}
+
 // The editor's results go to the Tidal player.
 class DeviceOutput : public tc::EditorOutput {
 public:
@@ -104,20 +122,17 @@ public:
             msg = m;
             return false;
         }
-        const tc::Program* live = tidalPlayerLive();
-        if (live && liveRoot && p.block[slot]) {
-            const int nl = tc::atomOrder(*live, liveRoot, gLiveSteps, kMaxSteps);
-            const uint16_t root = p.at(p.block[slot]).first;
-            // a two-channel device's n1 / n2: the live copy is the two halves
-            // (split.h). Not `usesN2(*live, ..)`: the split's second half keeps
-            // its n2, so that took every split block as unsplit and lit the
-            // wrong steps (RC7, the Mono Station)
-            const int ne = tc::liveAtomOrder(p, root, gEdSteps, kMaxSteps);
-            for (int k = 0; k < nl && k < ne; k++)
-                if (gLiveSteps[k] < tc::kMaxNodes) gLiveToEd[gLiveSteps[k]] = gEdSteps[k];
-        }
+        if (slot >= 0 && slot < tc::kSlots) gSlotLive[slot] = liveRoot;
+        mapLive(p, slot, liveRoot);
         return true;
     }
+    // pages: the slot's block was loaded again (new node ids), its live copy is as it was
+    void relink(const tc::Program& p, int slot) override {
+        if (slot >= 0 && slot < tc::kSlots && tidalPlayerSlotPlaying(slot)) mapLive(p, slot, gSlotLive[slot]);
+    }
+    bool pageFiles() const override { return true; }
+    bool readFile(int id, const char*& text, int& len, tc::Label& msg) override;
+    bool writeFile(int id, const tc::Program* p, const char* text, int len, tc::Label& msg) override;
     // Tidal sample folders (/Tidal/<name>/ -> a sliced instrument, tidal_folders.h)
     int folders() override { return tidalFolderCount(gPlatform); }
     const char* folderName(int i) override { return tidalFolderName(i); }
@@ -186,30 +201,92 @@ bool projectTidalPath(char* buf, int cap, bool legacy = false) {
     return snprintf(buf, cap, "%s/%s.tidal", dir, newFileManager.getCurrentProjectName()) < cap;
 }
 
-// The code into the project folder under the project's name; an earlier
-// project.tidal there goes (a Save As also copies the workspace's one in).
-bool writeProjectTidal(const char* text, int n, char* m, int mCap) {
-    char path[PATCH_SIZE + 48];
-    if (!projectTidalPath(path, sizeof path)) return false;
-    if (!tidalPlayerWriteText(path, text, n, m, mCap)) return false;
-    char old[PATCH_SIZE + 48];
-    if (gPlatform && projectTidalPath(old, sizeof old, true) && strcmp(old, path) != 0 &&
-        gPlatform->getFileSystem()->exists(old))
-        gPlatform->getFileSystem()->remove(old);
-    return true;
-}
-
-// the program as .tidal text in saveText; -1 if it doesn't fit
-int renderProgram(const tc::Program& p) {
-    tc::Renderer r(saveText, sizeof saveText);
-    saveText[0] = 0;
-    const int n = r.file(p);
-    return r.overflow() ? -1 : n;
-}
-
 DeviceOutput* gOut = nullptr;  // built with the rest (it has a vtable)
 __NOINIT(EXTERNAL_RAM) unsigned char outRaw[sizeof(DeviceOutput)] __attribute__((aligned(8)));
 tc::Editor* gEd = nullptr;
+
+// ---- pages (1.1, docs/tidal_pages.md) ----
+// The working copy in Workspace/: page 1 project.tidal, page N pageNN.tidal,
+// lets.tidal, pages.txt. The project folder: page 1 <name>.tidal, page N
+// Pages/NN.tidal, lets.tidal, pages.txt. The editor reads and writes the
+// workspace (EditorOutput::readFile / writeFile); a project's open copies its
+// files in, a save copies them out.
+void workspacePath(int id, char* buf, int cap) {
+    if (id == tc::kLetsFile) snprintf(buf, cap, "Workspace/lets.tidal");
+    else if (id == tc::kPageListFile) snprintf(buf, cap, "Workspace/pages.txt");
+    else if (id == 0) snprintf(buf, cap, "%s", kWorkspaceTidal);
+    else snprintf(buf, cap, "Workspace/page%02d.tidal", id + 1);
+}
+// false for a project never saved to a folder
+bool projectPath(int id, char* buf, int cap) {
+    if (id == 0) return projectTidalPath(buf, cap);
+    char dir[PATCH_SIZE];
+    if (!projectTidalPath(buf, cap)) return false;
+    newFileManager.getCurrentProjectPathWithName(dir, sizeof dir);
+    if (id == tc::kLetsFile) return snprintf(buf, cap, "%s/lets.tidal", dir) < cap;
+    if (id == tc::kPageListFile) return snprintf(buf, cap, "%s/pages.txt", dir) < cap;
+    return snprintf(buf, cap, "%s/Pages/%02d.tidal", dir, id + 1) < cap;
+}
+// what each workspace file holds (FNV of the text, 0 = unknown): an
+// unchanged file isn't written again (the autosave writes three)
+constexpr int kFileIds = tc::kMaxPages + 2;
+uint32_t gWritten[kFileIds];
+int fileSlot(int id) { return id + 2; }  // kPageListFile -2 .. page 31
+uint32_t textHash(const char* t, int n) {
+    uint32_t h = 2166136261u;
+    for (int i = 0; i < n; i++) h = (h ^ (uint8_t)t[i]) * 16777619u;
+    return h ? h : 1;
+}
+void forgetWritten() { memset(gWritten, 0, sizeof gWritten); }
+
+// copy a file (false if `from` isn't there)
+bool copyText(const char* from, const char* to) {
+    const char* text = nullptr;
+    int len = 0;
+    char m[96];
+    if (!gPlatform || !gPlatform->getFileSystem()->exists(from)) return false;
+    return tidalPlayerReadText(from, text, len, m, sizeof m) && tidalPlayerWriteText(to, text, len, m, sizeof m);
+}
+
+// Workspace -> project folder (every page, the lets, the names); a page file
+// past the last page goes
+bool copyPagesOut(char* m, int mCap) {
+    char from[64], to[PATCH_SIZE + 48];
+    if (!projectPath(0, to, sizeof to)) return false;
+    char dir[PATCH_SIZE + 16];
+    newFileManager.getCurrentProjectPathWithName(dir, sizeof dir - 8);
+    strcat(dir, "/Pages");
+    FileSystem* fs = gPlatform->getFileSystem();
+    const int pages = gEd ? gEd->pageCount() : 1;
+    if (pages > 1 && !fs->exists(dir)) fs->mkdir(0, dir);
+    for (int id = tc::kPageListFile; id < tc::kMaxPages; id++) {
+        workspacePath(id, from, sizeof from);
+        if (!projectPath(id, to, sizeof to)) continue;
+        if (id < pages) {
+            if (!copyText(from, to) && fs->exists(from)) return snprintf(m, mCap, "can't write %s", to), false;
+        } else if (fs->exists(to)) {
+            fs->remove(to);
+        }
+    }
+    // an earlier project.tidal (before the files were named after the project)
+    char old[PATCH_SIZE + 48];
+    if (projectTidalPath(old, sizeof old, true) && projectTidalPath(to, sizeof to) && strcmp(old, to) != 0 &&
+        fs->exists(old))
+        fs->remove(old);
+    if (pages > 1) snprintf(m, mCap, "saved %d pages", pages);
+    else snprintf(m, mCap, "saved");
+    return true;
+}
+
+// The editor's page, lets and names into the workspace
+bool writeWorkspace(char* m, int mCap) {
+    if (!gEd) return false;
+    tc::Label msg;
+    const bool ok = gEd->writePages(msg);
+    snprintf(m, mCap, "%s", msg.c_str());
+    return ok;
+}
+
 bool gLoaded = false, gDirty = true;
 char gStatus[96] = "waiting for the project";
 
@@ -326,6 +403,21 @@ bool loadFile(const char* path) {
     return true;
 }
 
+// The working copy as a project (its pages, lets and names); false if there
+// is no Workspace/project.tidal
+bool loadWorkspace() {
+    if (!gPlatform->getFileSystem()->exists(kWorkspaceTidal)) return false;
+    forgetWritten();
+    tc::Label err;
+    if (gEd->loadProject(err)) {
+        snprintf(gStatus, sizeof gStatus, "project.tidal loaded");
+    } else {
+        snprintf(gStatus, sizeof gStatus, "project.tidal: not loaded");
+        gEd->showMessage(err, true);
+    }
+    return true;
+}
+
 #ifdef PLATFORM_IMX
 // ---- boot diagnostics (Tracker Mini RC3) ----------------------------------------
 // A crash or hang while the code loads froze the Mini at the start screen's
@@ -426,26 +518,48 @@ void bootMarkUpdate() {
 }  // namespace
 
 bool DeviceOutput::save(const tc::Program& p, tc::Label& msg) {
-    const int n = renderProgram(p);
+    (void)p;  // the editor wrote its page, the lets and the names to the workspace
     char m[128];
-    if (n < 0) {
-        snprintf(m, sizeof m, "file over %u bytes: not saved", (unsigned)sizeof saveText);
-        msg = m;
-        return false;
-    }
-    if (!tidalPlayerWriteText(kWorkspaceTidal, saveText, n, m, sizeof m)) {
-        msg = m;
-        return false;
-    }
     gSavedChanges = gEd ? gEd->changes() : 0;
     char path[PATCH_SIZE + 48];
     if (!projectTidalPath(path, sizeof path)) {
         msg = "kept in the workspace: name the project once with File > Save As";
         return true;
     }
-    const bool ok = writeProjectTidal(saveText, n, m, sizeof m);
+    const bool ok = copyPagesOut(m, sizeof m);
     msg = m;
     return ok;
+}
+
+bool DeviceOutput::readFile(int id, const char*& text, int& len, tc::Label& msg) {
+    char path[64], m[96];
+    workspacePath(id, path, sizeof path);
+    msg = "";
+    if (!gPlatform || !gPlatform->getFileSystem()->exists(path)) return false;
+    if (!tidalPlayerReadText(path, text, len, m, sizeof m)) return msg = m, false;
+    if (id >= tc::kPageListFile && id < tc::kMaxPages) gWritten[fileSlot(id)] = textHash(text, len);
+    return true;
+}
+
+bool DeviceOutput::writeFile(int id, const tc::Program* p, const char* text, int len, tc::Label& msg) {
+    char path[64], m[96];
+    workspacePath(id, path, sizeof path);
+    if (p) {
+        tc::Renderer r(saveText, sizeof saveText);
+        saveText[0] = 0;
+        len = r.file(*p, id == tc::kLetsFile ? tc::Renderer::FilePart::Lets : tc::Renderer::FilePart::Code);
+        if (r.overflow()) {
+            snprintf(m, sizeof m, "%s over %u bytes: not saved", path, (unsigned)sizeof saveText);
+            return msg = m, false;
+        }
+        text = saveText;
+    }
+    const bool known = id >= tc::kPageListFile && id < tc::kMaxPages;
+    const uint32_t h = textHash(text, len);
+    if (known && gWritten[fileSlot(id)] == h) return true;  // as it is on the card
+    if (!tidalPlayerWriteText(path, text, len, m, sizeof m)) return msg = m, false;
+    if (known) gWritten[fileSlot(id)] = h;
+    return true;
 }
 
 tc::Editor* tidalEditorModel() { return gEd; }
@@ -483,17 +597,25 @@ void tidalProjectOpened() {
         tidalPlayerWriteText(kWorkspaceTidal, text, len, m, sizeof m);
     else if (gPlatform)
         gPlatform->getFileSystem()->remove(kWorkspaceTidal);
+    // pages 2.., the lets, the names (a workspace file the project hasn't goes)
+    if (gPlatform)
+        for (int id = tc::kPageListFile; id < tc::kMaxPages; id++) {
+            if (id == 0) continue;
+            char ws[64];
+            workspacePath(id, ws, sizeof ws);
+            if (!(projectPath(id, path, sizeof path) && copyText(path, ws)) && gPlatform->getFileSystem()->exists(ws))
+                gPlatform->getFileSystem()->remove(ws);
+        }
+    forgetWritten();
     gOpenPending = true;  // the editor reloads once the file manager is idle
 }
 
 void tidalProjectSaved() {
     // the code into the project folder (and the working copy)
     if (!gEd) return;
-    const int n = renderProgram(*reinterpret_cast<tc::Program*>(progRaw));
-    if (n < 0) return;
     char m[96];
-    tidalPlayerWriteText(kWorkspaceTidal, saveText, n, m, sizeof m);
-    writeProjectTidal(saveText, n, m, sizeof m);
+    if (!writeWorkspace(m, sizeof m)) return;
+    copyPagesOut(m, sizeof m);
     gSavedChanges = gEd->changes();
 }
 
@@ -503,9 +625,8 @@ bool tidalStorageModeEnter() {
     if (tidalFoldersBusy()) return false;  // its SD writes can't stop half way
     tidalPlayerHush();
     if (gEd && gLoaded && gEd->changes() != gSavedChanges) {  // the autosave, now
-        const int n = renderProgram(*reinterpret_cast<tc::Program*>(progRaw));
         char m[96];
-        if (n >= 0 && tidalPlayerWriteText(kWorkspaceTidal, saveText, n, m, sizeof m)) gSavedChanges = gEd->changes();
+        if (writeWorkspace(m, sizeof m)) gSavedChanges = gEd->changes();
     }
     tidalPlayerSetCardSuspended(true);
     snprintf(gStatus, sizeof gStatus, "USB storage mode: hushed, the card is the computer's");
@@ -515,6 +636,7 @@ bool tidalStorageModeEnter() {
 
 void tidalStorageModeExit() {
     tidalPlayerSetCardSuspended(false);
+    forgetWritten();  // the computer may have changed the files
     snprintf(gStatus, sizeof gStatus, "USB storage mode ended");
     gDirty = true;
 }
@@ -649,7 +771,7 @@ void tidalEditorUpdate(Platform* platform) {
 #endif
         // the working copy; before plan 4e the code lived in /project.tidal
         loadIdentities();  // first: its parameter names are controls the code may use
-        if (!loadFile(kWorkspaceTidal) && loadFile(kTidalPlayerFile)) gSavedChanges = gEd->changes() - 1;
+        if (!loadWorkspace() && loadFile(kTidalPlayerFile)) gSavedChanges = gEd->changes() - 1;
         gDirty = true;
 #ifdef PLATFORM_IMX
         tcBootStageSet(3);
@@ -674,7 +796,7 @@ void tidalEditorUpdate(Platform* platform) {
         gOpenPending = false;  // a project was opened: its code (copied to the workspace) replaces ours
         tidalPlayerHush();
         loadIdentities();  // first: its parameter names are controls the code may use
-        if (!loadFile(kWorkspaceTidal)) {
+        if (!loadWorkspace()) {
             tc::Label err;
             gEd->loadText("", 0, err);
             snprintf(gStatus, sizeof gStatus, "%s: no code yet", newFileManager.getCurrentProjectName());
@@ -688,6 +810,12 @@ void tidalEditorUpdate(Platform* platform) {
         tc::Label err;
         loadIdentities();  // none yet: the project has no folder
         gEd->loadText("", 0, err);
+        for (int id = tc::kPageListFile; id < tc::kMaxPages; id++) {  // the last project's pages and lets go
+            char ws[64];
+            workspacePath(id, ws, sizeof ws);
+            if (id != 0 && gPlatform->getFileSystem()->exists(ws)) gPlatform->getFileSystem()->remove(ws);
+        }
+        forgetWritten();
         gSavedChanges = gEd->changes();
         snprintf(gStatus, sizeof gStatus, "new project");
         gDirty = true;
@@ -704,10 +832,9 @@ void tidalEditorUpdate(Platform* platform) {
         // otherwise; nothing playing counts as ahead)
         if (gLoaded && gEd->changes() != gSavedChanges && now - gChangedMs >= 2000 && !tidalPlayerCardSuspended() &&
             newFileManager.getCurrentOperation() == fmNoOperation && tidalPlayerAheadSeconds() >= 0.2f) {
-            const int n = renderProgram(*reinterpret_cast<tc::Program*>(progRaw));
             char m[96];
-            if (n >= 0 && tidalPlayerWriteText(kWorkspaceTidal, saveText, n, m, sizeof m)) gSavedChanges = gEd->changes();
-            else gSavedChanges = gEd->changes();  // don't retry every pass; Shift+File reports problems
+            writeWorkspace(m, sizeof m);
+            gSavedChanges = gEd->changes();  // also on a failure: don't retry every pass; Shift+File reports problems
         }
     }
     // samples loaded on the Tracker's sample screens since: their names

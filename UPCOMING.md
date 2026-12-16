@@ -22,6 +22,17 @@ m1 $ stack [drum "bd ~ bd ~",
 * **Shift+Instrument on an empty slot** (or the new-block placeholder) lists the templates of the slot's kind: `d` templates on d1-d8, `m` templates on m1-m8. The block goes into the slot you are on. A template that names an empty instrument slot is left out.
 * Lists in a template (or any loaded file) can put the comma at the start of the next line, Haskell style; each element keeps its own line.
 
+### Pages
+
+A project can have up to 32 pages of code. Every page uses the same tracks (d1-d8, m1-m8), the same instruments and the same lets.
+
+* **Hold Pattern**: the soft keys show the pages. Press one to switch to it; `[name]` is the page you are on and `*` marks a page with something playing. The key after the last page, `+ page`, adds a page. With more than 7 pages, Screen 1 and Screen 8 scroll (`<` / `>`).
+* A thin row of tabs at the top of the code shows the pages when there is more than one. A page with a playing block is green.
+* Switching pages doesn't stop anything. Evaluating d1 on page 2 replaces whatever d1 was playing from page 1. On a page whose d1 isn't the playing one, its `d1` is orange (edited), not green.
+* **Pattern + Shift+Config** renames the page. **Pattern + Shift+Delete** deletes the page, only when it has no blocks left; the pages after it move up.
+* Files: page 1 is still `<project>.tidal`, the other pages are `Pages/02.tidal` ... in the project folder, the lets are in `lets.tidal` and the page names in `pages.txt`. Undo starts again on each page switch.
+* **Unmute all** is now Pattern + pad 12 only (Pattern + Screen 8 is a page key). On the Mini, Fn1 + Middle still unmutes all.
+
 ### Lets
 
 Name a pattern or an effects chain once and use it in any block, as in Tidal:
@@ -38,11 +49,11 @@ d1 $ s beat # wet
 * **Play on a let** checks it and re-evaluates every playing block that uses it. An edit that would break a block using the let is refused, and a let can only be deleted when nothing uses it.
 * **Shift+FX1** on a block lists the lets that fit at the cursor: the name in place of a pattern, or `# name` after it.
 * **Shift+Config** on the lets page renames the let on the keyboard screen; every use of it is renamed too (Ctrl+Z undoes it).
-* Lets belong to the project and are saved at the top of the .tidal file. A let can use other lets (up to 8 deep).
+* Lets belong to the project, so every page can use them. They are saved in `lets.tidal` in the project folder. A let can use other lets (up to 8 deep).
 
 ### Unmute all on Pattern + pad 12
 
-Hold Pattern and press the top right pad to unmute every slot. The pad lights while any slot is muted. Pattern + Screen 8 still works.
+Hold Pattern and press the top right pad to unmute every slot. The pad lights while any slot is muted. (Pattern + Screen 8 is now a page key, see Pages.)
 
 ### Flash reserved for TrackerHead
 
