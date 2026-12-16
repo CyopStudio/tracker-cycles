@@ -1,0 +1,7 @@
+hw:shift+pad1 eval msg hw:pattern+s2 msg
+hw:shift+pad2 hw:instr msg eval msg
+hw:pattern+shift+config kbdclear type:drums kbdok msg
+hw:pattern+s1 msg hw:shift+pad1 msg print
+hw:pattern+s2 msg print
+hw:pattern+s3 msg hw:pattern+shift+delete msg
+hw:shift+pattern msg hw:pattern+s1 msg

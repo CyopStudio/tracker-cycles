@@ -5,6 +5,7 @@
 // as the prototype always did, writes the file on Save, and maps the engine
 // backend's highlights (statement + step index) back to the editor's nodes.
 #pragma once
+#include <map>
 #include <string>
 #include <vector>
 
@@ -26,6 +27,12 @@ public:
     void setCps(const tc::Program& p) override;
     bool save(const tc::Program& p, tc::Label& msg) override;
     int litSteps(Lit* out, int cap) override;
+    // pages: the project's files kept in memory (page 0 starts as the loaded
+    // file; Save writes the page shown, with the lets, to `path`)
+    bool pageFiles() const override { return true; }
+    bool readFile(int id, const char*& text, int& len, tc::Label& msg) override;
+    bool writeFile(int id, const tc::Program* p, const char* text, int len, tc::Label& msg) override;
+    void relink(const tc::Program& p, int slot) override;
 
     // The statement for slot's selected block ("d1 $ ..."; MIDI slots are
     // routed to SuperDirt's MIDI target); "" + err if it doesn't fit.
@@ -39,6 +46,7 @@ private:
     };
     std::vector<Evaluated> evaluated_[tc::kSlots];  // newest last, a few kept
     std::vector<Lit> pending_;
+    std::map<int, std::string> files_;
     void send(const std::string& s) {
         if (backend_) backend_->send(s);
     }

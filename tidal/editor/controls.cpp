@@ -144,8 +144,24 @@ Command controlCommand(const Editor& ed, Control c, bool shift) {
             if (i == kUnmuteAllPad) return act(Action::UnmuteAll, "unmute all");
             return {};
         }
-        if (c == Control::Delete) return act(Action::PlayCancel, "cancel");  // Pattern held
-        if (c == Control::Screen7) return act(Action::UnmuteAll, "unmute all");
+        if (c == Control::Delete) {  // Pattern held
+            if (shift) return act(Action::PageDelete, "delete page");
+            return act(Action::PlayCancel, "cancel");
+        }
+        if (c == Control::Config && shift) return act(Action::PageRename, "rename page");
+        // the soft keys: the pages (Screen 1 / 8 scroll past 8), "+ page" after the last
+        if (c >= Control::Screen0 && c <= Control::Screen7) {
+            Command k;
+            k.key = ed.pageKey((int)c - (int)Control::Screen0);
+            if (k.key == Editor::kPageKeyNone) return k;
+            k.type = Command::Page;
+            if (k.key == Editor::kPageKeyNew) k.label = "+ page";
+            else if (k.key == Editor::kPageKeyPrev) k.label = "<";
+            else if (k.key == Editor::kPageKeyNext) k.label = ">";
+            else  // [the page shown], * = something of it plays
+                k.label.printf(k.key == ed.page() ? "[%s]%s" : "%s%s", ed.pageName(k.key), ed.pagePlaying(k.key) ? " *" : "");
+            return k;
+        }
         return {};
     }
     if (isPad(c)) {
@@ -336,6 +352,7 @@ bool press(Editor& ed, Control c, bool shift) {
             ed.entryPadDown(padIndex(c));
             return true;
         case Command::Mute: ed.mutePad(k.slot); return true;
+        case Command::Page: ed.pressPageKey(k.key); return true;
         case Command::Key: ed.kbdKey(k.key); return true;
         default: return false;
     }

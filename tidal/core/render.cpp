@@ -407,16 +407,17 @@ int Renderer::cps(const Program& p) {
     return n_;
 }
 
-int Renderer::file(const Program& p) {
+int Renderer::file(const Program& p, FilePart part) {
     breaks_ = true;  // the file keeps its line breaks
     bool any = false;
-    if (p.cpsExpr) {
+    if (p.cpsExpr && part != FilePart::Lets) {
         cps(p);
         put('\n');
         any = true;
     }
     for (int i = 0; i < p.allBlockCount(); i++) {  // file order: the lets, then the code
         if (!p.at(p.allBlockAt(i)).first) continue;  // a block being started (no code yet): not valid Tidal
+        if (part != FilePart::All && p.isLet(p.allBlockAt(i)) != (part == FilePart::Lets)) continue;
         if (any) put('\n');
         if (p.allBlockComment(i)[0]) {
             puts(p.allBlockComment(i));

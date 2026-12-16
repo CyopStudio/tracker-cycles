@@ -33,6 +33,8 @@ static const struct { const char* name; Action a; } kActions[] = {
     {"backspace", Action::Backspace}, {"qshape", Action::QuickShape},
     {"repeat", Action::StepRepeat}, {"weight", Action::StepWeight}, {"unmuteall", Action::UnmuteAll}, {"templates", Action::MenuTemplates},
     {"lets", Action::LetsPage}, {"letmenu", Action::MenuLets},
+    {"pagenew", Action::PageNew}, {"pagerename", Action::PageRename}, {"pagedelete", Action::PageDelete},
+    {"pageprev", Action::PagePrev}, {"pagenext", Action::PageNext},
     {"fastmark", Action::StepFast}, {"slowmark", Action::StepSlow}, {"stack", Action::StepStack},
     {"topattern", Action::ToPattern}, {"shift7", Action::Shift7},
 };
@@ -132,6 +134,7 @@ static const char* const kDefaultInstruments[kInstrumentSlots] = {
 Editor::Editor(Program& prog, Checkpoint& cp, uint8_t* undoArena, int undoBytes)
     : prog_(&prog), cp_(&cp), undoArena_(undoArena), undoCap_(undoBytes) {
     for (auto& s : state_) s = SlotState::Empty;
+    resetPages();
     memset(tokSpans_, 0, sizeof tokSpans_);  // kept zero from here on (cursor.cpp clears what it used)
     // 48 instrument slots, one per pad (the Tracker has 48 sample
     // instruments). Default: Dirt-Samples folders, so SuperDirt plays them.
@@ -170,8 +173,18 @@ bool Editor::loadText(const char* text, int len, Label& err) {
         prog_->clear();
         return false;
     }
+    resetPages();  // one page (loadProject reads the others' names)
+    afterLoad();
+    info("loaded");
+    return true;
+}
+
+// a program was loaded (a file, a project, a page): the editor's state for it
+void Editor::afterLoad() {
     undoHead_ = undoBytes_ = undoCount_ = 0;
     changes_++;
+    lit_.clear();  // node ids of the code before
+    litSeen_.clear();
     prog_->block[kLetSlot] = 0;  // the lets page opens on the first let
     codeSlot_ = 0;
     state_[kLetSlot] = SlotState::Empty;
@@ -182,9 +195,8 @@ bool Editor::loadText(const char* text, int len, Label& err) {
             slot_ = s;
             break;
         }
+    cps_ = false;
     enterSlot(slot_);
-    info("loaded");
-    return true;
 }
 
 int Editor::fileText(char* buf, int cap) const {
@@ -756,7 +768,8 @@ void Editor::actOne(Action a) {
             case Action::Save: case Action::Copy: case Action::Paste: case Action::JumpCps:
             case Action::ToggleTrackerMode: case Action::PlayCancel: case Action::UnmuteAll: case Action::Confirm: case Action::Cancel:
             case Action::NextSlot: case Action::PrevSlot: case Action::Home: case Action::BlockUp:
-            case Action::BlockDown: case Action::LetsPage:
+            case Action::BlockDown: case Action::LetsPage: case Action::PageNew: case Action::PageRename:
+            case Action::PageDelete: case Action::PagePrev: case Action::PageNext:
                 break;
             default: return error("on setcps: jog / Replace change it, Play sends it; Shift+Song or a slot pad goes back");
         }
@@ -954,7 +967,7 @@ void Editor::actOne(Action a) {
         case Action::SilenceSlot:
             if (playing_[slot_] || state_[slot_] == SlotState::Playing) {
                 if (out_) out_->silence(slot_);
-                playing_[slot_] = 0;
+                forgetPlaying(slot_);
                 if (state_[slot_] == SlotState::Playing) state_[slot_] = SlotState::Edited;
                 info(slotName(slot_) + " silenced (Play plays it again)");
             } else {
@@ -963,8 +976,10 @@ void Editor::actOne(Action a) {
             break;
         case Action::Hush:
             if (out_) out_->hush();
-            for (int s = 0; s < kSlots; s++)
+            for (int s = 0; s < kSlots; s++) {
                 if (state_[s] == SlotState::Playing) state_[s] = SlotState::Edited;
+                forgetPlaying(s);  // nothing plays, on any page
+            }
             info("hush");
             break;
         case Action::NextSlot:
@@ -977,12 +992,18 @@ void Editor::actOne(Action a) {
             info(cursorInfo());
             break;
         case Action::LetsPage: toggleLets(); break;
+        case Action::PageNew: newPage(); break;
+        case Action::PageRename: openPageKeyboard(); break;
+        case Action::PageDelete: deletePage(); break;
+        case Action::PagePrev: pressPageKey(kPageKeyPrev); break;
+        case Action::PageNext: pressPageKey(kPageKeyNext); break;
         case Action::MenuLets: openLets(); break;
         case Action::Save: {
             Label msg;
             bool holes = false;
             for (int i = 1; i < prog_->nodeEnd() && !holes; i++) holes = prog_->at((uint16_t)i).kind == Kind::Hole;
             if (!out_) error("nowhere to save");
+            else if (!writePages(msg)) error(msg);  // pages: this one, the lets and the names first
             else if (!out_->save(*prog_, msg)) error(msg);
             else if (holes) error(msg + ", but it has ?? holes: Tidal can't run those blocks");
             else info(msg);
@@ -1049,8 +1070,8 @@ void Editor::playDown(bool shift) {
     playHeld_ = true;
     playShift_ = shift;
     playUsed_ = false;
-    info(shift ? "Shift+Pattern: pad = solo, Screen 8 = unmute all, release = hush, Delete = cancel"
-               : "Pattern: pad = mute / unmute, Screen 8 = unmute all");
+    info(shift ? "Shift+Pattern: pad = solo, pad 12 = unmute all, Screen keys = pages, release = hush, Delete = cancel"
+               : "Pattern: pad = mute / unmute, pad 12 = unmute all, Screen keys = pages");
 }
 
 void Editor::playUp() {
@@ -1062,7 +1083,7 @@ void Editor::playUp() {
         return;
     }
     // Pattern alone does nothing (RC17 notes: unmute all is Pattern + Screen 8)
-    info("Pattern: hold it and press a pad to mute, Screen 8 to unmute all");
+    info("Pattern: hold it and press a pad to mute, pad 12 to unmute all, a Screen key for a page");
 }
 
 void Editor::unmuteAll() {
@@ -1139,6 +1160,7 @@ void Editor::evaluate() {
     if (out_ && !out_->evaluate(*prog_, slot_, msg)) return flash(b, false), error(msg);
     state_[slot_] = SlotState::Playing;
     playing_[slot_] = b;
+    playPage_[slot_] = -1;  // this page's block now (not another page's)
     flash(b, true);
     info(slotName(slot_) + " evaluated");
 }

@@ -96,7 +96,9 @@ int layoutText(const Editor& ed, uint16_t blk, bool cps, bool cur, bool lit, int
         // the slot's state; dN's other blocks stay plain
         CodeStyle st = CodeStyle::Text;
         const uint16_t playing = ed.playingBlock(slot);
-        if (blk == playing || (!playing && blk == p.block[slot])) {
+        if (!playing && ed.playsElsewhere(slot)) {  // another page's block plays on the slot
+            if (blk == p.block[slot]) st = CodeStyle::SlotEdit;
+        } else if (blk == playing || (!playing && blk == p.block[slot])) {
             switch (ed.slotState(slot)) {
                 case SlotState::Playing: st = ed.muted(slot) ? CodeStyle::SlotMuted : CodeStyle::SlotPlay; break;
                 case SlotState::Edited: st = CodeStyle::SlotEdit; break;
@@ -188,7 +190,55 @@ struct Row {
 
 }  // namespace
 
-void layoutCode(const Editor& ed, double now, const CodeGeometry& g, CodeScreen& out, LayoutScratch& s) {
+// Pages (and the lets page): a line of tabs at the top of the area, the
+// shown one selected, the ones with a playing block green
+static void pageTabs(const Editor& ed, const CodeGeometry& g, CodeScreen& out) {
+    // the code's lines a line lower; a line cut by the top goes (it would be under the tabs)
+    int w = 0;
+    for (int i = 0; i < out.n; i++) {
+        if (out.line[i].y < 0) continue;
+        if (w != i) out.line[w] = out.line[i];
+        out.line[w].y = (int16_t)(out.line[w].y + g.lineH);
+        w++;
+    }
+    out.n = w;
+    auto down = [&](int16_t& y, int16_t& h) {
+        if (y < 0) h = (int16_t)(h + y), y = 0;
+        y = (int16_t)(y + g.lineH);
+    };
+    if (out.box.on) down(out.box.y, out.box.h);
+    if (out.flash.on) down(out.flash.y, out.flash.h);
+    if (out.n >= kCodeLines) out.n = kCodeLines - 1;
+    CodeLine* l = newLine(out, 0, LineKind::Code);
+    // entries: "lets" (on the lets page), then the pages; the shown one first
+    // in view when they don't all fit
+    const int n = ed.pageCount() + (ed.letsPage() ? 1 : 0);
+    auto name = [&](int e) { return ed.letsPage() ? (e == 0 ? "lets" : ed.pageName(e - 1)) : ed.pageName(e); };
+    const int cur = ed.letsPage() ? 0 : ed.page();
+    auto width = [&](int e) { return (int)strlen(name(e)) + 2; };
+    int first = cur, used = width(cur);
+    while (first > 0 && used + width(first - 1) <= g.cols) used += width(--first);
+    int col = 0;
+    for (int e = first; e < n && col < g.cols && col < kCodeCols; e++) {
+        const char* t = name(e);
+        const bool shown = e == cur;
+        const bool playing = !(ed.letsPage() && e == 0) && ed.pagePlaying(ed.letsPage() ? e - 1 : e);
+        const int len = (int)strlen(t);
+        for (int k = -1; k <= len && col < g.cols && l->n < kCodeCols; k++, col++) {
+            CodeCell& c = l->cell[l->n];
+            c.ch = k < 0 || k == len ? ' ' : t[k];
+            c.style = playing ? CodeStyle::SlotPlay : (shown ? CodeStyle::SlotEdit : CodeStyle::Text);
+            c.flags = shown && k >= 0 && k < len ? kCellSel : 0;
+            l->col[l->n++] = (uint8_t)col;
+        }
+    }
+}
+
+void layoutCode(const Editor& ed, double now, const CodeGeometry& gIn, CodeScreen& out, LayoutScratch& s) {
+    // more than one page, or the lets page: the tabs take the top line
+    const bool tabs = ed.pageCount() > 1 || ed.letsPage();
+    CodeGeometry g = gIn;
+    if (tabs) g.areaH -= g.lineH;
     const Program& p = ed.prog();
     out.n = 0;
     out.tokenMode = ed.cursorMode();
@@ -341,6 +391,7 @@ void layoutCode(const Editor& ed, double now, const CodeGeometry& g, CodeScreen&
         }
         y += h;
     }
+    if (tabs) pageTabs(ed, gIn, out);
 }
 
 }  // namespace tc

@@ -1105,8 +1105,8 @@ static bool parseStatement(Program& prog, const char* text, int a, int b, int co
     return false;
 }
 
-bool parseFile(Program& prog, const char* text, int len, Error& err) {
-    prog.clear();
+bool parseFile(Program& prog, const char* text, int len, Error& err, bool append) {
+    if (!append) prog.clear();
     int i = 0;
     int stmtA = -1, stmtB = -1;          // current statement range
     int comA = -1, comB = -1;            // comment lines above it

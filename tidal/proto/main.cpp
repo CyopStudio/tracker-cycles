@@ -131,18 +131,22 @@ static bool runKeys(Editor& ed, Framebuffer& fb, const std::string& keys) {
             if (shift) id = id.substr(6);
             // Pattern acts on press / release (v2, Play's job until RC14): hw:pattern /
             // hw:shift+pattern = pressed and released alone; hw:pattern+pad3 =
-            // pad pressed while Pattern is held (hw:pattern+delete cancels)
+            // pad pressed while Pattern is held (hw:pattern+delete cancels;
+            // hw:pattern+s2 = page 2, hw:pattern+shift+config renames the page)
             if (id == "pattern" || id.rfind("pattern+", 0) == 0) {
                 const bool inMenu = ed.menuOpen();
                 press(ed, Control::Pattern, shift);
                 if (!inMenu) {
-                    if (id.size() > 8) {
+                    if (id.size() > 8) {  // hw:pattern+shift+config: Shift with the second control
+                        std::string second = id.substr(8);
+                        const bool shift2 = second.rfind("shift+", 0) == 0;
+                        if (shift2) second = second.substr(6);
                         Control c2;
-                        if (!ctlFromId(id.substr(8).c_str(), c2)) {
-                            fprintf(stderr, "unknown control '%s'\n", id.substr(8).c_str());
+                        if (!ctlFromId(second.c_str(), c2)) {
+                            fprintf(stderr, "unknown control '%s'\n", second.c_str());
                             return false;
                         }
-                        press(ed, c2, false);
+                        press(ed, c2, shift2);
                     }
                     release(ed, Control::Pattern);
                 }

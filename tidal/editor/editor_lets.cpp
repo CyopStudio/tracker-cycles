@@ -152,6 +152,7 @@ bool Editor::evaluateBlock(int s, uint16_t b, Label& err) {
     if (ok) {
         state_[s] = SlotState::Playing;
         playing_[s] = b;
+        playPage_[s] = -1;
     } else if (b == sel) {
         state_[s] = SlotState::Error;
     }
@@ -204,6 +205,7 @@ void Editor::openRenameKeyboard() {
     abortEdit();
     kbdOpen_ = true;
     kbdRename_ = true;
+    kbdPage_ = false;
     kbdBlock_ = b;  // the let's node (a comment keeps its list index here)
     kbdText_ = prog_->letName(b);
     kbdPos_ = (int)kbdText_.size();

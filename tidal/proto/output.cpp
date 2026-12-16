@@ -114,6 +114,39 @@ bool BackendOutput::save(const Program& p, Label& msg) {
     return true;
 }
 
+bool BackendOutput::readFile(int id, const char*& text, int& len, Label& msg) {
+    msg = "";
+    auto it = files_.find(id);
+    if (it == files_.end()) return false;
+    text = it->second.c_str();
+    len = (int)it->second.size();
+    return true;
+}
+
+bool BackendOutput::writeFile(int id, const Program* p, const char* text, int len, Label& msg) {
+    if (p) {
+        static char buf[65536];
+        Renderer r(buf, sizeof buf);
+        buf[0] = 0;
+        const int n = r.file(*p, id == kLetsFile ? Renderer::FilePart::Lets : Renderer::FilePart::Code);
+        if (r.overflow()) {
+            msg = "file too long";
+            return false;
+        }
+        files_[id] = std::string(buf, n);
+    } else {
+        files_[id] = std::string(text, len);
+    }
+    return true;
+}
+
+// the slot's last statement: its steps are the reloaded block's now
+void BackendOutput::relink(const Program& p, int slot) {
+    if (slot < 0 || slot >= kSlots || evaluated_[slot].empty() || !p.block[slot]) return;
+    evaluated_[slot].back().atoms.clear();
+    atomOrder(p, p.at(p.block[slot]).first, evaluated_[slot].back().atoms, true);
+}
+
 int BackendOutput::litSteps(Lit* out, int cap) {
     if (backend_) {
         std::vector<Highlight> hs;

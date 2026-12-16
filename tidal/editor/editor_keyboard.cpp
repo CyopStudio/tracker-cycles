@@ -31,7 +31,7 @@ void Editor::openCommentKeyboard() {
     kbdPos_ = (int)last.size();
     kbdSel_ = 0;
     kbdCaps_ = false;
-    kbdRename_ = false;
+    kbdRename_ = kbdPage_ = false;
     menuOpen_ = false;
     kbdTitle_ = "comment above " + slotName(slot_);
     info("keyboard: pads type, arrows + Screen 1 type the lit key, jog moves the cursor, Screen 8 OK, Screen 7 Cancel");
@@ -49,7 +49,7 @@ void Editor::kbdKey(int key) {
         return;
     }
     if ((int)kbdText_.size() >= kbdMax_)
-        return error(Text(kbdRename_ ? "name" : "comment") + " full (" + tnum(kbdMax_) + " characters)");
+        return error(Text(kbdRename_ || kbdPage_ ? "name" : "comment") + " full (" + tnum(kbdMax_) + " characters)");
     const char c = kbdCaps_ ? kbd::kBig[key] : kbd::kSmall[key];
     kbdText_.insert(kbdPos_++, c);
     messageError_ = false;
@@ -75,11 +75,12 @@ void Editor::kbdAction(Action a) {
         case Action::KbdCancel:
         case Action::Cancel:
             kbdOpen_ = false;
-            return info(kbdRename_ ? "name unchanged" : "comment unchanged");
+            return info(kbdRename_ || kbdPage_ ? "name unchanged" : "comment unchanged");
         case Action::KbdOk:
         case Action::Confirm: {
             kbdOpen_ = false;
             if (kbdRename_) return renameLetTo(kbdText_);
+            if (kbdPage_) return renamePageTo(kbdText_);
             if (kbdBlock_ < 0 || kbdBlock_ >= prog_->blockCount()) return error("block gone");
             const Text all = prog_->blockComment(kbdBlock_);
             const int nl = all.rfind('\n');

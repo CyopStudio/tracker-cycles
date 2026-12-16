@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include <string>
+#include <map>
 #include <vector>
 
 #include "controls.h"
@@ -1135,4 +1136,161 @@ void testLets(int& pass, int& fail) {
     e.act(Action::Delete);
     EXPECT(!e.messageIsError() && fileOf(e).find("let0") == std::string::npos, "let0 deleted: %s",
            e.message().c_str());
+}
+
+// Pages (docs/tidal_pages.md): + page, switching (the lets stay, what plays
+// is remembered by page), the soft keys while Pattern is held, rename,
+// delete, loading a project's pages
+namespace {
+struct PageOutput : RecOutput {
+    std::map<int, std::string> files;
+    bool pageFiles() const override { return true; }
+    bool readFile(int id, const char*& text, int& len, Label& msg) override {
+        msg = "";
+        auto it = files.find(id);
+        if (it == files.end()) return false;
+        text = it->second.c_str();
+        len = (int)it->second.size();
+        return true;
+    }
+    bool writeFile(int id, const Program* p, const char* text, int len, Label&) override {
+        if (p) {
+            static char buf[65536];
+            Renderer r(buf, sizeof buf);
+            buf[0] = 0;
+            const int n = r.file(*p, id == kLetsFile ? Renderer::FilePart::Lets : Renderer::FilePart::Code);
+            files[id] = std::string(buf, n);
+        } else {
+            files[id] = std::string(text, len);
+        }
+        return true;
+    }
+    int relinks = 0;
+    void relink(const Program&, int) override { relinks++; }
+};
+}  // namespace
+
+void testPages(int& pass, int& fail) {
+    static Program p;
+    static Checkpoint c;
+    static uint8_t u[64 * 1024];
+    static Editor e(p, c, u, (int)sizeof u);
+    PageOutput out;
+    e.setOutput(&out);
+    Label er;
+    const char* f = "let pat = \"bd*2 sn\"\n\nd1 $ s pat\n";
+    EXPECT(e.loadText(f, (int)strlen(f), er), "load: %s", er.c_str());
+    e.gotoSlot(0);
+    e.act(Action::Evaluate);
+    EXPECT(e.pageCount() == 1 && e.pagePlaying(0), "one page, playing");
+
+    // Pattern held: Screen 1 = page1, Screen 2 = + page
+    e.playDown(false);
+    Command k1 = controlCommand(e, Control::Screen0, false), k2 = controlCommand(e, Control::Screen1, false);
+    EXPECT(k1.type == Command::Page && k1.key == 0 && !strcmp(k1.label.c_str(), "[page1] *"), "key 1: %s",
+           k1.label.c_str());
+    EXPECT(k2.type == Command::Page && k2.key == Editor::kPageKeyNew && !strcmp(k2.label.c_str(), "+ page"),
+           "key 2: %s", k2.label.c_str());
+    EXPECT(controlCommand(e, Control::Screen2, false).type == Command::None, "key 3: nothing");
+    press(e, Control::Screen1, false);
+    release(e, Control::Pattern);
+    EXPECT(e.pageCount() == 2 && e.page() == 1 && !strcmp(e.pageName(1), "page2"), "new page: %d %d %s",
+           e.pageCount(), e.page(), e.message().c_str());
+    EXPECT(out.files[0] == "d1 $ s pat\n" && out.files[kLetsFile] == "let pat = \"bd*2 sn\"\n",
+           "page 1 and the lets written: [%s] [%s]", out.files[0].c_str(), out.files[kLetsFile].c_str());
+    EXPECT(out.calls.size() == 1, "the page change sent nothing (%d calls)", (int)out.calls.size());
+    EXPECT(e.playsElsewhere(0) && e.pagePlaying(0) && !e.pagePlaying(1) && e.prog().blockCount() == 0,
+           "page2: empty, d1 plays page1's block");
+
+    // a block on page 2 using the let, played
+    const char* code = "d2 $ s pat # gain 0.8\n";
+    {
+        // type it in through the tree: simplest via a page file and a reload
+        out.files[1] = code;
+        e.playDown(false);
+        press(e, Control::Screen0, false);  // page1 (writes page2's empty code over our file: write it again)
+        release(e, Control::Pattern);
+        out.files[1] = code;
+        e.playDown(false);
+        press(e, Control::Screen1, false);
+        release(e, Control::Pattern);
+    }
+    EXPECT(e.page() == 1 && e.prog().blockCount() == 1 && e.prog().block[1], "page2 has d2: %s",
+           e.message().c_str());
+    e.gotoSlot(1);
+    e.act(Action::Evaluate);
+    EXPECT(out.calls.back() == "eval 2" && e.pagePlaying(1) && e.pagePlaying(0), "both pages play");
+
+    // back to page 1: d1's block is the playing one again
+    const int relinks = out.relinks;
+    e.playDown(false);
+    press(e, Control::Screen0, false);
+    release(e, Control::Pattern);
+    EXPECT(e.page() == 0 && e.playingBlock(0) == e.prog().block[0] && e.playingBlock(0) && out.relinks == relinks + 1,
+           "page1: d1 relinked (%d)", out.relinks - relinks);
+    EXPECT(e.playsElsewhere(1) && !e.playsElsewhere(0), "d2 plays from page2");
+    char buf[4096];
+    e.fileText(buf, sizeof buf);
+    EXPECT(!strcmp(buf, f), "page1 as it was:\n%s", buf);
+
+    // rename page1 (Pattern + Shift+Config)
+    e.playDown(false);
+    Command kr = controlCommand(e, Control::Config, true);
+    EXPECT(kr.action == Action::PageRename, "Pattern + Shift+Config");
+    press(e, Control::Config, true);
+    release(e, Control::Pattern);
+    e.act(Action::KbdClear);
+    for (char ch : std::string("drums")) {
+        int k = 0;
+        while (k < kbd::kKeys && kbd::kSmall[k] != ch) k++;
+        e.kbdKey(k);
+    }
+    e.act(Action::KbdOk);
+    EXPECT(!strcmp(e.pageName(0), "drums") && out.files[kPageListFile] == "drums\npage2\n", "renamed: %s / %s",
+           e.message().c_str(), out.files[kPageListFile].c_str());
+
+    // a third page, deleted again; page2 can't go (it has a block)
+    e.playDown(false);
+    press(e, Control::Screen2, false);
+    release(e, Control::Pattern);
+    EXPECT(e.pageCount() == 3 && e.page() == 2, "page3");
+    e.playDown(false);
+    press(e, Control::Delete, true);
+    release(e, Control::Pattern);
+    EXPECT(e.pageCount() == 2 && e.page() == 1 && !e.messageIsError(), "page3 deleted: %s", e.message().c_str());
+    e.playDown(false);
+    press(e, Control::Delete, true);
+    release(e, Control::Pattern);
+    EXPECT(e.pageCount() == 2 && e.messageIsError(), "page2 has code: %s", e.message().c_str());
+
+    // the project again, from its files
+    static Program p2;
+    static Checkpoint c2;
+    static uint8_t u2[16 * 1024];
+    static Editor e2(p2, c2, u2, (int)sizeof u2);
+    e2.setOutput(&out);
+    e.act(Action::Save);  // this page, the lets, the names
+    EXPECT(e2.loadProject(er) && e2.pageCount() == 2 && e2.page() == 0 && !strcmp(e2.pageName(1), "page2"),
+           "project loaded: %s", er.c_str());
+    e2.fileText(buf, sizeof buf);
+    EXPECT(!strcmp(buf, f), "page 1 with the lets:\n%s", buf);
+
+    // hush: nothing plays anywhere
+    e.act(Action::Hush);
+    EXPECT(!e.pagePlaying(0) && !e.pagePlaying(1), "hushed");
+    // more than 7 pages: Screen 1 / 8 scroll
+    for (int i = 0; i < 8; i++) {
+        e.playDown(false);
+        for (int k = 0; k < 8; k++)  // "+ page"
+            if (e.pageKey(k) == Editor::kPageKeyNew) {
+                press(e, (Control)((int)Control::Screen0 + k), false);
+                break;
+            }
+        release(e, Control::Pattern);
+    }
+    e.playDown(false);
+    EXPECT(e.pageCount() >= 8 && controlCommand(e, Control::Screen0, false).key == Editor::kPageKeyPrev &&
+               controlCommand(e, Control::Screen7, false).key == Editor::kPageKeyNext,
+           "scroll keys (%d pages)", e.pageCount());
+    release(e, Control::Pattern);
 }

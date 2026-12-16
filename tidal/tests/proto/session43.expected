@@ -1,0 +1,29 @@
+> setcps (120/60/4)
+> d1 $ every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1
+msg: d1 evaluated
+msg: new page page2 (Pattern + Shift+Config renames it)
+msg: s pattern: pads pick instruments
+> d2 $ s "bd"
+msg: d2 evaluated
+msg: page page2 renamed to drums
+msg: page page1 (1 of 2)
+msg: App : ControlPattern
+setcps (120/60/4)
+
+-- kick and snare
+d1 $ every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1
+
+-- hats
+d2 $ s "hh*8" # gain 0.8 # pan sine
+
+d3 $ n "0 .. 7" # s "arpy" # speed "<1 2>"
+
+-- MIDI channel 1
+m1 $ n "c'maj e'min" # legato 0.5
+msg: page drums (2 of 2)
+d2 $ s "bd"
+msg: new page page3 (Pattern + Shift+Config renames it)
+msg: page page3 deleted
+> hush
+msg: hush
+msg: page page1 (1 of 2)

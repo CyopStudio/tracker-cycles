@@ -7,7 +7,7 @@ msg: 3
 msg: d1 evaluated
 > mute 1
 msg: d1 muted
-msg: Pattern: hold it and press a pad to mute, Screen 8 to unmute all
+msg: Pattern: hold it and press a pad to mute, pad 12 to unmute all, a Screen key for a page
 > unmuteAll
 msg: unmuted all
 > d1 silence

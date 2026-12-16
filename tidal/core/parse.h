@@ -15,7 +15,8 @@ uint16_t parseMini(Program& prog, const char* text, int len, Error& err, int bas
 
 // Parse a whole .tidal file into prog (cleared first). Blocks are separated
 // by blank lines or by a new statement starting in column 0.
-bool parseFile(Program& prog, const char* text, int len, Error& err);
+// append (pages): keep what prog has (the lets) and add the file's statements
+bool parseFile(Program& prog, const char* text, int len, Error& err, bool append = false);
 // Why `s` (len chars) can't name a new let ("" = it can): see parse.cpp
 const char* letNameIssue(const Program& prog, const char* s, int len);
 

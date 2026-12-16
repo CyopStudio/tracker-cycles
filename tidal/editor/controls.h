@@ -39,13 +39,13 @@ const char* ctlFwName(Control c);  // firmware enum, e.g. "interfaceButtonSample
 bool ctlFromId(const char* s, Control& out);
 
 struct Command {
-    enum Type { None, Act, Slot, Number, Instrument, Mute, Key } type = None;
+    enum Type { None, Act, Slot, Number, Instrument, Mute, Key, Page } type = None;
     Action action = Action::Cancel;
     int slot = -1;
     int number = 0;  // Type::Number: value a pad enters
     bool rest = false;  // Type::Number: the rest pad (~)
     int instrument = -1;  // Type::Instrument: slot 0..47
-    int key = -1;         // Type::Key: keyboard screen key (keyboard.h)
+    int key = -1;         // Type::Key: keyboard screen key (keyboard.h); Type::Page: Editor::pageKey()
     Str<24> label;  // short, for the panel / screen soft-key bar
 };
 

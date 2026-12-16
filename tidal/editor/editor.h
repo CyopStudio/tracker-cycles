@@ -45,6 +45,26 @@ public:
         (void)out, (void)cap;
         return 0;
     }
+    // Pages: the project's files by id: page 0.. (its code), kLetsFile,
+    // kPageListFile. readFile: text valid until the next call; false with
+    // msg empty = no such file (an empty page). writeFile: p's code (a page)
+    // or lets (kLetsFile) rendered, or else `text`.
+    virtual bool readFile(int id, const char*& text, int& len, Label& msg) {
+        (void)id;
+        text = "";
+        len = 0;
+        msg = "";
+        return false;
+    }
+    virtual bool writeFile(int id, const Program* p, const char* text, int len, Label& msg) {
+        (void)id, (void)p, (void)text, (void)len;
+        msg = "no page files here";
+        return false;
+    }
+    // slot's playing block was loaded again (a page switch: new node ids):
+    // map its sounding steps to p.block[slot]
+    virtual void relink(const Program& p, int slot) { (void)p, (void)slot; }
+    virtual bool pageFiles() const { return false; }  // readFile / writeFile work (else: one page)
     // Tidal sample folders (docs/tidal_sample_folders.md): their names, and
     // loading one into an instrument (in the background; msg says what
     // happens or why not).
@@ -62,6 +82,12 @@ public:
 };
 
 constexpr int kInstrumentSlots = 48;
+// Pages (1.1, docs/tidal_pages.md): a project's code in several .tidal files
+// that share the lets (lets.tidal) and the instruments
+constexpr int kMaxPages = 32;
+constexpr int kPageNameLen = 15;
+constexpr int kLetsFile = -1;      // EditorOutput::readFile / writeFile ids: the lets
+constexpr int kPageListFile = -2;  // the page names, one per line (pages.txt)
 constexpr int kMenuMax = 160;
 using NodeList = FixVec<uint16_t, 512>;
 
@@ -104,6 +130,10 @@ enum class Action {
     UnmuteAll,                         // Pattern held + Screen 8 (RC17 notes)
     MenuTemplates,                     // Shift+Instrument on an empty slot: block templates (templates.h)
     LetsPage,                          // Shift+FX2: the lets page <-> the code (editor_lets.cpp)
+    PageNew,                           // Pattern held: the soft key after the last page
+    PageRename,                        // Pattern + Shift+Config: the page's name
+    PageDelete,                        // Pattern + Shift+Delete: an empty page goes
+    PagePrev, PageNext,                // Pattern held, > 8 pages: Screen 1 / 8 scroll the page keys
     MenuLets,                          // Shift+FX1: the lets that fit at the cursor
 };
 const char* actionName(Action a);
@@ -212,6 +242,21 @@ public:
     bool onEmptySlot() const { return !cps_ && slot_ != kLetSlot && emptyRowIndex() >= 0; }
     // the lets page (Shift+FX2): the code view shows the lets, slot() is kLetSlot
     bool letsPage() const { return slot_ == kLetSlot; }
+    // ---- pages (editor_pages.cpp) ----
+    int pageCount() const { return pages_; }
+    int page() const { return page_; }
+    const char* pageName(int i) const { return i >= 0 && i < pages_ ? pageNames_[i] : ""; }
+    bool pagePlaying(int i) const;  // a block of page i plays (Pattern held: the soft keys, the tabs)
+    // slot s plays a block of another page (its blocks here aren't the playing one)
+    bool playsElsewhere(int s) const { return s >= 0 && s < kSlots && playPage_[s] >= 0 && playPage_[s] != page_; }
+    // the project through the output's files: the page names, the lets, page 1
+    bool loadProject(Label& err);
+    void gotoPage(int i);  // this page's code (and the lets) written, page i loaded
+    bool writePages(Label& msg);  // this page, the lets and the names to the output's files
+    // Pattern held: soft key k (0-7) -> a page (>= 0), kPageKeyNew, kPageKeyPrev / Next, or kPageKeyNone
+    static constexpr int kPageKeyNone = -1, kPageKeyNew = -2, kPageKeyPrev = -3, kPageKeyNext = -4;
+    int pageKey(int k) const;
+    void pressPageKey(int key);  // a pageKey() value
     // the current block is a MIDI track's (mN; the lets count as sample code)
     bool midiSlot() const { return slot_ >= kSampleSlots && slot_ < kSlots; }
     // the setcps line, when the view shows it (not on the lets page)
@@ -565,6 +610,20 @@ private:
     int kbdPos_ = 0, kbdSel_ = 0, kbdBlock_ = -1, kbdMax_ = 0;
     void openCommentKeyboard();
     bool kbdRename_ = false;  // the keyboard renames a let (not a comment)
+    bool kbdPage_ = false;    // the keyboard renames the page
+    // pages
+    char pageNames_[kMaxPages][kPageNameLen + 1] = {};
+    int pages_ = 1, page_ = 0, pageScroll_ = 0;
+    int8_t playPage_[kSlots] = {};  // the page of the block slot s plays when that isn't page_ (-1: none)
+    uint8_t playIdx_[kSlots] = {};  // that block's place among the page's code blocks
+    void resetPages();
+    bool readProgram(int page, Label& err);  // the lets + page `page` into the program
+    void afterLoad();
+    void newPage();
+    void deletePage();
+    void openPageKeyboard();
+    void renamePageTo(const Text& name);
+    void forgetPlaying(int s) { playing_[s] = 0, playPage_[s] = -1; }
     // ---- lets (editor_lets.cpp) ----
     int codeSlot_ = 0;  // the slot to go back to from the lets page
     void toggleLets();
