@@ -15,6 +15,7 @@
 #include "editor.h"
 #include "layout.h"
 #include "templates.h"
+#include "keyboard.h"
 #include "library.h"
 
 #include <algorithm>
@@ -1025,4 +1026,113 @@ void testTemplates(int& pass, int& fail) {
     }
     e.act(Action::Home);
     EXPECT(controlCommand(e, Control::Instr, true).action == Action::NextSounds, "Shift+Instrument on a block: next voice");
+}
+
+// Lets (docs/tidal_lets.md): the lets page (Shift+FX2), Play re-evaluating
+// the blocks that use a let, renaming, Delete refused while used, a new let,
+// the Shift+FX1 menu
+void testLets(int& pass, int& fail) {
+    static Program p;
+    static Checkpoint c;
+    static uint8_t u[64 * 1024];
+    static Editor e(p, c, u, (int)sizeof u);
+    RecOutput out;
+    e.setOutput(&out);
+    e.setInstrument(0, "kick");
+    Label er;
+    const char* f =
+        "setcps (120/60/4)\n\n"
+        "let pat = \"bd*2 sn\"\n\n"
+        "let fx = room 0.3 # size 0.8\n\n"
+        "d1 $ s pat # fx\n\n"
+        "d2 $ s \"hh*4\"\n";
+    EXPECT(e.loadText(f, (int)strlen(f), er), "load: %s", er.c_str());
+    EXPECT(fileOf(e) == f, "round trip:\n%s", fileOf(e).c_str());
+    e.gotoSlot(0);
+    e.act(Action::Evaluate);
+    e.gotoSlot(1);
+    e.act(Action::Evaluate);
+    out.calls.clear();
+
+    // the lets page
+    Control ctl;
+    bool sh;
+    EXPECT(controlFor(e, Action::LetsPage, ctl, sh) && ctl == Control::Fx2 && sh, "Shift+FX2");
+    EXPECT(controlCommand(e, Control::Fx1, true).action == Action::MenuLets, "Shift+FX1");
+    e.act(Action::LetsPage);
+    EXPECT(e.letsPage() && e.prog().blockCount() == 2 && e.prog().block[kLetSlot] == e.prog().blockAt(0),
+           "lets page: %d lets", e.prog().blockCount());
+    e.act(Action::BlockUp);  // no setcps line above the lets
+    EXPECT(!e.onCps() && e.letsPage(), "no setcps on the lets page");
+    e.act(Action::Evaluate);  // pat: d1 uses it, d2 doesn't
+    EXPECT(out.calls == std::vector<std::string>({"eval 1"}) && !e.messageIsError(), "Play on pat: %s / %s",
+           out.calls.empty() ? "-" : out.calls[0].c_str(), e.message().c_str());
+    e.act(Action::Delete);
+    EXPECT(e.messageIsError() && strstr(e.message().c_str(), "used by d1"), "used: %s", e.message().c_str());
+
+    // rename pat -> beat (Shift+Config)
+    EXPECT(controlCommand(e, Control::Config, true).action == Action::EditComment, "Shift+Config");
+    e.act(Action::EditComment);
+    EXPECT(e.keyboardOpen() && !strcmp(e.kbdText().c_str(), "pat"), "keyboard: %s", e.kbdText().c_str());
+    e.act(Action::KbdClear);
+    for (char ch : std::string("beat")) {
+        int k = 0;
+        while (k < kbd::kKeys && kbd::kSmall[k] != ch) k++;
+        e.kbdKey(k);
+    }
+    e.act(Action::KbdOk);
+    EXPECT(!e.keyboardOpen() && fileOf(e).find("let beat = \"bd*2 sn\"") != std::string::npos &&
+               fileOf(e).find("d1 $ s beat # fx") != std::string::npos,
+           "renamed: %s\n%s", e.message().c_str(), fileOf(e).c_str());
+    e.act(Action::EditComment);  // a name that is taken / a function
+    e.act(Action::KbdClear);
+    for (char ch : std::string("fx")) {
+        int k = 0;
+        while (k < kbd::kKeys && kbd::kSmall[k] != ch) k++;
+        e.kbdKey(k);
+    }
+    e.act(Action::KbdOk);
+    EXPECT(e.messageIsError() && strstr(e.message().c_str(), "already exists"), "taken: %s", e.message().c_str());
+    e.act(Action::Undo);
+    EXPECT(fileOf(e) == f, "rename undone:\n%s", fileOf(e).c_str());
+
+    // a new let below fx: Insert on its top, then the Instrument menu
+    e.act(Action::BlockDown);
+    e.act(Action::Home);
+    e.act(Action::Insert);
+    EXPECT(e.emptyRowIndex() == 2, "placeholder below fx (%d): %s", e.emptyRowIndex(), e.message().c_str());
+    e.act(Action::MenuSamples);
+    std::vector<std::string> l = labels(e);
+    int k = -1;
+    for (int i = 0; i < (int)l.size(); i++)
+        if (l[i] == "s \"kick\"") k = i;
+    EXPECT(e.menuOpen() && k >= 0, "samples menu (%d items): %s", (int)l.size(), e.message().c_str());
+    e.selectMenu(k);
+    e.act(Action::Confirm);
+    EXPECT(fileOf(e).find("let let0 = s \"kick\"\n\nd1") != std::string::npos, "let0:\n%s", fileOf(e).c_str());
+
+    // back to the code: d1 again, setcps shown
+    e.act(Action::LetsPage);
+    EXPECT(!e.letsPage() && e.slot() == 1, "back on d2 (%d)", e.slot());
+    e.gotoSlot(0);
+    e.act(Action::Home);
+    e.act(Action::Right);  // the expression
+    e.act(Action::MenuLets);
+    l = labels(e);
+    const bool hasWrap = std::find(l.begin(), l.end(), "# let0") != l.end();
+    const bool noPat = std::find(l.begin(), l.end(), "pat") == l.end();
+    EXPECT(e.menuOpen() && hasWrap && noPat, "lets menu on d1's pattern: %d items", (int)l.size());
+    e.act(Action::Cancel);
+    // a slot pad on the lets page goes back to the code
+    e.act(Action::LetsPage);
+    e.gotoSlot(1);
+    EXPECT(!e.letsPage() && e.slot() == 1 && !e.prog().letView(), "slot pad leaves the lets page");
+    // the unused let0 can go
+    e.act(Action::LetsPage);
+    e.act(Action::BlockDown);
+    e.act(Action::BlockDown);
+    e.act(Action::Home);
+    e.act(Action::Delete);
+    EXPECT(!e.messageIsError() && fileOf(e).find("let0") == std::string::npos, "let0 deleted: %s",
+           e.message().c_str());
 }

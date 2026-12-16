@@ -187,6 +187,8 @@ The prototype starts in cursor mode; `--mode tree` starts in tree mode
 | Shift + Instrument | the block's next `s` / `sound` / `drum` pattern (a stack's voices in turn, then the `s` pattern, then round); on an empty slot: the block templates (Templates.txt, `--templates FILE`) | | |
 | FX1 | functions menu: time, structure, randomness, layering, sample cutting (`fast`, `every`, `jux`, `chop` …) applied with `$` | | `f` |
 | FX2 | effects menu (sound controls): `# cutoff`, `# room`, `# delay`, `# crush`, `# shape`, `# pan`, `# gain`, envelopes; from inside `"..."` on the enclosing pattern; from inside a control, straight after it (as Screen 2) | | `c` |
+| Shift + FX1 | the lets that fit at the cursor (a let's name in place of a value, or `# name` after the control there / at the block's end) | | `hw:shift+fx1` |
+| Shift + FX2 | the lets page and back: the code view lists only the `let`s (no setcps line), edited with the same keys; Insert on a let's top: a new let below it (named `let0`, `let1` …); Play checks the let and re-evaluates every playing block that uses it; Delete on a let's top only when nothing uses it; a slot pad goes back to the code | | `hw:shift+fx2` |
 | Play | evaluate current block (RC14: Play and Pattern swapped) | OK | `e` |
 | Shift + Play | silence the current dN (`dN silence`; the code stays, Play plays it again) | | |
 | Shift + Master | device: the status view (cps, audio load, voices, stack, each block's state; also written to `/tidal_status.txt`) | | |
@@ -199,7 +201,7 @@ The prototype starts in cursor mode; `--mode tree` starts in tree mode
 | | next / previous slot pad | | Tab / Shift+Tab |
 | File | save | | Ctrl+S |
 | Shift + Song | `setcps` (the Tracker's tempo is on its Song screen; Master stays for the master settings): the cursor goes to its first number (the BPM in `setcps (120/60/4)`; a file without one gets `setcps (138/60/4)`, Tidal's default 0.575); jog changes it, Replace offers tempo numbers, Pattern sends it (the setcps bar turns green; amber = edited, not sent), Undo works; Shift+Song again or a slot pad goes back. Left / Right walk its numbers (120, 60, 4), Up = the setcps line (jog there = the BPM, Replace = whole tempos `130/60/4` ...), Down from the line = the first block, Up from the first block's top = the setcps line, Shift+Insert = the line | | Shift+`l` |
-| Shift + Config | edit the comment line above the block on the keyboard screen (the Tracker's naming keyboard: pads are its 42 keys, arrows move the lit key, Screen 1 / Insert type it, Delete = Backspace, jog moves the text cursor, Screen 2 clears, Screen 7 cancels, Screen 8 OK; empty removes the line; only the last comment line is edited) | | `p`; then typing, Enter = OK, Esc = Cancel |
+| Shift + Config | edit the comment line above the block on the keyboard screen (the Tracker's naming keyboard: pads are its 42 keys, arrows move the lit key, Screen 1 / Insert type it, Delete = Backspace, jog moves the text cursor, Screen 2 clears, Screen 7 cancels, Screen 8 OK; empty removes the line; only the last comment line is edited); on the lets page: rename the let (and every use of it) | | `p`; then typing, Enter = OK, Esc = Cancel |
 | Config | tracker mode on/off (Params is kept free for the instrument parameters) | | `t` |
 | (none) | quit | | Ctrl+Q |
 

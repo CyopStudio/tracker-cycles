@@ -96,10 +96,10 @@ bool TemplateSet::load(const char* text, int len, TemplateError& err, bool proje
     int pendingLine = 0, nameLine = 0, bodyStart = -1, bodyEnd = -1;
     auto finish = [&]() {
         if (bodyStart < 0) return;
-        TemplateError e;
-        if (!add(name, text + bodyStart, bodyEnd - bodyStart, nameLine, project, e) && ok) {
+        TemplateError te;
+        if (!add(name, text + bodyStart, bodyEnd - bodyStart, nameLine, project, te) && ok) {
             ok = false;
-            err = e;
+            err = te;
         }
         bodyStart = bodyEnd = -1;
     };

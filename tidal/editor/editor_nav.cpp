@@ -21,6 +21,11 @@ void Editor::gotoSlotTree(int s) {
     headGap_ = preSym_ = false;
     onOp_ = false;  // not on the new block's top operator (UI notes 2026-11-22)
     dropEmptyBlocks();
+    if (letsPage()) {  // a slot pad on the lets page: back to the code
+        prog_->setLetView(false);
+        slot_ = codeSlot_;
+        padAgain_ = -1;
+    }
     cps_ = false;
     pending_ = 0;
     gapSeq_ = 0;
@@ -87,7 +92,7 @@ void Editor::blockStep(int dir) {
     else target = p.blockIndex(p.block[slot_]) + dir;
     if (target >= 0 && target < p.blockCount()) {
         selectBlock(p.blockAt(target));
-    } else if (target < 0 && p.cpsExpr) {
+    } else if (target < 0 && cpsRoot()) {
         cps_ = true;
         cursor_ = p.cpsExpr;
     } else {
@@ -207,7 +212,7 @@ void Editor::navigate(Action a) {
             const int i = p.blockIndex(cursor_) + (a == Action::Up ? -1 : 1);
             if (i >= 0 && i < p.blockCount()) {
                 selectBlock(p.blockAt(i));
-            } else if (i < 0 && p.cpsExpr) {  // above the first block: the setcps line
+            } else if (i < 0 && cpsRoot()) {  // above the first block: the setcps line
                 cps_ = true;
                 gapSeq_ = 0;
                 pending_ = 0;
@@ -332,7 +337,16 @@ void Editor::ensureBlock() {
     if (cursor_) return;
     Program* p = prog_;  // part of the edit that follows (or of nothing: an empty block)
     uint16_t b = p->alloc(Kind::Block);
+    if (!b) return error("program full");
     p->at(b).a = (uint32_t)slot_;
+    if (letsPage()) {  // a new let: the first free letN
+        const int name = newLetName();
+        if (name < 0) {
+            p->freeTree(b);
+            return error("no room for another let name");
+        }
+        p->at(b).b = (uint32_t)name;
+    }
     // where the placeholder is (slot order unless it was put somewhere)
     const int pos = emptyRowIndex() >= 0 ? emptyRowIndex() : p->blockCount();
     emptyPos_ = -1;

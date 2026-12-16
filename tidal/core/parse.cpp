@@ -605,6 +605,15 @@ struct ExprParser {
         switch (t.t) {
             case Tok::Ident: {
                 int id = libFind(s + t.pos, t.len);
+                if (id < 0) {  // a let's name (defined above)
+                    const int sid = prog.findString(s + t.pos, t.len);
+                    if (sid >= 0 && prog.letByName(sid)) {
+                        uint16_t v = node(Kind::Var);
+                        if (v) prog.at(v).a = (uint32_t)sid;
+                        next();
+                        return v;
+                    }
+                }
                 if (id < 0 || libIsOp(id)) {
                     char name[32];
                     int n = t.len < 31 ? t.len : 31;
@@ -899,10 +908,98 @@ static bool lineIsComment(const char* s, int a, int b) {
 static bool startsStatement(const char* s, int a, int b) {
     if (a >= b || isspace((unsigned char)s[a])) return false;
     if ((s[a] == 'd' || s[a] == 'm') && a + 1 < b && isdigit((unsigned char)s[a + 1])) return true;
-    return (b - a >= 7 && strncmp(s + a, "jumpMod", 7) == 0) ||
+    return (b - a >= 4 && strncmp(s + a, "let ", 4) == 0) || (b - a >= 7 && strncmp(s + a, "jumpMod", 7) == 0) ||
            (b - a >= 6 && strncmp(s + a, "jumpIn", 6) == 0) ||
            (b - a >= 6 && strncmp(s + a, "setcps", 6) == 0) ||
            (b - a >= 4 && strncmp(s + a, "hush", 4) == 0);
+}
+
+// A let's name: a lower-case letter, then letters, digits, _ or '; not a
+// function, control or slot name, not taken. "" if fine, else why not.
+const char* letNameIssue(const Program& prog, const char* s, int len) {
+    if (len < 1 || len > kMaxStringLen) return "a let's name is 1 to 15 characters";
+    if (!(s[0] >= 'a' && s[0] <= 'z')) return "a let's name starts with a lower-case letter";
+    for (int k = 1; k < len; k++)
+        if (!isalnum((unsigned char)s[k]) && s[k] != '_' && s[k] != '\'') return "a let's name has only letters, digits, _ and '";
+    if (libFind(s, len) >= 0) return "that name is a function or control";
+    if ((s[0] == 'd' || s[0] == 'm') && len > 1 && isdigit((unsigned char)s[1])) return "that name is a slot";
+    static const char* const kReserved[] = {"let", "in", "where", "do", "if", "then", "else", "case", "of",
+                                            "setcps", "hush", "jumpMod", "jumpIn"};
+    for (const char* r : kReserved)
+        if ((int)strlen(r) == len && !memcmp(r, s, len)) return "that name is reserved";
+    const int sid = prog.findString(s, len);
+    if (sid >= 0 && prog.letByName(sid)) return "a let of that name already exists";
+    return "";
+}
+
+// let name = expr [newline, same column: name2 = expr2 ...] (Haskell layout)
+static bool parseLet(Program& prog, const char* text, int i, int b, int st, int commentA, int commentB, Error& err) {
+    bool first = true;
+    while (i < b) {
+        while (i < b && isspace((unsigned char)text[i])) i++;
+        const int ns = i;
+        while (i < b && (isalnum((unsigned char)text[i]) || text[i] == '_' || text[i] == '\'')) i++;
+        const char* why = letNameIssue(prog, text + ns, i - ns);
+        if (why[0]) {
+            err.set(ns, "%s", ns == i ? "let: expected a name" : why);
+            return false;
+        }
+        int j = i;
+        while (j < b && (text[j] == ' ' || text[j] == '\t')) j++;
+        if (j >= b || text[j] != '=' || (j + 1 < b && isSym(text[j + 1]))) {
+            err.set(j, "let: expected '=' after the name");
+            return false;
+        }
+        j++;
+        // the next binding: a line whose first character is at the name's column
+        int col = ns;
+        while (col > 0 && text[col - 1] != '\n') col--;
+        col = ns - col;
+        int end = b;
+        for (int k = j; k < b; k++) {
+            if (text[k] != '\n') continue;
+            int c = k + 1, x = 0;
+            while (c < b && text[c] == ' ') c++, x++;
+            if (x == col && c < b && isalpha((unsigned char)text[c])) {
+                end = k;
+                break;
+            }
+        }
+        if (prog.blockCount() >= kMaxBlocks || prog.allBlockCount() >= kMaxBlocks) {
+            err.set(st, "too many blocks and lets (max %d)", kMaxBlocks);
+            return false;
+        }
+        const int nameId = prog.intern(text + ns, i - ns);
+        uint16_t blk = nameId >= 0 ? prog.alloc(Kind::Block) : 0;
+        if (!blk) {
+            err.set(st, nameId < 0 ? "too many strings" : "too many nodes");
+            return false;
+        }
+        prog.at(blk).a = (uint32_t)kLetSlot;
+        prog.at(blk).b = (uint32_t)nameId;
+        const int before = prog.liveNodes();
+        uint16_t e = parseExpr(prog, text + j, end - j, err, j);
+        if (!e) return false;
+        if (prog.liveNodes() - before > kMaxBlockNodes) {
+            err.set(st, "let %s is too large (max %d nodes)", prog.str(nameId), kMaxBlockNodes);
+            return false;
+        }
+        prog.appendChild(blk, e);
+        prog.block[kLetSlot] = blk;
+        int lets = 0;
+        for (int k = 0; k < prog.allBlockCount(); k++) lets += prog.isLet(prog.allBlockAt(k));
+        prog.insertBlock(lets, blk);
+        if (first) {  // comment lines directly above the let
+            int out = 0;
+            char* c = prog.commentOf(blk);
+            for (int k = commentA; c && k < commentB && out < kMaxCommentLen; k++) c[out++] = text[k];
+            while (out > 0 && (c[out - 1] == '\n' || c[out - 1] == '\r')) out--;
+            if (c) c[out] = 0;
+        }
+        first = false;
+        i = end;
+    }
+    return true;
 }
 
 static bool parseStatement(Program& prog, const char* text, int a, int b, int commentA,
@@ -914,6 +1011,7 @@ static bool parseStatement(Program& prog, const char* text, int a, int b, int co
     int wl = i - st;
     const char* w = text + st;
     if (wl == 4 && strncmp(w, "hush", 4) == 0) return true;  // command, not stored
+    if (wl == 3 && strncmp(w, "let", 3) == 0) return parseLet(prog, text, i, b, st, commentA, commentB, err);
     if (wl == 6 && strncmp(w, "setcps", 6) == 0) {
         if (prog.cpsExpr) {
             err.set(st, "setcps appears more than once");
@@ -969,7 +1067,7 @@ static bool parseStatement(Program& prog, const char* text, int a, int b, int co
     }
     if (n > 0) {
         int slot = n - 1;
-        if (prog.blockCount() >= kMaxBlocks) {
+        if (prog.allBlockCount() >= kMaxBlocks) {
             err.set(st, "too many blocks (max %d)", kMaxBlocks);
             return false;
         }
@@ -992,11 +1090,12 @@ static bool parseStatement(Program& prog, const char* text, int a, int b, int co
         }
         prog.appendChild(blk, e);
         prog.block[slot] = blk;  // several blocks for one dN: the last is selected
-        const int idx = prog.blockCount();
-        prog.insertBlock(idx, blk);
+        int code = 0;
+        for (int k = 0; k < prog.allBlockCount(); k++) code += !prog.isLet(prog.allBlockAt(k));
+        prog.insertBlock(code, blk);
         // comment lines directly above the block
         int out = 0;
-        char* c = prog.blockComment(idx);
+        char* c = prog.commentOf(blk);
         for (int k = commentA; k < commentB && out < kMaxCommentLen; k++) c[out++] = text[k];
         while (out > 0 && (c[out - 1] == '\n' || c[out - 1] == '\r')) out--;
         c[out] = 0;

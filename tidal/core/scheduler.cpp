@@ -189,7 +189,7 @@ bool Scheduler::evaluate(const Program& edit, int i, Error& err, uint16_t* liveR
     uint32_t k = b ? edit.at(b).b : 0;
     uint16_t copy = 0;
     if (root) {
-        copy = live_->copyTree(edit, root);
+        copy = live_->copyExpanded(edit, root);  // lets: their expressions in place
         // a two-channel device's n1 / n2: two halves with their own rhythm
         if (copy) {
             const uint16_t split = splitTwoChannel(*live_, copy);

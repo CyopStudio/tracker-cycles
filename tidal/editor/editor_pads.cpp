@@ -128,12 +128,12 @@ bool Editor::padInstruments() const {
     // only the pattern of s / sound / drum (not arp "up", scale "major", ...)
     const char* name = cursorPatternControl();
     if (!name) return false;
-    if (!strcmp(name, "drum")) return slot_ >= kSampleSlots;
+    if (!strcmp(name, "drum")) return midiSlot();
     return strcmp(name, "s") == 0 || strcmp(name, "sound") == 0;
 }
 
 const char (*Editor::sounds() const)[16] {
-    if (slot_ < kSampleSlots) return samples_;
+    if (!midiSlot()) return samples_;
     const char* here = cursorPatternControl();
     if (!here || strcmp(here, "drum") != 0) return midiNames_;
     memset(drumNames_, 0, sizeof drumNames_);  // the block's drum machine's sounds
@@ -168,7 +168,7 @@ void Editor::enterInstrument(int i) {
     const char(*names)[16] = sounds();
     if (i < 0 || i >= kInstrumentSlots || !names[i][0])
         return error(names == drumNames_ ? "the device has no drum sound on pad " + tnum(i + 1)
-                     : slot_ >= kSampleSlots ? "no MIDI identity on pad " + tnum(i + 1) + " (project folder/Midi/*.txt)"
+                     : midiSlot() ? "no MIDI identity on pad " + tnum(i + 1) + " (project folder/Midi/*.txt)"
                                            : "instrument slot " + tnum(i + 1) + " is empty");
     if (heldPads_ && chordHere()) return chordAdd(names[i], names[i]);
     const uint16_t s0 = gapSeq_;
@@ -250,7 +250,7 @@ uint16_t ed::findControlApp(const Program& p, uint16_t n, const char* name) {
 // `voices` control gets `# voices 3` on its whole pattern (MIDI blocks
 // play chords anyway; an existing voices is left as the user set it).
 void Editor::ensureVoices() {
-    if (slot_ >= kSampleSlots) return;
+    if (midiSlot()) return;
     const uint16_t b = prog_->block[slot_];
     if (!b || !exprRoot() || findControlApp(*prog_, b, "voices")) return;
     const uint16_t old = cursor_, seq = gapSeq_;
@@ -400,7 +400,7 @@ static uint16_t findControlMini(const Program& p, uint16_t n, const char* name, 
 }
 
 const Identity* Editor::blockIdentity() const {
-    if (slot_ < kSampleSlots || !ids_) return nullptr;
+    if (!midiSlot() || !ids_) return nullptr;
     const uint16_t b = prog_->block[slot_];
     uint16_t m = b ? findControlMini(*prog_, b, "s", "sound") : 0;
     // the first word of the pattern (depth-first)
@@ -480,12 +480,12 @@ void Editor::nextSoundPattern() {
         info(msg.printf("drum voice %d of %d: pads pick its sound (Shift+Instrument: the next)", voice, voices));
     } else {
         info(msg.printf("%s pattern %d of %d: pads pick %s (Shift+Instrument: the next)", what ? what : "s", next + 1, n,
-                        slot_ >= kSampleSlots ? "devices" : "instruments"));
+                        midiSlot() ? "devices" : "instruments"));
     }
 }
 
 bool Editor::drumVoiceSpec(EditSpec& out) const {
-    if (slot_ < kSampleSlots) return false;
+    if (!midiSlot()) return false;
     const char* here = cursorPatternControl();
     if (!here || strcmp(here, "drum") != 0) return false;
     uint16_t mini = cursor_;
@@ -532,7 +532,7 @@ bool Editor::drumVoiceSpec(EditSpec& out) const {
 // n / note (or s / sound) pattern; a block without one gets `# n "0"` /
 // `# s "bd"` on its whole pattern first.
 void Editor::jumpControl(bool notes) {
-    const bool midi = slot_ >= kSampleSlots;
+    const bool midi = midiSlot();
     const char(*names)[16] = midi ? midiNames_ : samples_;
     // the first instrument (MIDI blocks: the first identity)
     const char* firstIns = midi ? "" : "bd";

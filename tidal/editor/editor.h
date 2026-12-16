@@ -103,6 +103,8 @@ enum class Action {
     Shift7,                            // Shift+Screen 7 (RC19): \n, or ? on a step, .. at a gap
     UnmuteAll,                         // Pattern held + Screen 8 (RC17 notes)
     MenuTemplates,                     // Shift+Instrument on an empty slot: block templates (templates.h)
+    LetsPage,                          // Shift+FX2: the lets page <-> the code (editor_lets.cpp)
+    MenuLets,                          // Shift+FX1: the lets that fit at the cursor
 };
 const char* actionName(Action a);
 int jogFitTrials();  // trial checks the last function / operator jog list took
@@ -207,7 +209,13 @@ public:
     // Block templates (Templates.txt, templates.h); nullptr = none
     void setTemplates(const TemplateSet* t) { tpl_ = t; }
     // the cursor is on an empty slot / the new-block placeholder (Shift+Instrument: templates)
-    bool onEmptySlot() const { return !cps_ && emptyRowIndex() >= 0; }
+    bool onEmptySlot() const { return !cps_ && slot_ != kLetSlot && emptyRowIndex() >= 0; }
+    // the lets page (Shift+FX2): the code view shows the lets, slot() is kLetSlot
+    bool letsPage() const { return slot_ == kLetSlot; }
+    // the current block is a MIDI track's (mN; the lets count as sample code)
+    bool midiSlot() const { return slot_ >= kSampleSlots && slot_ < kSlots; }
+    // the setcps line, when the view shows it (not on the lets page)
+    uint16_t cpsRoot() const { return slot_ == kLetSlot ? 0 : prog_->cpsExpr; }
     // pad i's name in the current block's s pattern (an instrument, or on a
     // MIDI block an identity)
     // the cursor onto the block's k-th s / sound / drum pattern (-1: the
@@ -536,9 +544,9 @@ private:
     void applyMenuItem(int i, bool wasOnOp);
     Label message_;
     bool messageError_ = false;
-    SlotState state_[kSlots];
-    bool muted_[kSlots] = {};
-    uint16_t playing_[kSlots] = {};
+    SlotState state_[kAllSlots];
+    bool muted_[kAllSlots] = {};
+    uint16_t playing_[kAllSlots] = {};
     FixVec<LitStep, 512> lit_;  // up to kLitSrc steps per note (UI notes 2026-11-22: every pattern lights)
     double litPolled_ = 0;  // the last pollHighlights() time
     uint16_t flashBlk_ = 0;
@@ -556,6 +564,19 @@ private:
     Label kbdText_, kbdTitle_;
     int kbdPos_ = 0, kbdSel_ = 0, kbdBlock_ = -1, kbdMax_ = 0;
     void openCommentKeyboard();
+    bool kbdRename_ = false;  // the keyboard renames a let (not a comment)
+    // ---- lets (editor_lets.cpp) ----
+    int codeSlot_ = 0;  // the slot to go back to from the lets page
+    void toggleLets();
+    void openLets();
+    void evaluateLet();
+    bool evaluateBlock(int s, uint16_t b, Label& err);  // check + play block b on slot s (re-evaluating a let's users)
+    void openRenameKeyboard();
+    void renameLetTo(const Text& name);
+    void renameLet(uint16_t b, int from, int to);  // the let and every use of it
+    int newLetName();  // the string id of the first free letN
+    bool checkLetUsers(Program& p, uint16_t let, Text& err) const;
+    Text letInUse(uint16_t let) const;  // why the let can't go ("" = it can)
     void kbdAction(Action a);
     FixVec<LitStep, 1024> litSeen_;
     bool newBlockArmed_ = false;  // Insert at a block's top: the next slot pad adds a block

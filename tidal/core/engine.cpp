@@ -561,13 +561,27 @@ bool isStepAtom(Kind k) {
            k == Kind::MRange;
 }
 
-static void atomWalk(const Program& p, uint16_t n, uint16_t* out, int cap, int& cnt) {
+// Lets (Kind::Var) are walked into, in place: the editor's block then lists
+// the steps in the order of the live copy, where evaluate expanded them
+// (Program::copyExpanded), so a let's steps light on the lets page.
+static void atomWalk(const Program& p, uint16_t n, uint16_t* out, int cap, int& cnt, int lets = 0) {
     for (; n; n = p.at(n).next) {
+        if (p.at(n).kind == Kind::Var) {
+            const uint16_t e = lets < kMaxLetDepth ? p.varExpr(n) : 0;
+            if (e) {
+                if (isStepAtom(p.at(e).kind)) {
+                    if (cnt < cap) out[cnt] = e;
+                    cnt++;
+                }
+                atomWalk(p, p.at(e).first, out, cap, cnt, lets + 1);
+            }
+            continue;
+        }
         if (isStepAtom(p.at(n).kind)) {
             if (cnt < cap) out[cnt] = n;
             cnt++;
         }
-        atomWalk(p, p.at(n).first, out, cap, cnt);
+        atomWalk(p, p.at(n).first, out, cap, cnt, lets);
     }
 }
 

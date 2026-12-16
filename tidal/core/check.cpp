@@ -62,6 +62,7 @@ struct Checker {
     MiniRec minis[256];
     int nminis = 0;
     int holes = 0;
+    int letDepth = 0;
     char msg[96];
 
     Checker(Program& prog, Error& e) : p(prog), err(e) { pool.clear(); }
@@ -113,6 +114,18 @@ struct Checker {
                 holes++;
                 t = pool.var(0);
                 break;
+            case Kind::Var: {  // a let: its expression, checked here (in this place's context)
+                const uint16_t e = p.varExpr(idx);
+                if (!e) {
+                    snprintf(msg, sizeof msg, "no let named '%s'", p.str((int)n.a));
+                    return fail(idx, msg);
+                }
+                if (++letDepth > kMaxLetDepth) return fail(idx, "lets inside lets go too deep (or use each other)");
+                t = infer(e, depth);
+                letDepth--;
+                if (!t) return 0;
+                break;
+            }
             case Kind::App: {
                 uint16_t c = n.first;
                 uint16_t f = infer(c, depth + 1);
@@ -386,6 +399,11 @@ struct Checker {
                 fail(minis[i].node, "a string can't be a ControlPattern; use s \"...\" or n \"...\"");
                 return false;
             }
+            for (int k = 0; k < i; k++)  // a let's string used twice in one block: one kind only
+                if (minis[k].node == minis[i].node && pool.at(pool.resolve(minis[k].elem)).base != x.base) {
+                    fail(minis[i].node, "a let's string is used as two kinds of pattern here");
+                    return false;
+                }
             uint16_t root = p.at(minis[i].node).first;
             if (root && !mini(root, x.base)) return false;
         }
@@ -416,6 +434,7 @@ bool checkBlock(Program& p, int slot, Error& err, int* holes) { return checkBloc
 bool checkBlockNode(Program& p, uint16_t b, Error& err, int* holes) {
     if (holes) *holes = 0;
     if (!b || !p.at(b).first) return true;
+    if (p.isLet(b)) return checkLet(p, b, err);
     Checker& c = freshChecker(p, err);
     uint16_t e = p.at(b).first;
     uint16_t t = c.infer(e);
@@ -425,6 +444,23 @@ bool checkBlockNode(Program& p, uint16_t b, Error& err, int* holes) {
     if (!c.finish()) return false;
     p.at(b).type = tyPat(Base::Control);
     if (holes) *holes = c.holes;
+    return true;
+}
+
+// A let on its own (the lets page): any pattern (a string, a # chain ...);
+// a string no use decides yet is checked as words.
+bool checkLet(Program& p, uint16_t b, Error& err) {
+    if (!b || !p.at(b).first) return true;
+    Checker& c = freshChecker(p, err);
+    uint16_t e = p.at(b).first;
+    uint16_t t = c.infer(e);
+    if (!err.failed && !c.unifyAt(e, t, c.pool.pat(c.pool.var(0)), "a let must be a pattern (a string or a # chain)"))
+        return false;
+    for (int i = 0; i < c.nminis && !err.failed; i++)
+        if (c.pool.at(c.pool.resolve(c.minis[i].elem)).tag != Tag::Base)
+            c.unifyAt(c.minis[i].node, c.minis[i].elem, c.pool.base(Base::String), "let");
+    if (!c.finish()) return false;
+    p.at(b).type = c.code(t);
     return true;
 }
 
@@ -440,8 +476,9 @@ bool checkCps(Program& p, Error& err) {
 
 bool checkProgram(Program& p, Error& err) {
     if (!checkCps(p, err)) return false;
-    for (int i = 0; i < p.blockCount(); i++)  // every block, alternatives too
-        if (!checkBlockNode(p, p.blockAt(i), err)) return false;
+    for (int i = 0; i < p.allBlockCount(); i++)  // every block, alternatives too; the lets first
+        if (!(p.isLet(p.allBlockAt(i)) ? checkLet(p, p.allBlockAt(i), err) : checkBlockNode(p, p.allBlockAt(i), err)))
+            return false;
     for (int s = 0; s < kSlots; s++)  // a selected root not in the list (built in code)
         if (p.block[s] && p.blockIndex(p.block[s]) < 0 && !checkBlock(p, s, err)) return false;
     return true;

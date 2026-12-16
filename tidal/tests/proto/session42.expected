@@ -1,0 +1,29 @@
+msg: lets page: no lets yet; Note / Instrument / Screen 1-8 start let0 (Shift+FX2: back to the code)
+msg: s pattern: pads pick instruments
+msg: code: App : ControlPattern
+menu lets: [let0] [# let0]
+msg: lets: # let0
+> setcps (120/60/4)
+> let let0 = s "bd"
+> d2 $ s "hh*8" # gain 0.8 # pan sine # let0
+msg: d2 evaluated
+msg: lets page: Play checks a let and re-evaluates the blocks using it, Shift+Config renames, Shift+FX2 goes back
+> let let0 = s "bd"
+> d2 $ s "hh*8" # gain 0.8 # pan sine # let0
+msg: let0: re-evaluated d2
+msg: ERROR let0 is used by d2 (change that first)
+msg: App : ControlPattern
+setcps (120/60/4)
+
+let let0 = s "bd"
+
+-- kick and snare
+d1 $ every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1
+
+-- hats
+d2 $ s "hh*8" # gain 0.8 # pan sine # let0
+
+d3 $ n "0 .. 7" # s "arpy" # speed "<1 2>"
+
+-- MIDI channel 1
+m1 $ n "c'maj e'min" # legato 0.5

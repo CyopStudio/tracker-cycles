@@ -1,0 +1,4 @@
+hw:shift+fx2 msg hw:instr msg hw:shift+fx2 msg
+hw:shift+pad2 hw:right hw:shift+fx1 menulist pick:#%20let0 ok msg eval msg
+hw:shift+fx2 msg eval msg hw:delete msg hw:shift+pad1 msg
+print

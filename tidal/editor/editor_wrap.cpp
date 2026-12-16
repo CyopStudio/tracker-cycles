@@ -404,7 +404,7 @@ void Editor::openWrap(WrapMode mode) {
                                       "release", "att",      "rel"};
     // on a MIDI block FX2 also offers the device's parameters (and the
     // effects that work there: gain / amp; Tracker mode drops the rest)
-    const bool midiFx = slot_ >= kSampleSlots;
+    const bool midiFx = midiSlot();
     auto isFx = [&](const char* name) {
         if (midiFx) {
             const int id = libFind(name, (int)strlen(name));

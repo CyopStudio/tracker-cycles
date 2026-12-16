@@ -241,10 +241,13 @@ Command controlCommand(const Editor& ed, Control c, bool shift) {
             if (shift) return act(Action::NextSounds, "next voice");  // the next s / drum pattern (stack voices)
             if (ed.cursorOnSample()) return act(Action::MenuSamples, "samples");
             return act(Action::JumpSamples, "s pattern");
-        case Control::Fx1: return act(Action::MenuModifiers, "functions");
-        case Control::Fx2: return act(Action::MenuFx, "effects");
+        // Shift+FX1: the lets that fit here; Shift+FX2: the lets page <-> the code
+        case Control::Fx1: return shift ? act(Action::MenuLets, "lets") : act(Action::MenuModifiers, "functions");
+        case Control::Fx2:
+            if (shift) return act(Action::LetsPage, ed.letsPage() ? "code" : "lets page");
+            return act(Action::MenuFx, "effects");
         case Control::Play:
-            if (shift && !ed.onCps()) return act(Action::SilenceSlot, "Silence dN");
+            if (shift && !ed.onCps() && !ed.letsPage()) return act(Action::SilenceSlot, "Silence dN");
             return act(Action::Evaluate, ed.onCps() ? "Send tempo" : "Evaluate");
         // Params stays free (the instrument parameters); comments are on
         // Shift+Config
@@ -289,7 +292,9 @@ Command controlCommand(const Editor& ed, Control c, bool shift) {
         case Control::Screen6: return act(Action::Shift7, ed.shift7Label().c_str());
         case Control::Screen7: return act(Action::Undo, "Ctrl+Z");
         case Control::File: return act(Action::Save, "Save");
-        case Control::Config: return shift ? act(Action::EditComment, "comment") : act(Action::ToggleTrackerMode, "Trk mode");
+        case Control::Config:
+            if (shift) return act(Action::EditComment, ed.letsPage() ? "rename let" : "comment");
+            return act(Action::ToggleTrackerMode, "Trk mode");
         default: return {};
     }
 }

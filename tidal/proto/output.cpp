@@ -61,6 +61,16 @@ bool BackendOutput::evaluate(const Program& p, int slot, Label& msg) {
         msg = err.c_str();
         return false;
     }
+    // the lets first (GHCi needs them defined; one line each)
+    for (int i = 0; i < p.allBlockCount(); i++) {
+        const uint16_t b = p.allBlockAt(i);
+        if (!p.isLet(b) || !p.at(b).first) continue;
+        char buf[2048];
+        Renderer r(buf, sizeof buf);
+        buf[0] = 0;
+        r.blockNode(p, b);
+        send(buf);
+    }
     send(text);
     // remember its steps for highlighting (the old statement's events keep
     // sounding until the switch, so a few are kept)

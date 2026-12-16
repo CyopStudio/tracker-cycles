@@ -157,6 +157,10 @@ bool checkNode(const Program& p, uint16_t x, int slot, int depth, Error& err) {
             return false;
         }
     }
+    if (n.kind == Kind::Var) {  // a let: what it stands for
+        const uint16_t e = p.varExpr(x);
+        return !e || checkNode(p, e, slot, depth + 1, err);
+    }
     for (uint16_t c = n.first; c; c = p.at(c).next)
         if (!checkNode(p, c, slot, depth + 1, err)) return false;
     return true;

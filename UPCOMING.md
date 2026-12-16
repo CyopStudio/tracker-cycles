@@ -22,6 +22,24 @@ m1 $ stack [drum "bd ~ bd ~",
 * **Shift+Instrument on an empty slot** (or the new-block placeholder) lists the templates of the slot's kind: `d` templates on d1-d8, `m` templates on m1-m8. The block goes into the slot you are on. A template that names an empty instrument slot is left out.
 * Lists in a template (or any loaded file) can put the comma at the start of the next line, Haskell style; each element keeps its own line.
 
+### Lets
+
+Name a pattern or an effects chain once and use it in any block, as in Tidal:
+
+```haskell
+let beat = "bd*2 [~ sn]"
+
+let wet = room 0.3 # size 0.8
+
+d1 $ s beat # wet
+```
+
+* **Shift+FX2** switches the code view to the lets page: only the lets, edited with the same keys as blocks. Note / Instrument / Screen 1-8 on the empty page start `let0`; Insert on a let's top adds a new one below it. Shift+FX2 again (or a slot pad) goes back to the code.
+* **Play on a let** checks it and re-evaluates every playing block that uses it. An edit that would break a block using the let is refused, and a let can only be deleted when nothing uses it.
+* **Shift+FX1** on a block lists the lets that fit at the cursor: the name in place of a pattern, or `# name` after it.
+* **Shift+Config** on the lets page renames the let on the keyboard screen; every use of it is renamed too (Ctrl+Z undoes it).
+* Lets belong to the project and are saved at the top of the .tidal file. A let can use other lets (up to 8 deep).
+
 ### Unmute all on Pattern + pad 12
 
 Hold Pattern and press the top right pad to unmute every slot. The pad lights while any slot is muted. Pattern + Screen 8 still works.

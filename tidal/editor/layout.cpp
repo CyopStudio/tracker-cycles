@@ -91,7 +91,7 @@ int layoutText(const Editor& ed, uint16_t blk, bool cps, bool cur, bool lit, int
         s.flags[i] = 0;
     }
     paint(p, cps ? p.cpsExpr : blk, s, n);
-    if (!cps && blk) {  // the block's "dN" (its first word) by the slot's state
+    if (!cps && blk && slot != kLetSlot) {  // the block's "dN" (its first word) by the slot's state
         // dN's playing block (or its selected one when nothing plays) shows
         // the slot's state; dN's other blocks stay plain
         CodeStyle st = CodeStyle::Text;
@@ -109,7 +109,8 @@ int layoutText(const Editor& ed, uint16_t blk, bool cps, bool cur, bool lit, int
     }
     if (lit)  // steps whose events sound now (only on the slot's playing block)
         for (const Editor::LitStep& l : ed.litSteps()) {
-            if (l.slot != slot || !(l.on <= now && now < l.off) || !l.node || l.node >= kMaxNodes) continue;
+            if ((slot != kLetSlot && l.slot != slot) || !(l.on <= now && now < l.off) || !l.node || l.node >= kMaxNodes)
+                continue;
             const Span& sp = s.spans[l.node];
             for (int i = sp.start; i < sp.end && i < n; i++) s.flags[i] |= kCellLit;
         }
@@ -198,7 +199,7 @@ void layoutCode(const Editor& ed, double now, const CodeGeometry& g, CodeScreen&
     // the empty placeholder (a slot with no block, a new dN block not started
     // yet, a deleted block's place) sits where the editor says
     const int empty = ed.emptyRowIndex();
-    if (p.cpsExpr) rows[nrows++] = Row{0, -1, -2};
+    if (p.cpsExpr && !p.letView()) rows[nrows++] = Row{0, -1, -2};  // not on the lets page
     for (int i = 0; i < p.blockCount(); i++) {
         if (i == empty) rows[nrows++] = Row{0, ed.slot(), -1};
         rows[nrows++] = Row{p.blockAt(i), p.blockSlot(p.blockAt(i)), i};
@@ -206,7 +207,8 @@ void layoutCode(const Editor& ed, double now, const CodeGeometry& g, CodeScreen&
     if (empty >= p.blockCount()) rows[nrows++] = Row{0, ed.slot(), -1};
     const uint16_t curBlk = ed.onCps() || empty >= 0 ? 0xFFFF : p.block[ed.slot()];
     auto isCur = [&](const Row& rw) { return rw.idx == -2 ? ed.onCps() : rw.blk ? rw.blk == curBlk : empty >= 0; };
-    auto litFor = [&](const Row& rw) { return rw.blk && rw.blk == ed.playingBlock(rw.slot); };
+    // a let lights the steps any playing block plays from it
+    auto litFor = [&](const Row& rw) { return rw.blk && (rw.slot == kLetSlot || rw.blk == ed.playingBlock(rw.slot)); };
 
     // heights (a layout pass per block), then the scroll; the heights only
     // change with the code, the rows or the geometry (not with highlights,
@@ -301,8 +303,11 @@ void layoutCode(const Editor& ed, double now, const CodeGeometry& g, CodeScreen&
             if (!rw.blk && rw.idx != -2) {
                 if (CodeLine* l = newLine(out, yy, LineKind::Hint)) {
                     char hint[64];
-                    snprintf(hint, sizeof hint, "%c%d   (empty: Instrument / Note / Screen 1-8 start a block)", slotPrefix(rw.slot),
-                             slotNumber(rw.slot));
+                    if (rw.slot == kLetSlot)
+                        snprintf(hint, sizeof hint, "let   (empty: Instrument / Note / Screen 1-8 start a let)");
+                    else
+                        snprintf(hint, sizeof hint, "%c%d   (empty: Instrument / Note / Screen 1-8 start a block)",
+                                 slotPrefix(rw.slot), slotNumber(rw.slot));
                     setText(*l, hint);
                     if (cur)  // the cursor is on this empty slot: "dN" selected
                         for (int i = 0; i < l->n && l->cell[i].ch != ' '; i++) l->cell[i].flags |= kCellSel;

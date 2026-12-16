@@ -94,7 +94,7 @@ int Editor::checkMenu(int n) {
 uint32_t Editor::menuKeyNow() const {
     const Program& p = *prog_;
     uint32_t h = fnvStr(2166136261u, menuTitle_.c_str());
-    h = fnvNum(h, (uint32_t)onOp_ | (uint32_t)cps_ << 1 | (uint32_t)(slot_ >= kSampleSlots) << 2 |
+    h = fnvNum(h, (uint32_t)onOp_ | (uint32_t)cps_ << 1 | (uint32_t)(midiSlot()) << 2 |
                       (uint32_t)trackerMode_ << 3 | (uint32_t)(gapSeq_ != 0) << 4);
     const uint16_t t = gapSeq_ ? gapSeq_ : cursor_;
     if (t) {
@@ -256,7 +256,7 @@ void Editor::openSamples() {
         if (s.empty()) continue;
         if (mini) {
             addReplaceItems(items, s, s, true);
-            if (slot_ < kSampleSlots)  // sample index variants (a MIDI identity has none)
+            if (!midiSlot())  // sample index variants (a MIDI identity has none)
                 for (int i = 1; i <= 3; i++) addReplaceItems(items, s + ":" + tnum(i), s + ":" + tnum(i), true);
         } else {
             addReplaceItems(items, "s \"" + s + "\"", "s \"" + s + "\"", false);
@@ -275,7 +275,7 @@ void Editor::openSamples() {
 // A template naming an empty slot is left out.
 void Editor::openTemplates() {
     if (!tpl_ || !tpl_->count()) return error("no templates: put a Templates.txt in /Tidal/ or the project folder");
-    const bool midi = slot_ >= kSampleSlots;
+    const bool midi = midiSlot();
     int kind = 0, missing = 0, firstMissing = 0;
     for (int i = 0; i < tpl_->count(); i++) kind += tpl_->midi(i) == midi;
     if (!kind) return error(midi ? "no MIDI templates (mN $ ...) in Templates.txt" : "no sample templates (dN $ ...) in Templates.txt");
@@ -337,7 +337,7 @@ void Editor::openReplace() {
     if (!cursor_) return;
     const Node& n = prog_->at(cursor_);
     if (n.kind == Kind::Block || cursor_ == exprRoot()) {
-        bool midi = slot_ >= kSampleSlots;
+        bool midi = midiSlot();
         if (midi) {
             add("note pattern", "n \"c e g\"", false);
             add("arpeggio", "n (arp \"up\" \"<c'maj e'min>\")", false);

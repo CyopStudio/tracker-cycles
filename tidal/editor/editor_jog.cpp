@@ -218,7 +218,7 @@ void Editor::wheel(int dir, bool fast) {
                 // a MIDI device's parameter (`cutoff 64` on a device block): plain
                 // steps, not the sample filter's Hz ladder
                 const int ownerId = owner ? libFind(owner, (int)strlen(owner)) : -1;
-                const Step st = slot_ >= kSampleSlots && ownerId >= 0 && libIsDeviceParam(ownerId) ? Step::Default
+                const Step st = midiSlot() && ownerId >= 0 && libIsDeviceParam(ownerId) ? Step::Default
                                                                                                    : stepFor(owner, arg);
                 Rational nr;
                 if (steppedValue(st, r, dir * jogMul_, fast, nr)) {
@@ -260,7 +260,7 @@ void Editor::wheel(int dir, bool fast) {
                     k = ((k + dir) % ns + ns) % ns;
                     if (names[k][0]) break;
                 }
-                if (!names[k][0]) return abortEdit(), error(slot_ >= kSampleSlots ? "no MIDI identities" : "no instruments");
+                if (!names[k][0]) return abortEdit(), error(midiSlot() ? "no MIDI identities" : "no instruments");
                 int id = p->intern(names[k], (int)strlen(names[k]));
                 if (id < 0) return abortEdit(), error("too many words");
                 m.a = (uint32_t)id;
