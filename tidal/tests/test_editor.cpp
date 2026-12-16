@@ -14,6 +14,7 @@
 #include "controls.h"
 #include "editor.h"
 #include "layout.h"
+#include "templates.h"
 #include "library.h"
 
 #include <algorithm>
@@ -919,4 +920,109 @@ void testEditorModel(int& pass, int& fail) {
         se.act(Action::BlockDown);  // and down again: no scroll until the bottom
         EXPECT(layout() == 0, "down from the top: the page stays (scroll %d)", (int)scr.scroll);
     }
+}
+
+// Block templates (templates.h): Templates.txt, project overrides, {N}, the
+// Shift+Instrument menu on an empty slot
+void testTemplates(int& pass, int& fail) {
+    static TemplateSet ts;
+    ts.clear();
+    TemplateError te;
+    const char* shared =
+        "-- four on the floor\n"
+        "d1 $ s \"{1}*4\" # gain 0.9\n"
+        "\n"
+        "-- hats\n"
+        "d2 $ s \"{2}*8\"\n"
+        "\n"
+        "-- needs pad 9\n"
+        "d1 $ s \"{9}\"\n"
+        "\n"
+        "-- groove\n"
+        "m1 $ stack [n \"0 ~ 0 ~\",\n"
+        "  n \"~ 3\"] # s \"{1}\"\n";
+    EXPECT(ts.load(shared, (int)strlen(shared), te), "shared templates: %d %s", te.line, te.msg);
+    EXPECT(ts.count() == 4 && ts.midi(3) && !ts.midi(0), "4 templates, the last MIDI");
+    EXPECT(!strcmp(ts.code(0), "s \"{1}*4\" # gain 0.9"), "code after dN $: %s", ts.code(0));
+    {  // `--` lines above the name are comments (a file header)
+        const char* hdr = "-- My templates\n-- for the rig\n\n-- note\n-- kick\nd1 $ s \"{1}\"\n";
+        static TemplateSet t4;
+        t4.clear();
+        EXPECT(t4.load(hdr, (int)strlen(hdr), te) && t4.count() == 1 && !strcmp(t4.name(0), "kick"),
+               "header comments: %d %s", t4.count(), t4.count() ? t4.name(0) : te.msg);
+    }
+    {  // a leading comma (Haskell style) keeps the line break too
+        const char* lead = "-- lead\nm2 $ stack [n \"0\"\n  , n \"3\"]\n";
+        static TemplateSet t3;
+        t3.clear();
+        EXPECT(t3.load(lead, (int)strlen(lead), te) && t3.count() == 1, "leading comma loads");
+    }
+    const char* project = "-- hats\nd9 $ n \"0\" # s \"{1}\"\n-- hats\nd3 $ s \"{2}*16\"\n";
+    EXPECT(ts.load(project, (int)strlen(project), te, true), "project templates: %s", te.msg);
+    EXPECT(ts.count() == 5 && !strcmp(ts.code(1), "s \"{2}*16\"") && ts.fromProject(1),
+           "a project template replaces the shared one of its name and kind (%d)", ts.count());
+    const char* bad = "d1 $ s \"bd\"\n-- x\nd1 s \"bd\"\n-- y\nd17 $ s \"bd\"\n-- ok\nd1 $ s \"sd\"\n";
+    TemplateSet& t2 = *new TemplateSet;
+    t2.clear();
+    EXPECT(!t2.load(bad, (int)strlen(bad), te) && te.line == 1 && t2.count() == 1,
+           "errors: line %d (%s), %d loaded", te.line, te.msg, t2.count());
+    delete &t2;
+
+    static Program p;
+    static Checkpoint c;
+    static uint8_t u[64 * 1024];
+    static Editor e(p, c, u, (int)sizeof u);
+    Label er;
+    EXPECT(e.loadText("", 0, er), "load: %s", er.c_str());
+    e.gotoSlot(0);
+    e.act(Action::MenuTemplates);
+    EXPECT(e.messageIsError() && strstr(e.message().c_str(), "no templates"), "none set: %s", e.message().c_str());
+    e.setTemplates(&ts);
+    e.setInstrument(0, "kick");
+    e.setInstrument(1, "hat");
+    e.setInstrument(8, "");
+    EXPECT(e.onEmptySlot(), "on the empty d1");
+    Control ctl;
+    bool sh;
+    EXPECT(controlFor(e, Action::MenuTemplates, ctl, sh) && ctl == Control::Instr && sh, "Shift+Instrument");
+    e.act(Action::MenuTemplates);
+    std::vector<std::string> l = labels(e);
+    EXPECT(e.menuOpen() && l.size() == 2, "sample templates only, pad 9 left out (%d: %s / %s)", (int)l.size(), l.size() > 2 ? l[2].c_str() : "", e.instrument(8));
+    int k = -1;
+    for (int i = 0; i < (int)l.size(); i++)
+        if (l[i] == "hats") k = i;
+    e.selectMenu(k);
+    e.act(Action::Confirm);
+    EXPECT(fileOf(e) == "d1 $ s \"hat*16\"\n", "hats on d1: %s", fileOf(e).c_str());
+    e.act(Action::Undo);
+    EXPECT(fileOf(e) == "", "undone: %s", fileOf(e).c_str());
+    e.gotoSlot(0);
+    EXPECT(!e.onEmptySlot() || e.prog().block[0] == 0, "d1 empty again");
+
+    e.gotoSlot(8);  // m1: the MIDI one, with identity 1
+    e.act(Action::MenuTemplates);
+    EXPECT(e.messageIsError() && strstr(e.message().c_str(), "MIDI identity 1 is empty"), "no identity: %s",
+           e.message().c_str());
+    e.setMidiIdentity(0, "td3");
+    e.gotoSlot(8);
+    e.act(Action::MenuTemplates);
+    l = labels(e);
+    EXPECT(l.size() == 2, "MIDI templates: %d", (int)l.size());
+    for (int i = 0; i < (int)l.size(); i++)
+        if (l[i] == "groove") k = i;
+    e.selectMenu(k);
+    e.act(Action::Confirm);
+    EXPECT(!e.menuOpen() && fileOf(e) == "m1 $ stack [n \"0 ~ 0 ~\",\n    n \"~ 3\"] # s \"td3\"\n",
+           "MIDI template on m1: %s / %s", fileOf(e).c_str(), e.message().c_str());
+    {  // the parser: a line break before a list's comma keeps the element on its own line
+        static Program p2;
+        static Checkpoint c2;
+        static uint8_t u2[16 * 1024];
+        static Editor e2(p2, c2, u2, (int)sizeof u2);
+        const char* f = "d1 $ stack [s \"bd\"\n  , s \"sn\"]\n";
+        EXPECT(e2.loadText(f, (int)strlen(f), er) && fileOf(e2) == "d1 $ stack [s \"bd\",\n    s \"sn\"]\n",
+               "leading comma: %s", fileOf(e2).c_str());
+    }
+    e.act(Action::Home);
+    EXPECT(controlCommand(e, Control::Instr, true).action == Action::NextSounds, "Shift+Instrument on a block: next voice");
 }

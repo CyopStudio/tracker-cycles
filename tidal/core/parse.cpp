@@ -636,13 +636,15 @@ struct ExprParser {
                     next();
                     return l;
                 }
+                bool commaNl = false;  // Haskell style: the line break before the comma
                 for (;;) {
-                    const bool nl = cur.nl;  // one element per line (a stack of drum voices) is kept
+                    const bool nl = cur.nl || commaNl;  // one element per line (a stack of drum voices) is kept
                     uint16_t e = expr(0);
                     if (!ok()) return 0;
                     prog.appendChild(l, e);
                     if (nl) prog.at(e).flags |= kBreak;
                     if (cur.t == Tok::Comma) {
+                        commaNl = cur.nl;
                         next();
                         continue;
                     }

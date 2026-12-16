@@ -25,6 +25,7 @@
 #include "../../tidal/core/scheduler.h"
 #include "../../tidal/editor/editor.h"
 #include "../../tidal/editor/layout.h"
+#include "../../tidal/editor/templates.h"
 
 namespace {
 #ifdef PLATFORM_IMX
@@ -246,6 +247,17 @@ uint32_t gNamesCheckMs = 0;
 // own (<project folder>/Midi/*.txt, replacing shared ones of the same name;
 // only the shared ones for a project never saved to a folder). A file that doesn't load is reported on
 // the message line (the status screen lists them all).
+// raw storage + placement-new: SDRAM isn't up when static constructors run
+__NOINIT(EXTERNAL_RAM) unsigned char gTplRaw[sizeof(tc::TemplateSet)] __attribute__((aligned(8)));
+tc::TemplateSet* gTpl = nullptr;
+tc::TemplateSet& templates() {
+    if (!gTpl) {
+        gTpl = new (gTplRaw) tc::TemplateSet();
+        gTpl->clear();
+    }
+    return *gTpl;
+}
+
 void loadIdentities() {
     char dir[PATCH_SIZE];
     const bool saved = !(mtProject.values.projectNotSavedFlag & 2) && newFileManager.getCurrentProjectName()[0] &&
@@ -260,6 +272,26 @@ void loadIdentities() {
     tidalPlayerSetIdentities(&ids);
     gEd->setIdentities(&ids);
     for (int i = 0; i < tc::kInstrumentSlots; i++) gEd->setMidiIdentity(i, i < ids.count() ? ids.at(i).name : "");
+    // block templates: /Tidal/Templates.txt, then the project's own (a name in both: the project's)
+    tc::TemplateSet& tpl = templates();
+    tpl.clear();
+    for (int project = 0; project < 2; project++) {
+        char path[PATCH_SIZE + 16];
+        if (project && !saved) break;
+        if (project) snprintf(path, sizeof path, "%s/Templates.txt", dir);
+        else snprintf(path, sizeof path, "/Tidal/Templates.txt");
+        const char* text = nullptr;
+        int len = 0;
+        char rmsg[96];
+        if (!gPlatform->getFileSystem()->exists(path)) continue;
+        tc::TemplateError te;
+        if (!tidalPlayerReadText(path, text, len, rmsg, sizeof rmsg)) {
+            if (!msg[0]) snprintf(msg, sizeof msg, "%s", rmsg);
+        } else if (!tpl.load(text, len, te, project != 0) && !msg[0]) {
+            snprintf(msg, sizeof msg, "%s:%d: %s", project ? "Templates.txt" : "/Tidal/Templates.txt", te.line, te.msg);
+        }
+    }
+    gEd->setTemplates(&tpl);
     if (msg[0]) gEd->showMessage(tc::Label(msg), true);
 }
 

@@ -4,7 +4,7 @@ msg: removed the step before the gap
 msg: [~]: pads enter into it
 msg: [~]: pads enter into it
 msg: Fn n : function
-msg: empty: Instrument, Note, Screen 1-8 or FX start a block; Up / Down leave
+msg: empty: Instrument, Note, Screen 1-8 or FX start a block, Shift+Instrument a template; Up / Down leave
 msg: m1 block (Up / Down: blocks, Right: into it, Insert + pad: new block above)
 setcps (120/60/4)
 

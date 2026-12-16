@@ -1,0 +1,26 @@
+menu templates: [four on the floor] [kick and snare] [offbeat hats] [euclid kick]
+> setcps (120/60/4)
+> d5 $ s "~ hh" # gain 0.8
+msg: d5 evaluated
+menu templates: [acid line] [drum stack]
+> d10 $ (stack [drum "bd ~ bd ~", drum "~ sn ~ sn", drum "hh*8"] # s "drumbrute") |< s "midi" |< midichan 1
+msg: m2 evaluated
+msg: drum voice 1 of 3: pads pick its sound (Shift+Instrument: the next)
+setcps (120/60/4)
+
+-- kick and snare
+d1 $ every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1
+
+-- hats
+d2 $ s "hh*8" # gain 0.8 # pan sine
+
+d3 $ n "0 .. 7" # s "arpy" # speed "<1 2>"
+
+d5 $ s "~ hh" # gain 0.8
+
+-- MIDI channel 1
+m1 $ n "c'maj e'min" # legato 0.5
+
+m2 $ stack [drum "bd ~ bd ~",
+    drum "~ sn ~ sn",
+    drum "hh*8"] # s "drumbrute"

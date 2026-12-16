@@ -31,7 +31,7 @@ static const struct { const char* name; Action a; } kActions[] = {
     {"kbdtype", Action::KbdType}, {"kbdok", Action::KbdOk},       {"kbdcancel", Action::KbdCancel},
     {"kbdclear", Action::KbdClear}, {"cursormode", Action::ToggleCursorMode},
     {"backspace", Action::Backspace}, {"qshape", Action::QuickShape},
-    {"repeat", Action::StepRepeat}, {"weight", Action::StepWeight}, {"unmuteall", Action::UnmuteAll},
+    {"repeat", Action::StepRepeat}, {"weight", Action::StepWeight}, {"unmuteall", Action::UnmuteAll}, {"templates", Action::MenuTemplates},
     {"fastmark", Action::StepFast}, {"slowmark", Action::StepSlow}, {"stack", Action::StepStack},
     {"topattern", Action::ToPattern}, {"shift7", Action::Shift7},
 };
@@ -653,7 +653,7 @@ Label Editor::cursorInfo() const {
         return m.printf("gap %d of %d: pads / Screen 3-6 insert, Delete removes the step before", gapPos_, count), m;
     }
     if (!cursor_)
-        return "empty: Instrument, Note, Screen 1-8 or FX start a block; Up / Down leave";
+        return "empty: Instrument, Note, Screen 1-8 or FX start a block, Shift+Instrument a template; Up / Down leave";
     if (headGap_) return "the block's $: Insert / Screen 1 add a $ function in front of the pattern, Delete the token after";
     if (preSym_) {
         const Node& sn = prog_->at(cursor_);
@@ -899,6 +899,7 @@ void Editor::actOne(Action a) {
         case Action::JumpNotes: jumpControl(true); break;
         case Action::JumpSamples: jumpControl(false); break;
         case Action::NextSounds: nextSoundPattern(); break;
+        case Action::MenuTemplates: openTemplates(); break;
         case Action::MenuFx: openWrap(WrapMode::Fx); break;
         case Action::Quick1: quick(0); break;
         case Action::Quick2: quick(1); break;

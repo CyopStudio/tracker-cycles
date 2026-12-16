@@ -38,6 +38,9 @@
 //                                 shared /Tidal/Midi folder; e.g. proto/Midi)
 //     --project-midi DIR          a project's own identity files (as
 //                                 <project>/Midi: replace --midi's by name)
+//     --templates FILE            block templates (as /Tidal/Templates.txt;
+//                                 Shift+Instrument on an empty slot)
+//     --project-templates FILE    a project's own (<project>/Templates.txt)
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -59,6 +62,7 @@
 #include "midi_ident.h"
 #include "output.h"
 #include "panel.h"
+#include "templates.h"
 #include "view.h"
 
 namespace proto {
@@ -216,7 +220,7 @@ static bool runKeys(Editor& ed, Framebuffer& fb, const std::string& keys) {
 }
 
 int main(int argc, char** argv) {
-    std::string backendName = "print", ghci = "ghci", boot = "proto/boot.ghci", keys, shot, file, instruments, midiDir, projectMidiDir;
+    std::string backendName = "print", ghci = "ghci", boot = "proto/boot.ghci", keys, shot, file, instruments, midiDir, projectMidiDir, tplFile, projectTplFile;
     std::string osc = "127.0.0.1:57120";
     double latency = 0.1;
     std::vector<std::string> sends;
@@ -246,6 +250,8 @@ int main(int argc, char** argv) {
         else if (a == "--instruments") instruments = next();
         else if (a == "--midi") midiDir = next();
         else if (a == "--project-midi") projectMidiDir = next();
+        else if (a == "--templates") tplFile = next();
+        else if (a == "--project-templates") projectTplFile = next();
         else if (a == "--panel") gPanelShots = true;
         else if (a == "--mode") cursorMode = next() != "tree";
         else if (a == "-h" || a == "--help") {
@@ -335,6 +341,28 @@ int main(int argc, char** argv) {
         for (int i = 0; i < tc::kInstrumentSlots; i++) ed.setMidiIdentity(i, i < ids.count() ? ids.at(i).name : "");
         ids.registerParams();  // before the file is parsed (below)
         ed.setIdentities(&ids);
+    }
+    if (!tplFile.empty() || !projectTplFile.empty()) {  // as the device: shared, then the project's
+        static tc::TemplateSet tpl;
+        tpl.clear();
+        for (int project = 0; project < 2; project++) {
+            const std::string& path = project ? projectTplFile : tplFile;
+            if (path.empty()) continue;
+            FILE* f = fopen(path.c_str(), "rb");
+            if (!f) {
+                fprintf(stderr, "can't open %s\n", path.c_str());
+                return 1;
+            }
+            std::string text;
+            char buf[4096];
+            size_t k;
+            while ((k = fread(buf, 1, sizeof buf, f)) > 0) text.append(buf, k);
+            fclose(f);
+            tc::TemplateError err;
+            if (!tpl.load(text.data(), (int)text.size(), err, project != 0))
+                fprintf(stderr, "%s:%d: %s\n", path.c_str(), err.line, err.msg);
+        }
+        ed.setTemplates(&tpl);
     }
     if (!trackerMode) ed.act(Action::ToggleTrackerMode);
     ed.setCursorMode(cursorMode);  // cursor mode at boot (UI v3 D); Rec switches

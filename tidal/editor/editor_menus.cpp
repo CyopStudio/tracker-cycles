@@ -3,6 +3,7 @@
 // Menus: building the items, lazy checking and the per-context cache, opening /
 // applying, and the value / function / operator / launch menus.
 #include "editor_impl.h"
+#include "templates.h"
 
 namespace tc {
 
@@ -267,6 +268,37 @@ void Editor::openSamples() {
         items.back().spec = voice;
     }
     openMenu("samples");
+}
+
+// Shift+Instrument on an empty slot: the block templates of the slot's kind
+// (Templates.txt), {N} filled with instrument N's name (MIDI: identity N).
+// A template naming an empty slot is left out.
+void Editor::openTemplates() {
+    if (!tpl_ || !tpl_->count()) return error("no templates: put a Templates.txt in /Tidal/ or the project folder");
+    const bool midi = slot_ >= kSampleSlots;
+    int kind = 0, missing = 0, firstMissing = 0;
+    for (int i = 0; i < tpl_->count(); i++) kind += tpl_->midi(i) == midi;
+    if (!kind) return error(midi ? "no MIDI templates (mN $ ...) in Templates.txt" : "no sample templates (dN $ ...) in Templates.txt");
+    ensureBlock();
+    if (!cursor_) return;
+    MenuList& items = menuBuild();
+    for (int i = 0; i < tpl_->count(); i++) {
+        if (tpl_->midi(i) != midi) continue;
+        Text code;
+        if (!expandTemplate(tpl_->code(i), midi ? midiNames_ : samples_, code, missing)) {
+            if (!firstMissing) firstMissing = missing ? missing : -1;
+            continue;
+        }
+        addReplaceItems(items, tpl_->name(i), code, false);
+    }
+    if (items.empty() && firstMissing) {
+        Label m;
+        if (firstMissing > 0) m.printf("templates: %s %d is empty", midi ? "MIDI identity" : "instrument", firstMissing);
+        else m = "templates: a template is too long";
+        openMenu("templates");  // closes at once (nothing fits); the message says why
+        return error(m);
+    }
+    openMenu("templates");
 }
 
 void Editor::openOps() {

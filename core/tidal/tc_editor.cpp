@@ -16,4 +16,5 @@
 #include "../../tidal/editor/controls.cpp"
 #include "../../tidal/editor/mini.cpp"
 #include "../../tidal/editor/layout.cpp"
+#include "../../tidal/editor/templates.cpp"
 #endif

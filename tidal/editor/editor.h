@@ -16,6 +16,7 @@
 namespace tc {
 class IdentitySet;  // core/midi_ident.h
 struct Identity;
+class TemplateSet;  // templates.h
 
 
 // Where the editor's results go: the prototype sends Tidal statements to a
@@ -101,6 +102,7 @@ enum class Action {
     ToPattern,                         // Shift+Screen 6 (RC19): "" a number as a pattern
     Shift7,                            // Shift+Screen 7 (RC19): \n, or ? on a step, .. at a gap
     UnmuteAll,                         // Pattern held + Screen 8 (RC17 notes)
+    MenuTemplates,                     // Shift+Instrument on an empty slot: block templates (templates.h)
 };
 const char* actionName(Action a);
 int jogFitTrials();  // trial checks the last function / operator jog list took
@@ -202,6 +204,10 @@ public:
     // The identities themselves (their parameters' ranges and which device
     // has which, for the # / FX2 menus on MIDI blocks); nullptr = none.
     void setIdentities(const IdentitySet* ids) { ids_ = ids; }
+    // Block templates (Templates.txt, templates.h); nullptr = none
+    void setTemplates(const TemplateSet* t) { tpl_ = t; }
+    // the cursor is on an empty slot / the new-block placeholder (Shift+Instrument: templates)
+    bool onEmptySlot() const { return !cps_ && emptyRowIndex() >= 0; }
     // pad i's name in the current block's s pattern (an instrument, or on a
     // MIDI block an identity)
     // the cursor onto the block's k-th s / sound / drum pattern (-1: the
@@ -435,6 +441,7 @@ private:
     void openNotes();
     void openLaunch();
     void openSamples();
+    void openTemplates();
     void addReplaceItems(MenuList& items, const Label& label, const Text& code,
                          bool mini);
     void ensureBlock();
@@ -597,6 +604,7 @@ private:
     // only on a MIDI block whose s names a device that has them)
     bool controlFits(int libId) const;
     const IdentitySet* ids_ = nullptr;
+    const TemplateSet* tpl_ = nullptr;
     Text lastCps_;  // the setcps expression last sent (rendered)
     Text clip_;     // copied code (rendered text)
     bool clipMini_ = false;  // clip_ is mini-notation (a step inside "...")

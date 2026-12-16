@@ -1066,6 +1066,7 @@ static void testCheckpoint() {
 }
 
 void testEditorModel(int& pass, int& fail);  // test_editor.cpp
+void testTemplates(int& pass, int& fail);  // test_editor.cpp
 void testWavParse(int& pass, int& fail);     // test_wav.cpp
 void testMiniInput(int& pass, int& fail);    // test_mini.cpp
 void testIdentities(int& pass, int& fail);   // test_ident.cpp
@@ -1087,6 +1088,7 @@ int main() {
     testScheduler(gPass, gFail);
     testMapping(gPass, gFail);
     testEditorModel(gPass, gFail);
+    testTemplates(gPass, gFail);
     testWavParse(gPass, gFail);
     testMiniInput(gPass, gFail);
     testIdentities(gPass, gFail);
