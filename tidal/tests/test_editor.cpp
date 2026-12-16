@@ -159,6 +159,21 @@ void testEditorModel(int& pass, int& fail) {
     for (auto& c : out1.calls) calls += c + ";";
     EXPECT(calls == "cps;eval 1;mute 2;hush;", "output calls: %s", calls.c_str());
 
+    // Pattern held + pad 12 (top right) = unmute all, lit while a slot is muted
+    out1.calls.clear();
+    eager.playDown(false);
+    eager.mutePad(2);
+    EXPECT(eager.muted(1) && eager.muted(2), "d2 and d3 muted");
+    EXPECT(padLight(eager, kUnmuteAllPad, false) == PadLight::Back, "unmute-all pad lit while slots are muted");
+    EXPECT(press(eager, padCtl(kUnmuteAllPad), false), "Pattern + pad 12 acts");
+    release(eager, padCtl(kUnmuteAllPad));
+    EXPECT(padLight(eager, kUnmuteAllPad, false) == PadLight::Dim, "unmute-all pad dim with nothing muted");
+    eager.playUp();
+    EXPECT(!eager.muted(1) && !eager.muted(2), "pad 12 unmuted d2 and d3");
+    calls.clear();
+    for (auto& c : out1.calls) calls += c + ";";
+    EXPECT(calls == "mute 3;unmuteAll;", "unmute-all calls: %s", calls.c_str());
+
     // highlights: a slot's new onset ends its earlier steps; steps with the
     // same onset (a chord) stay lit together
     {

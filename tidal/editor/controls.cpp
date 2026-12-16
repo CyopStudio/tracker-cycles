@@ -141,6 +141,7 @@ Command controlCommand(const Editor& ed, Control c, bool shift) {
                 k.label.printf("mute d%d", k.slot + 1);
                 return k;
             }
+            if (i == kUnmuteAllPad) return act(Action::UnmuteAll, "unmute all");
             return {};
         }
         if (c == Control::Delete) return act(Action::PlayCancel, "cancel");  // Pattern held
@@ -359,6 +360,11 @@ PadLight padLight(const Editor& ed, int pad, bool shift) {
             if (ed.cursorInstrument() == k.instrument) return PadLight::Front;
             return k.label.empty() ? PadLight::Off : PadLight::Dim;
         case Command::Key: return k.key == ed.kbdSel() ? PadLight::Front : PadLight::Dim;
+        case Command::Act:
+            if (k.action != Action::UnmuteAll) return PadLight::Off;
+            for (int s = 0; s < kSlots; ++s)
+                if (ed.muted(s)) return PadLight::Back;
+            return PadLight::Dim;
         default: return PadLight::Off;
     }
 }

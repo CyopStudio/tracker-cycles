@@ -57,6 +57,8 @@ Control slotPad(int s);
 // the bottom right pad enters a rest instead of 35.
 inline int padNumber(int pad) { return pad - kPadCols; }
 constexpr int kRestPad = kPadCols * kPadRows - 1;
+// Pattern held + this pad (pad 12, top right) = unmute all
+constexpr int kUnmuteAllPad = kPadCols - 1;
 // Find a control (+ shift) that performs `a` in the current context.
 bool controlFor(const Editor& ed, Action a, Control& c, bool& shift);
 // Runs the command; returns false if the control does nothing here.

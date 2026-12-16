@@ -171,7 +171,7 @@ The prototype starts in cursor mode; `--mode tree` starts in tree mode
 | Screen 8 | | OK | Enter / F8 |
 | Pattern (held) + pad N | mute / unmute dN (keeps its timing, Tidal's `mute`); several pads in one hold are fine | OK | hold Space + digit |
 | Shift + Pattern + pad N | solo dN (everything else muted); again = unmute all | | |
-| Pattern + Screen 8 | unmute all (Pattern alone does nothing) | | hold Space + F8 |
+| Pattern + Screen 8, or Pattern + pad 12 (top right, lit while a slot is muted) | unmute all (Pattern alone does nothing) | | hold Space + F8 |
 | Shift + Pattern alone | hush | | `h` |
 | Delete while Pattern is held | cancel (releasing Pattern then does nothing) | | |
 | Insert | copy step / element, or add a `# control`; at a block's top: arm a new block (the next slot pad N gives the empty placeholder for dN above the current block, as Delete leaves; Note / Instrument / Screen 1-8 start it, Up / Down leave it) | | `i` |
