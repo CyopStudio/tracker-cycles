@@ -466,6 +466,19 @@ void testMidi() {
         const uint16_t root = gProg.at(blk).first;
         Error te;
         MEXPECT(trackerCheck(gProg, 12, te), "n1 / n2 pass Tracker mode: %s", te.msg);
+        // highlights: the edit block's steps line up with the live copy's
+        // (the device maps live step k to edit step k)
+        static uint16_t editSteps[64], liveSteps[64];
+        const int nEdit = liveAtomOrder(gProg, root, editSteps, 64);
+        const uint16_t live = gProg.copyTree(gProg, root);
+        const uint16_t liveSplit = splitTwoChannel(gProg, live);
+        const int nLive = atomOrder(gProg, liveSplit, liveSteps, 64);
+        bool same = nEdit == nLive && nEdit > 6;
+        for (int k = 0; same && k < nEdit; k++)
+            same = gProg.at(editSteps[k]).kind == gProg.at(liveSteps[k]).kind &&
+                   gProg.at(editSteps[k]).a == gProg.at(liveSteps[k]).a;
+        MEXPECT(same, "split steps line up: edit %d, live %d", nEdit, nLive);
+        gProg.freeTree(liveSplit);
         gProg.at(blk).first = 0;
         const uint16_t split = splitTwoChannel(gProg, root);
         MEXPECT(split && split != root, "split");

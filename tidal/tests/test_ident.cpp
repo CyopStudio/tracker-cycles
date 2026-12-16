@@ -36,7 +36,9 @@ std::string readFile(const char* path) {
     return s;
 }
 
-bool load(IdentitySet& set, const char* text, IdentError& err) { return set.load(text, (int)strlen(text), err); }
+bool load(IdentitySet& set, const char* text, IdentError& err, bool project = false, bool* replaced = nullptr) {
+    return set.load(text, (int)strlen(text), err, project, replaced);
+}
 
 void testRig() {
     auto set = std::make_unique<IdentitySet>();
@@ -184,12 +186,53 @@ void testErrors() {
             dp ? set->presetValue(dp->first).value : -1);
 }
 
+// the shared rig (/Tidal/Midi) and a project's own files (<project>/Midi):
+// a project file replaces the shared identity of its name in place
+void testProjectOverride() {
+    auto set = std::make_unique<IdentitySet>();
+    set->clear();
+    IdentError err;
+    bool rep = true;
+    IEXPECT(load(*set, "name a\nchannel 1\ncc c 1\npreset p\nc 5\nend\n", err, false, &rep) && !rep, "a: %s", err.msg);
+    IEXPECT(load(*set, "name b\nchannel 2\ncc c 1\npreset q\nc 7\nc 9\nend\n", err), "b: %s", err.msg);
+    IEXPECT(load(*set, "name c\nchannel 3\n", err), "c: %s", err.msg);
+    IEXPECT(set->presetValues() == 3, "3 preset values (got %d)", set->presetValues());
+    // the project's a: same place, its own channel and preset; a's old value leaves the pool
+    const char* pa = "name a\nchannel 9\ncc c 2\npreset r\nc 11\nend\n";
+    IEXPECT(load(*set, pa, err, true, &rep) && rep, "project a: %s", err.msg);
+    IEXPECT(set->count() == 3 && strcmp(set->at(0).name, "a") == 0 && set->at(0).chan[0] == 8 && set->fromProject(0) &&
+                !set->fromProject(1),
+            "a replaced in place, channel 9");
+    IEXPECT(set->presetValues() == 3, "pool compacted (got %d)", set->presetValues());
+    const IdentPreset* q = set->find("b")->preset("q");
+    IEXPECT(q && set->presetValue(q->first).value == 7 && set->presetValue(q->first + 1).value == 9, "b's preset moved");
+    const IdentPreset* r = set->find("a")->preset("r");
+    IEXPECT(r && !set->find("a")->preset("p") && set->presetValue(r->first).value == 11 && set->presetValue(r->first).num == 2,
+            "a's new preset");
+    // a second project file with that name is an error; so are two shared ones
+    IEXPECT(!load(*set, "name a\nchannel 4\n", err, true) && strstr(err.msg, "already defines"), "two project a");
+    IEXPECT(!load(*set, "name b\nchannel 4\n", err, false) && strstr(err.msg, "already defines"), "two shared b");
+    // a project file with an error leaves the shared one
+    IEXPECT(!load(*set, "name b\nchannel 99\n", err, true) && set->find("b")->chan[0] == 1 && !set->fromProject(1),
+            "broken project b keeps the shared b");
+    // a full set: a project file can still replace, a new name can't be added
+    for (int i = set->count(); i < kMaxIdents; i++) {
+        char t[32];
+        snprintf(t, sizeof t, "name x%d\nchannel 1\n", i);
+        IEXPECT(load(*set, t, err), "fill: %s", err.msg);
+    }
+    IEXPECT(load(*set, "name c\nchannel 5\n", err, true) && set->find("c")->chan[0] == 4 && set->count() == kMaxIdents,
+            "replace in a full set");
+    IEXPECT(!load(*set, "name y\nchannel 5\n", err, true) && strstr(err.msg, "too many"), "full: %s", err.msg);
+}
+
 }  // namespace
 
 void testIdentities(int& pass, int& fail) {
     testRig();
     testPresetsAndScaling();
     testErrors();
+    testProjectOverride();
     pass += gPass;
     fail += gFail;
 }

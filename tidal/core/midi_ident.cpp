@@ -138,11 +138,12 @@ const Identity* IdentitySet::find(const char* name) const {
     return nullptr;
 }
 
-bool IdentitySet::load(const char* text, int len, IdentError& err) {
+bool IdentitySet::load(const char* text, int len, IdentError& err, bool project, bool* replaced) {
     err = IdentError{};
+    if (replaced) *replaced = false;
     Parser P(err);
-    if (n_ >= kMaxIdents) return P.fail(0, "too many MIDI identities (max %d)", kMaxIdents);
-    Identity& id = id_[n_];
+    Identity& id = id_[n_];  // n_ <= kMaxIdents: the spare slot when full
+    int replace = -1;        // the shared identity a project file replaces
     memset(&id, 0, sizeof id);
     int values = nvalues_;  // committed only on success
     bool haveName = false, haveChan = false;
@@ -231,7 +232,13 @@ bool IdentitySet::load(const char* text, int len, IdentError& err) {
             if (haveName) return P.fail(line, "name appears twice");
             if (nt != 2 || !isName(tok[1], (int)strlen(tok[1])))
                 return P.fail(line, "name: one word, letters / digits / _, at most %d characters", kIdentNameLen);
-            if (find(tok[1])) return P.fail(line, "another file already defines '%s'", tok[1]);
+            if (const Identity* old = find(tok[1])) {
+                replace = (int)(old - id_);
+                if (!project || project_[replace])
+                    return P.fail(line, "another file already defines '%s'", tok[1]);
+            } else if (n_ >= kMaxIdents) {
+                return P.fail(0, "too many MIDI identities (max %d)", kMaxIdents);
+            }
             strcpy(id.name, tok[1]);
             haveName = true;
         } else if (strcmp(kw, "type") == 0) {
@@ -303,7 +310,28 @@ bool IdentitySet::load(const char* text, int len, IdentError& err) {
     if (drumLine && id.type != IdentType::Drum) return P.fail(drumLine, "drum sounds need: type drum");
     if (bLine && id.nchan < 2) return P.fail(bLine, "chan b needs two channels (e.g. channel 3 4)");
     nvalues_ = values;
-    n_++;
+    if (replace < 0) {
+        project_[n_++] = project;
+        return true;
+    }
+    // replace the shared identity in place; its preset values (one run, as
+    // one file's presets are appended in order) leave the pool
+    Identity& old = id_[replace];
+    int first = nvalues_, last = 0;
+    for (int i = 0; i < old.npresets; i++) {
+        if (old.presets[i].first < first) first = old.presets[i].first;
+        if (old.presets[i].first + old.presets[i].count > last) last = old.presets[i].first + old.presets[i].count;
+    }
+    if (last > first) {
+        memmove(&values_[first], &values_[last], (size_t)(nvalues_ - last) * sizeof values_[0]);
+        nvalues_ -= last - first;
+        for (int k = 0; k <= n_; k++)  // n_: the new identity, not yet moved
+            for (int i = 0; i < id_[k].npresets; i++)
+                if (id_[k].presets[i].first >= last) id_[k].presets[i].first = (uint16_t)(id_[k].presets[i].first - (last - first));
+    }
+    memcpy(&old, &id, sizeof id);
+    project_[replace] = true;
+    if (replaced) *replaced = true;
     return true;
 }
 

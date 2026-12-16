@@ -34,8 +34,10 @@
 //                                 Rec switches; smoke sessions use tree)
 //     --instruments FILE          instrument slots for the pads, one sample
 //                                 name per line (max 48; blank = empty slot)
-//     --midi DIR                  MIDI identity files (DIR/*.txt, as a
-//                                 project's Midi folder; e.g. proto/Midi)
+//     --midi DIR                  MIDI identity files (DIR/*.txt, as the
+//                                 shared /Tidal/Midi folder; e.g. proto/Midi)
+//     --project-midi DIR          a project's own identity files (as
+//                                 <project>/Midi: replace --midi's by name)
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -214,7 +216,7 @@ static bool runKeys(Editor& ed, Framebuffer& fb, const std::string& keys) {
 }
 
 int main(int argc, char** argv) {
-    std::string backendName = "print", ghci = "ghci", boot = "proto/boot.ghci", keys, shot, file, instruments, midiDir;
+    std::string backendName = "print", ghci = "ghci", boot = "proto/boot.ghci", keys, shot, file, instruments, midiDir, projectMidiDir;
     std::string osc = "127.0.0.1:57120";
     double latency = 0.1;
     std::vector<std::string> sends;
@@ -243,6 +245,7 @@ int main(int argc, char** argv) {
         else if (a == "--no-panel") panel = false;
         else if (a == "--instruments") instruments = next();
         else if (a == "--midi") midiDir = next();
+        else if (a == "--project-midi") projectMidiDir = next();
         else if (a == "--panel") gPanelShots = true;
         else if (a == "--mode") cursorMode = next() != "tree";
         else if (a == "-h" || a == "--help") {
@@ -297,32 +300,37 @@ int main(int argc, char** argv) {
         fclose(f);
         for (int i = 0; i < tc::kInstrumentSlots; i++) ed.setInstrument(i, i < (int)names.size() ? names[i].c_str() : "");
     }
-    if (!midiDir.empty()) {  // as the device: every DIR/*.txt, a file with errors skipped
+    if (!midiDir.empty() || !projectMidiDir.empty()) {  // as the device: every DIR/*.txt, a file with errors skipped
         static tc::IdentitySet ids;
         ids.clear();
-        std::vector<std::string> files;
-        if (DIR* d = opendir(midiDir.c_str())) {
-            while (dirent* e = readdir(d)) {
-                const std::string n = e->d_name;
-                if (n.size() > 4 && n[0] != '.' && n.compare(n.size() - 4, 4, ".txt") == 0) files.push_back(n);
+        for (int project = 0; project < 2; project++) {  // the shared rig, then the project's own
+            const std::string& dir = project ? projectMidiDir : midiDir;
+            if (dir.empty()) continue;
+            std::vector<std::string> files;
+            if (DIR* d = opendir(dir.c_str())) {
+                while (dirent* e = readdir(d)) {
+                    const std::string n = e->d_name;
+                    if (n.size() > 4 && n[0] != '.' && n.compare(n.size() - 4, 4, ".txt") == 0) files.push_back(n);
+                }
+                closedir(d);
+            } else {
+                fprintf(stderr, "can't open %s\n", dir.c_str());
+                return 1;
             }
-            closedir(d);
-        } else {
-            fprintf(stderr, "can't open %s\n", midiDir.c_str());
-            return 1;
-        }
-        std::sort(files.begin(), files.end());
-        for (const auto& n : files) {
-            const std::string path = midiDir + "/" + n;
-            FILE* f = fopen(path.c_str(), "rb");
-            if (!f) continue;
-            std::string text;
-            char buf[4096];
-            size_t k;
-            while ((k = fread(buf, 1, sizeof buf, f)) > 0) text.append(buf, k);
-            fclose(f);
-            tc::IdentError err;
-            if (!ids.load(text.data(), (int)text.size(), err)) fprintf(stderr, "%s:%d: %s\n", path.c_str(), err.line, err.msg);
+            std::sort(files.begin(), files.end());
+            for (const auto& n : files) {
+                const std::string path = dir + "/" + n;
+                FILE* f = fopen(path.c_str(), "rb");
+                if (!f) continue;
+                std::string text;
+                char buf[4096];
+                size_t k;
+                while ((k = fread(buf, 1, sizeof buf, f)) > 0) text.append(buf, k);
+                fclose(f);
+                tc::IdentError err;
+                if (!ids.load(text.data(), (int)text.size(), err, project != 0))
+                    fprintf(stderr, "%s:%d: %s\n", path.c_str(), err.line, err.msg);
+            }
         }
         for (int i = 0; i < tc::kInstrumentSlots; i++) ed.setMidiIdentity(i, i < ids.count() ? ids.at(i).name : "");
         ids.registerParams();  // before the file is parsed (below)

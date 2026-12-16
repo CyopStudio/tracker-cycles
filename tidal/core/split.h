@@ -36,4 +36,9 @@ uint16_t splitTwoChannel(Program& live, uint16_t root, const char** why = nullpt
 // without those under n1. Returns how many (at most cap).
 int splitAtomOrder(const Program& p, uint16_t root, uint16_t* out, int cap);
 
+// The editor block's steps in the order its live copy's atomOrder lists
+// them, split or not: splitAtomOrder when splitTwoChannel splits it, else
+// atomOrder. (The live copy itself can't tell: its second half still has n2.)
+int liveAtomOrder(const Program& p, uint16_t root, uint16_t* out, int cap);
+
 }  // namespace tc

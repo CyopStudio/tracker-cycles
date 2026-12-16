@@ -32,8 +32,7 @@ double steadySeconds() {
 void atomOrder(const tc::Program& p, uint16_t root, std::vector<uint16_t>& out, bool asSplit) {
     static uint16_t buf[tc::kMaxNodes];
     // asSplit: an editor block with n2, as its split live copy lists its steps
-    const int n = asSplit && tc::usesN2(p, root) ? tc::splitAtomOrder(p, root, buf, tc::kMaxNodes)
-                                                 : tc::atomOrder(p, root, buf, tc::kMaxNodes);
+    const int n = asSplit ? tc::liveAtomOrder(p, root, buf, tc::kMaxNodes) : tc::atomOrder(p, root, buf, tc::kMaxNodes);
     out.insert(out.end(), buf, buf + n);
 }
 

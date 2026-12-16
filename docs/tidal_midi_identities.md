@@ -1,11 +1,12 @@
 # MIDI identities: file format (draft)
 
-Status (2026-12-15): built: the **loader** (tidal/core/midi_ident.*, device
+Status (2026-12-16): built: the **loader** (shared `/Tidal/Midi/` + the project's `Midi/`, section 2) (tidal/core/midi_ident.*, device
 glue core/tidal/tidal_midi.*), **`s` -> channel**, **named parameters**, **`drum`** and **`n1` / `n2`**:
 files load with the project and show on the status screen (Shift+Master);
 `s` on a MIDI block picks the identity's channel; its parameters send
 their CCs; Instrument / pads / menus offer the identities and parameters
-on MIDI blocks (prototype: `--midi proto/Midi`). `preset` is parked
+on MIDI blocks (prototype: `--midi proto/Midi` as the shared folder,
+`--project-midi DIR` as the project's). `preset` is parked
 (user, 2026-12-15). The user's rig:
 tidal/proto/Midi/*.txt (also the loader's test files). The decisions behind
 the format are in docs/feature_request.md #2.
@@ -82,9 +83,19 @@ m4 $ n "0" # s "td3" # midichan 9              -- explicit midichan still wins
 
 ## 2. Files
 
-- Location: `<project folder>/Midi/*.txt`, one file per device. The file
-  name doesn't matter; the `name` line does. Copy the files to share a
-  rig between projects.
+- Location: one file per device, in two places (user, 2026-12-16, after
+  MIDI RC7):
+  - `/Tidal/Midi/*.txt` on the SD card: the shared rig, used by every
+    project (and by a new, never-saved one).
+  - `<project folder>/Midi/*.txt`: the project's own. A file whose `name`
+    a shared one has replaces it for this project, in the same place in
+    the list (so the pads keep their order); other names are added after
+    the shared ones. A project file with an error leaves the shared one
+    in use (the error is still shown).
+  Both are read when a project loads. The file name doesn't matter; the
+  `name` line does. The status screen marks the project's own with `*`
+  (`mono* (3,4)`). Two files with one name in the same place are an
+  error, as before.
 - Plain text, UTF-8 / ASCII, one statement per line, words separated by
   spaces or tabs. Upper / lower case matter in names (Tidal is case
   sensitive); keywords are lower case.
@@ -193,7 +204,7 @@ end
 
 | What | Limit |
 | :--- | ---: |
-| identities per project | 16 |
+| identities per project (shared + the project's own) | 16 |
 | parameters per identity | 64 |
 | drum sounds per identity | 32 |
 | presets per identity | 32 |
@@ -256,6 +267,7 @@ cc reso   71
 2. 14-bit CCs / NRPN: not in this version.
 3. Per-sound channels on a drum machine (`drum bd 36 ch 11`)? Not needed
    for the rig as listed; easy to add.
-4. A shared rig folder (`/Tidal/Midi/`) used when a project has none?
+4. A shared rig folder: built (`/Tidal/Midi/`, section 2), project files
+   override it by name.
 5. Prototype / GHCi: the prototype would define the parameter names
    (`cutoff = pF "cutoff"` ...) and do the `n1` / `n2` split itself.
