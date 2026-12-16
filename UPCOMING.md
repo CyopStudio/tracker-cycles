@@ -6,12 +6,27 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
-### Acid lines on MIDI tracks (d9-d16)
+### MIDI identities (in progress)
+
+Describe your MIDI gear in text files, one per device: its channel(s), mono / poly / drum machine, named CC parameters, drum sound names and presets. Put your rig in `/Tidal/Midi/` on the SD card and every project uses it; a file in a project folder's own `Midi` folder with the same `name` replaces that device for that project only (other names are added). The format is in [`docs/tidal_midi_identities.md`](docs/tidal_midi_identities.md). The files load with the project and the status screen (Shift+Master) lists them (`*` = the project's own), or the first error with its line number.
+
+* `# s "td3"` on a MIDI block (m1-m8) sends its notes on the TD-3's channel. `# midichan` still wins; without `s` (or with `s "midi"`) a block plays on its own channel as before. An unknown name skips the note and the status screen says so.
+* Instrument on a MIDI block jumps to its `s` pattern (an empty slot starts `n "0" # s "<first device>"`), and the pads there pick devices.
+* Named parameters: `m2 $ n "0" # s "nymphes" # cutoff 30 # lfo1rate 90` sends the Nymphes' CCs with each note (on the device's channel; the Mono Station's `chan b` parameters on its second). FX2 on a device's block lists its parameters; the default value is the middle of the range.
+* Drum machines: `m3 $ drum "bd [~ sn] bd sn, ch*8" # s "drumbrute"` plays the drum names from its file (`drum bd 36`). Instrument on a drum machine's block jumps to the `drum` pattern and the pads pick its sounds; press Instrument again for the `s` pattern (the device).
+* Drum stacks: `stack [drum "bd*4", drum "~ sn", drum "ch*8"] # s "drumbrute"`, one voice per line. In a `drum` pattern, Instrument's menu has "+ drum voice (stack)" to add a voice; Shift+Instrument steps through the voices and the device.
+* Two-channel devices (the Mono Station): `m4 $ n1 "0 3 5" # n2 "0 7" # s "mono" # cutoff 40` plays n1 on the first channel and n2 on the second, each with its own rhythm; CCs go once, on their own channels. On its block Note goes to n1, again to n2. Both halves light their own steps as they play (fixed after MIDI RC7: the highlights were mapped as if the block weren't split).
+
+### MIDI tracks are m1-m8
+
+The eight MIDI tracks are now written `m1` ... `m8` (they were `d9` ... `d16`). Files that say `d9` ... `d16` still load, and are saved as `m1` ... `m8` the next time you save. The status screen, pad labels and messages use the new names. `jumpMod` / `jumpIn` keep Tidal's slot numbers (`jumpIn 9 4` is m1).
+
+### Acid lines on MIDI tracks (m1-m8)
 
 For 303-style synths such as the Behringer TD-3: slide, accent, octave and note / tie / rest timing, each as its own mini-notation pattern next to the notes. Each pattern can have its own length, so `{...}%16` on every one gives polymeters. The details are in [`docs/tidal_acid.md`](docs/tidal_acid.md).
 
 ```haskell
-d9 $ time  "{1 1 0 ~ 1 1 ~}%16"       -- 1 = note, 0 = tie, ~ = rest
+m1 $ time  "{1 1 0 ~ 1 1 ~}%16"       -- 1 = note, 0 = tie, ~ = rest
    # note  "{c2 c3 ef2 g2 bf2}%16"
    # oct   "{1 1 2 1 0 1}%16"         -- 0 / 1 / 2 = an octave down / as written / up
    # acc   "{0 0 1 0 0 1 0 1 0}%16"   -- accent (velocity 127); t / f work too

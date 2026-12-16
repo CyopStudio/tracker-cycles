@@ -16,6 +16,11 @@
 #include "layout.h"
 #include "library.h"
 
+#include <algorithm>
+
+#include "../core/library.h"
+#include "../core/midi_ident.h"
+
 using namespace tc;
 
 #define EXPECT(cond, ...)                          \
@@ -223,6 +228,152 @@ void testEditorModel(int& pass, int& fail) {
         }
     }
 
+    // MIDI identities: Instrument on an empty MIDI slot starts n "0" # s "<first
+    // identity>", the pads in its s pattern are the identities (not instruments)
+    {
+        static Program p5;
+        static Checkpoint c5;
+        static uint8_t u5[16 * 1024];
+        static Editor e5(p5, c5, u5, (int)sizeof u5);
+        Label er;
+        EXPECT(e5.loadText("", 0, er), "load: %s", er.c_str());
+        e5.gotoSlot(9);
+        e5.act(Action::JumpSamples);
+        EXPECT(e5.messageIsError() && strstr(e5.message().c_str(), "no MIDI identities") && !e5.prog().block[9],
+               "no identities: %s", e5.message().c_str());
+        e5.setMidiIdentity(0, "td3");
+        e5.setMidiIdentity(1, "mono");
+        e5.act(Action::JumpSamples);
+        EXPECT(fileOf(e5) == "m2 $ n \"0\" # s \"td3\"\n", "MIDI Instrument: %s", fileOf(e5).c_str());
+        EXPECT(e5.padInstruments() && !strcmp(e5.padSound(1), "mono") && e5.cursorInstrument() == 0,
+               "pads are identities (cursor on pad %d)", e5.cursorInstrument());
+        e5.enterInstrument(1);
+        EXPECT(fileOf(e5) == "m2 $ n \"0\" # s \"mono\"\n", "pad 2 = mono: %s", fileOf(e5).c_str());
+        e5.enterInstrument(5);
+        EXPECT(e5.messageIsError() && strstr(e5.message().c_str(), "no MIDI identity on pad 6"), "empty pad: %s",
+               e5.message().c_str());
+        e5.gotoSlot(0);  // a sample block keeps the instruments
+        e5.act(Action::JumpSamples);
+        EXPECT(!strcmp(e5.padSound(0), e5.instrument(0)), "sample block: pads are instruments");
+
+        // named parameters: FX2 on a MIDI block offers its device's (middle of
+        // the range as the default); other devices' names aren't offered
+        static IdentitySet ids;
+        ids.clear();
+        IdentError ie;
+        const char* tz = "name tanzbar\ntype drum\nchannel 8\ncc bddecay 64\ncc pitch 20 -1 1\ncc cutoff 21\n";
+        const char* ms = "name mono\nchannel 3 4\ncc wave2 81 chan b\n";
+        EXPECT(ids.load(tz, (int)strlen(tz), ie) && ids.load(ms, (int)strlen(ms), ie), "identities: %s", ie.msg);
+        ids.registerParams();
+        e5.setIdentities(&ids);
+        e5.setMidiIdentity(0, "tanzbar");
+        e5.setMidiIdentity(1, "mono");
+        const char* code = "m1 $ n \"0\" # s \"tanzbar\"\nd1 $ s \"bd\"\n";
+        EXPECT(e5.loadText(code, (int)strlen(code), er), "load: %s", er.c_str());
+        e5.gotoSlot(8);
+        e5.act(Action::MenuFx);
+        const std::vector<std::string> fx = labels(e5);
+        auto has = [&](const char* l) { return std::find(fx.begin(), fx.end(), l) != fx.end(); };
+        EXPECT(e5.menuOpen() && has("# bddecay 64") && has("# pitch 0") && has("# cutoff 64") && !has("# wave2 64") &&
+                   !has("# room 0.3"),
+               "MIDI FX2: %zu items, first %s", fx.size(), fx.empty() ? "-" : fx[0].c_str());
+        e5.act(Action::Cancel);
+        e5.gotoSlot(0);
+        e5.act(Action::MenuFx);
+        const std::vector<std::string> sfx = labels(e5);
+        EXPECT(std::find(sfx.begin(), sfx.end(), "# bddecay 64") == sfx.end() &&
+                   std::find(sfx.begin(), sfx.end(), "# room 0.3") != sfx.end(),
+               "sample FX2: the sample effects, no device parameters");
+        e5.act(Action::Cancel);
+
+        // drum machines: Instrument starts / jumps to the drum pattern, the
+        // pads there are its sounds; Instrument again: the s pattern
+        const char* dbi = "name dbi\ntype drum\nchannel 10\ndrum bd 36\ndrum sn 38\ndrum ch 42\n";
+        EXPECT(ids.load(dbi, (int)strlen(dbi), ie), "dbi: %s", ie.msg);
+        e5.setMidiIdentity(0, "dbi");
+        e5.setMidiIdentity(1, "tanzbar");
+        e5.gotoSlot(10);
+        e5.act(Action::JumpSamples);
+        EXPECT(fileOf(e5).find("m3 $ drum \"bd\" # s \"dbi\"") != std::string::npos, "drum block started: %s",
+               fileOf(e5).c_str());
+        EXPECT(e5.padInstruments() && !strcmp(e5.padSound(2), "ch") && e5.cursorInstrument() == 0,
+               "pads are the drum sounds (pad 3: %s)", e5.padSound(2));
+        e5.enterInstrument(1);  // sn replaces bd
+        e5.enterInstrument(2);  // ch after it
+        EXPECT(fileOf(e5).find("m3 $ drum \"sn ch\" # s \"dbi\"") != std::string::npos, "pads: %s",
+               fileOf(e5).c_str());
+        e5.enterInstrument(5);
+        EXPECT(e5.messageIsError() && strstr(e5.message().c_str(), "no drum sound on pad 6"), "%s", e5.message().c_str());
+        e5.act(Action::NextSounds);  // Shift+Instrument: the next pattern, here the device
+        EXPECT(!strcmp(e5.padSound(1), "tanzbar") && e5.cursorInstrument() == 0, "Shift+Instrument: s pattern");
+        e5.act(Action::NextSounds);  // and round to the drums
+        EXPECT(!strcmp(e5.padSound(0), "bd") && e5.cursorInstrument() == 1, "Shift+Instrument again: drums, on sn");
+        e5.act(Action::MenuSamples);  // Instrument on a drum name: the sounds menu, with "+ drum voice"
+        auto pickLabel = [&](const char* l) {
+            for (int i = 0; i < (int)e5.menu().size(); i++)
+                if (!strcmp(e5.menu()[i].label.c_str(), l)) {
+                    e5.selectMenu(i);
+                    e5.act(Action::Confirm);
+                    return true;
+                }
+            return false;
+        };
+        EXPECT(e5.menuOpen() && pickLabel(kDrumVoiceLabel), "+ drum voice offered");
+        EXPECT(fileOf(e5).find("m3 $ stack [drum \"sn ch\",\n    drum \"ch\"] # s \"dbi\"") != std::string::npos,
+               "a stack of two voices, one per line: %s", fileOf(e5).c_str());
+        EXPECT(e5.cursorInstrument() == 2, "cursor on the new voice (%d)", e5.cursorInstrument());
+        e5.enterInstrument(0);  // the new voice plays bd
+        e5.cursorToSoundPattern(1);
+        e5.act(Action::MenuSamples);
+        EXPECT(e5.menuOpen() && pickLabel(kDrumVoiceLabel), "+ drum voice again");
+        EXPECT(fileOf(e5).find("m3 $ stack [drum \"sn ch\",\n    drum \"bd\",\n    drum \"sn\"] # s \"dbi\"") !=
+                   std::string::npos,
+               "a third voice: %s", fileOf(e5).c_str());
+        const std::string f0 = fileOf(e5);
+        e5.act(Action::NextSounds);  // after the last voice: the device
+        EXPECT(!strcmp(e5.padSound(1), "tanzbar"), "next after the last voice: s pattern");
+        e5.act(Action::NextSounds);
+        EXPECT(e5.cursorInstrument() == 1, "then the first voice (sn)");
+        e5.act(Action::NextSounds);
+        EXPECT(e5.cursorInstrument() == 0, "the second voice (bd)");
+        // two-channel devices: Note on its block goes to n1, again to n2
+        // (adding them); the # menu offers n1 / n2 only there
+        {
+            const char* mono = "m6 $ n1 \"0\" # s \"mono\"\n";
+            Label erm;
+            EXPECT(e5.loadText(mono, (int)strlen(mono), erm), "mono: %s", erm.c_str());
+            e5.gotoSlot(13);
+            e5.act(Action::JumpNotes);
+            EXPECT(fileOf(e5) == mono, "Note on n1 exists: no edit (%s)", fileOf(e5).c_str());
+            e5.act(Action::JumpNotes);
+            EXPECT(fileOf(e5) == "m6 $ n1 \"0\" # s \"mono\" # n2 \"0\"\n", "Note again: n2 added: %s",
+                   fileOf(e5).c_str());
+            e5.act(Action::JumpNotes);
+            e5.act(Action::JumpNotes);
+            EXPECT(fileOf(e5) == "m6 $ n1 \"0\" # s \"mono\" # n2 \"0\"\n", "and round, no more edits");
+            e5.act(Action::MenuControls);
+            const std::vector<std::string> cm = labels(e5);
+            EXPECT(std::find(cm.begin(), cm.end(), "# n2 \"0 7\"") != cm.end(), "# n2 offered on the mono block");
+            e5.act(Action::Cancel);
+            e5.gotoSlot(10);
+            e5.act(Action::MenuControls);
+            const std::vector<std::string> cd = labels(e5);
+            EXPECT(std::find(cd.begin(), cd.end(), "# n2 \"0 7\"") == cd.end(), "no n2 on the drum block");
+            e5.act(Action::Cancel);
+            const std::string back = f0;
+            EXPECT(e5.loadText(back.c_str(), (int)back.size(), erm), "reload");
+        }
+        // the file keeps one voice per line
+        Label er2;
+        const std::string f = fileOf(e5);
+        EXPECT(e5.loadText(f.c_str(), (int)f.size(), er2) && fileOf(e5) == f, "voices per line survive a reload");
+        e5.act(Action::MenuFx);
+        EXPECT(e5.menuOpen(), "fx on a drum block");
+        e5.act(Action::Cancel);
+        libClearDeviceParams();
+        e5.setIdentities(nullptr);
+    }
+
     // a block started on an empty slot and then cancelled / undone leaves no
     // block without code (Editor12: "d12" alone, evaluate -> device hang)
     {
@@ -232,14 +383,14 @@ void testEditorModel(int& pass, int& fail) {
         EXPECT(eager.menuOpen(), "replace menu on an empty slot");
         eager.act(Action::Cancel);
         EXPECT(fileOf(eager) == before && !eager.prog().block[11], "cancel: no empty block left");
-        eager.act(Action::JumpNotes);  // starts d12 $ n "0"
-        EXPECT(fileOf(eager).find("d12 $ n") != std::string::npos, "Note started d12");
+        eager.act(Action::JumpNotes);  // starts m4 $ n "0" (slot 11)
+        EXPECT(fileOf(eager).find("m4 $ n") != std::string::npos, "Note started m4");
         eager.act(Action::Undo);
         EXPECT(fileOf(eager) == before && !eager.prog().block[11], "undo: no empty block left");
         eager.act(Action::Evaluate);
         EXPECT(eager.messageIsError(), "evaluate on the empty slot: %s", eager.message().c_str());
         eager.act(Action::JumpNotes);  // and it starts again
-        EXPECT(fileOf(eager).find("d12 $ n") != std::string::npos, "Note starts d12 again");
+        EXPECT(fileOf(eager).find("m4 $ n") != std::string::npos, "Note starts m4 again");
         eager.act(Action::Undo);
     }
 

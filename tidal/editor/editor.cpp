@@ -25,7 +25,7 @@ static const struct { const char* name; Action a; } kActions[] = {
     {"struct4", Action::Struct4}, {"struct5", Action::Struct5},   {"struct6", Action::Struct6},
     {"struct7", Action::Struct7}, {"struct8", Action::Struct8},
     {"modifiers", Action::MenuModifiers}, {"fx", Action::MenuFx},
-    {"jumpn", Action::JumpNotes}, {"jumps", Action::JumpSamples},
+    {"jumpn", Action::JumpNotes}, {"jumps", Action::JumpSamples}, {"nextsounds", Action::NextSounds},
     {"playcancel", Action::PlayCancel},
     {"cps", Action::JumpCps},     {"selleft", Action::SelLeft}, {"selright", Action::SelRight},     {"comment", Action::EditComment},
     {"kbdtype", Action::KbdType}, {"kbdok", Action::KbdOk},       {"kbdcancel", Action::KbdCancel},
@@ -71,6 +71,56 @@ const char* ed::controlDefault(const char* name) {
     return "1";
 }
 
+bool Editor::controlArg(const char* name, Text& out) const {
+    const bool midi = slot_ >= kSampleSlots;
+    if (midi && (!strcmp(name, "s") || !strcmp(name, "sound"))) {
+        if (!midiNames_[0][0]) return false;
+        out = Text("\"") + midiNames_[0] + "\"";
+        return true;
+    }
+    if (!strcmp(name, "n1") || !strcmp(name, "n2")) {  // a two-channel device's halves (only on its blocks)
+        const Identity* bi = midi ? blockIdentity() : nullptr;
+        if (!bi || bi->nchan < 2) return false;
+        out = name[1] == '1' ? "\"0 3 5\"" : "\"0 7\"";
+        return true;
+    }
+    if (!strcmp(name, "drum")) {  // a drum machine's first sound (only on its blocks)
+        const Identity* bi = midi ? blockIdentity() : nullptr;
+        if (!bi || bi->type != IdentType::Drum || !bi->ndrums) return false;
+        out = Text("\"") + bi->drums[0].name + "\"";
+        return true;
+    }
+    // a device parameter: the middle of its range (the block's device, else
+    // the first that has it)
+    const IdentParam* p = nullptr;
+    if (midi && ids_) {
+        const Identity* bi = blockIdentity();
+        p = bi ? bi->param(name) : nullptr;
+        for (int i = 0; !p && i < ids_->count(); i++) p = ids_->at(i).param(name);
+    }
+    if (p) {
+        const float mid = (p->lo + p->hi) / 2;
+        const long whole = (long)(mid < 0 ? mid - 0.5f : mid + 0.5f);
+        const bool intRange = p->lo == (float)(long)p->lo && p->hi == (float)(long)p->hi && fabsf(p->hi - p->lo) >= 2;
+        if (intRange || mid == (float)whole) out = tnum(whole);  // 0..127 -> 64
+        else {  // two decimals, without printf's %f
+            const long c = (long)(mid * 100 + (mid < 0 ? -0.5f : 0.5f));
+            const long a = c < 0 ? -c : c;
+            out.printf("%s%ld.%02ld", c < 0 ? "-" : "", a / 100, a % 100);
+        }
+        return true;
+    }
+    out = controlDefault(name);
+    return true;
+}
+
+bool Editor::controlFits(int libId) const {
+    if (!libIsDeviceParam(libId)) return true;
+    if (slot_ < kSampleSlots) return libId < libStaticCount();  // a table control keeps its sample meaning
+    const Identity* bi = blockIdentity();  // no device named: its parameters do nothing
+    return bi && bi->param(lib(libId).name);
+}
+
 static const char* const kDefaultInstruments[kInstrumentSlots] = {
     "bd",    "sd",    "hh",    "cp",    "ho",     "cr",     "lt",    "mt",    "ht",    "drum",
     "sn",    "tink",  "808bd", "808sd", "808hc",  "808oh",  "808cy", "808lt", "808mt", "808ht",
@@ -85,6 +135,7 @@ Editor::Editor(Program& prog, Checkpoint& cp, uint8_t* undoArena, int undoBytes)
     // 48 instrument slots, one per pad (the Tracker has 48 sample
     // instruments). Default: Dirt-Samples folders, so SuperDirt plays them.
     for (int i = 0; i < kInstrumentSlots; i++) setInstrument(i, kDefaultInstruments[i]);
+    memset(midiNames_, 0, sizeof midiNames_);
     info("ready");
 }
 
@@ -93,11 +144,17 @@ void Editor::setInstrument(int i, const char* name) {
     snprintf(samples_[i], sizeof samples_[i], "%s", name ? name : "");
 }
 
+void Editor::setMidiIdentity(int i, const char* name) {
+    if (i < 0 || i >= kInstrumentSlots) return;
+    snprintf(midiNames_[i], sizeof midiNames_[i], "%s", name ? name : "");
+}
+
 // ---------------------------------------------------------------------------
 // files
 
 bool Editor::loadText(const char* text, int len, Label& err) {
     abortEdit();
+    for (auto& mc : menuCache_) mc.key = mc.used = 0, mc.count = 0;  // controls may differ (device parameters)
     Error e;
     if (!parseFile(*prog_, text, len, e)) {
         int line, col;
@@ -615,7 +672,7 @@ Label Editor::cursorInfo() const {
             }
         Label s, of;
         if (count > 1) of.printf(" %d of %d", k, count);
-        return s.printf("d%d block%s%s (Up / Down: blocks, Right: into it, Insert + pad: new block above)", slot_ + 1,
+        return s.printf("%s block%s%s (Up / Down: blocks, Right: into it, Insert + pad: new block above)", slotName(slot_).c_str(),
                         of.c_str(), cursor_ == playing_[slot_] ? " (playing)" : ""),
                s;
     }
@@ -841,6 +898,7 @@ void Editor::actOne(Action a) {
             break;
         case Action::JumpNotes: jumpControl(true); break;
         case Action::JumpSamples: jumpControl(false); break;
+        case Action::NextSounds: nextSoundPattern(); break;
         case Action::MenuFx: openWrap(WrapMode::Fx); break;
         case Action::Quick1: quick(0); break;
         case Action::Quick2: quick(1); break;
@@ -885,9 +943,9 @@ void Editor::actOne(Action a) {
                 if (out_) out_->silence(slot_);
                 playing_[slot_] = 0;
                 if (state_[slot_] == SlotState::Playing) state_[slot_] = SlotState::Edited;
-                info("d" + tnum(slot_ + 1) + " silenced (Play plays it again)");
+                info(slotName(slot_) + " silenced (Play plays it again)");
             } else {
-                info("d" + tnum(slot_ + 1) + " isn't playing");
+                info(slotName(slot_) + " isn't playing");
             }
             break;
         case Action::Hush:
@@ -992,7 +1050,7 @@ void Editor::mutePad(int slot) {
     padAgain_ = -1;
     if (!playHeld_ || slot < 0 || slot >= kSlots) return;
     playUsed_ = true;
-    const Text d = "d" + tnum(slot + 1);
+    const Text d = slotName(slot);
     if (!playShift_) {
         setMuted(slot, !muted_[slot]);
         info(d + (muted_[slot] ? " muted" : " unmuted"));
@@ -1053,7 +1111,7 @@ void Editor::evaluate() {
     state_[slot_] = SlotState::Playing;
     playing_[slot_] = b;
     flash(b, true);
-    info("d" + tnum(slot_ + 1) + " evaluated");
+    info(slotName(slot_) + " evaluated");
 }
 
 bool Editor::pollHighlights(double now) {

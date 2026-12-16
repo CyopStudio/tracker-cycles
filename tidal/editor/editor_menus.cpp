@@ -185,6 +185,12 @@ void Editor::applyMenuItem(int i, bool wasOnOp) {
     uint16_t nn = 0;
     if (!doSpec(it.spec, nn)) return error("can't apply " + it.label);
     cursor_ = it.checked && it.cursor ? it.cursor : nn;
+    if (it.label == kDrumVoiceLabel) {  // onto the new voice's first step
+        menuOpen_ = false;
+        cursorToSoundPattern(-1);
+        state_[slot_] = SlotState::Edited;
+        return info("drum voice added: pads pick its sound (Shift+Instrument: the next voice)");
+    }
     // a wrap (# gain 1, fast 2 $ ...): onto the first value of what was
     // added, so the jog edits it at once (UI v3 B2)
     if (const uint16_t v = addedValue(it.spec, nn)) cursor_ = v;
@@ -245,14 +251,20 @@ void Editor::openSamples() {
     MenuList& items = menuBuild();
     bool mini = isMiniKind(prog_->at(cursor_).kind);
     for (int si = 0; si < kInstrumentSlots; si++) {
-        const Text s = samples_[si];
+        const Text s = sounds()[si];
         if (s.empty()) continue;
         if (mini) {
             addReplaceItems(items, s, s, true);
-            for (int i = 1; i <= 3; i++) addReplaceItems(items, s + ":" + tnum(i), s + ":" + tnum(i), true);
+            if (slot_ < kSampleSlots)  // sample index variants (a MIDI identity has none)
+                for (int i = 1; i <= 3; i++) addReplaceItems(items, s + ":" + tnum(i), s + ":" + tnum(i), true);
         } else {
             addReplaceItems(items, "s \"" + s + "\"", "s \"" + s + "\"", false);
         }
+    }
+    EditSpec voice;  // a drum pattern: one more voice (a stack of them)
+    if (mini && drumVoiceSpec(voice) && items.push_back(MenuItem{})) {
+        items.back().label = kDrumVoiceLabel;
+        items.back().spec = voice;
     }
     openMenu("samples");
 }
@@ -311,7 +323,7 @@ void Editor::openReplace() {
         Text t = renderNode(*prog_, cursor_);
         add("rest ~", "~", true);
         for (int si = 0; si < kInstrumentSlots; si++)
-            if (samples_[si][0]) add(samples_[si], samples_[si], true);
+            if (sounds()[si][0]) add(sounds()[si], sounds()[si], true);
         for (const char* v : {"0", "1", "2", "3", "0.5", "c", "e", "g", "t", "f"}) add(v, v, true);
         add("group [x x]", "[" + t + " " + t + "]", true);
         add("alternate <x x>", "<" + t + " " + t + ">", true);
@@ -324,9 +336,11 @@ void Editor::openReplace() {
         for (int id = 0; id < libCount(); id++) {
             const LibEntry& e = lib(id);
             if (libIsOp(id)) continue;
-            Text code = e.name;
-            if (e.cat == Cat::Control) code += Text(" ") + controlDefault(e.name);
-            else if (e.defaults) code += Text(" ") + e.defaults;
+            Text code = e.name, arg;
+            if (e.cat == Cat::Control) {
+                if (!controlFits(id) || !controlArg(e.name, arg)) continue;
+                code += Text(" ") + arg;
+            } else if (e.defaults) code += Text(" ") + e.defaults;
             add(code, code, false);
         }
     }
@@ -389,7 +403,7 @@ void Editor::openLaunch() {
         uint32_t k;
         const char* fmt;  // %d = the slot
     } opts[] = {
-        {Launch::Now, 0, "d%d $  (now)"},
+        {Launch::Now, 0, "%c%d $  (now)"},
         {Launch::JumpMod, 2, "jumpMod %d 2  (every 2 cycles)"},
         {Launch::JumpMod, 4, "jumpMod %d 4  (every 4 cycles)"},
         {Launch::JumpMod, 8, "jumpMod %d 8  (every 8 cycles)"},
@@ -409,7 +423,8 @@ void Editor::openLaunch() {
         it.spec.launch = (int)o.l;
         it.spec.cycles = o.k;
         it.cursor = cursor_;
-        it.label.printf(o.fmt, slot_ + 1);
+        if (o.l == Launch::Now) it.label.printf(o.fmt, slotPrefix(slot_), slotNumber(slot_));
+        else it.label.printf(o.fmt, slot_ + 1);  // jumpMod / jumpIn take Tidal's slot number (m1 = 9)
         if (o.l == blockLaunch(cur) && (o.l == Launch::Now || o.k == cur.b)) sel = items.size() - 1;
     }
     openMenu("launch");

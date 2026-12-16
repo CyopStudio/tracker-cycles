@@ -138,7 +138,7 @@ Command controlCommand(const Editor& ed, Control c, bool shift) {
                 Command k;
                 k.type = Command::Mute;
                 k.slot = row * tc::kSampleSlots + col;
-                k.label.printf("mute d%d", k.slot + 1);
+                k.label.printf("mute %c%d", tc::slotPrefix(k.slot), tc::slotNumber(k.slot));
                 return k;
             }
             if (i == kUnmuteAllPad) return act(Action::UnmuteAll, "unmute all");
@@ -155,7 +155,7 @@ Command controlCommand(const Editor& ed, Control c, bool shift) {
             Command k;
             k.type = Command::Instrument;
             k.instrument = i;
-            k.label = ed.instrument(i);
+            k.label = ed.padSound(i);
             return k;
         }
         if (!shift && ed.padBool()) {
@@ -182,7 +182,7 @@ Command controlCommand(const Editor& ed, Control c, bool shift) {
             Command k;
             k.type = Command::Slot;
             k.slot = row * tc::kSampleSlots + col;
-            k.label.printf("d%d", k.slot + 1);
+            k.label.printf("%c%d", tc::slotPrefix(k.slot), tc::slotNumber(k.slot));
             return k;
         }
         return {};
@@ -237,6 +237,7 @@ Command controlCommand(const Editor& ed, Control c, bool shift) {
         case Control::Copy: return shift ? act(Action::Paste, "Paste") : act(Action::Copy, "Copy");
         case Control::Note: return shift ? act(Action::MenuChords, "chord") : act(Action::JumpNotes, "n pattern");
         case Control::Instr:  // on a sample name: pick another (Mini RC3 notes); else to the s pattern
+            if (shift) return act(Action::NextSounds, "next voice");  // the next s / drum pattern (stack voices)
             if (ed.cursorOnSample()) return act(Action::MenuSamples, "samples");
             return act(Action::JumpSamples, "s pattern");
         case Control::Fx1: return act(Action::MenuModifiers, "functions");

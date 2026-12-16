@@ -15,4 +15,4 @@ d3 $ n "0 .. 7" # s "arpy" # sound "<1 2>"
 d8 $ s "bd*2 [~ sd] bd sd"
 
 -- MIDI channel 1
-d9 $ n "c'maj e'min" # legato 0.5
+m1 $ n "c'maj e'min" # legato 0.5

@@ -76,7 +76,7 @@ Step stepFor(const char* f, int arg) {
     if (nameIn(f, {"attack", "release", "att", "rel", "sustain", "hold"})) return Step::Secs;
     if (nameIn(f, {"cutoff", "hcutoff", "bandf", "lpf", "hpf", "bpf"})) return Step::Freq;
     if (nameIn(f, {"speed"})) return Step::Speed;
-    if (nameIn(f, {"n", "note", "up"})) return Step::Note;
+    if (nameIn(f, {"n", "note", "up", "n1", "n2"})) return Step::Note;
     if (nameIn(f, {"crush"})) return Step::Crush;
     if (arg == 1 && nameIn(f, {"degradeBy", "unDegradeBy", "sometimesBy", "sometimesBy'", "someCyclesBy", "juxBy"}))
         return Step::Unit;
@@ -215,7 +215,11 @@ void Editor::wheel(int dir, bool fast) {
             {  // by meaning when the number's owner says (gain, cutoff, fast ...)
                 int arg = 0;
                 const char* owner = numberOwner(*p, cursor_, arg);  // sets arg: not in the same call
-                const Step st = stepFor(owner, arg);
+                // a MIDI device's parameter (`cutoff 64` on a device block): plain
+                // steps, not the sample filter's Hz ladder
+                const int ownerId = owner ? libFind(owner, (int)strlen(owner)) : -1;
+                const Step st = slot_ >= kSampleSlots && ownerId >= 0 && libIsDeviceParam(ownerId) ? Step::Default
+                                                                                                   : stepFor(owner, arg);
                 Rational nr;
                 if (steppedValue(st, r, dir * jogMul_, fast, nr)) {
                     setNodeRational(m, nr, 0);  // as many decimals as the value needs
@@ -246,17 +250,18 @@ void Editor::wheel(int dir, bool fast) {
                 m.b = idx < 0 ? 0 : (uint32_t)idx + 1;
             } else {
                 const char* cur = p->str((int)m.a);
+                const char(*names)[16] = sounds();
                 int i = 0;
                 for (; i < kInstrumentSlots; i++)
-                    if (!strcmp(samples_[i], cur)) break;
+                    if (!strcmp(names[i], cur)) break;
                 const int ns = kInstrumentSlots;
                 int k = i < ns ? i : 0;
                 for (int t = 0; t < ns; t++) {  // next non-empty slot
                     k = ((k + dir) % ns + ns) % ns;
-                    if (samples_[k][0]) break;
+                    if (names[k][0]) break;
                 }
-                if (!samples_[k][0]) return abortEdit(), error("no instruments");
-                int id = p->intern(samples_[k], (int)strlen(samples_[k]));
+                if (!names[k][0]) return abortEdit(), error(slot_ >= kSampleSlots ? "no MIDI identities" : "no instruments");
+                int id = p->intern(names[k], (int)strlen(names[k]));
                 if (id < 0) return abortEdit(), error("too many words");
                 m.a = (uint32_t)id;
             }

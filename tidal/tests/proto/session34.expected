@@ -15,4 +15,4 @@ d2 $ s "hh*8" # gain 0.8 # room 0.3 # gain 0.8 # crush 4
 d3 $ n "0 .. 7" # s "arpy" # speed "<1 2>" # gain 0.8
 
 -- MIDI channel 1
-d9 $ n "c'maj e'min" # legato 0.5
+m1 $ n "c'maj e'min" # legato 0.5

@@ -17,8 +17,12 @@ constexpr int kMaxSeqSteps = 64;
 constexpr int kMaxStrings = 256;
 constexpr int kMaxStringLen = 15;     // chars, excluding terminator
 constexpr int kMaxTypes = 255;
-constexpr int kSlots = 16;            // d1..d16
-constexpr int kSampleSlots = 8;       // d1..d8; d9..d16 are MIDI 1..8
+constexpr int kSlots = 16;            // d1..d8 + m1..m8
+constexpr int kSampleSlots = 8;       // d1..d8; slots 8..15 are the MIDI tracks m1..m8
+// A slot's name: d1..d8 (sample tracks), m1..m8 (MIDI tracks). Files may
+// still say d9..d16 for m1..m8 (Tidal's own numbering); they render as mN.
+inline char slotPrefix(int s) { return s < kSampleSlots ? 'd' : 'm'; }
+inline int slotNumber(int s) { return s < kSampleSlots ? s + 1 : s - kSampleSlots + 1; }
 constexpr int kMaxCommentLen = 127;
 constexpr int kMaxBlocks = 32;         // blocks per file (several may share a dN)
 
@@ -77,7 +81,7 @@ constexpr uint16_t kDecimalsMask = 0x0F00; // Num/MNum: fractional digits
 constexpr uint16_t kLaunchMask = 0x3000;   // Block: when an evaluation takes effect
 // Line breaks (UI notes, Editor14): kept by the parser, written to files and
 // laid out on screen; statements sent elsewhere stay on one line.
-constexpr uint16_t kBreak = 1 << 14;       // an App argument: a new line before it
+constexpr uint16_t kBreak = 1 << 14;       // an App argument or a list element: a new line before it
 constexpr uint16_t kBreakOp = 1 << 15;     // Op / Compose / App with $: a new line before the symbol
 constexpr int kLaunchShift = 12;
 

@@ -15,7 +15,10 @@
 #include "engine.h"
 #include "library.h"
 #include "mapping.h"
+#include "midi_ident.h"
 #include "parse.h"
+#include "render.h"
+#include "split.h"
 #include "scheduler.h"
 
 using namespace tc;
@@ -338,6 +341,197 @@ void testMidi() {
     MEXPECT(o.mod(TMod::Cc) < 0, "ccn without ccv");
     o = one(8, "n 0 # gain 2");
     MEXPECT(o.e.vel == 127, "midi vel clamp: %d", o.e.vel);
+
+    // MIDI identities: `s` names a device and sets its channel; midichan wins
+    static IdentitySet ids;
+    ids.clear();
+    IdentError ie;
+    const char* td3 = "name td3\nchannel 2\n";
+    const char* mono = "name mono\ntype mono\nchannel 3 4\n";
+    MEXPECT(ids.load(td3, (int)strlen(td3), ie) && ids.load(mono, (int)strlen(mono), ie), "identities: %s", ie.msg);
+    o = one(8, "n 0 # s \"td3\"");
+    MEXPECT(!o.ok, "no identities set: an s on MIDI skips the event");
+    MEXPECT(gMap.warnings(8).unknownName == 1 && !strcmp(gMap.warnings(8).lastUnknown, "td3"), "warned: %s",
+            gMap.warnings(8).lastUnknown);
+    gMap.setIdentities(&ids);
+    o = one(8, "n 0 # s \"td3\"");
+    MEXPECT(o.ok && o.e.chan == 1 && o.e.note == 60, "m1 s td3: channel 2 (got %d)", o.e.chan);
+    o = one(12, "n 0 # s \"mono\"");
+    MEXPECT(o.ok && o.e.chan == 2, "m5 s mono: channel 3, its first (got %d)", o.e.chan);
+    o = one(8, "n 0 # s \"td3\" # midichan 9");
+    MEXPECT(o.ok && o.e.chan == 9, "midichan wins over the identity (got %d)", o.e.chan);
+    o = one(8, "n 0 # midichan 9 # s \"td3\"");
+    MEXPECT(o.ok && o.e.chan == 9, "midichan wins in either order (got %d)", o.e.chan);
+    o = one(10, "n 0 # s \"midi\"");
+    MEXPECT(o.ok && o.e.chan == 2, "s midi: the slot's channel (got %d)", o.e.chan);
+    std::vector<Out> v2 = mapCode(8, "n \"0 0\" # s \"<td3 mono>\"");
+    MEXPECT(v2.size() == 2 && v2[0].ok && v2[0].e.chan == 1 && v2[1].ok && v2[1].e.chan == 1, "<td3 mono> cycle 0: td3");
+    gMap.resetWarnings();
+    o = one(8, "n 0 # s \"tb303\"");
+    MEXPECT(!o.ok && gMap.warnings(8).unknownName == 1 && !strcmp(gMap.warnings(8).lastUnknown, "tb303"),
+            "unknown identity: skipped, warned");
+    o = one(8, "ccv 64 # ccn 74 # s \"td3\"");
+    MEXPECT(o.ok && o.e.kind == EntryKind::Control && o.e.chan == 1, "CC only, to the identity's channel");
+
+    // named parameters: each identity's names are controls (library.h) that
+    // send its CCs; `chan b` ones on its second channel
+    const char* tz = "name tanzbar\ntype drum\nchannel 8\ncc bddecay 64\ncc cutoff 20 0 1\n";
+    const char* ms = "name mst\ntype mono\nchannel 3 4\ncc wave2 81 chan b\ncc cutoff 16\n";
+    MEXPECT(ids.load(tz, (int)strlen(tz), ie) && ids.load(ms, (int)strlen(ms), ie), "param identities: %s", ie.msg);
+    MEXPECT(ids.registerParams() == 0, "registered");
+    MEXPECT(controlStaticCount() + kMaxUserControls < 255, "every control key fits the engine's uint8 keys");
+    const int bd = libFind("bddecay", 7);
+    MEXPECT(bd >= libStaticCount() && libIsDeviceParam(bd) && lib(bd).cat == Cat::Control, "bddecay: an extra control");
+    const int cut = libFind("cutoff", 6);
+    MEXPECT(cut >= 0 && cut < libStaticCount() && libIsDeviceParam(cut), "cutoff: a table control marked as a param");
+    MEXPECT(controlKey("bddecay") >= controlStaticCount() && !strcmp(controlDef(controlKey("bddecay")).name, "bddecay"),
+            "bddecay has an output key");
+    o = one(8, "n 0 # s \"tanzbar\" # bddecay 40");
+    MEXPECT(o.ok && o.e.chan == 7 && o.mod(TMod::ParamCc) == (64 << 8 | 40), "bddecay 40 -> CC 64 = 40 on ch 8 (%d)",
+            o.mod(TMod::ParamCc));
+    o = one(8, "n 0 # s \"tanzbar\" # cutoff 0.5");
+    MEXPECT(o.ok && o.mod(TMod::ParamCc) == (20 << 8 | 64), "cutoff 0.5 (0..1) -> CC 20 = 64 (%d)", o.mod(TMod::ParamCc));
+    std::vector<Out> pv = mapCode(12, "n 0 # s \"mst\" # wave2 2 # cutoff 100");
+    MEXPECT(pv.size() == 1 && pv[0].ok, "mst: one note");
+    if (pv.size() == 1) {
+        const Entry& x = pv[0].e;
+        int chanB = -1, a = -1, b = -1, ib = -1, ic = -1;
+        for (int i = 0; i < x.nmods; i++) {
+            if (x.modId[i] == (uint8_t)TMod::ChanB) chanB = x.modVal[i], ic = i;
+            if (x.modId[i] == (uint8_t)TMod::ParamCc) a = x.modVal[i];
+            if (x.modId[i] == (uint8_t)TMod::ParamCcB) b = x.modVal[i], ib = i;
+        }
+        MEXPECT(x.chan == 2 && chanB == 3 && b == (81 << 8 | 2) && a == (16 << 8 | 100) && ic < ib,
+                "mst: cutoff on ch 3, wave2 on ch 4 (chanB %d a %d b %d)", chanB, a, b);
+    }
+    o = one(8, "n 0 # s \"td3\" # cutoff 0.5");
+    MEXPECT(o.ok && o.mod(TMod::ParamCc) < 0, "td3 has no cutoff: nothing sent");
+    std::vector<Out> cv = mapCode(8, "bddecay \"10 20\" # s \"tanzbar\"");
+    MEXPECT(cv.size() == 2 && cv[0].e.kind == EntryKind::Control && cv[1].mod(TMod::ParamCc) == (64 << 8 | 20),
+            "parameters alone: CC messages, no notes");
+    // Tracker mode: device parameters on MIDI blocks only; a table control a
+    // device names (cutoff) is fine on MIDI blocks now, still sample on d1
+    for (const char* code : {"n 0 # bddecay 40", "n 0 # cutoff 0.5"}) {
+        std::string text = std::string("m1 $ ") + code + "\nd1 $ s \"bd\" # " + (code + 6) + "\n";
+        Error pe, ce, te;
+        MEXPECT(parseFile(gProg, text.c_str(), (int)text.size(), pe) && checkProgram(gProg, ce), "%s: %s%s", code, pe.msg,
+                ce.msg);
+        MEXPECT(trackerCheck(gProg, 8, te), "m1 %s: %s", code, te.msg);
+        const bool d1ok = trackerCheck(gProg, 0, te);
+        MEXPECT(code[6] == 'c' ? d1ok : (!d1ok && strstr(te.msg, "only works on MIDI blocks")), "d1 %s: %s", code,
+                d1ok ? "ok" : te.msg);
+    }
+    // drum: a drum machine's sound names -> its note numbers
+    const char* db = "name dbi\ntype drum\nchannel 10\ndrum bd 36\ndrum sn 38\n";
+    MEXPECT(ids.load(db, (int)strlen(db), ie), "drum identity: %s", ie.msg);
+    std::vector<Out> dv = mapCode(9, "drum \"bd sn bd:2\" # s \"dbi\"");
+    MEXPECT(dv.size() == 3 && dv[0].ok && dv[0].e.chan == 9 && dv[0].e.note == 36 && dv[1].e.note == 38 &&
+                dv[2].e.note == 38,
+            "drum bd sn bd:2 -> 36 38 38 on ch 10");
+    o = one(9, "drum \"bd\" # s \"dbi\" # velocity 0.5 # n 1");
+    MEXPECT(o.ok && o.e.note == 37 && o.e.vel == 64, "drum + n offset, velocity (%d %d)", o.e.note, o.e.vel);
+    gMap.resetWarnings();
+    o = one(9, "drum \"cp\" # s \"dbi\"");
+    MEXPECT(!o.ok && gMap.warnings(9).unknownDrum == 1 && !strcmp(gMap.warnings(9).lastUnknown, "cp"), "unknown drum");
+    o = one(9, "drum \"bd\" # s \"td3\"");
+    MEXPECT(!o.ok && gMap.warnings(9).unknownDrum == 2, "drum on a device that isn't a drum machine: skipped");
+    o = one(9, "drum \"bd\"");
+    MEXPECT(!o.ok && gMap.warnings(9).unknownDrum == 3, "drum without a device: skipped");
+    o = one(9, "n 0 # s \"dbi\"");
+    MEXPECT(o.ok && o.e.note == 60, "n on a drum machine: the raw note");
+    // a stack of drum voices sharing one device (drum sequencing)
+    std::vector<Out> sv = mapCode(9, "stack [drum \"bd*2\", drum \"~ sn\" # velocity 0.5] # s \"dbi\"");
+    int bds = 0, sns = 0;
+    for (const Out& x : sv) {
+        if (x.ok && x.e.chan == 9 && x.e.note == 36 && x.e.vel == 127) bds++;
+        if (x.ok && x.e.chan == 9 && x.e.note == 38 && x.e.vel == 64) sns++;
+    }
+    MEXPECT(sv.size() == 3 && bds == 2 && sns == 1, "stack of drum voices: %zu notes, %d bd, %d sn", sv.size(), bds, sns);
+    {
+        const char* text = "m2 $ drum \"bd\" # s \"dbi\"\nd1 $ s \"bd\" # drum \"bd\"\n";
+        Error pe, ce, te;
+        MEXPECT(parseFile(gProg, text, (int)strlen(text), pe) && checkProgram(gProg, ce), "drum parses: %s%s", pe.msg,
+                ce.msg);
+        MEXPECT(trackerCheck(gProg, 9, te), "drum on m2: %s", te.msg);
+        MEXPECT(!trackerCheck(gProg, 0, te) && strstr(te.msg, "only works on MIDI"), "drum on d1: %s", te.msg);
+    }
+    // two-channel devices (split.h): n1 / n2 halves with their own rhythm;
+    // the second half on the second channel, notes only
+    {
+        const char* code = "m5 $ n1 \"0 3 5\" # n2 \"0 7\" # s \"mst\" # cutoff 10\n";
+        Error pe, ce;
+        MEXPECT(parseFile(gProg, code, (int)strlen(code), pe) && checkProgram(gProg, ce), "n1 / n2 parse: %s%s", pe.msg,
+                ce.msg);
+        const uint16_t blk = gProg.block[12];
+        const uint16_t root = gProg.at(blk).first;
+        Error te;
+        MEXPECT(trackerCheck(gProg, 12, te), "n1 / n2 pass Tracker mode: %s", te.msg);
+        // highlights: the edit block's steps line up with the live copy's
+        // (the device maps live step k to edit step k)
+        static uint16_t editSteps[64], liveSteps[64];
+        const int nEdit = liveAtomOrder(gProg, root, editSteps, 64);
+        const uint16_t live = gProg.copyTree(gProg, root);
+        const uint16_t liveSplit = splitTwoChannel(gProg, live);
+        const int nLive = atomOrder(gProg, liveSplit, liveSteps, 64);
+        bool same = nEdit == nLive && nEdit > 6;
+        for (int k = 0; same && k < nEdit; k++)
+            same = gProg.at(editSteps[k]).kind == gProg.at(liveSteps[k]).kind &&
+                   gProg.at(editSteps[k]).a == gProg.at(liveSteps[k]).a;
+        MEXPECT(same, "split steps line up: edit %d, live %d", nEdit, nLive);
+        gProg.freeTree(liveSplit);
+        gProg.at(blk).first = 0;
+        const uint16_t split = splitTwoChannel(gProg, root);
+        MEXPECT(split && split != root, "split");
+        gProg.appendChild(blk, split);
+        char buf[256];
+        Renderer r(buf, sizeof buf);
+        r.expr(gProg, split);
+        MEXPECT(!strcmp(buf, "stack [n1 \"0 3 5\" # s \"mst\" # cutoff 10, n2 \"0 7\" # s \"mst\" # cutoff 10]"),
+                "split tree: %s", buf);
+        Error qe;
+        const int ne = queryPattern(gProg, split, Arc{Q{0, 1}, Q{1, 1}}, gEv, 256, qe);
+        int a = 0, b = 0, aCc = 0, bCc = 0;
+        for (int i = 0; i < ne; i++) {
+            Entry x;
+            memset(&x, 0, sizeof x);
+            const Q len = gEv[i].whole.e - gEv[i].whole.s;
+            if (!gMap.map(gProg, 12, gEv[i], kSpc, (float)len.n / (float)len.d * kSpc, x)) continue;
+            bool cc = false;
+            for (int k = 0; k < x.nmods; k++) cc = cc || x.modId[k] == (uint8_t)TMod::ParamCc;
+            if (x.chan == 2 && (x.note == 60 || x.note == 63 || x.note == 65)) a++, aCc += cc;
+            if (x.chan == 3 && (x.note == 60 || x.note == 67)) b++, bCc += cc;
+        }
+        MEXPECT(ne == 5 && a == 3 && b == 2 && aCc == 3 && bCc == 0,
+                "n1: 3 notes on ch 3 with the CC, n2: 2 notes on ch 4 without (%d events, a %d b %d, CCs %d %d)", ne, a, b,
+                aCc, bCc);
+        gMap.resetWarnings();
+        o = one(8, "n2 \"0\" # s \"td3\"");
+        MEXPECT(!o.ok && gMap.warnings(8).noSecondChannel == 1, "n2 on a one-channel device: skipped, warned");
+        o = one(12, "n1 \"2\" # s \"mst\"");
+        MEXPECT(o.ok && o.e.chan == 2 && o.e.note == 62, "n1 alone: the first half (n)");
+        // what can't be split is refused by Tracker mode
+        for (const char* bad : {"m5 $ n2 \"0\"\n", "m5 $ n \"0\" # s \"mst\" # (fast 2 $ n2 \"1\")\n"}) {
+            Error be, bc, bt;
+            MEXPECT(parseFile(gProg, bad, (int)strlen(bad), be) && checkProgram(gProg, bc), "%s: %s%s", bad, be.msg, bc.msg);
+            MEXPECT(!trackerCheck(gProg, 12, bt) && strstr(bt.msg, "n1 / n2"), "%s refused: %s", bad, bt.msg);
+        }
+        // stack voices split too
+        const char* sv = "m5 $ stack [n1 \"0\", n2 \"7*2\"] # s \"mst\"\n";
+        Error se, sc, st;
+        MEXPECT(parseFile(gProg, sv, (int)strlen(sv), se) && checkProgram(gProg, sc) && trackerCheck(gProg, 12, st),
+                "stack voices: %s%s%s", se.msg, sc.msg, st.msg);
+        uint16_t sb = gProg.block[12], sr = gProg.at(sb).first;
+        gProg.at(sb).first = 0;
+        const uint16_t ss = splitTwoChannel(gProg, sr);
+        gProg.appendChild(sb, ss);
+        Renderer r2(buf, sizeof buf);
+        r2.expr(gProg, ss);
+        MEXPECT(!strcmp(buf, "stack [stack [n1 \"0\"] # s \"mst\", stack [n2 \"7*2\"] # s \"mst\"]"), "stack split: %s",
+                buf);
+    }
+    libClearDeviceParams();
+    MEXPECT(libFind("bddecay", 7) < 0 && libCount() == libStaticCount(), "cleared");
+    gMap.setIdentities(nullptr);
 }
 
 // Acid lines (docs/tidal_acid.md): oct, acc, slid, time on MIDI slots.
@@ -451,17 +645,17 @@ void testTrackerCheck() {
         {0, "s \"bd*2\" # cutoff 300 # pan sine # speed 2 # legato 0.5", nullptr},
         {0, "every 2 (# crush 4) $ n \"0 3\" # s \"arpy\" # lpf 800 # lpq 0.2", nullptr},
         {8, "n \"0 7\" # velocity 0.8 # midichan 3 # ccn 74 # ccv sine # legato 0.9", nullptr},
-        {8, "n \"0\" # cutoff 300", "tracker mode: 'cutoff' has no effect on MIDI slots (d9-d16)"},
-        {8, "n \"0\" |* speed 2", "tracker mode: 'speed' has no effect on MIDI slots (d9-d16)"},
-        {9, "s \"bd\"", "tracker mode: 's' has no effect on MIDI slots (d9-d16)"},
-        {0, "s \"bd\" # midichan 2", "tracker mode: 'midichan' only works on MIDI slots (d9-d16)"},
+        {8, "n \"0\" # cutoff 300", "tracker mode: 'cutoff' has no effect on MIDI slots (m1-m8)"},
+        {8, "n \"0\" |* speed 2", "tracker mode: 'speed' has no effect on MIDI slots (m1-m8)"},
+        {9, "n \"0\" # s \"td3\"", nullptr},  // s on MIDI: an identity (mapping skips unknown ones)
+        {0, "s \"bd\" # midichan 2", "tracker mode: 'midichan' only works on MIDI slots (m1-m8)"},
         {2, "n \"c'maj\" # s \"arpy\" # voices 3", nullptr},
-        {8, "n \"0\" # voices 3", "tracker mode: 'voices' has no effect on MIDI slots (d9-d16)"},
+        {8, "n \"0\" # voices 3", "tracker mode: 'voices' has no effect on MIDI slots (m1-m8)"},
         {8, "time \"1 0 ~ 1\" # note \"c2 ef2\" # oct 2 # acc \"t f\" # slid \"0 1\"", nullptr},
-        {0, "s \"bd\" # acc \"1\"", "tracker mode: 'acc' only works on MIDI slots (d9-d16)"},
-        {1, "s \"bd\" # slid \"1\"", "tracker mode: 'slid' only works on MIDI slots (d9-d16)"},
-        {2, "s \"bd\" # oct 2", "tracker mode: 'oct' only works on MIDI slots (d9-d16)"},
-        {3, "s \"bd\" # time \"1 0\"", "tracker mode: 'time' only works on MIDI slots (d9-d16)"},
+        {0, "s \"bd\" # acc \"1\"", "tracker mode: 'acc' only works on MIDI slots (m1-m8)"},
+        {1, "s \"bd\" # slid \"1\"", "tracker mode: 'slid' only works on MIDI slots (m1-m8)"},
+        {2, "s \"bd\" # oct 2", "tracker mode: 'oct' only works on MIDI slots (m1-m8)"},
+        {3, "s \"bd\" # time \"1 0\"", "tracker mode: 'time' only works on MIDI slots (m1-m8)"},
         {0, "s \"bd\" # orbit 1", "tracker mode: 'orbit' isn't available on the Tracker (one effects bus)"},
         {3, "s \"bd\" # unit \"c\"", "tracker mode: 'unit' isn't available on the Tracker (no cycle-relative speed)"},
         {0, "chop 4 $ s \"break\"", "tracker mode: 'chop' isn't available on the Tracker"},

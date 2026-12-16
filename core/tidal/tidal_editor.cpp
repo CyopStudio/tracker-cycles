@@ -15,9 +15,13 @@
 #include "mtStructs.h"
 #include "tidal_config.h"
 #include "tidal_folders.h"
+#include "tidal_midi.h"
 #include "tidal_player.h"
 #include "../../tidal/core/engine.h"
 #include "../../tidal/core/mapping.h"
+#include "../../tidal/core/library.h"
+#include "../../tidal/core/midi_ident.h"
+#include "../../tidal/core/split.h"
 #include "../../tidal/core/scheduler.h"
 #include "../../tidal/editor/editor.h"
 #include "../../tidal/editor/layout.h"
@@ -102,7 +106,12 @@ public:
         const tc::Program* live = tidalPlayerLive();
         if (live && liveRoot && p.block[slot]) {
             const int nl = tc::atomOrder(*live, liveRoot, gLiveSteps, kMaxSteps);
-            const int ne = tc::atomOrder(p, p.at(p.block[slot]).first, gEdSteps, kMaxSteps);
+            const uint16_t root = p.at(p.block[slot]).first;
+            // a two-channel device's n1 / n2: the live copy is the two halves
+            // (split.h). Not `usesN2(*live, ..)`: the split's second half keeps
+            // its n2, so that took every split block as unsplit and lit the
+            // wrong steps (RC7, the Mono Station)
+            const int ne = tc::liveAtomOrder(p, root, gEdSteps, kMaxSteps);
             for (int k = 0; k < nl && k < ne; k++)
                 if (gLiveSteps[k] < tc::kMaxNodes) gLiveToEd[gLiveSteps[k]] = gEdSteps[k];
         }
@@ -233,6 +242,27 @@ bool setInstrumentNames() {
 uint32_t gNamesCheckMs = 0;
 
 // Load the editor from a .tidal file; false if it isn't there (or unreadable).
+// The MIDI identities: the shared rig (/Tidal/Midi/*.txt) and the project's
+// own (<project folder>/Midi/*.txt, replacing shared ones of the same name;
+// only the shared ones for a project never saved to a folder). A file that doesn't load is reported on
+// the message line (the status screen lists them all).
+void loadIdentities() {
+    char dir[PATCH_SIZE];
+    const bool saved = !(mtProject.values.projectNotSavedFlag & 2) && newFileManager.getCurrentProjectName()[0] &&
+                       newFileManager.projectExist(newFileManager.getCurrentProjectPath(),
+                                                   newFileManager.getCurrentProjectName());
+    if (saved) newFileManager.getCurrentProjectPathWithName(dir, sizeof dir);
+    char msg[128];
+    tidalIdentitiesLoad(gPlatform, saved ? dir : nullptr, msg, sizeof msg);
+    const tc::IdentitySet& ids = tidalIdentities();
+    const int dropped = ids.registerParams();  // parameter names -> controls (before the code is parsed)
+    if (dropped && !msg[0]) snprintf(msg, sizeof msg, "MIDI: %d parameter names past the limit of %d", dropped, tc::kMaxUserControls);
+    tidalPlayerSetIdentities(&ids);
+    gEd->setIdentities(&ids);
+    for (int i = 0; i < tc::kInstrumentSlots; i++) gEd->setMidiIdentity(i, i < ids.count() ? ids.at(i).name : "");
+    if (msg[0]) gEd->showMessage(tc::Label(msg), true);
+}
+
 bool loadFile(const char* path) {
     const char* text = nullptr;
     int len = 0;
@@ -501,13 +531,19 @@ int tidalEditorStatusText(char* buf, int cap) {
     add("stack region %d B\n", (int)(stackTop() - stackFloor()));
 #endif
     add("%s\n", gStatus);
+    {
+        char ids[320];
+        tidalIdentitiesStatus(ids, sizeof ids);
+        add("%s\n", ids);
+    }
     int quiet = 0;
     for (int s = 0; s < tc::kSlots; s++) {
         char warn[64];
         const char* err = tidalPlayerSlotError(s);
         const char* w = tidalPlayerSlotWarning(s, warn, sizeof warn);
-        if (err) add("d%d  error: %s\n", s + 1, err);
-        else if (tidalPlayerSlotPlaying(s)) add("d%d  playing%s%s\n", s + 1, w ? "  - " : "", w ? w : "");
+        if (err) add("%c%d  error: %s\n", tc::slotPrefix(s), tc::slotNumber(s), err);
+        else if (tidalPlayerSlotPlaying(s))
+            add("%c%d  playing%s%s\n", tc::slotPrefix(s), tc::slotNumber(s), w ? "  - " : "", w ? w : "");
         else quiet++;
     }
     if (quiet == tc::kSlots) add("nothing playing\n");
@@ -580,6 +616,7 @@ void tidalEditorUpdate(Platform* platform) {
         else
 #endif
         // the working copy; before plan 4e the code lived in /project.tidal
+        loadIdentities();  // first: its parameter names are controls the code may use
         if (!loadFile(kWorkspaceTidal) && loadFile(kTidalPlayerFile)) gSavedChanges = gEd->changes() - 1;
         gDirty = true;
 #ifdef PLATFORM_IMX
@@ -604,6 +641,7 @@ void tidalEditorUpdate(Platform* platform) {
     if (gLoaded && gOpenPending && newFileManager.getCurrentOperation() == fmNoOperation) {
         gOpenPending = false;  // a project was opened: its code (copied to the workspace) replaces ours
         tidalPlayerHush();
+        loadIdentities();  // first: its parameter names are controls the code may use
         if (!loadFile(kWorkspaceTidal)) {
             tc::Label err;
             gEd->loadText("", 0, err);
@@ -616,6 +654,7 @@ void tidalEditorUpdate(Platform* platform) {
         gNewPending = false;  // a new project: empty
         tidalPlayerHush();
         tc::Label err;
+        loadIdentities();  // none yet: the project has no folder
         gEd->loadText("", 0, err);
         gSavedChanges = gEd->changes();
         snprintf(gStatus, sizeof gStatus, "new project");

@@ -390,8 +390,9 @@ void Editor::openWrap(WrapMode mode) {
     auto addControls = [&]() {
         for (int id = 0; id < libCount(); id++) {
             const LibEntry& e = lib(id);
-            if (e.cat != Cat::Control) continue;
-            Text rhs = Text(e.name) + " " + controlDefault(e.name);
+            Text arg;
+            if (e.cat != Cat::Control || !controlFits(id) || !controlArg(e.name, arg)) continue;
+            Text rhs = Text(e.name) + " " + arg;
             addOp("#", rhs, true, "# " + rhs);
         }
     };
@@ -401,7 +402,14 @@ void Editor::openWrap(WrapMode mode) {
                                       "hpf",    "hpq",       "bpf",     "room",       "delay", "crush",
                                       "shape",  "distort",   "pan",     "gain",       "amp",   "attack",
                                       "release", "att",      "rel"};
+    // on a MIDI block FX2 also offers the device's parameters (and the
+    // effects that work there: gain / amp; Tracker mode drops the rest)
+    const bool midiFx = slot_ >= kSampleSlots;
     auto isFx = [&](const char* name) {
+        if (midiFx) {
+            const int id = libFind(name, (int)strlen(name));
+            if (id >= 0 && libIsDeviceParam(id)) return controlFits(id);  // the block's device has it?
+        }
         for (const char* f : kFx)
             if (!strcmp(f, name)) return true;
         return false;
@@ -428,8 +436,11 @@ void Editor::openWrap(WrapMode mode) {
         } else {  // # controls (all, or FX2's sound FX)
             for (int id = 0; id < libCount(); id++) {
                 const LibEntry& e = lib(id);
-                if (e.cat != Cat::Control || (mode == WrapMode::Fx && !isFx(e.name))) continue;
-                add(Text("(# ") + e.name + " " + controlDefault(e.name) + ")");
+                Text arg;
+                if (e.cat != Cat::Control || (mode == WrapMode::Fx && !isFx(e.name)) || !controlFits(id) ||
+                    !controlArg(e.name, arg))
+                    continue;
+                add(Text("(# ") + e.name + " " + arg + ")");
             }
         }
         sortMenu(items);
@@ -438,8 +449,9 @@ void Editor::openWrap(WrapMode mode) {
     if (mode == WrapMode::Fx) {
         for (int id = 0; id < libCount(); id++) {
             const LibEntry& e = lib(id);
-            if (e.cat != Cat::Control || !isFx(e.name)) continue;
-            Text rhs = Text(e.name) + " " + controlDefault(e.name);
+            Text arg;
+            if (e.cat != Cat::Control || !isFx(e.name) || !controlArg(e.name, arg)) continue;
+            Text rhs = Text(e.name) + " " + arg;
             addOp("#", rhs, true, "# " + rhs);
         }
         sortMenu(items);

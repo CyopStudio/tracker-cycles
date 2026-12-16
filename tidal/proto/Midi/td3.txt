@@ -1,0 +1,8 @@
+-- Behringer TD-3 (303-style bass)
+-- Notes only: the sound controls are analogue (no CCs).
+--   Accent: by note velocity (the threshold is set in Behringer's SynthTribe
+--   app). `acc` sends 127.
+--   Slide: overlapping notes (`slid`, or # legato > 1).
+name    td3
+type    mono
+channel 2

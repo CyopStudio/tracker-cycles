@@ -198,7 +198,10 @@ void Renderer::node(const Program& p, uint16_t idx, int needPrec, int side) {
             put('[');
             int i = 0;
             for (uint16_t c = n.first; c; c = p.at(c).next, i++) {
-                if (i) puts(", ");
+                if (i) {
+                    put(',');
+                    sep(p.at(c).flags & kBreak);  // kBreak: the element on its own line
+                }
                 node(p, c, 0, 0);
             }
             put(']');
@@ -371,7 +374,7 @@ int Renderer::blockNode(const Program& p, uint16_t b) {
     switch (blockLaunch(bn)) {
         case Launch::JumpMod: snprintf(buf, sizeof buf, "jumpMod %d %u", slot + 1, (unsigned)bn.b); break;
         case Launch::JumpIn: snprintf(buf, sizeof buf, "jumpIn %d %u", slot + 1, (unsigned)bn.b); break;
-        default: snprintf(buf, sizeof buf, "d%d", slot + 1); break;
+        default: snprintf(buf, sizeof buf, "%c%d", slotPrefix(slot), slotNumber(slot)); break;
     }
     puts(buf);
     uint16_t e = p.at(b).first;

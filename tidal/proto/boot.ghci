@@ -22,6 +22,11 @@ let voices = pI "voices"
     acc = pB "acc"
     slid = pB "slid"
     time = pB "time"
+    -- MIDI identities (docs/tidal_midi_identities.md): drum machine sounds
+    drum = pS "drum"
+    -- two-channel devices (the Mono Station): each half's notes
+    n1 = pN "n1"
+    n2 = pN "n2"
     tcRoute :: Int -> ControlPattern -> ControlPattern
     tcRoute i pat
       | i <= 8 = fix (|< cut (pure i)) (voices 1) (pat |< voices 1)

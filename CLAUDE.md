@@ -106,7 +106,7 @@ what's new). Main points:
   * / ! @ , "" (? | .. | <CR>) Ctrl+Z (undo). FX1 = functions, FX2 =
   effects, Note / Instrument = the block's n / s pattern.
 - Pads: numbers / notes (chromatic for n / note), instruments in s
-  patterns, slots d1-d16 elsewhere and with Shift; chords by holding pads.
+  patterns, slots d1-d8 / m1-m8 elsewhere and with Shift; chords by holding pads.
 - Menus are alphabetical except value lists; a menu with one fitting item
   applies at once. Smoke sessions pick items by label (`pick:LABEL`).
 - Reserved / free keys: Params (instrument parameters), Master (master

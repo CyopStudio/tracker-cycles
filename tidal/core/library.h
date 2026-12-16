@@ -25,6 +25,21 @@ struct LibEntry {
 int libCount();
 const LibEntry& lib(int id);
 int libFind(const char* name, int len);   // -1 if unknown
+
+// ---- device parameters (MIDI identities, docs/tidal_midi_identities.md) ----
+// Extra controls registered at run time: the parameter names of the
+// project's MIDI identities (`# bddecay 40`). Names already in the table
+// (`cutoff`) stay table controls and are only marked as device parameters;
+// the others become controls of type Pat Double, with ids libStaticCount()
+// + i (after the table) and output keys controlStaticCount() + i
+// (engine.h). Register before parsing code that uses them; registering
+// again replaces the set (ids are reused: reload the code after).
+constexpr int kMaxUserControls = 192;
+int libStaticCount();
+void libClearDeviceParams();
+bool libAddDeviceParam(const char* name);  // at most 15 chars; false past the cap
+// a device parameter (an extra control, or a table control a device defines)
+bool libIsDeviceParam(int id);
 inline bool libIsOp(int id) { return lib(id).assoc != Assoc::None; }
 // Another name for a function listed too (somecycles, eoff ...): it works in
 // code, the editor's menus and jog leave it out.

@@ -1,0 +1,19 @@
+-- Arturia DrumBrute Impact
+-- The manual's default drum map is a picture I couldn't read: these notes
+-- are General MIDI style. Set the same notes in Arturia's MIDI Control
+-- Center (Device Settings > Drum Map), or change them here to match yours.
+-- The only CC documented (midi-guide style pages) is 9: roller / looper.
+name    drumbrute
+type    drum
+channel 10
+
+drum bd   36   -- kick
+drum sn   38   -- snare 1
+drum sn2  40   -- snare 2
+drum lt   45   -- tom low
+drum ht   50   -- tom high
+drum cy   49   -- cymbal
+drum cb   56   -- cowbell
+drum ch   42   -- closed hat
+drum oh   46   -- open hat
+drum fm   39   -- FM drum

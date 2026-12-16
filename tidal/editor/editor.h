@@ -14,6 +14,9 @@
 #include "../core/render.h"
 
 namespace tc {
+class IdentitySet;  // core/midi_ident.h
+struct Identity;
+
 
 // Where the editor's results go: the prototype sends Tidal statements to a
 // backend (text), the device calls the scheduler directly.
@@ -78,6 +81,7 @@ enum class Action {
     Struct1, Struct2, Struct3, Struct4, Struct5, Struct6, Struct7, Struct8,
     MenuModifiers, MenuFx,
     JumpNotes, JumpSamples,            // Note / Instrument: the block's n / s pattern
+    NextSounds,                        // Shift+Instrument: the block's next s / drum pattern (stack voices)
     PlayCancel,                        // Delete while Play is held
     SelLeft, SelRight,                 // Shift+Left / Right inside "...": select a run of steps
     JumpCps,                           // Shift+Song: to `setcps` (created if missing) and back
@@ -132,6 +136,8 @@ struct EditSpec {
     Text code;
     Str<4> op;
 };
+
+constexpr const char* kDrumVoiceLabel = "+ drum voice (stack)";
 
 struct MenuItem {
     Label label;
@@ -190,6 +196,18 @@ public:
     // instrument slot names (48, "" = empty), for pads and menus
     const char* instrument(int i) const { return i >= 0 && i < kInstrumentSlots ? samples_[i] : ""; }
     void setInstrument(int i, const char* name);
+    // MIDI identity names (docs/tidal_midi_identities.md): on MIDI blocks the
+    // s pattern names a device, so pads / menus / jog offer these instead
+    void setMidiIdentity(int i, const char* name);
+    // The identities themselves (their parameters' ranges and which device
+    // has which, for the # / FX2 menus on MIDI blocks); nullptr = none.
+    void setIdentities(const IdentitySet* ids) { ids_ = ids; }
+    // pad i's name in the current block's s pattern (an instrument, or on a
+    // MIDI block an identity)
+    // the cursor onto the block's k-th s / sound / drum pattern (-1: the
+    // last drum pattern), its first step
+    void cursorToSoundPattern(int k);
+    const char* padSound(int i) const { return i >= 0 && i < kInstrumentSlots ? sounds()[i] : ""; }
 
     // state for the view
     const Program& prog() const { return *prog_; }
@@ -409,6 +427,10 @@ private:
     void openMini(int k);     // [] <> {} () | around the step(s)
     void wrapMini(int k);     // [] <> {} (): at once, no menu (RC19 notes)
     void jumpControl(bool notes);  // to the block's n / s pattern (adds it if missing)
+    void nextSoundPattern();       // Shift+Instrument: the next s / sound / drum pattern of the block
+    // "+ drum voice (stack)": the edit that adds a drum voice after the one at
+    // the cursor (a stack of them); false if not in a drum pattern
+    bool drumVoiceSpec(EditSpec& out) const;
     void openWrap(WrapMode mode);
     void openNotes();
     void openLaunch();
@@ -558,6 +580,23 @@ private:
     bool trackerMode_ = true;
     EditorOutput* out_ = nullptr;
     char samples_[kInstrumentSlots][16];
+    char midiNames_[kInstrumentSlots][16];
+    // the names an s pattern takes in the current block
+    const char (*sounds() const)[16];  // editor_pads.cpp (a drum pattern: the device's drum sounds)
+    const char* cursorPatternControl() const;
+    const char* cursorNumberControl() const;  // any pattern's control (n1 / n2 ...)
+    mutable char drumNames_[kInstrumentSlots][16];
+    // A control's default argument in this block (controlDefault, but `s` /
+    // `sound` on a MIDI block name its first identity); false: leave the
+    // control out of menus here (s on a MIDI block without identities)
+    bool controlArg(const char* name, Text& out) const;
+    // The identity the current MIDI block's s pattern names first (nullptr:
+    // none, or not a MIDI block)
+    const Identity* blockIdentity() const;
+    // May the # / FX2 menus offer control libId here? (device parameters
+    // only on a MIDI block whose s names a device that has them)
+    bool controlFits(int libId) const;
+    const IdentitySet* ids_ = nullptr;
     Text lastCps_;  // the setcps expression last sent (rendered)
     Text clip_;     // copied code (rendered text)
     bool clipMini_ = false;  // clip_ is mini-notation (a step inside "...")

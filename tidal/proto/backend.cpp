@@ -1,6 +1,7 @@
 // Tracker Cycles. Copyright (C) 2026 CyopStudio and Tracker Cycles contributors.
 // GPL-3.0-or-later, with an additional permission for Polyend Tracker CE (tidal/LICENSE).
 #include "backend.h"
+#include "split.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -28,9 +29,10 @@ double steadySeconds() {
     return duration<double>(steady_clock::now().time_since_epoch()).count();
 }
 
-void atomOrder(const tc::Program& p, uint16_t root, std::vector<uint16_t>& out) {
+void atomOrder(const tc::Program& p, uint16_t root, std::vector<uint16_t>& out, bool asSplit) {
     static uint16_t buf[tc::kMaxNodes];
-    const int n = tc::atomOrder(p, root, buf, tc::kMaxNodes);
+    // asSplit: an editor block with n2, as its split live copy lists its steps
+    const int n = asSplit ? tc::liveAtomOrder(p, root, buf, tc::kMaxNodes) : tc::atomOrder(p, root, buf, tc::kMaxNodes);
     out.insert(out.end(), buf, buf + n);
 }
 
