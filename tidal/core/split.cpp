@@ -161,4 +161,8 @@ int splitAtomOrder(const Program& p, uint16_t root, uint16_t* out, int cap) {
     return cnt < cap ? cnt : cap;
 }
 
+int liveAtomOrder(const Program& p, uint16_t root, uint16_t* out, int cap) {
+    return usesN2(p, root) && !splitIssue(p, root) ? splitAtomOrder(p, root, out, cap) : atomOrder(p, root, out, cap);
+}
+
 }  // namespace tc

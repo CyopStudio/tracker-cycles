@@ -107,10 +107,11 @@ public:
         if (live && liveRoot && p.block[slot]) {
             const int nl = tc::atomOrder(*live, liveRoot, gLiveSteps, kMaxSteps);
             const uint16_t root = p.at(p.block[slot]).first;
-            // a two-channel device's n1 / n2: the live copy is the two halves (split.h)
-            const int ne = tc::usesN2(*live, liveRoot) || !tc::usesN2(p, root)
-                               ? tc::atomOrder(p, root, gEdSteps, kMaxSteps)
-                               : tc::splitAtomOrder(p, root, gEdSteps, kMaxSteps);
+            // a two-channel device's n1 / n2: the live copy is the two halves
+            // (split.h). Not `usesN2(*live, ..)`: the split's second half keeps
+            // its n2, so that took every split block as unsplit and lit the
+            // wrong steps (RC7, the Mono Station)
+            const int ne = tc::liveAtomOrder(p, root, gEdSteps, kMaxSteps);
             for (int k = 0; k < nl && k < ne; k++)
                 if (gLiveSteps[k] < tc::kMaxNodes) gLiveToEd[gLiveSteps[k]] = gEdSteps[k];
         }
@@ -241,8 +242,9 @@ bool setInstrumentNames() {
 uint32_t gNamesCheckMs = 0;
 
 // Load the editor from a .tidal file; false if it isn't there (or unreadable).
-// The project's MIDI identities (<project folder>/Midi/*.txt); none for a
-// project never saved to a folder. A file that doesn't load is reported on
+// The MIDI identities: the shared rig (/Tidal/Midi/*.txt) and the project's
+// own (<project folder>/Midi/*.txt, replacing shared ones of the same name;
+// only the shared ones for a project never saved to a folder). A file that doesn't load is reported on
 // the message line (the status screen lists them all).
 void loadIdentities() {
     char dir[PATCH_SIZE];

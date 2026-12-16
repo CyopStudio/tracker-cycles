@@ -1,8 +1,9 @@
 // Tracker Cycles. Copyright (C) 2026 CyopStudio and Tracker Cycles contributors.
 // GPL-3.0-or-later, with an additional permission for Polyend Tracker CE (tidal/LICENSE).
 // MIDI identities (docs/tidal_midi_identities.md): one hardware device per
-// text file in <project>/Midi/*.txt (channels, mono / poly / drum, named
-// CCs, drum names, presets). Portable, no heap: everything lives in one
+// text file (channels, mono / poly / drum, named CCs, drum names, presets):
+// the shared rig in /Tidal/Midi/*.txt, and a project's own in
+// <project>/Midi/*.txt, which replace the shared ones of the same name. Portable, no heap: everything lives in one
 // fixed IdentitySet (~50 KB; the device keeps it in SDRAM).
 #pragma once
 #include <stdint.h>
@@ -68,9 +69,15 @@ class IdentitySet {
 public:
     void clear();
     // Parses one file and adds its identity. On an error nothing is added
-    // (the set stays as it was) and `err` names the line.
-    bool load(const char* text, int len, IdentError& err);
+    // (the set stays as it was) and `err` names the line. A project's file
+    // (`project`) whose name a shared (non-project) identity already has
+    // replaces it in its place (same index, so the pads keep their order);
+    // two files of the same kind with one name are an error.
+    // `replaced` (optional): set when it replaced one.
+    bool load(const char* text, int len, IdentError& err, bool project = false, bool* replaced = nullptr);
     int count() const { return n_; }
+    // true: identity i came from the project's own folder
+    bool fromProject(int i) const { return project_[i]; }
     const Identity& at(int i) const { return id_[i]; }
     const Identity* find(const char* name) const;
     const PresetValue& presetValue(int i) const { return values_[i]; }
@@ -83,7 +90,8 @@ public:
     const IdentParam* param(const char* ident, const char* name) const;
 
 private:
-    Identity id_[kMaxIdents];
+    Identity id_[kMaxIdents + 1];  // +1: where a file is parsed before it replaces one
+    bool project_[kMaxIdents];
     PresetValue values_[kMaxPresetValues];
     int n_ = 0;
     int nvalues_ = 0;
