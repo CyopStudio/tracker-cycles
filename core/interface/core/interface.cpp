@@ -23,6 +23,10 @@
 #include "samplePlayback/samplePlayback.h"
 #include "sampleRecorder/sampleRecorder.h"
 #include "songEditor/songEditor.h"
+#ifdef SYNTH_MODULE
+#include "SynthModuleDevice.h"
+#include "synthModule/synthModuleScreen.h"
+#endif
 
 #include "fileManager.h"
 #include "mtConfig.h"
@@ -61,7 +65,11 @@ const uint8_t Interface::modulesCount = 14;
 const hModule Interface::modules[modulesCount] = {
     &projectEditor,    // 0
     &sampleImporter,   // 1
+#ifdef SYNTH_MODULE
+    &synthModuleScreen, // 2
+#else
     &patternEditor,    // 2
+#endif
     &samplePlayback,   // 3
     &songEditor,       // 4
     &instrumentEditor, // 5
@@ -285,7 +293,7 @@ void Interface::processStartScreen()
 #ifdef TRACKER_MINI
             initSpecialMiniTrackerButtons();
 #endif
-            activateModule(&patternEditor, 0);
+            activateModule(modules[2], 0);
             unmuteAudioOutByKey();
 
             if (!SdPaths::isSystemContentCurrent(fileSystem))
@@ -442,6 +450,9 @@ void Interface::handleFileTransferMode(uint8_t state)
         newFileManager.flushWorkspaceSave();
         newFileManager.setWorkspaceSaveSuspended(true);
         voiceStreamManager.setSuspended(true);
+#ifdef SYNTH_MODULE
+        synthModuleSuspendCard(true);
+#endif
         LOG("USB storage mode on");
     }
     else
@@ -462,6 +473,9 @@ void Interface::handleFileTransferMode(uint8_t state)
 #endif
         }
         voiceStreamManager.setSuspended(false);
+#ifdef SYNTH_MODULE
+        synthModuleSuspendCard(false);
+#endif
         newFileManager.setWorkspaceSaveSuspended(false);
         activateInterface();
     }

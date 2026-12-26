@@ -1,0 +1,48 @@
+-- CHIP on the Tracker Mini synth module: 8-bit game sounds
+-- Values are 0 to 127, or the range at the end of the line. Patches: # progNum N,
+-- with the number that the module shows. Channel: as on the module's screen.
+-- More of its parameters: # ccn N # ccv V, with the numbers in docs/synth_module.md.
+name    chip
+type    poly
+channel 9
+
+cc level        7
+cc pan         10            -- 64 is the middle
+
+-- oscillator
+cc model       20 0 7        -- Model:
+--   0 2A03 Pulse, 1 SID Saw/Tri, 2 Noise / LFSR, 3 FM Bell, 4 Super Square,
+--   5 Zap / Laser, 6 Arp Chord, 7 Chip Drum
+cc coarse1     21            -- Tune
+cc fine1       22            -- Fine
+cc pw          23            -- Duty / Shape
+cc lfo2rate    24            -- PWM Rate
+cc lfopwm1     25            -- PWM Depth
+cc sublevel    26            -- Sub Osc
+
+-- chords, sweep, vibrato
+cc chord       27 0 7        -- Chord Arp:
+--   0 Off, 1 Octave, 2 Fifth, 3 Major, 4 Minor, 5 Sus4, 6 Maj7, 7 Min7
+cc arpspeed    28            -- Arp Speed
+cc sweepdepth  29            -- Pitch Sweep
+cc sweeprate   30            -- Sweep Time
+cc lforate     54            -- Vibrato Rate
+cc lfopitch    31            -- Vibrato Depth
+
+-- amplifier envelope
+cc attack      75            -- Attack
+cc ampdecay    72            -- Decay
+cc ampsustain  76            -- Sustain
+cc release     73            -- Release
+
+-- filter and crush
+cc cutoff      74            -- Cutoff
+cc resonance   71            -- Resonance
+cc fegdepth    77            -- Env Amt
+cc bitcrush    84            -- Bitcrush
+cc decimate    85            -- Decimate
+
+-- glide
+cc legatomode  86 0 2        -- Glide Mode:
+--   0 Always, 1 Overlap, 2 Legato
+cc glide       87            -- Glide Time

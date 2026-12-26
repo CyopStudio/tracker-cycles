@@ -10,6 +10,9 @@
 
 #include "Platform.h"
 #include "TrackerImpl.h"
+#ifdef SYNTH_MODULE
+#include "SynthModuleDevice.h"
+#endif
 #include "core/interface.h"
 #include "util_math.h"
 #include <cmath>
@@ -36,6 +39,10 @@ void midiInit(UartMidi* uartMidi, UsbMidi* usbMidi)
 {
     ::uartMidi = uartMidi;
     ::usbMidi = usbMidi;
+#ifdef SYNTH_MODULE
+    synthModuleMidiInit(uartMidi, usbMidi);
+    return;
+#endif
     // jack
 
     UartMidi::MidiReceiveActions uartMidiReceiveActions;

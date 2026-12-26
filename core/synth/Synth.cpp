@@ -1,6 +1,7 @@
 #ifdef FEATURE_SYNTH
 
 #include "Synth.h"
+#include "SynthModuleHeap.h"
 #include "FileSystemAdapter.h"
 #include "MidiAdapter.h"
 #include "SdPaths.h"
@@ -38,6 +39,12 @@
 
 __NOINIT(EXTERNAL_RAM) alignas(32) static uint8_t s_psynRamPool[PSYN_RAM_POOL_SIZE];
 static std::size_t s_psynRamPoolOffset = 0;
+#ifdef SYNTH_MODULE
+static constexpr std::size_t kModuleHeapSize = 1024 * 1024; // the end of the pool
+static constexpr std::size_t kPsynRamPoolUsable = sizeof(s_psynRamPool) - kModuleHeapSize;
+#else
+static constexpr std::size_t kPsynRamPoolUsable = sizeof(s_psynRamPool);
+#endif
 
 namespace
 {
@@ -132,7 +139,7 @@ void Synth::init(Platform* platform, std::function<tiny_optional<float>()> getTe
       [](size_t size) -> void*
       {
           std::size_t aligned = (size + 31u) & ~31u;
-          if (s_psynRamPoolOffset + aligned > sizeof(s_psynRamPool))
+          if (s_psynRamPoolOffset + aligned > kPsynRamPoolUsable)
           {
               return nullptr;
           }
@@ -164,7 +171,13 @@ void Synth::init(Platform* platform, std::function<tiny_optional<float>()> getTe
       std::make_unique<FileSystemAdapter>(samplesDir + "/", filesystem));
 
     sampleStore = synth->createSampleStore(polysynth::Synth::FileSystemId::kSamples);
+#ifdef SYNTH_MODULE
+    // The module needs memory more than samples: only OXIDE plays them.
+    synth->initSamplePool(3 * 1024 * 1024, sampleStore);
+    SynthModuleHeap::initExternal(s_psynRamPool + kPsynRamPoolUsable, kModuleHeapSize);
+#else
     synth->initSamplePool(4 * 1024 * 1024, sampleStore);
+#endif
 
     synthTypes.clear();
     const auto availableIds = synth->getInstrumentTypeIds();
@@ -217,6 +230,23 @@ void Synth::init(Platform* platform, std::function<tiny_optional<float>()> getTe
 
     updateToSettings(mtProject.values);
 }
+
+#ifdef SYNTH_MODULE
+int Synth::attachModuleInstruments(std::span<std::shared_ptr<polysynth::Instrument>> added,
+                                   std::function<tiny_optional<float>()> getTempo)
+{
+    std::vector<std::shared_ptr<polysynth::Instrument>> all;
+    for (auto& part : parts)
+    {
+        all.push_back(part.instrument);
+    }
+    all.insert(all.end(), added.begin(), added.end());
+    DISABLE_AUDIO_INTERRUPTS();
+    synth->setup(all, {}, nullptr, std::move(getTempo));
+    ENABLE_AUDIO_INTERRUPTS();
+    return kSynthParts;
+}
+#endif
 
 void Synth::rebuildPluginTypes()
 {

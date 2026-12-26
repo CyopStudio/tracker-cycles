@@ -106,6 +106,14 @@ class Synth
     void initSynthPartMacroValue(int part, int macroIdx, SynthPartSettings& settings);
     void validateSynthPartSettings(int part, SynthPartSettings& settings);
 
+#ifdef SYNTH_MODULE
+    std::shared_ptr<polysynth::Synth> getHost() const { return synth; }
+    std::shared_ptr<polysynth::PatchStore> getPatchStore() const { return patchStore; }
+    // Adds instruments behind the stock parts; returns the index of the first one.
+    int attachModuleInstruments(std::span<std::shared_ptr<polysynth::Instrument>> added,
+                                std::function<tiny_optional<float>()> getTempo);
+#endif
+
   private:
     struct Part
     {

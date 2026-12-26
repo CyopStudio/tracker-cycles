@@ -14,6 +14,7 @@
 #include "mtSequencer.h"
 #include "mtSleep.h"
 #include "mtSliceDetector.h"
+#include "SynthModuleDevice.h"
 
 #include <cr_section_macros.h>
 
@@ -176,6 +177,9 @@ void TrackerImpl::update()
     mtInterface.update();
     engine.updateSdStream();
     sequencer.update();
+#if defined(SYNTH_MODULE) && defined(FEATURE_SYNTH)
+    synthModuleUpdate();
+#endif
 }
 
 void TrackerImpl::updateAudioBuffers(void* left, void* right, int length)

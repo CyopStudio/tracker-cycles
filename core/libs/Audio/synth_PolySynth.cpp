@@ -10,6 +10,7 @@
 #include "Tracker.h"
 #include "config.h"
 #include "synth_part_clip.h"
+#include "SynthModuleDevice.h"
 #include <span>
 //#include "Audio.h"
 //#include "dspinst.h'
@@ -22,6 +23,30 @@ AUDIO_CORE_RAM void PolySynth::update(void)
     {
         return;
     }
+
+#ifdef SYNTH_MODULE
+    // The synth module plays its own instruments through part 1 outputs.
+    static std::array<std::array<polysynth::sample_t, polysynth::kAudioBufferSize>, 2> moduleOut;
+    if (synthModuleRender(
+          { polysynth::AudioBufferRef(moduleOut[0]), polysynth::AudioBufferRef(moduleOut[1]) }))
+    {
+        for (int channel = 0; channel < 2; channel++)
+        {
+            audio_block_t* block = allocate();
+            if (block == NULL)
+            {
+                return;
+            }
+            for (int i = 0; i < polysynth::kAudioBufferSize; i++)
+            {
+                block->data[i] = static_cast<int16_t>(moduleOut[channel][i] * INT16_MAX);
+            }
+            transmit(block, channel == 0 ? 0 : kRightChannelOffset);
+            release(block);
+        }
+        return;
+    }
+#endif
 
     static constexpr uint32_t kMaxSynthRealtimeBudgetUs = 2100;
     static constexpr uint8_t kOverloadCooldownBlocks = 32;

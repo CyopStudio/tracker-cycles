@@ -1227,6 +1227,9 @@ AUDIO_CORE_RAM void audioEngine::setSynthReverbSend(int synthIdx, float value)
 
 AUDIO_CORE_RAM void audioEngine::setSynthPanning(int synthIdx, float value)
 {
+#ifdef SYNTH_MODULE
+    value = 0.0f; // the module's mix goes through part 1, whatever the project says
+#endif
     float gainR = mapClamped<float>(value, -100.0f, 0.0f, 0.0f, 1.0f);
     float gainL = mapClamped<float>(value, 0.0f, 100.0f, 1.0f, 0.0f);
 

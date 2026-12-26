@@ -1,0 +1,70 @@
+-- VAP on the Tracker Mini synth module: virtual analogue, 2 oscillators
+-- Values are 0 to 127, or the range at the end of the line. Patches: # progNum N,
+-- with the number that the module shows. Channel: as on the module's screen.
+-- More of its parameters: # ccn N # ccv V, with the numbers in docs/synth_module.md.
+name    vap
+type    poly
+channel 15
+
+cc level        7
+cc pan         10            -- 64 is the middle
+
+-- oscillators
+cc wave1       22            -- Shape 1
+cc wave2       27            -- Shape 2
+cc pw          21            -- PW 1
+cc pw2         28            -- PW 2
+cc oscmix      20            -- Mix
+cc coarse1     25 -36 36     -- Tune 1
+cc coarse2     30            -- Tune 2
+cc detune      26 0 100      -- Detune
+cc fine1       31            -- Finetune
+cc noise       23            -- Noise
+cc oscsync     100 0 1        -- Sync:
+--   0 Off, 1 On
+
+-- filter
+cc ftype       86 0 14       -- Type:
+--   0 LP MG24, 1 LP OB24, 2 LP OB12, 3 LP SV24, 4 LP SV12, 5 HP OB24, 6 HP OB12,
+--   7 HP SV24, 8 HP SV12, 9 BP OB24, 10 BP OB12, 11 BP SV24, 12 BP SV12, 13 Notch SV24,
+--   14 Notch SV12
+cc cutoff      74            -- Cutoff
+cc resonance   71            -- Resonance
+cc fegdepth    77            -- Env Amount
+cc tracking    97            -- Note Track
+
+-- modulation envelope
+cc mattack     46            -- Attack
+cc egdecay     47            -- Decay
+cc egsustain   48            -- Sustain
+
+-- amplifier envelope
+cc attack      75            -- Attack
+cc ampdecay    72            -- Decay
+cc ampsustain  76            -- Sustain
+cc release     73            -- Release
+
+-- filter envelope
+cc fattack     80            -- Attack
+cc fdecay      81            -- Decay
+cc fsustain    82            -- Sustain
+cc frelease    83            -- Release
+
+-- lfos
+cc lforate     87            -- Frequency
+cc lfowave     88 0 5        -- Waveform:
+--   0 Triangle, 1 Sin, 2 Ramp Up, 3 Ramp Down, 4 Square, 5 Rnd S&H
+cc lfokeysync  89 0 2        -- Retrigger:
+--   0 Note, 1 One Shot, 2 Free Running
+cc lfo1sync    90 0 1        -- Sync:
+--   0 Off, 1 On
+cc lfo2rate    91            -- Frequency
+cc lfo2wave    92 0 5        -- Waveform:
+--   0 Triangle, 1 Sin, 2 Ramp Up, 3 Ramp Down, 4 Square, 5 Rnd S&H
+cc lfo2sync    94 0 1        -- Sync:
+--   0 Off, 1 On
+
+-- glide
+cc legatomode  95 0 3        -- Glide Mode:
+--   0 Always, 1 Overlap, 2 Legato, 3 Legato O.
+cc glide       96            -- Glide Time

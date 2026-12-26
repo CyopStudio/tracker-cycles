@@ -9,24 +9,44 @@
 #include <cstddef>
 #include <cstdlib>
 
+#ifdef SYNTH_MODULE
+namespace SynthModuleHeap
+{
+void* alloc(std::size_t size);
+bool free(void* ptr);
+}
+#endif
+
 void* operator new(std::size_t size)
 {
+#ifdef SYNTH_MODULE
+    if (void* ptr = SynthModuleHeap::alloc(size))
+    {
+        return ptr;
+    }
+#endif
     return std::malloc(size);
 }
 
 void* operator new[](std::size_t size)
 {
-    return std::malloc(size);
+    return operator new(size);
 }
 
 void operator delete(void* ptr) noexcept
 {
+#ifdef SYNTH_MODULE
+    if (SynthModuleHeap::free(ptr))
+    {
+        return;
+    }
+#endif
     std::free(ptr);
 }
 
 void operator delete[](void* ptr) noexcept
 {
-    std::free(ptr);
+    operator delete(ptr);
 }
 
 extern "C" int __aeabi_atexit(void* /*object*/, void (*/*destructor*/)(void*), void* /*dso_handle*/)
