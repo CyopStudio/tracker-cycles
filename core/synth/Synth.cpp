@@ -218,6 +218,22 @@ void Synth::init(Platform* platform, std::function<tiny_optional<float>()> getTe
     updateToSettings(mtProject.values);
 }
 
+#ifdef SYNTH_LOAD_TEST
+int Synth::attachTestInstruments(std::span<std::shared_ptr<polysynth::Instrument>> added)
+{
+    std::vector<std::shared_ptr<polysynth::Instrument>> all;
+    for (auto& part : parts)
+    {
+        all.push_back(part.instrument);
+    }
+    all.insert(all.end(), added.begin(), added.end());
+    DISABLE_AUDIO_INTERRUPTS();
+    synth->setup(all, {}, nullptr, [] { return tiny_optional<float>(120.0f); });
+    ENABLE_AUDIO_INTERRUPTS();
+    return kSynthParts;
+}
+#endif
+
 void Synth::rebuildPluginTypes()
 {
     if (!synth || !filesystem || !patchStore)

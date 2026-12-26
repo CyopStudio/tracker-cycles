@@ -9,24 +9,44 @@
 #include <cstddef>
 #include <cstdlib>
 
+#ifdef SYNTH_LOAD_TEST
+namespace SynthLoadTestHeap
+{
+void* alloc(std::size_t size);
+bool free(void* ptr);
+}
+#endif
+
 void* operator new(std::size_t size)
 {
+#ifdef SYNTH_LOAD_TEST
+    if (void* ptr = SynthLoadTestHeap::alloc(size))
+    {
+        return ptr;
+    }
+#endif
     return std::malloc(size);
 }
 
 void* operator new[](std::size_t size)
 {
-    return std::malloc(size);
+    return operator new(size);
 }
 
 void operator delete(void* ptr) noexcept
 {
+#ifdef SYNTH_LOAD_TEST
+    if (SynthLoadTestHeap::free(ptr))
+    {
+        return;
+    }
+#endif
     std::free(ptr);
 }
 
 void operator delete[](void* ptr) noexcept
 {
-    std::free(ptr);
+    operator delete(ptr);
 }
 
 extern "C" int __aeabi_atexit(void* /*object*/, void (*/*destructor*/)(void*), void* /*dso_handle*/)
