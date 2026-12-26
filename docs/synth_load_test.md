@@ -51,6 +51,26 @@ The 4 engines are ACD, FAT, VAP and WTFM. The patches are the typical and heavie
 
 The result is on the screen and in `/synth_load.txt` on the SD card.
 
+### Result (measured on a Mini)
+
+`synth_load_results_2.txt` has the full result. Engines / voices that fit, with every block inside
+the limit:
+
+| Round | 2100 us (stock) | 2600 us |
+|---|---|---|
+| A, as test 1 | 6 / 6 | 7 / 7 |
+| B, fast memory | 6 / 6 | 8 / 8 |
+| C, and spread notes | 8 / 8 | 8 / 12 |
+| D, and 2 blocks at a time | 8 / 10 | 8 / 14 |
+| E, and 4 blocks at a time | 8 / 12 | 8 / 14 |
+| F, as D, heaviest patches | 8 / 8 | 8 / 12 |
+| G, as E, heaviest patches | 8 / 8 | 8 / 12 |
+| I, chords on 4 engines, as A | 4 / 8 | 4 / 11 |
+| J, chords on 4 engines, as D | 4 / 14 | 4 / 18 |
+
+8 engines with one voice each cost 1990 us on average in A, 1806 in B, 1534 in D and 1334 in E.
+D is the best trade: E adds little inside 2600 us, for 5.8 ms more latency.
+
 ## Reading the result
 
 - The stock audio chain still runs, except for the reverb, whose memory the test borrows. The
