@@ -1,6 +1,6 @@
 #pragma once
-// Synth load test (test images only, -DSYNTH_LOAD_TEST): times every synth engine and then
-// stacks engines and voices until the audio block runs out. See docs/synth_load_test.md.
+// Synth load test (test images only, -DSYNTH_LOAD_TEST): stacks synth engines and voices until
+// the audio block runs out, once for each way of running them. See docs/synth_load_test.md.
 //
 // This class only depends on the PolySynth API, so the same code runs on the Mini
 // (SynthLoadTestDevice.cpp) and in the emulator (util/synth_load_emu/).
@@ -12,6 +12,7 @@
 #include "PolySynth/Patch.h"
 #include "PolySynth/PatchStore.h"
 #include "PolySynth/Synth.h"
+#include "SynthLoadTestHeap.h"
 
 #include <array>
 #include <memory>
@@ -24,8 +25,7 @@ class SynthLoadTest
   public:
     static constexpr int kSlots = 8;
     static constexpr int kMaxVoicesPerSlot = 8;
-    static constexpr int kMaxEngines = 12;
-    static constexpr int kMaxPatches = 100;
+    static constexpr int kMaxBatch = 4;
 
     struct Host
     {
@@ -51,8 +51,6 @@ class SynthLoadTest
     // Main loop. Returns false once the test has finished.
     bool update();
 
-    [[nodiscard]] bool isRunning() const { return state != State::kOff && state != State::kDone; }
-
     // Audio interrupt: one block. Leaves silence in the buffers when nothing is being measured.
     void render(polysynth::AudioBufferStereoRef out);
 
@@ -60,22 +58,39 @@ class SynthLoadTest
     enum class State
     {
         kOff,
-        kEngine,
-        kPatch,
-        kPatchRun,
-        kRig,
+        kRound,
         kStep,
         kStepRun,
         kSummary,
         kDone,
     };
 
-    enum class Stop
+    // Written by the audio interrupt while a measurement runs.
+    struct Stats
     {
-        kNone,
-        kTime,
-        kMemory,
-        kAllVoices,
+        uint32_t blocks = 0;
+        uint64_t sum = 0;
+        uint32_t worst = 0;
+        uint32_t overStock = 0;
+        uint32_t overBlock = 0;
+        uint32_t backlog = 0;
+        uint32_t backlogWorst = 0;
+        float peak = 0;
+    };
+
+    // The most engines (one voice each) and voices that met a limit.
+    struct Fit
+    {
+        int engines = 0;
+        int voices = 0;
+        bool open = true;
+    };
+
+    struct Result
+    {
+        Fit stock;    // every block inside the stock budget
+        Fit block;    // every block in time
+        Fit buffered; // in time with one extra block of buffering
     };
 
     class NoteSource : public polysynth::MidiSource
@@ -99,65 +114,32 @@ class SynthLoadTest
     {
         std::shared_ptr<polysynth::Instrument> instrument;
         std::shared_ptr<polysynth::Patch> patch;
-        int engine = -1;
-        int voices = 0;
-        bool drums = false;
-    };
-
-    struct Engine
-    {
+        SynthLoadTestHeap::Memory memory = SynthLoadTestHeap::Memory::kExternal;
         int typeId = 0;
-        char name[24] = {};
-        bool drums = false;
+        int voices = 0;
         int maxVoices = 1;
-        int patches = 0;
-        uint32_t typicalCycles = 0;
-        uint32_t heaviestCycles = 0;
-        uint32_t worstBlockCycles = 0;
-        char typicalPatch[64] = {};
-        char heaviestPatch[64] = {};
+        bool drums = false;
+        bool stereo = false;
+        bool playing = false;
+        bool noteDue = false;
     };
 
-    // Written by the audio interrupt while a measurement runs.
-    struct Stats
-    {
-        uint32_t blocks = 0;
-        uint32_t activeBlocks = 0;
-        uint64_t sum = 0;
-        uint32_t worst = 0;
-        uint32_t notesWorst = 0;
-        uint32_t overBudget = 0;
-        float peak = 0;
-    };
-
-    struct RigResult
-    {
-        int engines = 0;       // most engines, one voice each, with every block in budget
-        int voices = 0;        // most voices in total with every block in budget
-        int averageVoices = 0; // most voices with the average in budget
-        int reachedEngines = 0;
-        int reachedVoices = 0;
-        bool overBudget = false;
-        Stop stop = Stop::kNone;
-    };
-
-    void beginEngine();
-    void beginPatch();
-    void endPatch();
-    void endEngine();
-    void beginRig();
+    void beginRound();
     void beginStep();
     void endStep();
+    void endRound(const char* reason);
     void summary();
 
-    bool setSlot(int slot, int engine, const char* patchName);
-    void clearSlots();
+    bool setSlot(int slot, int typeId, const char* patchName);
     void setVoices(int slot, int voices);
     void run(int slots, int blocks);
     void stopRun();
-    [[nodiscard]] bool runFinished() const;
+    void sendNotes(int slot);
+    void renderSlot(int slot, int blocks);
+    [[nodiscard]] int findType(const char* name) const;
+    [[nodiscard]] bool runFinished() const { return blocksLeft == 0 || overload; }
     void print(const char* format, ...) __attribute__((format(printf, 2, 3)));
-    [[nodiscard]] uint32_t tenths(uint64_t cycles) const; // 0.1 us
+    [[nodiscard]] unsigned us(uint64_t cycles) const;
 
     Host host{};
     std::shared_ptr<polysynth::Synth> synth;
@@ -167,24 +149,24 @@ class SynthLoadTest
     int firstId = 0;
 
     State state = State::kOff;
-    std::array<Engine, kMaxEngines> engines;
-    int engineCount = 0;
-    int engine = 0;
-    int patch = 0;
-    std::vector<std::string> patchNames;
-    std::array<uint32_t, kMaxPatches> patchCycles{};
-    std::array<int, kSlots> lineup{};
-    int lineupCount = 0;
-    int rig = 0;
+    static constexpr int kMaxRounds = 12;
+    std::array<Result, kMaxRounds> results;
+    int round = 0;
     int totalVoices = 0;
     int usedSlots = 0;
-    std::array<RigResult, 2> results;
+    int lineupCount = 0;
+    std::array<int, kSlots> lineup{};
+    int added = 0;
+    int lateSteps = 0;
 
     // Shared with the audio interrupt.
     volatile int activeSlots = 0;
     volatile int blocksLeft = 0;
     volatile bool overload = false;
     uint32_t blockCounter = 0;
+    int pause = 0;
+    int batch = 1;
+    bool spreadNotes = false;
     Stats stats;
 };
 

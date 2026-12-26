@@ -17,6 +17,7 @@
 #include <cstring>
 
 extern int16_t* externalRamEffectsBuff;
+extern uint16_t* synthLoadTestReverbBuffer(size_t& bytes);
 
 namespace
 {
@@ -26,6 +27,11 @@ constexpr uint8_t kPopupSeconds = 120;
 
 // The test borrows the Sample Editor's buffers, which nothing uses outside that screen.
 constexpr size_t kHeapSize = 4 * 1024 * 1024;
+
+// Internal RAM that the CPU reads without waiting: what the audio code leaves free of the
+// instruction RAM, and the reverb's buffer.
+__attribute__((section(".noinit.$SRAM_ITC"), aligned(16))) uint8_t fastMemory[64 * 1024];
+
 constexpr size_t kReportSize = 64 * 1024;
 
 SynthLoadTest test;
@@ -93,7 +99,11 @@ void begin()
         return;
     }
     auto* memory = reinterpret_cast<uint8_t*>(externalRamEffectsBuff);
-    SynthLoadTestHeap::init(memory, kHeapSize);
+    SynthLoadTestHeap::initExternal(memory, kHeapSize);
+    SynthLoadTestHeap::addFast(fastMemory, sizeof(fastMemory));
+    size_t reverbBytes = 0;
+    uint16_t* reverbBuffer = synthLoadTestReverbBuffer(reverbBytes);
+    SynthLoadTestHeap::addFast(reverbBuffer, reverbBytes);
     reportText = reinterpret_cast<char*>(memory + kHeapSize);
     reportLength = 0;
 

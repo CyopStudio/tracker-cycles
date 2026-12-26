@@ -13,6 +13,15 @@ static uint16_t internalRamReverbBuff[16384] __attribute__((section(".noinit")))
 static __NOINIT(EXTERNAL_RAM) uint16_t internalRamReverbBuff[16384];
 #endif
 
+#ifdef SYNTH_LOAD_TEST
+// The synth load test borrows this buffer, so the reverb is off in a test image.
+uint16_t* synthLoadTestReverbBuffer(size_t& bytes)
+{
+    bytes = sizeof(internalRamReverbBuff);
+    return internalRamReverbBuff;
+}
+#endif
+
 AudioEffectPolyverb::AudioEffectPolyverb()
   : AudioStream(2, inputQueueArray)
 {
@@ -49,6 +58,9 @@ static bool isSilentOrMissing(const audio_block_t* block)
 
 AUDIO_CORE_RAM void AudioEffectPolyverb::update(void)
 {
+#ifdef SYNTH_LOAD_TEST
+    return;
+#endif
     if (isBlockedUpdate)
         return;
 
@@ -136,6 +148,9 @@ AUDIO_CORE_RAM void AudioEffectPolyverb::update(void)
 
 AUDIO_CORE_FLASH void AudioEffectPolyverb::reset(void)
 {
+#ifdef SYNTH_LOAD_TEST
+    return;
+#endif
     blockUpdate();
     reverb.Reset();
     unblockUpdate();

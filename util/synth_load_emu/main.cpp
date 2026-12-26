@@ -212,7 +212,10 @@ int main()
     std::shared_ptr<polysynth::PatchStore> store =
       synth->createPatchStore(Synth::FileSystemId::kPatches, true);
 
-    SynthLoadTestHeap::init(testHeap, sizeof(testHeap));
+    static uint8_t fastMemory[2][64 * 1024];
+    SynthLoadTestHeap::initExternal(testHeap, sizeof(testHeap));
+    SynthLoadTestHeap::addFast(fastMemory[0], 64 * 1024);
+    SynthLoadTestHeap::addFast(fastMemory[1], 32 * 1024);
     static SynthLoadTest test;
     SynthLoadTest::Host host = {
         .cycles = cycles,

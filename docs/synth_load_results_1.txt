@@ -1,0 +1,49 @@
+Build Dec 26 2026 14:33:32
+Synth load test
+CPU 720 MHz, audio block 2902 us, stock synth budget 2100 us
+Free internal heap at the start: 63512 bytes (patches go to external RAM here)
+
+1. One voice of each engine, every patch on the card
+   (us per block; averages count only the blocks in which the voice was sounding)
+engine   patches   typical  heaviest worst blk  heaviest patch
+ACD           63     143.4     172.5     295.7  Portis Vibe
+CHIP           5     131.2     137.0     235.6  Bossed
+DIRT          61     146.7     173.3     319.9  Churchpad
+FAT           58     140.3     168.6     271.6  Bass Grooves
+OXIDE         11     153.2     162.3     276.3  Heavy Hitter
+PERC          53     182.5     215.4     454.4  DiscoBiscuits
+PHZ           45     208.7     238.9     520.8  LFO Bros
+VAP           70     173.6     233.9     466.6  Falling
+WTFM          65     161.7     224.9     504.0  Ether Key
+
+2. Engines together, typical patches
+   (a new note on every engine in the same block, 4 times a second)
+engines voices   average worst blk     notes   over  audio memory  added
+      1      1     142.4     357.2      81.5      0     8%    26K  ACD Kaini
+      2      2     269.9     505.1      91.7      0    12%    35K  CHIP Spooky
+      3      3     429.7     802.4     126.5      0    18%    46K  DIRT 80bass
+      4      4     590.8    1050.1     145.5      0    24%    56K  FAT Mice Brass
+      5      5     836.9    1409.9     194.8      0    33%    70K  PERC BrainPrance
+      6      6    1201.1    1870.4     226.9      0    45%    87K  PHZ Clocktowers
+      7      7    1576.1    2270.2     272.4      1    59%   103K  VAP Bladerunner
+      8      8    2663.4    2663.4     269.8      1    51%   120K  WTFM Scanner Darkly  OVERLOAD
+Stopped: a block took more than 2600 us
+
+3. Engines together, the heaviest patches
+   (a new note on every engine in the same block, 4 times a second)
+engines voices   average worst blk     notes   over  audio memory  added
+      1      1     170.3     386.9      82.7      0     9%   119K  ACD Portis Vibe
+      2      2     303.4     532.5      94.7      0    14%   120K  CHIP Bossed
+      3      3     496.0     848.9     121.9      0    20%   120K  DIRT Churchpad
+      4      4     687.0    1103.9     160.0      0    27%   120K  FAT Bass Grooves
+      5      5     975.9    1555.7     193.4      0    37%   120K  PERC DiscoBiscuits
+      6      6    1389.6    2056.5     238.8      0    52%   120K  PHZ LFO Bros
+      7      7    1844.2    2521.3     302.7      4    68%   120K  VAP Falling
+      8      8    3014.0    3014.0     275.2      1    57%   120K  WTFM Ether Key  OVERLOAD
+Stopped: a block took more than 2600 us
+
+Summary (every block inside the stock 2100 us budget)
+typical patches   6 engines with one voice each, 6 voices in total (7 if only the average has to fit); ended by CPU at 7 voices
+heaviest patches  6 engines with one voice each, 6 voices in total (7 if only the average has to fit); ended by CPU at 7 voices
+
+Test finished
