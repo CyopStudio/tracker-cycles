@@ -23,6 +23,10 @@ void UartMidiImpl::setReceiveActions(MidiReceiveActions* receiveActions)
     midiDriver.setHandleContinue(receiveActions->continueMessage);
     midiDriver.setHandleControlChange(receiveActions->controlChange);
     midiDriver.setHandleProgramChange(receiveActions->programChange);
+#ifdef SYNTH_MODULE
+    midiDriver.setHandleAfterTouchChannel(receiveActions->pressure);
+    midiDriver.setHandlePitchBend(receiveActions->pitchBend);
+#endif
 }
 
 bool UartMidiImpl::isReadAvailable()

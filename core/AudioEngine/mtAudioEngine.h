@@ -141,6 +141,9 @@ class audioEngine
     void clearDelay();
     void resetDelay();
     void clearReverb();
+#ifdef SYNTH_MODULE
+    void startModuleReverb(uint16_t* memory);
+#endif
     void resetLimiter();
     void performanceModeEndAll();
     void startTestSignal(float amp, float freq);

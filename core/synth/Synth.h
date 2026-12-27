@@ -106,6 +106,23 @@ class Synth
     void initSynthPartMacroValue(int part, int macroIdx, SynthPartSettings& settings);
     void validateSynthPartSettings(int part, SynthPartSettings& settings);
 
+#ifdef SYNTH_MODULE
+    std::shared_ptr<polysynth::Synth> getHost() const { return synth; }
+    std::shared_ptr<polysynth::PatchStore> getPatchStore() const { return patchStore; }
+    // Takes full paths too, without the extension.
+    std::shared_ptr<polysynth::PatchStore> getWorkspacePatchStore() const
+    {
+        return patchStoreWorkspace;
+    }
+    // Adds instruments behind the stock parts; returns the index of the first one.
+    int attachModuleInstruments(std::span<std::shared_ptr<polysynth::Instrument>> added,
+                                std::function<tiny_optional<float>()> getTempo);
+    // Part 1 borrows a slot of the module, for the patch editor and the patch browser. See
+    // synthModuleBeginEdit().
+    bool bindModuleSlot(int slot);
+    void unbindModuleSlot();
+#endif
+
   private:
     struct Part
     {
@@ -128,6 +145,13 @@ class Synth
         int sampleSlotCount = 0;
     };
     std::array<Part, kSynthParts> parts;
+#ifdef SYNTH_MODULE
+    Part stockPart; // part 1, while it is on loan
+    int boundSlot = -1;
+#endif
+    // The patch as it is being edited, next to the project in the workspace.
+    std::string workspacePatchName(int part) const;
+    bool patchSaved(int part, bool success); // returns `success`
     std::shared_ptr<polysynth::Synth> synth;
     std::unique_ptr<polysynth::PatchPool> patchPool;
     std::shared_ptr<polysynth::SampleStore> sampleStore;

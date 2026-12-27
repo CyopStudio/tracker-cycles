@@ -1,0 +1,43 @@
+-- Synth module stress test, for m1 to m8 and Tracker Synths.
+-- Each block climbs through 4 steps of 4 cycles, then starts again:
+-- 1!4 is the easiest, 8!4 the hardest, about 7 seconds each. Watch "late" on its screen: each count is a 3 ms gap.
+-- Play the blocks of a test one by one, m1 first.
+
+setcps (135/60/4)
+
+-- TEST 1: single notes, 4 8 16 32 a cycle. Module: 1 voice an engine.
+
+m1 $ fast "<1!4 2!4 4!4 8!4>" $ n "0 7 3 10" - n 24 # s "acd" # cutoff (range 30 115 sine)
+
+m2 $ fast "<1!4 2!4 4!4 8!4>" $ n "0 12 7 3" - n 12 # s "fat" # cutoff (range 30 115 sine)
+
+m3 $ fast "<1!4 2!4 4!4 8!4>" $ n "0 3 7 12" # s "phz" # cutoff (range 30 115 sine)
+
+m4 $ fast "<1!4 2!4 4!4 8!4>" $ n "12 7 3 0" # s "vap" # cutoff (range 30 115 sine)
+
+m5 $ fast "<1!4 2!4 4!4 8!4>" $ n "0 7 12 3" # s "wtfm" # cutoff (range 30 115 sine)
+
+m6 $ fast "<1!4 2!4 4!4 8!4>" $ n "0 12 0 7" # s "chip" # cutoff (range 30 115 sine)
+
+m7 $ fast "<1!4 2!4 4!4 8!4>" $ n "0 0 12 0" - n 24 # s "dirt" # cutoff (range 30 115 sine)
+
+m8 $ fast "<1!4 2!4 4!4 8!4>" $ stack [drum "bd*4", drum "~ sn ~ cp", drum "ch*4"] # s "perc"
+
+-- TEST 2: chords of 4, 1 2 4 8 a cycle, every engine on the same step.
+-- Module: raise Voices a little at a time between runs.
+
+m1 $ fast "<1!4 2!4 4!4 8!4>" $ n "[0,3,7,10]" # s "acd" # legato 1 # cutoff (range 30 115 sine)
+
+m2 $ fast "<1!4 2!4 4!4 8!4>" $ n "[0,3,7,10]" # s "fat" # legato 1 # cutoff (range 30 115 sine)
+
+m3 $ fast "<1!4 2!4 4!4 8!4>" $ n "[0,3,7,10]" # s "phz" # legato 1 # cutoff (range 30 115 sine)
+
+m4 $ fast "<1!4 2!4 4!4 8!4>" $ n "[0,3,7,10]" # s "vap" # legato 1 # cutoff (range 30 115 sine)
+
+m5 $ fast "<1!4 2!4 4!4 8!4>" $ n "[0,3,7,10]" # s "wtfm" # legato 1 # cutoff (range 30 115 sine)
+
+m6 $ fast "<1!4 2!4 4!4 8!4>" $ n "[0,3,7,10]" # s "chip" # legato 1 # cutoff (range 30 115 sine)
+
+m7 $ fast "<1!4 2!4 4!4 8!4>" $ n "[0,3,7,10]" # s "dirt" # legato 1 # cutoff (range 30 115 sine)
+
+m8 $ fast "<1!4 2!4 4!4 8!4>" $ stack [drum "bd", drum "sn", drum "oh", drum "cy"] # s "perc"

@@ -9,6 +9,7 @@
 #include "core/interfacePopups.h"
 #include "core/songTimer.h"
 #include "core/titleBar.h"
+#include "cr_section_macros.h"
 #include "display.h"
 #include "fileManager.h"
 #include "mtAudioEngine.h"
@@ -67,6 +68,9 @@ struct SavedContextEntry
 };
 
 static constexpr int kMaxSavedContexts = 10;
+#ifdef SYNTH_MODULE
+__BSS(SRAM_OC) // the Tracker+ has no room for it next to the CPU
+#endif
 SavedContextEntry s_savedContexts[kMaxSavedContexts]{};
 uint32_t s_contextStampCounter = 1;
 
@@ -452,6 +456,11 @@ bool cGlobalFileBrowser::isSaveMode() const
     return config.mode == GlobalFileBrowserConfig::Mode::kSaveWav ||
            config.mode == GlobalFileBrowserConfig::Mode::kSaveGenericFile ||
            config.mode == GlobalFileBrowserConfig::Mode::kSaveFolderPackage;
+}
+
+bool cGlobalFileBrowser::isProjectPackage() const
+{
+    return config.packageMarkerFile == "project.mt";
 }
 
 bool cGlobalFileBrowser::isPackageMode() const
@@ -1117,7 +1126,7 @@ void cGlobalFileBrowser::updateInspectorLabels()
 
     if (package)
     {
-        if (config.packageMarkerFile == "project.mt")
+        if (isProjectPackage())
         {
             polystrncpy(inspectorText[1], "Tracker Project", sizeof(inspectorText[1]));
         }
@@ -2007,7 +2016,9 @@ void cGlobalFileBrowser::confirmKeyboard()
             dialogState = DialogState::kConfirmOverwrite;
             snprintf(confirmInfoText, sizeof(confirmInfoText), "\"%s\"?", enteredName);
             showConfirmPopup(
-              isPackageMode() ? "Do you want overwrite project" : "Do you want overwrite file",
+              !isPackageMode()     ? "Do you want overwrite file"
+              : isProjectPackage() ? "Do you want overwrite project"
+                                   : "Do you want to replace",
               confirmInfoText,
               "Overwrite");
             return;
@@ -2055,7 +2066,7 @@ void cGlobalFileBrowser::handleDeleteRequest()
     snprintf(confirmInfoText, sizeof(confirmInfoText), "\"%s\"?", itemName ? itemName : "");
 
     const char* promptLine =
-      isPkg ? "Do you want to delete project:"
+      isPkg ? (isProjectPackage() ? "Do you want to delete project:" : "Do you want to delete:")
             : (isFolder ? "Do you want to delete folder:" : "Do you want to delete file:");
 
     dialogState = DialogState::kConfirmDelete;

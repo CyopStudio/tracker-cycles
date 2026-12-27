@@ -148,12 +148,20 @@ void cInstrumentEditor::playSynthNoteByPad(uint8_t pad, uint8_t state, uint8_t c
         padsBacklight.setFrontLayer(
           1, mtConfig.values.padsLightFront, customLightPad < 48 ? customLightPad : pad);
         uint8_t noteFromPad = mtPadBoard.getNoteFromPad(pad);
+#ifdef SYNTH_MODULE
+        getSynth()->triggerTestNote(0, noteFromPad, true);
+        return;
+#endif
         sequencer.handleNoteOn(Sequencer::GRID_OUTSIDE_PATTERN, noteFromPad, -1, pad);
     }
     else if (state == buttonRelease)
     {
         padsBacklight.setFrontLayer(0, 0, customLightPad < 48 ? customLightPad : pad);
         uint8_t noteFromPad = mtPadBoard.getNoteFromPad(pad);
+#ifdef SYNTH_MODULE
+        getSynth()->triggerTestNote(0, noteFromPad, false);
+        return;
+#endif
         sequencer.handleNoteOff(Sequencer::GRID_OUTSIDE_PATTERN, noteFromPad, 0, pad);
     }
 }

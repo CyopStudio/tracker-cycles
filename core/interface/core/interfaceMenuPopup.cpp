@@ -5,6 +5,14 @@
 InterfaceMenuPopup mtMenuPopup;
 
 const uint8_t kMenuModulesCount = 11;
+#ifdef SYNTH_MODULE
+// The function keys may still be set to any of the 11.
+const uint8_t kMenuBoxesCount = 3;
+const char* const kModuleNamesList[kMenuModulesCount] = { "Synths", "Config", "Master", "Synths",
+                                                          "Synths", "Synths", "Synths", "Synths",
+                                                          "Synths", "Synths", "Synths" };
+#else
+const uint8_t kMenuBoxesCount = kMenuModulesCount;
 const char* const kModuleNamesList[kMenuModulesCount] = { "Pattern",
                                                           "Instrument Parameters",
                                                           "Sample Playback",
@@ -16,6 +24,7 @@ const char* const kModuleNamesList[kMenuModulesCount] = { "Pattern",
                                                           "Perform",
                                                           "Sample Editor",
                                                           "Sample Recorder" };
+#endif
 
 #ifdef TRACKER_MINI
 
@@ -26,6 +35,21 @@ InterfaceMenuPopup::ModuleModes masterModes = { 3, masterOptions, { 3, 0 } };
 uint32_t performOptions[2] = { 1, 2 };
 InterfaceMenuPopup::ModuleModes performModes = { 2, performOptions, { 2, 0 } };
 
+#ifdef SYNTH_MODULE
+const InterfaceMenuPopup::ModuleRef InterfaceMenuPopup::modules[kMenuModulesCount] = {
+    { mtInterface.modules[2], interfaceButtonPattern, 0, nullptr },
+    { mtInterface.modules[7], interfaceButtonConfig, 0, nullptr },
+    { mtInterface.modules[12], interfaceButtonMaster, 1 << 8, nullptr }, // its first page only
+    { mtInterface.modules[2], interfaceButtonPattern, 0, nullptr },
+    { mtInterface.modules[2], interfaceButtonPattern, 0, nullptr },
+    { mtInterface.modules[2], interfaceButtonPattern, 0, nullptr },
+    { mtInterface.modules[2], interfaceButtonPattern, 0, nullptr },
+    { mtInterface.modules[2], interfaceButtonPattern, 0, nullptr },
+    { mtInterface.modules[2], interfaceButtonPattern, 0, nullptr },
+    { mtInterface.modules[2], interfaceButtonPattern, 0, nullptr },
+    { mtInterface.modules[2], interfaceButtonPattern, 0, nullptr },
+};
+#else
 const InterfaceMenuPopup::ModuleRef InterfaceMenuPopup::modules[kMenuModulesCount] = {
     { mtInterface.modules[2], interfaceButtonPattern, 0, nullptr },
     { mtInterface.modules[5], interfaceButtonParams, 0, &instrumentParamModes },
@@ -40,6 +64,7 @@ const InterfaceMenuPopup::ModuleRef InterfaceMenuPopup::modules[kMenuModulesCoun
     { mtInterface.modules[8], interfaceButtonSampleRec, 0, nullptr },
 
 };
+#endif
 
 static void functLeftPopup();
 static void functRightPopup();
@@ -86,7 +111,7 @@ void InterfaceMenuPopup::showModulePopup(ModuleBase* sourceModule,
 
     for (int box = 0; box < boxesCount; box++)
     {
-        if (box >= kMenuModulesCount)
+        if (box >= kMenuBoxesCount)
         {
             menuFunctions[box] = 0;
             modulesMenuTexts[box] = nullptr;
@@ -94,6 +119,9 @@ void InterfaceMenuPopup::showModulePopup(ModuleBase* sourceModule,
             continue;
         }
 
+#ifdef SYNTH_MODULE
+        menuFunctions[box] = box;
+#else
         if (box < 8)
         {
             menuFunctions[box] = mtConfig.interface.functionKeysBinding[box];
@@ -123,6 +151,7 @@ void InterfaceMenuPopup::showModulePopup(ModuleBase* sourceModule,
                 }
             }
         }
+#endif
 
         modulesMenuTexts[box] = kModuleNamesList[menuFunctions[box]];
         if (modules[menuFunctions[box]].modes != nullptr)
@@ -192,7 +221,12 @@ void InterfaceMenuPopup::hideModulePopup(ModuleBase* modulePtr)
     uint8_t moduleToSwitch = modules[menuFunctions[selectedBox]].button;
     uint32_t startOptions = modules[menuFunctions[selectedBox]].defaultOption;
 
+#ifdef SYNTH_MODULE
+    // The patch editor isn't in the menu.
+    if (modules[menuFunctions[selectedBox]].module != modulePtr)
+#else
     if (modules[selectedModuleOnShow].button != modules[menuFunctions[selectedBox]].button)
+#endif
     {
         if (switchModuleCallback != nullptr)
         {
@@ -270,9 +304,9 @@ void InterfaceMenuPopup::changeModulePopupValue(int16_t value, uint8_t dir)
                 break;
             default: selectedBox = 0; break;
         }
-        if (selectedBox >= kMenuModulesCount)
+        if (selectedBox >= kMenuBoxesCount)
         {
-            selectedBox = kMenuModulesCount - 1;
+            selectedBox = kMenuBoxesCount - 1;
         }
     }
     else
@@ -281,9 +315,9 @@ void InterfaceMenuPopup::changeModulePopupValue(int16_t value, uint8_t dir)
         {
             selectedBox = 0;
         }
-        else if (selectedBox + value > (kMenuModulesCount - 1))
+        else if (selectedBox + value > (kMenuBoxesCount - 1))
         {
-            selectedBox = kMenuModulesCount - 1;
+            selectedBox = kMenuBoxesCount - 1;
         }
         else
         {

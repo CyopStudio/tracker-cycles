@@ -22,6 +22,23 @@ MINI_VER_MINOR     := 1
 MINI_VER_PATCH     := 0
 MINI_VER_BETA      := false
 
+# The synth module for the Tracker+ and the Tracker Mini (`make synths`, docs/synth_module.md)
+SYNTHS_VER_MAJOR   := 1
+SYNTHS_VER_MINOR   := 0
+SYNTHS_VER_PATCH   := 0
+SYNTHS_VER_BETA    := false
+ifdef SYNTH_MODULE
+  EDITION_NAME   := Synths
+  MINI_VER_MAJOR := $(SYNTHS_VER_MAJOR)
+  MINI_VER_MINOR := $(SYNTHS_VER_MINOR)
+  MINI_VER_PATCH := $(SYNTHS_VER_PATCH)
+  MINI_VER_BETA  := $(SYNTHS_VER_BETA)
+  PLUS_VER_MAJOR := $(SYNTHS_VER_MAJOR)
+  PLUS_VER_MINOR := $(SYNTHS_VER_MINOR)
+  PLUS_VER_PATCH := $(SYNTHS_VER_PATCH)
+  PLUS_VER_BETA  := $(SYNTHS_VER_BETA)
+endif
+
 ORIGINAL_BETA_SUFFIX := $(if $(filter true,$(ORIGINAL_VER_BETA)),b,)
 PLUS_BETA_SUFFIX     := $(if $(filter true,$(PLUS_VER_BETA)),b,)
 MINI_BETA_SUFFIX     := $(if $(filter true,$(MINI_VER_BETA)),b,)

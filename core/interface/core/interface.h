@@ -51,6 +51,7 @@ class Interface
     uint32_t getPreviousModuleOptions() const;
     void setPreviousModule(hModule module, uint32_t options);
     void switchModuleByButton(hModule module, uint8_t button, uint32_t options);
+    bool isOnScreenModule(ModuleBase* module);
     void switchModuleToPrevious(hModule module, uint8_t options);
     int8_t getButtonIndex(uint8_t button);
     void toggleActiveModule(uint8_t state);
@@ -134,7 +135,6 @@ class Interface
     void doStartTasks();
     void processStartScreen();
     void processPowerOffSequence();
-    bool isOnScreenModule(ModuleBase* module);
 
     static const uint8_t modulesCount;
     static const hModule modules[];

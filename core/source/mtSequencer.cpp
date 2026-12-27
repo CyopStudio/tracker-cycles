@@ -1383,6 +1383,9 @@ void Sequencer::play(void)
 }
 AUDIO_CORE_RAM void Sequencer::play(uint8_t fromPos)
 {
+#ifdef SYNTH_MODULE
+    return; // the module has no use for the open project's song
+#endif
     fromPos = clamp<int>(fromPos, 0, MAXSTEP);
 
     LOGF("sequencer play from step %d (%s mode)\n", fromPos, player.songMode ? "song" : "pattern");
@@ -1423,6 +1426,9 @@ AUDIO_CORE_RAM void Sequencer::play(uint8_t fromPos)
 
 void Sequencer::playSelection(bool looped) // potrzebuje aktualnego zaznaczenia
 {
+#ifdef SYNTH_MODULE
+    return; // the module has no use for the open project's song
+#endif
     if (player.isPlay && !player.selectionMode)
         return;
 

@@ -18,6 +18,14 @@
 #include <string>
 #include <vector>
 
+#ifdef SYNTH_MODULE
+namespace SynthModuleHeap // core/synth/SynthModuleHeap.h
+{
+void* allocPlugin(size_t size);
+bool free(void* ptr);
+}
+#endif
+
 namespace polysynth
 {
 
@@ -461,12 +469,24 @@ void* allocWithEviction(size_t size,
 // -----------------------------------------------------------------------------
 void* hostSlotAlloc(size_t size, size_t alignment)
 {
+#ifdef SYNTH_MODULE
+    if (void* ptr = SynthModuleHeap::allocPlugin(size))
+    {
+        return ptr;
+    }
+#endif
     int32_t owner = (s_currentPlugin != nullptr) ? s_currentPlugin->index : -1;
     return allocWithEviction(size, alignment, s_currentPlugin, owner);
 }
 
 void hostSlotFree(void* ptr)
 {
+#ifdef SYNTH_MODULE
+    if (SynthModuleHeap::free(ptr))
+    {
+        return;
+    }
+#endif
     s_arena.free(ptr);
 }
 
