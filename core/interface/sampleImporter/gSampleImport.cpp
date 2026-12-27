@@ -520,7 +520,7 @@ void cSampleImporter::showAddOrEnter(bool isShiftPressed)
 
 void cSampleImporter::addNextColorControl()
 {
-    if (isFileRow(selectedFile))
+    if (hasFilesToImport())
     {
         display.setControlColors(label[1], display.getTheme().activeButtonLabelsColors);
     }
@@ -585,11 +585,15 @@ void cSampleImporter::deleteUnusedColorControl()
 {
     const uint32_t* colors = display.getTheme().inactiveButtonLabelsColors;
 
-    if (selectedPlace == 1)
+    const bool hasFileSelection = selectionLength[listFiles] > 0;
+
+    if (selectedPlace == 1 || hasFileSelection)
     {
         colors = display.getTheme().activeButtonLabelsColors;
     }
 
+    display.setControlText(label[5], hasFileSelection ? "Clear" : "Delete");
+    display.setControlText2(label[5], hasFileSelection ? "selection" : "unused");
     display.setControlColors(label[5], colors);
     display.refreshControl(label[5]);
 }
@@ -635,11 +639,7 @@ void cSampleImporter::importColorControl()
     {
         // active, whatever row the cursor is on
     }
-    else if (!isFileRow(getImportRow()))
-    {
-        colors = display.getTheme().inactiveButtonLabelsColors;
-    }
-    else if (hasFileExtension(explorerRowName(getImportRow()), "pti"))
+    else if (getImportFileName() == nullptr || hasFileExtension(getImportFileName(), "pti"))
     {
         colors = display.getTheme().inactiveButtonLabelsColors;
     }

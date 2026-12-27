@@ -134,7 +134,10 @@ class cSampleImporter : public ModuleBase
     // Order of the selected files. The files selected with Shift are in list order and stay
     // selected until the cursor moves. The Select button marks single files in any order, and
     // marked files stay selected while the cursor moves.
-    static uint16_t fileOrder[MAX_SELECT]; // rows, selectionLength[listFiles] of them
+    // Marked files can be in several folders, so they are kept by their paths.
+    static constexpr uint16_t kNoRow = 0xFFFF;    // the file is not in the open folder
+    static uint16_t fileOrder[MAX_SELECT];        // rows, selectionLength[listFiles] of them
+    char (*fileOrderPaths)[PATCH_SIZE] = nullptr; // of marked files only
     static uint32_t fileOrderMemory[MAX_SELECT];
     static bool fileOrderIsStereo[MAX_SELECT];
     static char* fileOrderNames[MAX_SELECT];
@@ -144,9 +147,15 @@ class cSampleImporter : public ModuleBase
     int getFileOrder(uint16_t row) const;
     void setFileOrderFromList();
     void updateFileOrder();
+    void showMarksOfOpenFolder();
+    bool hasMarksInside(uint16_t folderRow) const;
+    bool openFolderOfFirstMark();
+    void clearFileSelection();
     uint16_t collectFilesToImport();
+    const char* getImportDirectory() const; // where the collected names start
+    bool hasFilesToImport() const;
     // The file for Import: the only marked one, or the one under the cursor.
-    uint16_t getImportRow() const;
+    const char* getImportFileName() const;
 
     // Beat Slice: the selected files become one instrument with a slice per file.
     bool canImportBeatSlices() const;

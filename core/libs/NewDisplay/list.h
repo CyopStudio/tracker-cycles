@@ -14,6 +14,9 @@ typedef struct
 
 } special_icon_t;
 
+// A selectTab value: the row is not selected, but holds something selected (a * at the right edge).
+constexpr uint8_t kListRowStarred = 2;
+
 struct strList
 {
     int16_t start;
@@ -56,7 +59,7 @@ class cList : public cDisplayControl
 
     strList* list;
 
-    void drawRowNumbers(uint16_t firstRow, uint16_t rowsCount, int16_t right, int16_t firstRowY);
+    void drawRowMarks(uint16_t firstRow, uint16_t rowsCount, int16_t right, int16_t firstRowY);
 
     int16_t listPosition;
 

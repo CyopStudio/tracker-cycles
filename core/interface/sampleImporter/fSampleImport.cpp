@@ -50,14 +50,17 @@ static constexpr uint32_t kFileSelectionBytes =
   cSampleImporter::kMaxExplorerEntries * sizeof(uint8_t); // 8 KB
 static constexpr uint32_t kFileMemoryUnknown = 0xFFFFFFFF; // not read from the card yet
 
-static constexpr uint32_t kFileNamesPoolBytes =
-  kTotalSampleLoaderScratchBytes - kExplorerPtrsBytes - kFileSelectionBytes; // 408 KB
+static constexpr uint32_t kMarkedPathsBytes = 12 * 1024;
+static constexpr uint32_t kFileNamesPoolBytes = kTotalSampleLoaderScratchBytes -
+                                                kExplorerPtrsBytes - kFileSelectionBytes -
+                                                kMarkedPathsBytes; // 396 KB
 
 static_assert(kSampleLoaderScratchBaseOffset >= kSdStreamReservedBytes,
               "Sample Loader scratch overlaps sdStream audio preview buffer");
 static_assert(kExplorerPtrsBytes == 32 * 1024, "Expected 32 KB pointer table");
 static_assert(kFileSelectionBytes == 8 * 1024, "Expected 8 KB selection bitmap");
-static_assert(kFileNamesPoolBytes == 408 * 1024, "Expected 408 KB packed string pool");
+static_assert(kMarkedPathsBytes >= MAX_SELECT * PATCH_SIZE, "Expected room for all marked paths");
+static_assert(kFileNamesPoolBytes == 396 * 1024, "Expected 396 KB packed string pool");
 static_assert(kSampleLoaderScratchBaseOffset + kTotalSampleLoaderScratchBytes <=
                 SHARED_SCRATCH_MEMORY_SIZE,
               "Sample Loader scratch exceeds SHARED_SCRATCH_MEMORY_SIZE");
@@ -304,6 +307,8 @@ void cSampleImporter::bindExplorerScratch()
     cursor += kExplorerPtrsBytes;
     fileSelectionTab = cursor;
     cursor += kFileSelectionBytes;
+    fileOrderPaths = reinterpret_cast<char (*)[PATCH_SIZE]>(cursor);
+    cursor += kMarkedPathsBytes;
     char* namesPool = reinterpret_cast<char*>(cursor);
 
     FileBrowserData& bd = browserData();
@@ -449,6 +454,9 @@ void cSampleImporter::stop()
     stopPlayingAll();
 
     explorerList.numberedRowsCount = 0;
+    fileOrderPaths = nullptr;
+    filesMarked = false;
+    selectionLength[listFiles] = 0;
     explorerNames = nullptr;
     fileSelectionTab = nullptr;
     explorerList.data = nullptr;
@@ -508,7 +516,7 @@ void cSampleImporter::setDefaultScreenFunct()
 
 static void instrumentAdd(bool addNext)
 {
-    if (!SI->isFileRow(SI->selectedFile))
+    if (!SI->hasFilesToImport())
     {
         return;
     }
@@ -551,7 +559,7 @@ static void instrumentAdd(bool addNext)
     }
     else
     {
-        if (SI->isFileRow(SI->selectedFile))
+        if (SI->hasFilesToImport())
         {
             SI->sampleType = mtSampleTypeWaveFile;
             SI->addNextFlag = addNext;
@@ -659,23 +667,17 @@ static void functInstrumentImport()
         return;
     }
 
-    if (!SI->isFileRow(SI->getImportRow()))
+    if (SI->getImportFileName() == nullptr || hasFileExtension(SI->getImportFileName(), "pti"))
     {
         return;
     }
-    if (SI->selectedFile != SI->getImportRow())
+    // The import screen works with the file under the cursor.
+    if (SI->filesMarked && !SI->openFolderOfFirstMark())
     {
-        // The import screen works with the file under the cursor.
-        SI->selectedFile = SI->getImportRow();
-        SI->showFilesTree();
+        return;
     }
 
     SI->playFromPads(INTERFACE_BUTTON_PREVIEW, buttonRelease, -1);
-
-    if (hasFileExtension(SI->explorerRowName(SI->selectedFile), "pti"))
-    {
-        return;
-    }
 
     uint8_t instrToReplace = SI->selectedSlot;
 
@@ -1210,6 +1212,12 @@ static void functCancelRename()
 
 static void functDeleteUnused()
 {
+    if (SI->selectionLength[listFiles] > 0)
+    {
+        SI->clearFileSelection();
+        return;
+    }
+
     if (SI->selectedPlace != 1)
     {
         return;
@@ -1384,7 +1392,10 @@ static void functLeft()
     else if (SI->selectedPlace == 0)
     {
         SI->rewindListToBeggining();
-        SI->cancelSelect(listFiles);
+        if (!SI->filesMarked)
+        {
+            SI->cancelSelect(listFiles);
+        }
         SI->handleMemoryBar();
     }
     else if (SI->selectedPlace == 2)
@@ -1672,7 +1683,14 @@ void cSampleImporter::BrowseOrAdd()
             dirGeneration++;
             memUsageCacheFileIdx = 0xFFFF;
 
-            cancelSelect(listFiles);
+            if (filesMarked)
+            {
+                showMarksOfOpenFolder();
+            }
+            else
+            {
+                cancelSelect(listFiles);
+            }
             setSelect();
             showFilesTree();
             handleMemoryBar();
@@ -1710,7 +1728,7 @@ void cSampleImporter::importSamples()
         const uint16_t filesCount = collectFilesToImport();
 
         bool result = newFileManager.importSamplesToProject(
-          browserData().currentPath,
+          getImportDirectory(),
           fileOrderNames,
           0,
           filesCount - 1,
@@ -1743,7 +1761,14 @@ void cSampleImporter::toggleFileMark()
     const int order = getFileOrder(selectedFile);
 
     // Files selected with Shift are kept as marks.
-    filesMarked = true;
+    if (!filesMarked)
+    {
+        for (int i = 0; i < selectionLength[listFiles]; i++)
+        {
+            buildEntryPath(fileOrder[i], fileOrderPaths[i], PATCH_SIZE);
+        }
+        filesMarked = true;
+    }
 
     if (order < 0)
     {
@@ -1756,6 +1781,7 @@ void cSampleImporter::toggleFileMark()
         for (int i = order; i < selectionLength[listFiles]; i++)
         {
             fileOrder[i] = fileOrder[i + 1];
+            memcpy(fileOrderPaths[i], fileOrderPaths[i + 1], PATCH_SIZE);
             fileOrderMemory[i] = fileOrderMemory[i + 1];
             fileOrderIsStereo[i] = fileOrderIsStereo[i + 1];
         }
@@ -1775,6 +1801,11 @@ bool cSampleImporter::markFile(uint16_t row)
     {
         return true;
     }
+    if (strlen(browserData().currentPath) + strlen(explorerRowName(row)) + 2 >= PATCH_SIZE)
+    {
+        mtPopups.show(0, "The file path is too long");
+        return false;
+    }
     if (selectionLength[listFiles] >= MAX_SELECT)
     {
         mtPopups.show(0, "Up to 48 files can be selected");
@@ -1783,6 +1814,7 @@ bool cSampleImporter::markFile(uint16_t row)
 
     const uint8_t order = selectionLength[listFiles]++;
     fileOrder[order] = row;
+    buildEntryPath(row, fileOrderPaths[order], PATCH_SIZE);
     fileOrderMemory[order] = kFileMemoryUnknown;
     fileSelectionTab[row] = 1;
     return true;
@@ -1835,14 +1867,138 @@ uint16_t cSampleImporter::collectFilesToImport()
 
     for (uint8_t i = 0; i < selectionLength[listFiles]; i++)
     {
-        fileOrderNames[i] = explorerNames[fileOrder[i]];
+        fileOrderNames[i] = filesMarked ? fileOrderPaths[i] : explorerNames[fileOrder[i]];
     }
     return selectionLength[listFiles];
 }
 
-uint16_t cSampleImporter::getImportRow() const
+const char* cSampleImporter::getImportDirectory() const
 {
-    return (filesMarked && selectionLength[listFiles] == 1) ? fileOrder[0] : selectedFile;
+    return filesMarked ? "" : browserData().currentPath;
+}
+
+bool cSampleImporter::hasFilesToImport() const
+{
+    return filesMarked || isFileRow(selectedFile);
+}
+
+const char* cSampleImporter::getImportFileName() const
+{
+    if (filesMarked)
+    {
+        return fileOrderPaths[0];
+    }
+    return isFileRow(selectedFile) ? explorerRowName(selectedFile) : nullptr;
+}
+
+// Is a marked file somewhere inside this folder? For "/..": somewhere outside the open folder.
+bool cSampleImporter::hasMarksInside(uint16_t folderRow) const
+{
+    const char* const openPath = browserData().currentPath;
+    const size_t openLen = strlen(openPath);
+    const char* const folderName = explorerRowName(folderRow) + 1;
+    const size_t folderLen = strlen(folderName);
+    const bool isParent = strcmp(folderName, "..") == 0;
+
+    for (int i = 0; i < selectionLength[listFiles]; i++)
+    {
+        const char* path = fileOrderPaths[i];
+        const bool isInOpenFolder =
+          openLen == 0 || (strncmp(path, openPath, openLen) == 0 && path[openLen] == '/');
+
+        if (isParent)
+        {
+            if (!isInOpenFolder)
+            {
+                return true;
+            }
+        }
+        else if (isInOpenFolder)
+        {
+            path += openLen > 0 ? openLen + 1 : 0;
+            if (strncmp(path, folderName, folderLen) == 0 && path[folderLen] == '/')
+            {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// Finds the marked files in the list after another folder was opened.
+void cSampleImporter::showMarksOfOpenFolder()
+{
+    // Names of the marked files that are in the open folder; the list can be long.
+    const char* names[MAX_SELECT];
+    const char* const openPath = browserData().currentPath;
+    const size_t openLen = strlen(openPath);
+
+    memset(fileSelectionTab, 0, kFileSelectionBytes);
+    for (int i = 0; i < selectionLength[listFiles]; i++)
+    {
+        const char* const path = fileOrderPaths[i];
+        const char* const slash = strrchr(path, '/');
+        const size_t folderLen = slash != nullptr ? slash - path : 0;
+
+        const bool isInOpenFolder = folderLen == openLen && strncmp(path, openPath, openLen) == 0;
+        names[i] = !isInOpenFolder ? nullptr : (slash != nullptr ? slash + 1 : path);
+        fileOrder[i] = kNoRow;
+    }
+
+    for (uint16_t row = 0; row < locationExplorerCount; row++)
+    {
+        if (isFolderRow(row))
+        {
+            fileSelectionTab[row] = hasMarksInside(row) ? kListRowStarred : 0;
+            continue;
+        }
+
+        const char* const name = explorerRowName(row);
+        for (int i = 0; i < selectionLength[listFiles]; i++)
+        {
+            if (names[i] != nullptr && strcmp(names[i], name) == 0)
+            {
+                fileOrder[i] = row;
+                fileSelectionTab[row] = 1;
+                break;
+            }
+        }
+    }
+
+    updateFileOrder();
+    updateSelection();
+}
+
+// Moves the cursor to the first marked file.
+bool cSampleImporter::openFolderOfFirstMark()
+{
+    if (fileOrder[0] == kNoRow)
+    {
+        char* const openPath = browserData().currentPath;
+        snprintf(openPath, sizeof(browserData().currentPath), "%s", fileOrderPaths[0]);
+        char* const slash = strrchr(openPath, '/');
+        openPath[slash != nullptr ? slash - openPath : 0] = '\0';
+
+        refreshExplorerList(false);
+        showMarksOfOpenFolder();
+        if (fileOrder[0] == kNoRow)
+        {
+            showFilesTree();
+            return false;
+        }
+    }
+
+    selectedFile = fileOrder[0];
+    browserData().browserListPosition = selectedFile;
+    showFilesTree();
+    return true;
+}
+
+void cSampleImporter::clearFileSelection()
+{
+    cancelSelect(listFiles);
+    handleMemoryBar();
+    refreshActionButtons();
 }
 
 bool cSampleImporter::canImportBeatSlices() const
@@ -1854,7 +2010,7 @@ void cSampleImporter::importBeatSlices()
 {
     addNextFlag = 0;
     isBeatSliceImport = newFileManager.importBeatSlicesToProject(
-      browserData().currentPath, fileOrderNames, 0, collectFilesToImport() - 1, selectedSlot);
+      getImportDirectory(), fileOrderNames, 0, collectFilesToImport() - 1, selectedSlot);
 
     if (isBeatSliceImport)
     {
@@ -1999,7 +2155,10 @@ void cSampleImporter::calculateFileMemUsage()
         {
             if (fileOrderMemory[i] == kFileMemoryUnknown)
             {
-                fileOrderMemory[i] = getEntryMemoryUsage(fileOrder[i], &fileOrderIsStereo[i]);
+                fileOrderMemory[i] =
+                  filesMarked ? newFileManager.getSampleFileMemoryUsage(fileOrderPaths[i],
+                                                                        &fileOrderIsStereo[i])
+                              : getEntryMemoryUsage(fileOrder[i], &fileOrderIsStereo[i]);
             }
             tempSelectMemorySize += estimateFileRamUsage(fileOrderMemory[i], fileOrderIsStereo[i]);
         }
@@ -2890,7 +3049,7 @@ static void functDeleteInstrumentDeny()
 
 static void functReplaceInstrumentConfirm()
 {
-    if (SI->isFileRow(SI->selectedFile))
+    if (SI->hasFilesToImport())
     {
         SI->sampleType = mtSampleTypeWaveFile;
         SI->addNextFlag = SI->addNextOperationWantReplaceInstrument ? 1 : 0;

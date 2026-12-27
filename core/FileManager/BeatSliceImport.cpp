@@ -417,12 +417,18 @@ void BeatSliceImport::saveSample()
 
 //=================================================================================================
 //=================================================================================================
-// The instrument is named after the folder. Files in the root of the card have no folder, so
-// their instrument gets the name of the first file.
+// The instrument is named after the folder of its first file. Files in the root of the card have
+// no folder, so their instrument gets the name of the first file.
 void BeatSliceImport::setInstrumentName()
 {
-    const char* folderName = strrchr(dirPath, '/');
-    folderName = (folderName != nullptr) ? folderName + 1 : dirPath;
+    const char* const firstName = fileList[firstFile + sourceFiles[0].listIndex];
+
+    // The names in the list can come with a path of their own.
+    char folderPath[PATCH_SIZE];
+    snprintf(folderPath, sizeof(folderPath), "%s/%s", dirPath, firstName);
+    *strrchr(folderPath, '/') = '\0';
+    const char* folderName = strrchr(folderPath, '/');
+    folderName = (folderName != nullptr) ? folderName + 1 : folderPath;
 
     char baseName[SAMPLE_NAME_SIZE + 1];
     if (folderName[0] != '\0')
@@ -431,8 +437,7 @@ void BeatSliceImport::setInstrumentName()
     }
     else
     {
-        newFileManager.copySampleNameWithoutExtension(
-          baseName, fileList[firstFile + sourceFiles[0].listIndex], SAMPLE_NAME_SIZE);
+        newFileManager.copySampleNameWithoutExtension(baseName, firstName, SAMPLE_NAME_SIZE);
     }
 
     auto isNameTaken = [this](const char* name)
