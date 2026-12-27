@@ -23,7 +23,7 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
   as separate instruments, in the same order.
 - This replaces the Tidal folders menu (Shift+Smp Load; Shift+Menu on the
   Mini). Files can now be in any folder, not only `/Tidal/<name>/`.
-- Not tested on a Tracker yet.
+- Test build RC3 works on a Tracker (user, 2026-12-27).
 
 ### Tracker Mini (feature/mini, device testing: RC1-RC5)
 
