@@ -66,6 +66,8 @@ class SynthModuleScreen : public ModuleBase
     void instrButton(uint8_t state);
     void shiftButton(uint8_t state);
     void noteButton(uint8_t state);
+    void middleButton(uint8_t state);
+    void selectSynth(int which);
     void holdButton(bool& held, uint8_t state);
     void changeVoices(int slot, int by);
     void fxButton(int which, uint8_t state);
@@ -82,7 +84,8 @@ class SynthModuleScreen : public ModuleBase
     void saveSetupAs();
     void openSetup();
     void allNotesOff();
-    void playTest(int slot, int transpose = 0);
+    void playTest(int which, int key);
+    void transposeTest(int by);
     void stopTest();
     [[nodiscard]] int shownField() const { return oneSynth ? field : mixerField; }
     void showField(int which);
@@ -109,7 +112,8 @@ class SynthModuleScreen : public ModuleBase
     bool shift = false;
     bool instr = false;
     bool instrUsed = false; // together with a screen button
-    bool note = false; // held, as the next two
+    bool middle = false; // held, as the next three
+    bool note = false;
     bool mute = false;
     bool solo = false;
     int fxHeld = -1;         // kReverb or kDelay

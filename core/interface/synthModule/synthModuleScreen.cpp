@@ -164,6 +164,9 @@ void SynthModuleScreen::start(uint32_t options)
     shift = buttons->isButtonPressed(interfaceButtonShift);
     instr = buttons->isButtonPressed(interfaceButtonInstr);
     instrUsed = instr;
+#ifdef TRACKER_MINI
+    middle = buttons->isButtonPressed(interfaceButtonMiniMiddle); // it chose something elsewhere
+#endif
     note = false;
     mute = false;
     solo = false;
@@ -215,17 +218,7 @@ void SynthModuleScreen::setButtons()
 #ifdef TRACKER_MINI
     ip->setButtonObj(interfaceButtonMiniMenu, showMenu);
     ip->setButtonObj(interfaceButtonMiniMiddle,
-                     [](uint8_t state)
-                     {
-                         if (state == buttonPress)
-                         {
-                             synthModuleScreen.playTest(synthModuleScreen.slot);
-                         }
-                         else if (state == buttonRelease)
-                         {
-                             synthModuleScreen.stopTest();
-                         }
-                     });
+                     [](uint8_t state) { synthModuleScreen.middleButton(state); });
 #endif
 }
 
@@ -274,6 +267,12 @@ void SynthModuleScreen::update()
     Profiler::AudioProcessorUsage usage{};
     Profiler::getInstance()->getAudioProcessingUsagePercent(usage);
     cpu += (static_cast<float>(usage.last) - cpu) / 32.0f;
+#ifdef TRACKER_MINI
+    if (middle && !buttons->isButtonPressed(interfaceButtonMiniMiddle))
+    {
+        middleButton(buttonRelease); // the menu had the buttons when it was let go
+    }
+#endif
     if (engineChoice >= 0 && now - engineMs >= kEngineMs)
     {
         applyEngine();
@@ -463,7 +462,7 @@ void SynthModuleScreen::refreshButtons(bool all)
             const int voices = synthModule().voices(i);
             button.name = synthModule().name(i);
             snprintf(button.value, sizeof(button.value), voices == 1 ? "%d voice" : "%d voices", voices);
-            button.selected = i == (testing >= 0 ? testing : slot);
+            button.selected = i == slot;
         }
         else if (oneSynth)
         {
@@ -648,17 +647,26 @@ void SynthModuleScreen::holdButton(bool& held, uint8_t state)
 
 void SynthModuleScreen::noteButton(uint8_t state)
 {
-    if (state == buttonPress)
+    if (state == buttonPress || state == buttonRelease)
     {
-        note = true;
-        playTest(slot);
+        note = state == buttonPress;
+        refreshButtons(false);
+    }
+}
+
+// Plays one note for as long as it is held. It repeats its press as well.
+void SynthModuleScreen::middleButton(uint8_t state)
+{
+    if (state == buttonPress && !middle)
+    {
+        middle = true;
+        playTest(slot, synthModule().lastNote(slot));
     }
     else if (state == buttonRelease)
     {
-        note = false;
+        middle = false;
         stopTest();
     }
-    refreshButtons(false);
 }
 
 // Pressed once, it shows its sends, and pressed again, what was there before. When a value is
@@ -780,17 +788,11 @@ void SynthModuleScreen::screenButton(int button, uint8_t state)
     }
     else if (state == buttonPress && note && !instr)
     {
-        playTest(button);
-        refreshButtons(false);
+        selectSynth(button);
     }
     else if (state == buttonPress)
     {
         pressScreenButton(button);
-    }
-    else if (state == buttonRelease && note && testing == button)
-    {
-        stopTest();
-        refreshButtons(false);
     }
 }
 
@@ -829,8 +831,21 @@ void SynthModuleScreen::pressScreenButton(int button)
         }
         return;
     }
+    selectSynth(button);
+}
+
+void SynthModuleScreen::selectSynth(int which)
+{
+    if (oneSynth)
+    {
+        if (which != slot)
+        {
+            showSynth(which);
+        }
+        return;
+    }
     stopTest();
-    slot = button;
+    slot = which;
     refreshMixer(false);
     refreshButtons(false);
 }
@@ -841,11 +856,11 @@ void SynthModuleScreen::arrow(int x, int y)
     {
         if (y != 0)
         {
-            changeVoices(testing >= 0 ? testing : slot, y);
+            changeVoices(slot, y);
         }
         else
         {
-            change(x);
+            selectSynth(std::clamp(slot + x, 0, SynthModule::kSlots - 1));
         }
         return;
     }
@@ -869,9 +884,7 @@ void SynthModuleScreen::arrow(int x, int y)
     }
     else
     {
-        stopTest();
-        slot = std::clamp(slot + x, 0, SynthModule::kSlots - 1);
-        refreshMixer(false);
+        selectSynth(std::clamp(slot + x, 0, SynthModule::kSlots - 1));
     }
     refreshButtons(false);
 }
@@ -897,12 +910,13 @@ bool SynthModuleScreen::canChange(int which) const
 void SynthModuleScreen::changeVoices(int which, int by)
 {
     const bool playing = testing == which;
+    const int key = testingNote;
     stopTest();
     synthModule().setVoices(which, synthModule().voices(which) + by);
     unsaved = true;
     if (playing)
     {
-        playTest(which); // the change cut it off
+        playTest(which, key); // the change cut it off
     }
     oneSynth ? refreshSynth(false) : refreshMixer(false);
     refreshButtons(false);
@@ -917,9 +931,13 @@ void SynthModuleScreen::change(int by)
     }
     if (note)
     {
+        changeVoices(slot, std::clamp(by, -1, 1));
+        return;
+    }
+    if (middle)
+    {
         // The value keys go in steps of 1 and 10.
-        playTest(testing >= 0 ? testing : slot, std::abs(by) >= 10 ? (by > 0 ? 12 : -12) : by);
-        refreshButtons(false);
+        transposeTest(std::abs(by) >= 10 ? (by > 0 ? 12 : -12) : by);
         return;
     }
     if (fxHeld >= 0)
@@ -1093,13 +1111,18 @@ void SynthModuleScreen::allNotesOff()
     synthModule().allNotesOff();
 }
 
-// The last note that the synth played, moved by `transpose`.
-void SynthModuleScreen::playTest(int which, int transpose)
+void SynthModuleScreen::playTest(int which, int key)
 {
     stopTest();
     testing = which;
-    testingNote = std::clamp(synthModule().lastNote(which) + transpose, 0, 127);
+    testingNote = std::clamp(key, 0, 127);
     synthModule().playNote(testing, testingNote, true);
+}
+
+// The synth remembers the note as its last one, so the next test starts from there.
+void SynthModuleScreen::transposeTest(int by)
+{
+    playTest(slot, (testing == slot ? testingNote : synthModule().lastNote(slot)) + by);
 }
 
 void SynthModuleScreen::stopTest()

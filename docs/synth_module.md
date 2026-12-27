@@ -76,7 +76,8 @@ plays. A patch in yellow has been changed and not saved.
 
 - A screen button or Left / Right chooses a synth.
 - Up / Down and the value buttons change its level.
-- The middle button plays the synth's last note.
+- The middle button plays the synth's last note, for as long as you hold it. With the value buttons
+  meanwhile, it plays again a semitone (`+`, `-`) or an octave (`++`, `--`) higher or lower.
 - **Instr + a screen button** opens the screen of that synth.
 - **Shift** shows **Save**, **Notes off**, **Save as** and **Load**, for whole setups (see below).
 - **FX1** shows the reverb sends of all synths in place of the levels, and **FX2** the delay sends.
@@ -135,7 +136,7 @@ measurement.
 | Shift + Fn2 | save the setup |
 | Shift + Fn3 | Master: reverb, delay, limiter and EQ |
 | Shift + Fn4 | Config |
-| Note | hold: plays the synth's last note. With a screen button: that synth. With Up / Down: more or fewer voices. With Left / Right and the value buttons: another note, by semitones or octaves |
+| Note | hold, with the value buttons or Up / Down: more or fewer voices for the synth that is selected. With a screen button or Left / Right: selects another synth |
 | Delete | hold, with a screen button: mutes that synth, or unmutes it |
 | Insert | hold, with a screen button: solos that synth, or not any more. Several can be soloed; a muted one stays silent |
 | Instr | with a screen button: opens that synth. Alone, from a synth: the mixer |
