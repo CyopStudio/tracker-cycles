@@ -10,12 +10,15 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 
 - With the SD card list active, **Select** replaces the greyed-out Rename:
   it marks the file under the cursor, and small numbers show the order.
-  Marked files stay marked while you move. **Unselect** on a marked file
-  removes its mark and the later numbers move up. Shift + Up/Down still
-  selects a run of files (and adds to the marks); Left clears them all.
+  Marked files stay marked while you move, also into other folders, so one
+  instrument can take files from several folders. A `*` shows the folders
+  with marked files inside (on `/..`: marked files elsewhere). **Unselect**
+  on a marked file removes its mark and the later numbers move up.
+  Shift + Up/Down still selects a run of files (and adds to the marks).
+- While files are selected, Delete unused is **Clear selection**.
 - With two or more files selected, **Import becomes Beat Slice**: the WAV
   files are joined in the order of their numbers into one instrument in the
-  current slot, a slice per file (up to 48), named after the folder:
+  current slot, a slice per file (up to 48), named after the first file's folder:
   `s "kit:3"` plays its fourth file. Add / Add next import the marked files
   as separate instruments, in the same order.
 - This replaces the Tidal folders menu (Shift+Smp Load; Shift+Menu on the

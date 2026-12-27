@@ -1245,6 +1245,10 @@ void cFileManager::copySampleNameWithoutExtension(char* sampleName,
                                                   const char* fileName,
                                                   int maxLength)
 {
+    // The name can come with the path to it.
+    const char* const slash = strrchr(fileName, '/');
+    fileName = (slash != nullptr) ? slash + 1 : fileName;
+
     strncpy(sampleName, fileName, maxLength);
     sampleName[maxLength] = 0;
 
