@@ -53,7 +53,7 @@ The value buttons are `++`, `+`, `-` and `--` on the Mini, and the jog wheel on 
 - **Shift** on the mixer: Save, Notes off, Save as and Load, for whole setups.
 - Tracker+: the pads play the synth that is selected.
 
-Everything else, with the CC numbers of all parameters: [docs/synth_module.md](../docs/synth_module.md).
+Everything else, with the CC numbers: [docs/synth_module.md](../docs/synth_module.md).
 
 ## Limits
 
