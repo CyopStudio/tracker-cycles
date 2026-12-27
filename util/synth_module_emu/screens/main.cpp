@@ -281,9 +281,10 @@ int main(int count, char** arguments)
         fclose(f);
     }
 
+    for (const bool sends : { false, true })
     {
         Screen screen;
-        screen.name = to + "/mixer";
+        screen.name = to + (sends ? "/reverb" : "/mixer");
         screen.title("Synth module");
         for (int s = 0; s < 8; s++)
         {
@@ -298,14 +299,19 @@ int main(int count, char** arguments)
             strip.meter = s % 3 == 2 ? 0 : dumps[s].meter;
             strip.note = 36 + 7 * s;
             strip.noteOn = s % 3 == 0;
-            strip.reverb = s == 1 ? 40 : 0;
+            strip.bar = sends ? synthModuleDraw::Bar::kReverb : synthModuleDraw::Bar::kLevel;
+            strip.reverb = s % 2 == 1 ? 60 - 6 * s : 0;
             strip.delay = s == 1 ? 25 : 0;
             screen.draw(synthModuleDraw::strip, &strip);
         }
         synthModuleDraw::Buttons row;
         for (int i = 0; i < 8; i++)
         {
-            set(row, i, "Channel", std::to_string(i + 1).c_str(), i == 2);
+            set(row,
+                i,
+                sends ? "Reverb" : "Channel",
+                std::to_string(!sends ? i + 1 : i % 2 == 1 ? 60 - 6 * i : 0).c_str(),
+                i == 2);
         }
         screen.draw(synthModuleDraw::buttons, &row);
     }

@@ -21,6 +21,9 @@ class SynthModuleScreen : public ModuleBase
     void initDisplayControls() override;
     void destroyDisplayControls() override {}
 
+    // The keys Fn1 to Fn4 (0..3), on any screen.
+    void shortcut(int key, uint8_t state);
+
   private:
     // The buttons under the synth's screen: the second eight are behind Shift.
     enum Field
@@ -57,9 +60,12 @@ class SynthModuleScreen : public ModuleBase
     void refreshPicture(int picture);
     void measure();
 
-    void screenButton(int button);
+    void screenButton(int button, uint8_t state);
+    void pressScreenButton(int button);
     void instrButton(uint8_t state);
     void shiftButton(uint8_t state);
+    void noteButton(uint8_t state);
+    void fxButton(int which, uint8_t state);
     void arrow(int x, int y);
     void change(int by);
 
@@ -70,7 +76,10 @@ class SynthModuleScreen : public ModuleBase
     void applyEngine();
     void save();
     void allNotesOff();
-    void testNote(bool on);
+    void playTest(int slot, int transpose = 0);
+    void stopTest();
+    [[nodiscard]] int shownField() const { return oneSynth ? field : mixerField; }
+    void showField(int which);
     void loadPatch();
     void editPatch();
 
@@ -89,9 +98,14 @@ class SynthModuleScreen : public ModuleBase
     int slot = 0;           // the synth that is selected
     bool oneSynth = false;  // its own screen rather than the mixer
     int field = kCutoff;
+    int mixerField = kLevel; // or kReverb, kDelay
     bool shift = false;
     bool instr = false;
     bool instrUsed = false; // together with a screen button
+    bool note = false;       // held
+    int fxHeld = -1;         // kReverb or kDelay
+    bool fxBack = false;     // letting go of it returns to the field before
+    int fxBefore = kLevel;
     int testing = -1;       // the slot that plays the test note
     int testingNote = 0;
     int engineChoice = -1;  // about to be loaded

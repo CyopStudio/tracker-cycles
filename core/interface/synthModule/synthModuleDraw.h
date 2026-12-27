@@ -11,6 +11,14 @@
 
 namespace synthModuleDraw
 {
+// What the bars of the mixer show.
+enum class Bar : uint8_t
+{
+    kLevel,
+    kReverb,
+    kDelay,
+};
+
 struct Strip
 {
     int index = 0; // which strip, from the left
@@ -20,6 +28,7 @@ struct Strip
     char engine[12] = {};
     char patch[40] = {};
     bool edited = false;
+    Bar bar = Bar::kLevel;
     int level = 0;
     float meter = 0; // 0..1, the peak
     int note = -1;

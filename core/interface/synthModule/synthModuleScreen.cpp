@@ -30,6 +30,7 @@ constexpr uint32_t kTitleMs = 500;
 constexpr uint32_t kNoteLightMs = 150;
 constexpr uint32_t kEngineMs = 700; // from the last turn to loading the engine
 constexpr float kMeterFall = 0.8f;  // each refresh
+constexpr uint32_t kMasterEffects = 1 << 8; // the first page of Master
 constexpr float kMeterSteps = 95;   // no need to draw smaller changes
 
 enum Picture
@@ -162,6 +163,8 @@ void SynthModuleScreen::start(uint32_t options)
     shift = buttons->isButtonPressed(interfaceButtonShift);
     instr = buttons->isButtonPressed(interfaceButtonInstr);
     instrUsed = instr;
+    note = false;
+    fxHeld = -1;
     setButtons();
     if (options >= 1 && options <= SynthModule::kSlots)
     {
@@ -175,7 +178,7 @@ void SynthModuleScreen::start(uint32_t options)
 
 void SynthModuleScreen::stop()
 {
-    testNote(false);
+    stopTest();
     applyEngine();
     synthModule().watch(-1);
     moduleRefresh = 0;
@@ -185,18 +188,21 @@ void SynthModuleScreen::setButtons()
 {
     ip->clearButtonsRange(interfaceButton0, interfaceButton32);
     ip->setPotObj(interfacePot0, [](int16_t value) { synthModuleScreen.change(value); });
-    ip->setButtonObj(interfaceButton0, buttonPress, [] { synthModuleScreen.screenButton(0); });
-    ip->setButtonObj(interfaceButton1, buttonPress, [] { synthModuleScreen.screenButton(1); });
-    ip->setButtonObj(interfaceButton2, buttonPress, [] { synthModuleScreen.screenButton(2); });
-    ip->setButtonObj(interfaceButton3, buttonPress, [] { synthModuleScreen.screenButton(3); });
-    ip->setButtonObj(interfaceButton4, buttonPress, [] { synthModuleScreen.screenButton(4); });
-    ip->setButtonObj(interfaceButton5, buttonPress, [] { synthModuleScreen.screenButton(5); });
-    ip->setButtonObj(interfaceButton6, buttonPress, [] { synthModuleScreen.screenButton(6); });
-    ip->setButtonObj(interfaceButton7, buttonPress, [] { synthModuleScreen.screenButton(7); });
+    for (uint8_t button = interfaceButton0; button <= interfaceButton7; button++)
+    {
+        ip->setButtonObj(button,
+                         [](uint8_t which, uint8_t state)
+                         { synthModuleScreen.screenButton(which - interfaceButton0, state); });
+    }
     ip->setButtonObj(interfaceButtonLeft, buttonPress, [] { synthModuleScreen.arrow(-1, 0); });
     ip->setButtonObj(interfaceButtonRight, buttonPress, [] { synthModuleScreen.arrow(1, 0); });
     ip->setButtonObj(interfaceButtonUp, buttonPress, [] { synthModuleScreen.arrow(0, 1); });
     ip->setButtonObj(interfaceButtonDown, buttonPress, [] { synthModuleScreen.arrow(0, -1); });
+    ip->setButtonObj(interfaceButtonNote, [](uint8_t state) { synthModuleScreen.noteButton(state); });
+    ip->setButtonObj(interfaceButtonFx1,
+                     [](uint8_t state) { synthModuleScreen.fxButton(kReverb, state); });
+    ip->setButtonObj(interfaceButtonFx2,
+                     [](uint8_t state) { synthModuleScreen.fxButton(kDelay, state); });
     ip->setButtonObj(interfaceButtonInstr, [](uint8_t state) { synthModuleScreen.instrButton(state); });
     ip->setButtonObj(interfaceButtonShift, [](uint8_t state) { synthModuleScreen.shiftButton(state); });
 #ifdef TRACKER_MINI
@@ -204,9 +210,13 @@ void SynthModuleScreen::setButtons()
     ip->setButtonObj(interfaceButtonMiniMiddle,
                      [](uint8_t state)
                      {
-                         if (state == buttonPress || state == buttonRelease)
+                         if (state == buttonPress)
                          {
-                             synthModuleScreen.testNote(state == buttonPress);
+                             synthModuleScreen.playTest(synthModuleScreen.slot);
+                         }
+                         else if (state == buttonRelease)
+                         {
+                             synthModuleScreen.stopTest();
                          }
                      });
 #endif
@@ -231,7 +241,7 @@ void SynthModuleScreen::showMixer()
 void SynthModuleScreen::showSynth(int newSlot)
 {
     applyEngine();
-    testNote(false);
+    stopTest();
     oneSynth = true;
     slot = newSlot;
     synthView = {};
@@ -320,6 +330,9 @@ void SynthModuleScreen::refreshMixer(bool all)
         snprintf(now.engine, sizeof(now.engine), "%s", module.name(s));
         snprintf(now.patch, sizeof(now.patch), "%s", module.patchName(s).c_str());
         now.edited = module.edited(s);
+        now.bar = mixerField == kReverb  ? synthModuleDraw::Bar::kReverb
+                  : mixerField == kDelay ? synthModuleDraw::Bar::kDelay
+                                         : synthModuleDraw::Bar::kLevel;
         now.level = module.level(s);
         now.meter = std::round(std::min(meters[s], 1.0f) * kMeterSteps) / kMeterSteps;
         now.note = module.noteCount(s) > 0 ? module.lastNote(s) : -1;
@@ -424,6 +437,12 @@ void SynthModuleScreen::refreshButtons(bool all)
             snprintf(button.value, sizeof(button.value), "open");
             button.selected = i == slot;
         }
+        else if (note)
+        {
+            button.name = synthModule().name(i);
+            snprintf(button.value, sizeof(button.value), "play");
+            button.selected = i == testing;
+        }
         else if (oneSynth)
         {
             fieldText(page + i, button);
@@ -433,6 +452,15 @@ void SynthModuleScreen::refreshButtons(bool all)
         else if (shift)
         {
             button.name = i == 0 ? "Save" : i == 1 ? "Notes off" : "";
+        }
+        else if (mixerField != kLevel)
+        {
+            button.name = mixerField == kReverb ? "Reverb" : "Delay";
+            snprintf(button.value,
+                     sizeof(button.value),
+                     "%d",
+                     mixerField == kReverb ? synthModule().reverb(i) : synthModule().delay(i));
+            button.selected = i == slot;
         }
         else
         {
@@ -577,7 +605,147 @@ void SynthModuleScreen::shiftButton(uint8_t state)
     }
 }
 
-void SynthModuleScreen::screenButton(int button)
+void SynthModuleScreen::noteButton(uint8_t state)
+{
+    if (state == buttonPress)
+    {
+        note = true;
+        playTest(slot);
+    }
+    else if (state == buttonRelease)
+    {
+        note = false;
+        stopTest();
+    }
+    refreshButtons(false);
+}
+
+// Pressed once, it shows its sends, and pressed again, what was there before. When a value is
+// changed while it is held, letting go returns as well.
+void SynthModuleScreen::fxButton(int which, uint8_t state)
+{
+    if (state == buttonPress)
+    {
+        fxBack = shownField() == which;
+        if (!fxBack)
+        {
+            const int now = shownField();
+            if (now != kReverb && now != kDelay)
+            {
+                fxBefore = now;
+            }
+            showField(which);
+        }
+        fxHeld = which;
+    }
+    else if (state == buttonRelease && fxHeld == which)
+    {
+        fxHeld = -1;
+        if (fxBack)
+        {
+            showField(!oneSynth ? kLevel : canChange(fxBefore) ? fxBefore : kLevel);
+        }
+    }
+}
+
+void SynthModuleScreen::showField(int which)
+{
+    if (oneSynth)
+    {
+        field = which;
+        refreshSynth(false);
+    }
+    else
+    {
+        mixerField = which;
+        refreshMixer(false);
+    }
+    refreshButtons(false);
+}
+
+void SynthModuleScreen::shortcut(int key, uint8_t state)
+{
+    if (state != buttonPress || buttons->isButtonPressed(interfaceButtonMiniMenu))
+    {
+        return; // the menu has the screen while its button is down
+    }
+    const bool shifted = buttons->isButtonPressed(interfaceButtonShift);
+    if (shifted && key == 0)
+    {
+        allNotesOff(); // without leaving the screen that is open
+        return;
+    }
+
+    // To here first. The other screens decide themselves if they can be left now.
+    const bool wasEditing = mtInterface.isOnScreenModule(&instrumentEditor);
+    if (wasEditing)
+    {
+        const uint32_t options = optionsForSynth(synthModule().editedSlot());
+        mtInterface.deactivateModule(&instrumentEditor);
+        mtInterface.activateModule(this, options);
+    }
+    else if (!mtInterface.isOnScreenModule(this))
+    {
+        ip->processButtonsInput(interfaceButtonPattern, buttonPress);
+    }
+    if (!mtInterface.isOnScreenModule(this))
+    {
+        return;
+    }
+
+    if (shifted)
+    {
+        switch (key)
+        {
+            case 1: save(); break;
+            case 2: mtInterface.switchModuleByButton(this, interfaceButtonMaster, kMasterEffects); break;
+            default: mtInterface.switchModuleByButton(this, interfaceButtonConfig, 0); break;
+        }
+        return;
+    }
+    switch (key)
+    {
+        case 0:
+            if (oneSynth)
+            {
+                showMixer();
+            }
+            break;
+        case 1:
+            if (!oneSynth)
+            {
+                showSynth(slot);
+            }
+            break;
+        case 2: loadPatch(); break;
+        default:
+            if (!wasEditing) // it is also the way back
+            {
+                editPatch();
+            }
+            break;
+    }
+}
+
+void SynthModuleScreen::screenButton(int button, uint8_t state)
+{
+    if (state == buttonPress && note && !instr)
+    {
+        playTest(button);
+        refreshButtons(false);
+    }
+    else if (state == buttonPress)
+    {
+        pressScreenButton(button);
+    }
+    else if (state == buttonRelease && note && testing == button)
+    {
+        stopTest();
+        refreshButtons(false);
+    }
+}
+
+void SynthModuleScreen::pressScreenButton(int button)
 {
     if (instr)
     {
@@ -605,7 +773,7 @@ void SynthModuleScreen::screenButton(int button)
         act(button == 0 ? kSave : button == 1 ? kNotesOff : kNothing);
         return;
     }
-    testNote(false);
+    stopTest();
     slot = button;
     refreshMixer(false);
     refreshButtons(false);
@@ -613,6 +781,11 @@ void SynthModuleScreen::screenButton(int button)
 
 void SynthModuleScreen::arrow(int x, int y)
 {
+    if (note)
+    {
+        change(x + y);
+        return;
+    }
     if (y != 0)
     {
         change(y);
@@ -633,7 +806,7 @@ void SynthModuleScreen::arrow(int x, int y)
     }
     else
     {
-        testNote(false);
+        stopTest();
         slot = std::clamp(slot + x, 0, SynthModule::kSlots - 1);
         refreshMixer(false);
     }
@@ -664,6 +837,17 @@ void SynthModuleScreen::change(int by)
     {
         return;
     }
+    if (note)
+    {
+        // The value keys go in steps of 1 and 10.
+        playTest(testing >= 0 ? testing : slot, std::abs(by) >= 10 ? (by > 0 ? 12 : -12) : by);
+        refreshButtons(false);
+        return;
+    }
+    if (fxHeld >= 0)
+    {
+        fxBack = true;
+    }
     SynthModule& module = synthModule();
     auto turn = [&](const SynthModuleView::Value& value)
     {
@@ -674,7 +858,7 @@ void SynthModuleScreen::change(int by)
                             std::clamp(value.position + static_cast<float>(by) / 100.0f, 0.0f, 1.0f));
         }
     };
-    const int which = oneSynth ? field : kLevel;
+    const int which = shownField();
     if (which != kCutoff && which != kResonance) // those are the patch's, not the settings'
     {
         unsaved = true;
@@ -735,7 +919,7 @@ void SynthModuleScreen::applyEngine()
     engineChoice = -1;
     if (choice >= 0 && synth->getInstrumentTypeName(choice) != synthModule().name(slot))
     {
-        testNote(false);
+        stopTest();
         synthModuleSetEngine(slot, choice);
     }
 }
@@ -761,25 +945,28 @@ void SynthModuleScreen::allNotesOff()
     synthModule().allNotesOff();
 }
 
-void SynthModuleScreen::testNote(bool on)
+// The last note that the synth played, moved by `transpose`.
+void SynthModuleScreen::playTest(int which, int transpose)
+{
+    stopTest();
+    testing = which;
+    testingNote = std::clamp(synthModule().lastNote(which) + transpose, 0, 127);
+    synthModule().playNote(testing, testingNote, true);
+}
+
+void SynthModuleScreen::stopTest()
 {
     if (testing >= 0)
     {
         synthModule().playNote(testing, testingNote, false);
         testing = -1;
     }
-    if (on)
-    {
-        testing = slot;
-        testingNote = synthModule().lastNote(slot);
-        synthModule().playNote(testing, testingNote, true);
-    }
 }
 
 void SynthModuleScreen::editPatch()
 {
     applyEngine();
-    testNote(false);
+    stopTest();
     if (!synthModuleBeginEdit(slot))
     {
         mtPopups.show(0, "This synth isn't loaded", static_cast<uint8_t>(2));
@@ -794,7 +981,7 @@ void SynthModuleScreen::editPatch()
 void SynthModuleScreen::loadPatch()
 {
     applyEngine();
-    testNote(false);
+    stopTest();
     if (!synthModuleBeginEdit(slot))
     {
         mtPopups.show(0, "This synth isn't loaded", static_cast<uint8_t>(2));
@@ -818,7 +1005,7 @@ void SynthModuleScreen::loadPatch()
     browser.confirmButtonLabel = "Load";
     browser.contextKey = std::string("synth_module_patch_") + synthModule().name(slot);
     browser.returnModule = this;
-    browser.returnModuleOptions = optionsForSynth(slot);
+    browser.returnModuleOptions = oneSynth ? optionsForSynth(slot) : 0;
     const size_t leaf = choice->before.find_last_of('/');
     browser.initialSelectedName =
       leaf == std::string::npos ? choice->before : choice->before.substr(leaf + 1);

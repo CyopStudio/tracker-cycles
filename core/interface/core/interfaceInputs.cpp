@@ -2,6 +2,9 @@
 #include "core/interfacePopups.h"
 
 #include "Platform.h"
+#ifdef SYNTH_MODULE
+#include "synthModule/synthModuleScreen.h"
+#endif
 
 #ifdef TRACKER_MINI
 bool fnButtonShiftPressed[4] = { false, false, false, false };
@@ -96,6 +99,10 @@ void Interface::padHold(uint8_t n)
 #ifdef TRACKER_MINI
 static void functMiniFn1(uint8_t state)
 {
+#ifdef SYNTH_MODULE
+    synthModuleScreen.shortcut(0, state);
+    return;
+#endif
     if (state == buttonPress)
     {
         fnButtonShiftPressed[0] =
@@ -121,6 +128,10 @@ static void functMiniFn1(uint8_t state)
 
 static void functMiniFn2(uint8_t state)
 {
+#ifdef SYNTH_MODULE
+    synthModuleScreen.shortcut(1, state);
+    return;
+#endif
     if (state == buttonPress)
     {
         fnButtonShiftPressed[1] =
@@ -146,6 +157,10 @@ static void functMiniFn2(uint8_t state)
 
 static void functMiniFn3(uint8_t state)
 {
+#ifdef SYNTH_MODULE
+    synthModuleScreen.shortcut(2, state);
+    return;
+#endif
     if (state == buttonPress)
     {
         fnButtonShiftPressed[2] =
@@ -171,6 +186,10 @@ static void functMiniFn3(uint8_t state)
 
 static void functMiniFn4(uint8_t state)
 {
+#ifdef SYNTH_MODULE
+    synthModuleScreen.shortcut(3, state);
+    return;
+#endif
     if (state == buttonPress)
     {
         fnButtonShiftPressed[3] =

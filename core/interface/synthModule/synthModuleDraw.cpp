@@ -223,11 +223,18 @@ void strip(const void* view)
 
     constexpr int kBarTop = kTop + 112;
     constexpr int kBarHeight = 190;
-    levelBar(middle - 18, kBarTop, 24, kBarHeight, s.level / 100.0f, 0, s.playable ? colors.text : colors.dim);
+    const int value = s.bar == Bar::kLevel ? s.level : s.bar == Bar::kReverb ? s.reverb : s.delay;
+    const uint32_t color = !s.playable ? colors.dim : s.bar == Bar::kLevel ? colors.text : colors.wave;
+    levelBar(middle - 18, kBarTop, 24, kBarHeight, value / 100.0f, 0, color);
     levelBar(middle + 10, kBarTop, 8, kBarHeight, 0, s.meter, colors.meter);
-    snprintf(string, sizeof(string), "%d", s.level);
+    snprintf(string, sizeof(string), "%d", value);
     text(middle, kBarTop + kBarHeight + 6, kRegular14, colors.text, string, 0, OPT_CENTERX);
-    if (s.reverb > 0 || s.delay > 0)
+    if (s.bar != Bar::kLevel)
+    {
+        snprintf(string, sizeof(string), "Level %d", s.level);
+        text(middle, kBarTop + kBarHeight + 25, kSmall, colors.dim, string, 0, OPT_CENTERX);
+    }
+    else if (s.reverb > 0 || s.delay > 0)
     {
         snprintf(string, sizeof(string), "R%d D%d", s.reverb, s.delay);
         text(middle, kBarTop + kBarHeight + 25, kSmall, colors.dim, string, 0, OPT_CENTERX);
