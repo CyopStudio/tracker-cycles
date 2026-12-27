@@ -15,7 +15,7 @@ static const struct { const char* name; Action a; } kActions[] = {
     {"save", Action::Save},       {"tracker", Action::ToggleTrackerMode},
     {"copy", Action::Copy},       {"paste", Action::Paste},       {"home", Action::Home},
     {"notes", Action::MenuNotes}, {"samples", Action::MenuSamples}, {"chords", Action::MenuChords},
-    {"silence", Action::SilenceSlot}, {"folders", Action::MenuFolders},
+    {"silence", Action::SilenceSlot},
     {"blockup", Action::BlockUp}, {"blockdown", Action::BlockDown}, {"linebreak", Action::LineBreak},
     {"qgain", Action::QuickGain}, {"qroom", Action::QuickRoom}, {"qdelay", Action::QuickDelay},
     {"functions", Action::MenuFunctions}, {"controls", Action::MenuControls},
@@ -888,7 +888,6 @@ void Editor::actOne(Action a) {
         case Action::MenuFunctions: openWrap(WrapMode::Functions); break;
         case Action::MenuControls: openWrap(WrapMode::Controls); break;
         case Action::MenuLaunch: openLaunch(); break;
-        case Action::MenuFolders: openFolders(); break;
         case Action::BlockUp: blockStep(-1); break;
         case Action::BlockDown: blockStep(1); break;
         case Action::LineBreak: toggleBreak(); break;

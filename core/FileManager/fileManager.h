@@ -11,6 +11,7 @@
 #include <optional>
 #include <stdint.h>
 
+#include "BeatSliceImport.h"
 #include "InstrumentCopy.h"
 #include "InstrumentDelete.h"
 #include "ProjectOpen.h"
@@ -61,6 +62,7 @@ enum fileManagerStatus
     fmImportingSampleFromSampleEditor,
     fmReloadingSamples,
     fmDrawingSampleWaveform,
+    fmImportingBeatSlices,
 
     fmLoadEnd,
     fmSaveEnd,
@@ -129,6 +131,8 @@ enum fileManagerOperation
     fmReloadSamples,
 
     fmDrawSampleWaveform,
+
+    fmImportBeatSlices,
 };
 
 enum enImportModMode
@@ -241,6 +245,13 @@ class cFileManager
       bool isLofi,
       FileManagerOperation::SampleLoadMode loadMode = FileManagerOperation::SampleLoadMode::kRam);
     bool importSampleToProject(char* filePath, char* fileName, uint8_t instrumentSlot);
+    // Joins the files into one Beat Slice instrument, see BeatSliceImport
+    bool importBeatSlicesToProject(const char* sourceDirPath,
+                                   char* const* sourceFileList,
+                                   uint16_t fileFrom,
+                                   uint16_t fileTo,
+                                   uint8_t instrumentSlot);
+    const BeatSliceImport& getBeatSliceImport() const { return beatSliceImport; }
     bool copyInstrumentsInWorkspace(uint8_t copyInstrSrc,
                                     uint8_t copyInstrCount,
                                     uint8_t copyInstrDest);
@@ -405,6 +416,7 @@ class cFileManager
     Synth* synth;
 
     SampleImport sampleImport;
+    BeatSliceImport beatSliceImport;
     WorkspaceProjectLoad workspaceProjectLoad;
     WorkspaceProjectSave workspaceProjectSave;
     ProjectOpen projectOpen;

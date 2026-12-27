@@ -48,7 +48,7 @@ It's a free firmware for the Original Tracker (MK66), built on Polyend's Tracker
   * `crush` and `shape`;
   * sample start and end, envelopes, pitch and slices.
 * **Polyphony when you want it.** `# voices 2` or `# voices 3` lets a track's notes overlap. The editor adds it for you when you bring in `jux`, `off`, echoes, stacks or chords. A load-aware limit keeps the audio safe.
-* **Tidal-style sample folders.** Copy folders of WAVs to `/Tidal/` on the card and load one as a sliced instrument, so `s "bd:3"` works as it does with SuperDirt.
+* **Tidal-style sample folders.** Select the WAVs of a folder in the Sample Loader and build one sliced instrument from them, so `s "bd:3"` works as it does with SuperDirt.
 * **d9–d16 send MIDI** on channels 1–8: notes, chords, CCs, pitch bend, program changes and aftertouch, plus clock out.
 
 ### Projects

@@ -6,12 +6,31 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+### Beat Slice instruments from the Sample Loader
+
+- With the SD card list active, **Select** replaces the greyed-out Rename:
+  it marks the file under the cursor, and small numbers show the order.
+  Marked files stay marked while you move, also into other folders, so one
+  instrument can take files from several folders. A `*` shows the folders
+  with marked files inside (on `/..`: marked files elsewhere). **Unselect**
+  on a marked file removes its mark and the later numbers move up.
+  Shift + Up/Down still selects a run of files (and adds to the marks).
+- While files are selected, Delete unused is **Clear selection**.
+- With two or more files selected, **Import becomes Beat Slice**: the WAV
+  files are joined in the order of their numbers into one instrument in the
+  current slot, a slice per file (up to 48), named after the first file's folder:
+  `s "kit:3"` plays its fourth file. Add / Add next import the marked files
+  as separate instruments, in the same order.
+- This replaces the Tidal folders menu (Shift+Smp Load; Shift+Menu on the
+  Mini). Files can now be in any folder, not only `/Tidal/<name>/`.
+- Test build RC3 works on a Tracker (user, 2026-12-27).
+
 ### Tracker Mini (feature/mini, device testing: RC1-RC5)
 
 - The Tidal editor firmware now builds for the Tracker Mini (`make mini`).
   The Mini plays one note at a time per track for now (`# voices` plays as 1).
 - Mini controls: Fn1-4 = Pattern / Song / File / Config, Menu = the module
-  menu (Shift: Tidal folders), Middle = OK / chord menu (Shift: status),
+  menu, Middle = OK / chord menu (Shift: status),
   +-1 / +-10 = jog. **Shift+Note** turns the screen keys into note entry:
   8 pads of a window, Left / Right move it 1, Up / Down an octave (or 8
   instruments). Hold Fn1 and press a screen key to mute a track.

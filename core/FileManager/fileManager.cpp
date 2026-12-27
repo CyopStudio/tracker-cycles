@@ -13,6 +13,8 @@
 
 #include "projectEditor/projectEditor.h"
 
+#include "../tidal/tidal_editor.h"
+
 __NOINIT(EXTERNAL_RAM) uint8_t externalRamFileManagerSrcBuff[READ_WRITE_BUFOR_SIZE]; // 32768
 __NOINIT(EXTERNAL_RAM) uint8_t externalRamFileManagerBuffL[READ_WRITE_BUFOR_SIZE];   // 32768
 //__NOINIT(EXTERNAL_RAM) uint8_t externalRamFileManagerBuffR[READ_WRITE_BUFOR_SIZE];   // 32768
@@ -71,6 +73,13 @@ void cFileManager::update()
         case fmBrowseFirmwares: updateBrowseFirmwares(); break;
 
         case fmImportSamplesToWorkspace: sampleImport.update(); break;
+        case fmImportBeatSlices:
+            // Tracker Cycles: Tidal's queries run on this main loop, they go first
+            if (tidalLoadingAllowed())
+            {
+                beatSliceImport.update();
+            }
+            break;
         case fmCopyInstrumentsInWorkspace: instrumentCopy.update(); break;
         case fmPreviewSamplesFromSD: break;
         case fmDeleteInstruments: instrumentDelete.update(); break;
@@ -122,6 +131,7 @@ uint8_t cFileManager::getProgress()
             return 100;
         }
         case fmImportingSamplesToWorkspace: return sampleImport.getProgress() * 100;
+        case fmImportingBeatSlices: return beatSliceImport.getProgress() * 100;
         case fmCopyingInstrumentsInWorkspace: return instrumentCopy.getProgress() * 100;
         case fmSavingRecordedSound: return sampleExport.getProgress() * 100;
         default: return 100;
@@ -229,6 +239,17 @@ bool cFileManager::importSampleToProject(char* filePath, char* fileName, uint8_t
                                               instrumentSlot,
                                               stereoSampleMode ? FileManagerOperation::kLeftAndRight
                                                                : FileManagerOperation::kLeft);
+}
+
+bool cFileManager::importBeatSlicesToProject(const char* sourceDirPath,
+                                             char* const* sourceFileList,
+                                             uint16_t fileFrom,
+                                             uint16_t fileTo,
+                                             uint8_t instrumentSlot)
+{
+    stopAutosave();
+
+    return beatSliceImport.start(sourceDirPath, sourceFileList, fileFrom, fileTo, instrumentSlot);
 }
 
 // Tracker Cycles (plan 4a): MOD / IT import and IT export are removed; the
