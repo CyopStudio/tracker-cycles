@@ -11,5 +11,5 @@ First release, for the Tracker+ and the Tracker Mini, built on Polyend Tracker C
 - A screen for each synth: waveform, filter, sends, envelopes and LFOs, and the main controls.
 - The Community Edition's patch browser and patch editor.
 - Named setups: all slots, the changes to their patches, and the reverb, delay, limiter and EQ.
-- Notes, velocity, pitch bend, pressure, program changes and CCs for every parameter.
+- Notes, velocity, pitch bend, pressure, program changes and CCs for nearly every parameter.
 - MIDI identities for tracker-cycles, so that its MIDI blocks play the engines by name.

@@ -240,7 +240,32 @@ the drawing code and the fonts of the Mini.
 
 ## All controls
 
-CC numbers of every parameter, with the name in the tracker-cycles files.
+CC numbers of the parameters, with the name in the tracker-cycles files.
+
+### How the numbers are given
+
+The module gives a new engine its numbers by itself:
+
+1. A parameter keeps the CC number that its engine gives it. If two have the same one, the first gets it.
+2. The others get 84 to 101 and then 108 to 119, in the engine's order, skipping numbers that are
+   taken. That is at most 30, and any parameter after that has no CC.
+3. An engine with drums, like PERC, gets 12 to 101 in order instead.
+
+An update of an engine that adds or moves parameters can change the numbers of rules 2 and 3.
+CC 7 to 10 and 102 to 107 always do what [MIDI](#midi) says, whatever an engine gives them.
+The screen doesn't show the numbers.
+
+### Parameters without a CC
+
+These are set in the patch editor:
+
+| Engine | Parameters |
+| --- | --- |
+| `phz` | Src 6, Dest 6, Amt 6, Character 1, Character 2, Model |
+| `vap` | Dest 5, Amt 5, Src 6, Dest 6, Amt 6 |
+| `wtfm` | Amt 5, Src 6, Dest 6, Amt 6, Reset 1, Reset 2 |
+
+Voice Sleep, which all the engines here but PERC have, has no CC either.
 
 ### acd
 
@@ -373,6 +398,42 @@ CC numbers of every parameter, with the name in the tracker-cycles files.
 | 88 | `legatomode` | Glide Mode (glide) | 0 Always, 1 Overlap, 2 Legato, 3 Legato O. |
 | 89 | `glide` | Glide Time (glide) | 0 to 3 |
 | 90 |  | Volume | 0 to 2 |
+
+### oxide
+
+No tracker-cycles file, so its parameters have only numbers.
+
+| CC | Name | Parameter | Values |
+| --- | --- | --- | --- |
+| 20 |  | Sample Tune | -24 to 24 |
+| 21 |  | Start Offset | 0 to 0.95 |
+| 22 |  | Wow Depth | 0 to 1 |
+| 23 |  | Flutter Rate | 2 to 28 |
+| 24 |  | Sub / Ring | -1 to 1 |
+| 25 |  | Pre-Noise | 0 to 1 |
+| 26 |  | Tape Bias (Slew) | 0 to 1 |
+| 27 |  | Preamp Gain | 0 to 24 |
+| 84 |  | Vel -> Drive | 0 to 1 |
+| 28 |  | Tape Dust | 0 to 1 |
+| 29 |  | Bit / SR Crush | 0 to 1 |
+| 54 |  | Drift LFO | 0 to 1 |
+| 74 |  | Cutoff | 40 to 16000 |
+| 71 |  | Resonance | 0 to 1 |
+| 30 |  | Rail Sag | 0 to 1 |
+| 77 |  | Filter Env Amt | -1 to 1 |
+| 70 |  | LP / BP Morph | 0 to 1 |
+| 31 |  | Key Track | 0 to 1 |
+| 75 |  | Amp Attack | 0.002 to 6 |
+| 72 |  | Amp Decay | 0.005 to 6 |
+| 76 |  | Amp Sustain | 0 to 1 |
+| 73 |  | Amp Release | 0.01 to 8 |
+| 80 |  | Filter Attack | 0.002 to 5 |
+| 81 |  | Filter Decay | 0.005 to 6 |
+| 82 |  | Filter Sustain | 0 to 1 |
+| 83 |  | Filter Release | 0.01 to 8 |
+| 85 |  | Glide Mode | 0 Always, 1 Overlap, 2 Legato |
+| 86 |  | Glide Time | 0 to 2 |
+| 87 |  | Volume | 0 to 2 |
 
 ### perc
 
