@@ -12,9 +12,6 @@
 TC_COLD_BEGIN
 namespace tc {
 
-namespace {
-void pageDefaultName(char* out, int n) { snprintf(out, kPageNameLen + 1, "page%d", n); }
-
 // the names of pages.txt: one per line, blanks skipped, at most kMaxPages
 int parsePageNames(const char* t, int len, char (*names)[kPageNameLen + 1]) {
     int n = 0;
@@ -35,6 +32,10 @@ int parsePageNames(const char* t, int len, char (*names)[kPageNameLen + 1]) {
     }
     return n;
 }
+
+namespace {
+void pageDefaultName(char* out, int n) { snprintf(out, kPageNameLen + 1, "page%d", n); }
+
 }  // namespace
 
 void Editor::resetPages() {

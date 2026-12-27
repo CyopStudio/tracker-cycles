@@ -4,8 +4,10 @@
 #include "tidal_editor.h"
 
 #ifdef TIDAL_EDITOR
+#include <ctype.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 #include <new>
 
@@ -211,25 +213,66 @@ tc::Editor* gEd = nullptr;
 
 // ---- pages (1.1, docs/tidal_pages.md) ----
 // The working copy in Workspace/: page 1 project.tidal, page N pageNN.tidal,
-// lets.tidal, pages.txt. The project folder: page 1 <name>.tidal, page N
-// Pages/NN.tidal, lets.tidal, pages.txt. The editor reads and writes the
-// workspace (EditorOutput::readFile / writeFile); a project's open copies its
-// files in, a save copies them out.
+// lets.tidal, pages.txt (the names). The project folder (1.1 notes: files
+// named after their pages, page 1 with the others): Pages/01-<name>.tidal,
+// Pages/02-<name>.tidal ..., and lets.tidal; the names come from the file
+// names. Opening reads the earlier layouts too (<project>.tidal or
+// project.tidal as page 1, Pages/NN.tidal + pages.txt); the next save writes
+// the new one and removes them. The editor reads and writes the workspace
+// (EditorOutput::readFile / writeFile); a project's open copies its files
+// in, a save copies them out.
 void workspacePath(int id, char* buf, int cap) {
     if (id == tc::kLetsFile) snprintf(buf, cap, "Workspace/lets.tidal");
     else if (id == tc::kPageListFile) snprintf(buf, cap, "Workspace/pages.txt");
     else if (id == 0) snprintf(buf, cap, "%s", kWorkspaceTidal);
     else snprintf(buf, cap, "Workspace/page%02d.tidal", id + 1);
 }
-// false for a project never saved to a folder
-bool projectPath(int id, char* buf, int cap) {
-    if (id == 0) return projectTidalPath(buf, cap);
+// <project folder>/<file>; false for a project never saved to a folder
+bool projectFile(const char* file, char* buf, int cap) {
     char dir[PATCH_SIZE];
     if (!projectTidalPath(buf, cap)) return false;
     newFileManager.getCurrentProjectPathWithName(dir, sizeof dir);
-    if (id == tc::kLetsFile) return snprintf(buf, cap, "%s/lets.tidal", dir) < cap;
-    if (id == tc::kPageListFile) return snprintf(buf, cap, "%s/pages.txt", dir) < cap;
-    return snprintf(buf, cap, "%s/Pages/%02d.tidal", dir, id + 1) < cap;
+    return snprintf(buf, cap, "%s/%s", dir, file) < cap;
+}
+// a page's file name: NN-<name>.tidal (names are typed on the naming
+// keyboard: letters, digits, - + @ and spaces; anything else becomes -)
+void pageFileName(int page, const char* name, char* buf, int cap) {
+    char n[tc::kPageNameLen + 1];
+    int k = 0;
+    for (const char* c = name; *c && k < tc::kPageNameLen; c++)
+        n[k++] = (isalnum((unsigned char)*c) || *c == '-' || *c == '+' || *c == '@' || *c == ' ') ? *c : '-';
+    while (k && n[k - 1] == ' ') k--;
+    n[k] = 0;
+    snprintf(buf, cap, k ? "%02d-%s.tidal" : "%02d.tidal", page + 1, n);
+}
+// the project's Pages/*.tidal, sorted (the NN- prefix keeps their order)
+constexpr int kPageFilesMax = tc::kMaxPages + 8, kPageFileNameMax = 47;
+__NOINIT(EXTERNAL_RAM) char gPageNames[kPageFilesMax * (kPageFileNameMax + 2)];
+__NOINIT(EXTERNAL_RAM) char* gPageList[kPageFilesMax];
+bool isTidalFile(const char* f) {
+    const size_t n = strlen(f);
+    return n > 6 && strcasecmp(f + n - 6, ".tidal") == 0;
+}
+int listPageFiles(const char* dir) {
+    FileSystem* fs = gPlatform->getFileSystem();
+    if (!fs->exists(dir)) return 0;
+    int n = kPageFilesMax;
+    fs->listDirContents(dir, FileSystem::kFiles, [](const char* f) { return isTidalFile(f); }, gPageNames,
+                        sizeof gPageNames, kPageFileNameMax, n, gPageList);
+    for (int i = 0; i < n; i++)
+        if (gPageList[i][0] == '/') gPageList[i]++;
+    return n;
+}
+// the page name in a file name: "03-drums.tidal" -> "drums"; "" without one
+void pageNameOf(const char* file, char* out, int cap) {
+    const char* c = file;
+    while (isdigit((unsigned char)*c)) c++;
+    if (c != file && (*c == '-' || *c == ' ' || *c == '_')) c++;
+    else if (c != file) c = file + strlen(file);  // "02.tidal": no name
+    int k = 0;
+    const char* end = file + strlen(file) - 6;  // ".tidal"
+    for (; c < end && k < cap - 1; c++) out[k++] = *c;
+    out[k] = 0;
 }
 // what each workspace file holds (FNV of the text, 0 = unknown): an
 // unchanged file isn't written again (the autosave writes three)
@@ -252,34 +295,96 @@ bool copyText(const char* from, const char* to) {
     return tidalPlayerReadText(from, text, len, m, sizeof m) && tidalPlayerWriteText(to, text, len, m, sizeof m);
 }
 
-// Workspace -> project folder (every page, the lets, the names); a page file
-// past the last page goes
+// Workspace -> project folder: every page as Pages/NN-<name>.tidal, the
+// lets; other .tidal files in Pages/ (renamed or deleted pages) and the
+// earlier layout's files go
 bool copyPagesOut(char* m, int mCap) {
-    char from[64], to[PATCH_SIZE + 48];
-    if (!projectPath(0, to, sizeof to)) return false;
-    char dir[PATCH_SIZE + 16];
-    newFileManager.getCurrentProjectPathWithName(dir, sizeof dir - 8);
-    strcat(dir, "/Pages");
+    char from[64], to[PATCH_SIZE + 64], dir[PATCH_SIZE + 16];
+    if (!projectFile("Pages", dir, sizeof dir)) return false;
     FileSystem* fs = gPlatform->getFileSystem();
     const int pages = gEd ? gEd->pageCount() : 1;
-    if (pages > 1 && !fs->exists(dir)) fs->mkdir(0, dir);
-    for (int id = tc::kPageListFile; id < tc::kMaxPages; id++) {
+    if (!fs->exists(dir)) fs->mkdir(0, dir);
+    char written[tc::kMaxPages][48];
+    for (int id = 0; id < pages; id++) {
         workspacePath(id, from, sizeof from);
-        if (!projectPath(id, to, sizeof to)) continue;
-        if (id < pages) {
-            if (!copyText(from, to) && fs->exists(from)) return snprintf(m, mCap, "can't write %s", to), false;
+        pageFileName(id, gEd ? gEd->pageName(id) : "", written[id], sizeof written[id]);
+        if (snprintf(to, sizeof to, "%s/%s", dir, written[id]) >= (int)sizeof to) continue;
+        if (!copyText(from, to) && fs->exists(from)) return snprintf(m, mCap, "can't write %s", to), false;
+    }
+    workspacePath(tc::kLetsFile, from, sizeof from);
+    if (projectFile("lets.tidal", to, sizeof to)) {
+        if (fs->exists(from)) {
+            if (!copyText(from, to)) return snprintf(m, mCap, "can't write %s", to), false;
         } else if (fs->exists(to)) {
             fs->remove(to);
         }
     }
-    // an earlier project.tidal (before the files were named after the project)
-    char old[PATCH_SIZE + 48];
-    if (projectTidalPath(old, sizeof old, true) && projectTidalPath(to, sizeof to) && strcmp(old, to) != 0 &&
-        fs->exists(old))
-        fs->remove(old);
+    const int n = listPageFiles(dir);
+    for (int i = 0; i < n; i++) {
+        bool keep = false;
+        for (int id = 0; id < pages && !keep; id++) keep = strcasecmp(gPageList[i], written[id]) == 0;
+        if (!keep && snprintf(to, sizeof to, "%s/%s", dir, gPageList[i]) < (int)sizeof to) fs->remove(to);
+    }
+    // the earlier layout: page 1 in <name>.tidal (or project.tidal), the names in pages.txt
+    if (projectTidalPath(to, sizeof to) && fs->exists(to)) fs->remove(to);
+    if (projectTidalPath(to, sizeof to, true) && fs->exists(to)) fs->remove(to);
+    if (projectFile("pages.txt", to, sizeof to) && fs->exists(to)) fs->remove(to);
     if (pages > 1) snprintf(m, mCap, "saved %d pages", pages);
     else snprintf(m, mCap, "saved");
     return true;
+}
+
+// Project folder -> workspace (a project was opened): its pages in file
+// order, the lets, the names into Workspace/pages.txt. Returns the pages.
+int copyPagesIn() {
+    FileSystem* fs = gPlatform->getFileSystem();
+    char path[PATCH_SIZE + 64], ws[64], dir[PATCH_SIZE + 16];
+    char names[tc::kMaxPages][tc::kPageNameLen + 1];
+    int pages = 0;
+    const char* text = nullptr;
+    int len = 0;
+    char m[96];
+    // the earlier layout's names (pages.txt), for files without one
+    char old[tc::kMaxPages][tc::kPageNameLen + 1] = {};
+    int olds = 0;
+    if (projectFile("pages.txt", path, sizeof path) && fs->exists(path) &&
+        tidalPlayerReadText(path, text, len, m, sizeof m))
+        olds = tc::parsePageNames(text, len, old);
+    // page 1 of the earlier layout
+    if ((projectTidalPath(path, sizeof path) && fs->exists(path)) ||
+        (projectTidalPath(path, sizeof path, true) && fs->exists(path))) {
+        workspacePath(0, ws, sizeof ws);
+        if (copyText(path, ws)) {
+            snprintf(names[0], sizeof names[0], "%s", olds > 0 ? old[0] : "");
+            pages = 1;
+        }
+    }
+    const int n = projectFile("Pages", dir, sizeof dir) ? listPageFiles(dir) : 0;
+    for (int i = 0; i < n && pages < tc::kMaxPages; i++) {
+        if (snprintf(path, sizeof path, "%s/%s", dir, gPageList[i]) >= (int)sizeof path) continue;
+        workspacePath(pages, ws, sizeof ws);
+        if (!copyText(path, ws)) continue;
+        pageNameOf(gPageList[i], names[pages], sizeof names[pages]);
+        if (!names[pages][0] && pages < olds) snprintf(names[pages], sizeof names[pages], "%s", old[pages]);
+        pages++;
+    }
+    // workspace pages past the last go; no page: an empty project
+    for (int id = pages; id < tc::kMaxPages; id++) {
+        workspacePath(id, ws, sizeof ws);
+        if (fs->exists(ws)) fs->remove(ws);
+    }
+    workspacePath(tc::kLetsFile, ws, sizeof ws);
+    if (!(projectFile("lets.tidal", path, sizeof path) && copyText(path, ws)) && fs->exists(ws)) fs->remove(ws);
+    // the names (an unnamed page gets the default name)
+    char list[tc::kMaxPages * (tc::kPageNameLen + 2) + 1];
+    int l = 0;
+    for (int i = 0; i < pages; i++)
+        l += names[i][0] ? snprintf(list + l, sizeof list - l, "%s\n", names[i])
+                        : snprintf(list + l, sizeof list - l, "page%d\n", i + 1);
+    workspacePath(tc::kPageListFile, ws, sizeof ws);
+    if (pages > 0) tidalPlayerWriteText(ws, list, l, m, sizeof m);
+    else if (fs->exists(ws)) fs->remove(ws);
+    return pages;
 }
 
 // The editor's page, lets and names into the workspace
@@ -590,26 +695,9 @@ bool tidalEditorTakeLitDirty() {
 const char* tidalEditorStatus() { return gStatus; }
 
 void tidalProjectOpened() {
-    // <project>/<name>.tidal (or the earlier project.tidal) -> the working
-    // copy (none: an empty project)
-    char path[PATCH_SIZE + 48];
-    const char* text = nullptr;
-    int len = 0;
-    char m[96];
-    if ((projectTidalPath(path, sizeof path) && tidalPlayerReadText(path, text, len, m, sizeof m)) ||
-        (projectTidalPath(path, sizeof path, true) && tidalPlayerReadText(path, text, len, m, sizeof m)))
-        tidalPlayerWriteText(kWorkspaceTidal, text, len, m, sizeof m);
-    else if (gPlatform)
-        gPlatform->getFileSystem()->remove(kWorkspaceTidal);
-    // pages 2.., the lets, the names (a workspace file the project hasn't goes)
-    if (gPlatform)
-        for (int id = tc::kPageListFile; id < tc::kMaxPages; id++) {
-            if (id == 0) continue;
-            char ws[64];
-            workspacePath(id, ws, sizeof ws);
-            if (!(projectPath(id, path, sizeof path) && copyText(path, ws)) && gPlatform->getFileSystem()->exists(ws))
-                gPlatform->getFileSystem()->remove(ws);
-        }
+    // the project's pages, lets and names -> the working copy (none: an
+    // empty project)
+    if (gPlatform) copyPagesIn();
     forgetWritten();
     gOpenPending = true;  // the editor reloads once the file manager is idle
 }

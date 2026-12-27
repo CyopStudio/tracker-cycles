@@ -27,10 +27,11 @@ m1 $ stack [drum "bd ~ bd ~",
 A project can have up to 32 pages of code. Every page uses the same tracks (d1-d8, m1-m8), the same instruments and the same lets.
 
 * **Hold Pattern**: the soft keys show the pages. Press one to switch to it; `[name]` is the page you are on and `*` marks a page with something playing. The key after the last page, `+ page`, adds a page. With more than 7 pages, Screen 1 and Screen 8 scroll (`<` / `>`).
-* A thin row of tabs at the top of the code shows the pages when there is more than one. A page with a playing block is green.
+* A thin row of tabs at the top of the code shows the pages when there is more than one. A page with a playing block has a green background.
 * Switching pages doesn't stop anything. Evaluating d1 on page 2 replaces whatever d1 was playing from page 1. On a page whose d1 isn't the playing one, its `d1` is orange (edited), not green.
 * **Pattern + Shift+Config** renames the page. **Pattern + Shift+Delete** deletes the page, only when it has no blocks left; the pages after it move up.
-* Files: page 1 is still `<project>.tidal`, the other pages are `Pages/02.tidal` ... in the project folder, the lets are in `lets.tidal` and the page names in `pages.txt`. Undo starts again on each page switch.
+* Files: every page is `Pages/NN-<name>.tidal` in the project folder (`Pages/01-intro.tidal`, `Pages/02-drop.tidal` ...), page 1 included; the lets are in `lets.tidal`. A project from 1.0 (`<project>.tidal`) still opens, and the next save moves its code to `Pages/01-page1.tidal`. You can add or rename page files on a computer: they open in name order. Undo starts again on each page switch.
+* **Pattern** pressed alone on the lets page goes back to the code. Renaming a let only takes letters and digits (a small letter first); the other keys are greyed out.
 * **Unmute all** is now Pattern + pad 12 only (Pattern + Screen 8 is a page key). On the Mini, Fn1 + Middle still unmutes all.
 
 ### Lets
@@ -116,6 +117,7 @@ m1 $ time  "{1 1 0 ~ 1 1 ~}%16"       -- 1 = note, 0 = tie, ~ = rest
 
 ### Other changes
 
+* Moving the cursor quickly over MIDI blocks (drum patterns most) no longer stalls the screen or drops audio: the pad lights searched the block for its device about 2,300 times per key press; they now reuse the answer until the code or cursor changes.
 * MIDI: a note of a pitch that is still sounding (overlapping notes, e.g. `legato 2`) now releases the old note before it starts again.
 * Flats are written with `f` (`ef2`), as in Tidal; `eb2` now says so in its error.
 

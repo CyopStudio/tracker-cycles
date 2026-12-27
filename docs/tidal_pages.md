@@ -8,15 +8,24 @@ uses the same 16 tracks, the same instruments and the same lets
 
 | What | Project folder | Workspace (the working copy) |
 | :--- | :--- | :--- |
-| page 1 | `<project>.tidal` (as before) | `Workspace/project.tidal` |
-| page N | `Pages/NN.tidal` (02 ... 32) | `Workspace/pageNN.tidal` |
+| page N | `Pages/NN-<name>.tidal` (01 ... 32) | `Workspace/project.tidal` (page 1), `Workspace/pageNN.tidal` |
 | the lets | `lets.tidal` | `Workspace/lets.tidal` |
-| the page names | `pages.txt` (one per line) | `Workspace/pages.txt` |
+| the page names | the file names | `Workspace/pages.txt` (one per line) |
 
-A project without `pages.txt` has one page, `page1`. Opening a project copies
-its files into the workspace (workspace files the project hasn't are
-removed); saving copies the workspace out (project page files past the last
-page are removed). Each file stays valid Tidal; a page sent to GHCi needs
+The project folder's page files are named after their pages (1.1 device
+notes): `Pages/01-intro.tidal`, `Pages/02-drop.tidal` ... Opening a project
+reads every `Pages/*.tidal` in name order (the number keeps the order; the
+name after `NN-` is the page's name, `page<N>` without one) and writes the
+names to the workspace's `pages.txt`. Saving writes each page to
+`Pages/NN-<name>.tidal` and removes the other `.tidal` files there (renamed
+or deleted pages). Page names come from the naming keyboard (letters,
+digits, `-` `+` `@`, spaces), all fine in FAT file names.
+
+Earlier layouts still open: `<project>.tidal` (or `project.tidal`) in the
+project folder is page 1, followed by `Pages/NN.tidal` with their names from
+`pages.txt` (the first 1.1 test builds). The next save writes the new layout
+and removes those files, so a single-page project from 1.0 is moved to
+`Pages/01-page1.tidal` (1.0.x firmware won't find its code there). Each file stays valid Tidal; a page sent to GHCi needs
 `lets.tidal` loaded first.
 
 ## Editor

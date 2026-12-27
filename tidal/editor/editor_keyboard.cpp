@@ -37,6 +37,16 @@ void Editor::openCommentKeyboard() {
     info("keyboard: pads type, arrows + Screen 1 type the lit key, jog moves the cursor, Screen 8 OK, Screen 7 Cancel");
 }
 
+// A let's name is a Haskell name: a lower-case letter first, then letters
+// and digits (the keyboard has no _ or ')
+bool Editor::kbdKeyOk(int key) const {
+    if (key < 0 || key >= kbd::kKeys) return false;
+    if (!kbdRename_ || key == kbd::kKeyBackspace || key == kbd::kKeyCaps) return true;
+    const char c = kbdCaps_ ? kbd::kBig[key] : kbd::kSmall[key];
+    if (kbdPos_ == 0) return c >= 'a' && c <= 'z';
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+}
+
 void Editor::kbdKey(int key) {
     if (!kbdOpen_ || key < 0 || key >= kbd::kKeys) return;
     kbdSel_ = key;
@@ -51,6 +61,8 @@ void Editor::kbdKey(int key) {
     if ((int)kbdText_.size() >= kbdMax_)
         return error(Text(kbdRename_ || kbdPage_ ? "name" : "comment") + " full (" + tnum(kbdMax_) + " characters)");
     const char c = kbdCaps_ ? kbd::kBig[key] : kbd::kSmall[key];
+    if (!kbdKeyOk(key))
+        return error(kbdPos_ == 0 ? "a let name starts with a small letter" : "a let name has only letters and digits");
     kbdText_.insert(kbdPos_++, c);
     messageError_ = false;
 }

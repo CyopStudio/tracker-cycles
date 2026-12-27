@@ -1085,7 +1085,11 @@ void Editor::playUp() {
         act(Action::Hush);
         return;
     }
-    // Pattern alone does nothing (RC17 notes: unmute all is Pattern + Screen 8)
+    // Pattern alone: from the lets page back to the code (1.1 notes); else nothing
+    if (letsPage()) {
+        act(Action::LetsPage);
+        return;
+    }
     info("Pattern: hold it and press a pad to mute, pad 12 to unmute all, a Screen key for a page");
 }
 

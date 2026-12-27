@@ -1094,6 +1094,16 @@ void testLets(int& pass, int& fail) {
     }
     e.act(Action::KbdOk);
     EXPECT(e.messageIsError() && strstr(e.message().c_str(), "already exists"), "taken: %s", e.message().c_str());
+    // only letters and digits, a small letter first (1.1 notes): the rest is greyed out and refused
+    e.act(Action::EditComment);
+    e.act(Action::KbdClear);
+    EXPECT(!e.kbdKeyOk(0) && !e.kbdKeyOk(21) && !e.kbdKeyOk(kbd::kKeySpace) && e.kbdKeyOk(11),
+           "first key: 1 - space refused, q allowed");
+    e.kbdKey(11);  // q
+    EXPECT(e.kbdKeyOk(0) && !e.kbdKeyOk(21) && !e.kbdKeyOk(32), "then digits, not - or @");
+    e.kbdKey(21);  // -
+    EXPECT(e.messageIsError() && !strcmp(e.kbdText().c_str(), "q"), "- refused: %s", e.kbdText().c_str());
+    e.act(Action::KbdCancel);
     e.act(Action::Undo);
     EXPECT(fileOf(e) == f, "rename undone:\n%s", fileOf(e).c_str());
 
@@ -1128,6 +1138,11 @@ void testLets(int& pass, int& fail) {
     e.act(Action::LetsPage);
     e.gotoSlot(1);
     EXPECT(!e.letsPage() && e.slot() == 1 && !e.prog().letView(), "slot pad leaves the lets page");
+    // Pattern pressed and released alone on the lets page goes back too (1.1 notes)
+    e.act(Action::LetsPage);
+    press(e, Control::Pattern, false);
+    release(e, Control::Pattern);
+    EXPECT(!e.letsPage() && !e.prog().letView(), "Pattern leaves the lets page");
     // the unused let0 can go
     e.act(Action::LetsPage);
     e.act(Action::BlockDown);

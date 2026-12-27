@@ -227,8 +227,9 @@ static void pageTabs(const Editor& ed, const CodeGeometry& g, CodeScreen& out) {
         for (int k = -1; k <= len && col < g.cols && l->n < kCodeCols; k++, col++) {
             CodeCell& c = l->cell[l->n];
             c.ch = k < 0 || k == len ? ' ' : t[k];
-            c.style = playing ? CodeStyle::SlotPlay : (shown ? CodeStyle::SlotEdit : CodeStyle::Text);
-            c.flags = shown && k >= 0 && k < len ? kCellSel : 0;
+            // playing: light text on solid green (1.1 notes: green text was hard to tell from grey)
+            c.style = playing ? CodeStyle::Text : (shown ? CodeStyle::SlotEdit : CodeStyle::Text);
+            c.flags = (uint8_t)((shown && k >= 0 && k < len ? kCellSel : 0) | (playing ? kCellPlayTab : 0));
             l->col[l->n++] = (uint8_t)col;
         }
     }

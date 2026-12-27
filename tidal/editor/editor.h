@@ -92,6 +92,8 @@ constexpr int kInstrumentSlots = 48;
 // that share the lets (lets.tidal) and the instruments
 constexpr int kMaxPages = 32;
 constexpr int kPageNameLen = 15;
+// the names of a pages.txt (one per line, blanks skipped, at most kMaxPages); returns how many
+int parsePageNames(const char* t, int len, char (*names)[kPageNameLen + 1]);
 constexpr int kLetsFile = -1;      // EditorOutput::readFile / writeFile ids: the lets
 constexpr int kPageListFile = -2;  // the page names, one per line (pages.txt)
 constexpr int kMenuMax = 160;
@@ -241,7 +243,7 @@ public:
     void setMidiIdentity(int i, const char* name);
     // The identities themselves (their parameters' ranges and which device
     // has which, for the # / FX2 menus on MIDI blocks); nullptr = none.
-    void setIdentities(const IdentitySet* ids) { ids_ = ids; }
+    void setIdentities(const IdentitySet* ids) { ids_ = ids; drumValid_ = false; }
     // Block templates (Templates.txt, templates.h); nullptr = none
     void setTemplates(const TemplateSet* t) { tpl_ = t; }
     // the cursor is on an empty slot / the new-block placeholder (Shift+Instrument: templates)
@@ -357,6 +359,7 @@ public:
     int kbdPos() const { return kbdPos_; }     // text cursor
     int kbdSel() const { return kbdSel_; }     // highlighted key
     bool kbdCaps() const { return kbdCaps_; }
+    bool kbdKeyOk(int key) const;  // the key types something allowed here (a let name: letters / digits)
     const Label& kbdTitle() const { return kbdTitle_; }
     void kbdKey(int key);                      // a key's pad pressed
     bool trackerMode() const { return trackerMode_; }
@@ -683,6 +686,16 @@ private:
     const char* cursorPatternControl() const;
     const char* cursorNumberControl() const;  // any pattern's control (n1 / n2 ...)
     mutable char drumNames_[kInstrumentSlots][16];
+    // sounds(): the drum names stand while the code / block don't change (the
+    // pad lights ask 48 times a frame: 1.1 notes, stalls on MIDI blocks)
+    mutable const Identity* drumIdent_ = nullptr;
+    mutable uint32_t drumKey_ = 0;
+    mutable bool drumValid_ = false;
+    // cursorPatternControl(): kept while the code and cursor stand (parentOf walks)
+    mutable const char* patCtl_ = nullptr;
+    mutable uint32_t patCtlKey_ = 0;
+    mutable bool patCtlValid_ = false;
+    const char* findPatternControl() const;
     // A control's default argument in this block (controlDefault, but `s` /
     // `sound` on a MIDI block name its first identity); false: leave the
     // control out of menus here (s on a MIDI block without identities)

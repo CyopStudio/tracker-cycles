@@ -354,8 +354,9 @@ void Editor::openReplace() {
     if (isMiniKind(n.kind)) {
         Text t = renderNode(*prog_, cursor_);
         add("rest ~", "~", true);
+        const char(*names)[16] = sounds();
         for (int si = 0; si < kInstrumentSlots; si++)
-            if (sounds()[si][0]) add(sounds()[si], sounds()[si], true);
+            if (names[si][0]) add(names[si], names[si], true);
         for (const char* v : {"0", "1", "2", "3", "0.5", "c", "e", "g", "t", "f"}) add(v, v, true);
         add("group [x x]", "[" + t + " " + t + "]", true);
         add("alternate <x x>", "<" + t + " " + t + ">", true);

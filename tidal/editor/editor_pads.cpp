@@ -101,6 +101,17 @@ void Editor::enterNumber(int v, bool rest) {
 // or nullptr.
 const char* Editor::cursorPatternControl() const {
     if (!cursor_) return nullptr;
+    uint32_t key = 2166136261u;
+    for (uint32_t v : {changes_, (uint32_t)slot_, (uint32_t)cursor_, (uint32_t)prog_->at(cursor_).type})
+        key = (key ^ v) * 16777619u;
+    if (patCtlValid_ && key == patCtlKey_ && !prog_->checkpointOpen()) return patCtl_;
+    patCtl_ = findPatternControl();
+    patCtlKey_ = key;
+    patCtlValid_ = true;
+    return patCtl_;
+}
+
+const char* Editor::findPatternControl() const {
     const Node& n = prog_->at(cursor_);
     if (n.type != kTyPatBase + (int)Base::String) return nullptr;
     if (!(n.kind == Kind::Mini || isMiniKind(n.kind))) return nullptr;
@@ -138,9 +149,20 @@ const char (*Editor::sounds() const)[16] {
     if (!midiSlot()) return samples_;
     const char* here = cursorPatternControl();
     if (!here || strcmp(here, "drum") != 0) return midiNames_;
-    memset(drumNames_, 0, sizeof drumNames_);  // the block's drum machine's sounds
-    if (const Identity* bi = blockIdentity())
-        for (int i = 0; i < bi->ndrums && i < kInstrumentSlots; i++) memcpy(drumNames_[i], bi->drums[i].name, 16);
+    // the block's drum machine's sounds (kept while the code and block stand)
+    uint32_t key = 2166136261u;
+    for (uint32_t v : {changes_, (uint32_t)slot_, (uint32_t)prog_->block[slot_], (uint32_t)(uintptr_t)ids_})
+        key = (key ^ v) * 16777619u;
+    if (drumValid_ && key == drumKey_ && !prog_->checkpointOpen()) return drumNames_;
+    const Identity* bi = blockIdentity();
+    if (!drumValid_ || bi != drumIdent_) {
+        memset(drumNames_, 0, sizeof drumNames_);
+        if (bi)
+            for (int i = 0; i < bi->ndrums && i < kInstrumentSlots; i++) memcpy(drumNames_[i], bi->drums[i].name, 16);
+    }
+    drumIdent_ = bi;
+    drumKey_ = key;
+    drumValid_ = true;
     return drumNames_;
 }
 
@@ -158,8 +180,9 @@ bool Editor::insertAddsBlock() const {
 int Editor::cursorInstrument() const {
     if (!cursor_ || prog_->at(cursor_).kind != Kind::MWord) return -1;
     const char* w = prog_->str((int)prog_->at(cursor_).a);
+    const char(*names)[16] = sounds();  // once (1.1 notes: per name it stalled MIDI blocks' pad lights)
     for (int i = 0; i < kInstrumentSlots; i++)
-        if (!strcmp(sounds()[i], w)) return i;
+        if (!strcmp(names[i], w)) return i;
     return -1;
 }
 

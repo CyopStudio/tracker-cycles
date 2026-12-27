@@ -52,6 +52,8 @@ constexpr uint32_t cursorTok = 0x52306E;  // cursor mode's cursor (tree mode: cu
 constexpr uint32_t litTok = 0x6E3A40;
 constexpr uint32_t pairTok = 0x2E2440;  // the partner of the bracket / quote at the cursor
 constexpr uint32_t muted = 0x5A7FD0;
+constexpr uint32_t playTab = 0x1F7A35;     // a playing page's tab
+constexpr uint32_t playTabSel = 0x2FA84A;  // ... the page shown
 }  // namespace col
 // the last four: a block's dN by its slot's state (playing, edited, error, muted)
 const uint32_t kStyle[] = {col::text, col::fn, col::num,    col::word, col::quote,
@@ -194,6 +196,7 @@ class TcCodeView : public TcControl
             auto bgOf = [&](const tc::CodeCell& c) -> uint32_t {
                 // highlights stay on under an open menu (RC4 user ask); the budget keeps the frame safe
                 const bool sel = c.flags & tc::kCellSel, lit = c.flags & tc::kCellLit;
+                if (c.flags & tc::kCellPlayTab) return sel ? col::playTabSel : col::playTab;
                 if (sel && s.tokenMode) return lit ? col::litTok : col::cursorTok;
                 if (!sel && !lit && (c.flags & tc::kCellPair)) return col::pairTok;
                 return sel ? (lit ? col::litSel : col::cursor) : lit ? col::lit : 0;
@@ -400,7 +403,7 @@ class TcMenuView : public TcControl
             if (k == tc::kbd::kKeyBackspace) snprintf(label, sizeof label, "Bksp");
             else if (k == tc::kbd::kKeyCaps) snprintf(label, sizeof label, "Caps");
             else if (k == tc::kbd::kKeySpace) snprintf(label, sizeof label, "Space");
-            API_COLOR(k == ed.kbdSel() ? 0xFFFFFF : col::text);
+            API_COLOR(k == ed.kbdSel() ? 0xFFFFFF : ed.kbdKeyOk(k) ? col::text : col::dim);
             API_CMD_TEXT(gx + c * cellW + w / 2, gy + r * cellH + (cellH - 4) / 2, smallFont().handle,
                          OPT_CENTER, label);
         }
