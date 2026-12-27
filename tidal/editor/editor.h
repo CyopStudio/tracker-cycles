@@ -248,6 +248,7 @@ public:
     bool onEmptySlot() const { return !cps_ && slot_ != kLetSlot && emptyRowIndex() >= 0; }
     // the lets page (Shift+FX2): the code view shows the lets, slot() is kLetSlot
     bool letsPage() const { return slot_ == kLetSlot; }
+    int bareLetPads() const;  // in a bare "..." let: pads enter 1 numbers, 2 instruments; 0 not in one
     // ---- pages (editor_pages.cpp) ----
     int pageCount() const { return pages_; }
     int page() const { return page_; }
@@ -629,7 +630,9 @@ private:
     void deletePage();
     void openPageKeyboard();
     void renamePageTo(const Text& name);
-    void renameInPages(const char* from, const char* to);  // a let renamed: in the other pages too
+    void renameInPages(const char* from, const char* to);
+    // lets page: an empty let starts as a bare "..." (Note, Instrument, "", [ ] < > { }); true if it did
+    bool startBareLet(const Text& code);
     void forgetPlaying(int s) { playing_[s] = 0, playPage_[s] = -1; }
     // ---- lets (editor_lets.cpp) ----
     int codeSlot_ = 0;  // the slot to go back to from the lets page

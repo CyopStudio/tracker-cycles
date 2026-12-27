@@ -20,6 +20,9 @@ bool parseFile(Program& prog, const char* text, int len, Error& err, bool append
 // Why `s` (len chars) can't name a new let ("" = it can): see parse.cpp
 const char* letNameIssue(const Program& prog, const char* s, int len);
 
+// "12" / "0.25" (digits, at most 9 decimals) as a rational; false if out of range
+bool parseDecimal(const char* s, int len, bool neg, Rational& out, int& decimals);
+
 // Convert an error position into 1-based line and column.
 void errorLineCol(const char* text, int pos, int& line, int& col);
 

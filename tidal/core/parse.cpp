@@ -24,7 +24,7 @@ void errorLineCol(const char* text, int pos, int& line, int& col) {
 
 // Parse an unsigned decimal "12" / "0.25" at s[0..len). Returns false if it
 // isn't a number or doesn't fit (spec 6.3).
-static bool parseDecimal(const char* s, int len, bool neg, Rational& out, int& decimals) {
+bool parseDecimal(const char* s, int len, bool neg, Rational& out, int& decimals) {
     int64_t num = 0, den = 1;
     decimals = 0;
     bool frac = false, any = false;

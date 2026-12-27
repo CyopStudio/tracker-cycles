@@ -777,6 +777,9 @@ void Editor::actOne(Action a) {
     // an empty slot: the keys that would wrap or add something start a block
     // (the starter patterns); Note / Instrument make one themselves
     if (!menuOpen_ && !cps_ && emptyRowIndex() >= 0) {
+        // an empty let: [ ] < > { } start a bare "..." (editor_lets.cpp)
+        if (letsPage() && (a == Action::Struct3 || a == Action::Struct4 || a == Action::Struct5))
+            return openStruct((int)a - (int)Action::Struct1);
         switch (a) {
             case Action::Struct1: case Action::Struct2: case Action::Struct3: case Action::Struct4:
             case Action::Struct5: case Action::Struct6: case Action::Struct7: case Action::Struct8:

@@ -10,6 +10,10 @@ namespace tc {
 
 // Screen 1-8 (v2, docs/tidal_ui_v2.md): structure menus at the cursor.
 void Editor::openStruct(int i) {
+    // an empty let: [ ] < > { } start it as a bare pattern
+    if (i == 2 && startBareLet("\"[~ ~]\"")) return;
+    if (i == 3 && startBareLet("\"<~ ~>\"")) return;
+    if (i == 4 && startBareLet("\"{~ ~}\"")) return;
     switch (i) {
         case 0: return openWrap(WrapMode::Dollar);
         case 1: return openWrap(WrapMode::Controls);

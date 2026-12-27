@@ -51,7 +51,14 @@ use it by name: `d1 $ s beat # wet`.
   line there; a slot pad, Shift+Song or Shift+FX2 goes back to the code.
 - A new let (Note / Instrument / Screen 1-8 on the empty page, or Insert on a
   let's top) is named with the first free `letN`.
-- Shift+FX1: the lets that fit at the cursor (`name` in place of a value,
+- Bare lets: on an empty let, `""` / `[ ]` / `< >` / `{ }` (Editor::startBareLet
+  via toPattern / openStruct) and Note / Instrument (jumpControl) start a bare
+  Mini (`"~"`, `"[~ ~]"`, `"0"`, `"<ins>"`); bareLetPads() makes pads enter
+  numbers, or instrument names once the pattern has a name word. The checker
+  reads a numeric word inside a let as a number (Checker::inLet), so one
+  bare let fits `n`, `note` and `s` alike.
+- Shift+FX1: the lets that fit at the cursor (`name` in place of a value;
+  on a function's App in place of its `"..."` first,
   `# name` after the control there or at the block's end). Checked at once,
   not cached by type context (what fits changes when a let is edited).
 - Shift+Config on the lets page: rename on the keyboard screen; the let and

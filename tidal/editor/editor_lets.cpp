@@ -4,6 +4,8 @@
 // whole project. Shift+FX2 shows them (the lets page, slot kLetSlot), Shift+
 // FX1 offers the ones that fit at the cursor, Shift+Config renames one, Play
 // on a let checks it and re-evaluates the playing blocks that use it.
+#include <ctype.h>
+
 #include "editor_impl.h"
 #include "cold.h"
 
@@ -65,6 +67,55 @@ void Editor::toggleLets() {
     info("lets page: Play checks a let and re-evaluates the blocks using it, Shift+Config renames, Shift+FX2 goes back");
 }
 
+// An empty let on the lets page: a bare mini-notation pattern, `let let0 =
+// "~"`, usable by any function (n, s, struct, every ...); the cursor on its
+// first step, pads fill it in.
+bool Editor::startBareLet(const Text& code) {
+    if (!letsPage() || emptyRowIndex() < 0) return false;
+    ensureBlock();
+    if (!cursor_) return true;
+    uint16_t nn;
+    EditSpec sp = spec(EditKind::Replace, cursor_, code);
+    if (!doSpec(sp, nn)) {
+        const Label why = messageError_ ? message_ : Label("");
+        error(Label("can't start a let with ") + code.c_str() + (why.empty() ? "" : ": ") + why.c_str());
+        return true;
+    }
+    uint16_t leaf = nn;
+    while (prog_->at(leaf).first) leaf = prog_->at(leaf).first;  // the first step
+    cursor_ = leaf;
+    state_[kLetSlot] = SlotState::Edited;
+    info(Text(prog_->letName(prog_->block[kLetSlot])) + " = " + code + ": pads fill it in; Shift+FX1 on a block uses it");
+    return true;
+}
+
+static bool numericWord(const char* w) {
+    if (*w == '-') w++;
+    if (!*w) return false;
+    for (; *w; w++)
+        if (!isdigit((unsigned char)*w) && *w != '.') return false;
+    return true;
+}
+static bool hasNameWord(const Program& p, uint16_t n) {
+    if (p.at(n).kind == Kind::MWord && !numericWord(p.str((int)p.at(n).a))) return true;
+    for (uint16_t c = p.at(n).first; c; c = p.at(c).next)
+        if (hasNameWord(p, c)) return true;
+    return false;
+}
+
+int Editor::bareLetPads() const {
+    const uint16_t at = gapSeq_ ? gapSeq_ : cursor_;  // a step, or a gap between steps
+    if (!letsPage() || menuOpen_ || !at) return 0;
+    const Program& p = *prog_;
+    const uint16_t b = p.block[kLetSlot];
+    const uint16_t root = b ? p.at(b).first : 0;
+    if (!root || p.at(root).kind != Kind::Mini) return 0;
+    uint16_t m = at;
+    while (m && m != root) m = p.parentOf(m);
+    if (!m) return 0;
+    return hasNameWord(p, root) ? 2 : 1;
+}
+
 // Shift+FX1: the lets that fit at the cursor, by name (a pattern spot) and
 // as `# name` (a control chain after the pattern)
 void Editor::openLets() {
@@ -78,8 +129,9 @@ void Editor::openLets() {
     const uint16_t self = letsPage() ? p.block[kLetSlot] : 0;
     // a let replaces a whole value: out of "..." to the string, from a
     // function's name to its application (cursor mode stops on tokens)
-    if (!gapSeq_) {
-        uint16_t t = cursor_;
+    {  // (a gap between steps: its "...")
+        uint16_t t = gapSeq_ ? gapSeq_ : cursor_;
+        gapSeq_ = 0;
         while (isMiniKind(p.at(t).kind) && p.parentOf(t)) t = p.parentOf(t);
         const uint16_t up = p.parentOf(t);
         if (p.at(t).kind == Kind::Fn && up && p.at(up).kind == Kind::App && p.at(up).first == t) t = up;
@@ -87,17 +139,29 @@ void Editor::openLets() {
     }
     // `# name`: after the control around the cursor, else the block's end
     const uint16_t onBlock = p.at(cursor_).kind == Kind::Block ? cursor_ : 0;
-    const uint16_t wrapAt = gapSeq_ ? 0 : onBlock ? blockEnd() : controlAfter(cursor_);
+    const uint16_t wrapAt = onBlock ? blockEnd() : controlAfter(cursor_);
     MenuList& items = menuBuild();
     for (int i = 0; i < p.allBlockCount(); i++) {
         const uint16_t b = p.allBlockAt(i);
         // not the let itself, nor one that uses it (a let can't contain itself)
         if (!p.isLet(b) || !p.at(b).first || b == self || (self && usesLet(p, p.at(b).first, self))) continue;
         const Text name = p.letName(b);
-        if (!onBlock || !p.at(onBlock).first) addReplaceItems(items, name, name, false);
         uint16_t nn;
         EditSpec sp;
         const uint16_t here = cursor_;
+        if (!onBlock || !p.at(onBlock).first) {
+            // in place of the value; on a function's application (s "bd") in
+            // place of its "..." first
+            uint16_t mini = 0;
+            if (p.at(here).kind == Kind::App)
+                for (uint16_t a = p.at(p.at(here).first).next; a && !mini; a = p.at(a).next)
+                    if (p.at(a).kind == Kind::Mini) mini = a;
+            cursor_ = mini;
+            bool ok = mini && tryReplace(name, false, nn, &sp);
+            cursor_ = here;
+            if (!ok) ok = tryReplace(name, false, nn, &sp);
+            if (ok) items.push_back(MenuItem{name, sp, nn});
+        }
         cursor_ = wrapAt;
         if (wrapAt && p.at(wrapAt).kind != Kind::Block && tryWrapOp("#", name, true, nn, &sp))
             items.push_back(MenuItem{"# " + name, sp, nn});

@@ -2,12 +2,14 @@
 // GPL-3.0-or-later, with an additional permission for Polyend Tracker CE (tidal/LICENSE).
 #include "check.h"
 
+#include <ctype.h>
 #include <stdio.h>
 #include <string.h>
 
 #include <new>
 
 #include "library.h"
+#include "parse.h"
 #include "render.h"
 
 namespace tc {
@@ -50,6 +52,7 @@ namespace {
 struct MiniRec {
     uint16_t node;
     uint16_t elem;
+    bool inLet;  // a let's string, reached through a use of the let
 };
 
 struct Checker {
@@ -63,6 +66,7 @@ struct Checker {
     int nminis = 0;
     int holes = 0;
     int letDepth = 0;
+    bool inLet = false;  // finish(): refining a let's string
     char msg[96];
 
     Checker(Program& prog, Error& e) : p(prog), err(e) { pool.clear(); }
@@ -102,7 +106,7 @@ struct Checker {
             case Kind::Mini: {
                 uint16_t e = pool.var(0);
                 if (nminis >= 256) return fail(idx, "too many strings in one block");
-                minis[nminis++] = MiniRec{idx, e};
+                minis[nminis++] = MiniRec{idx, e, letDepth > 0};
                 t = pool.pat(e);
                 break;
             }
@@ -272,6 +276,22 @@ struct Checker {
             }
         }
         if (err.failed) return false;
+        // a number a let's string made a word ("0 3" checked on its own is
+        // words): a number again for a number pattern (n let0)
+        if (inLet && n.kind == Kind::MWord && b != Base::String) {
+            const char* w = p.str((int)n.a);
+            const bool neg = w[0] == '-';
+            const char* d = w + neg;
+            bool num = isdigit((unsigned char)d[0]);
+            for (const char* q = d; *q && num; q++) num = isdigit((unsigned char)*q) || (*q == '.' && q[1]);
+            Rational r;
+            int dec;
+            if (num && parseDecimal(d, (int)strlen(d), neg, r, dec)) {
+                n.kind = Kind::MNum;
+                n.flags = 0;
+                setNodeRational(n, r, dec);
+            }
+        }
         switch (n.kind) {
             case Kind::MRest: return true;
             case Kind::MWord: {
@@ -405,7 +425,10 @@ struct Checker {
                     return false;
                 }
             uint16_t root = p.at(minis[i].node).first;
-            if (root && !mini(root, x.base)) return false;
+            inLet = minis[i].inLet;
+            const bool ok = !root || mini(root, x.base);
+            inLet = false;
+            if (!ok) return false;
         }
         for (int i = 0; i < nvisited; i++) p.at(visited[i]).type = code(termOf[visited[i]]);
         return true;

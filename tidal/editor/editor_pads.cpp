@@ -10,6 +10,7 @@ namespace tc {
 
 bool Editor::padNumeric() const {
     if (menuOpen_ || !cursor_) return false;
+    if (const int bare = bareLetPads()) return bare == 1;  // a bare "..." let: by its steps
     const Node& n = prog_->at(cursor_);
     // a number argument, the quotes of a numeric pattern, or anything inside
     // them (a step, or a group like <1 2> / 0 .. 7, which gets replaced)
@@ -125,6 +126,7 @@ const char* Editor::cursorNumberControl() const {
 // the identities, in a drum pattern the device's drum sounds).
 bool Editor::padInstruments() const {
     if (menuOpen_) return false;
+    if (const int bare = bareLetPads()) return bare == 2;
     // only the pattern of s / sound / drum (not arp "up", scale "major", ...)
     const char* name = cursorPatternControl();
     if (!name) return false;
@@ -544,6 +546,14 @@ void Editor::jumpControl(bool notes) {
     if (!notes && midi && !firstIns[0])
         return error("no MIDI identities: put device files in the project folder's Midi folder");
     auto drumDevice = [&](const Identity* id) { return id && id->type == IdentType::Drum && id->ndrums > 0; };
+    // the lets page: an empty let starts as a bare "0" / "<first instrument>"
+    if (startBareLet(notes ? Text("\"0\"") : "\"" + Text(firstIns) + "\"")) return;
+    if (letsPage() && prog_->block[kLetSlot] && exprRoot() && prog_->at(exprRoot()).kind == Kind::Mini) {
+        uint16_t leaf = exprRoot();  // a bare let: onto its first step (no n / s to jump to)
+        while (prog_->at(leaf).first) leaf = prog_->at(leaf).first;
+        cursor_ = leaf;
+        return info(bareLetPads() == 2 ? "pads pick instruments" : "pads enter numbers");
+    }
     if (emptyRowIndex() >= 0) {
         // the empty placeholder: start the block with the pattern this key jumps to
         const Identity* first = ids_ && midi ? ids_->find(firstIns) : nullptr;

@@ -47,7 +47,8 @@ d1 $ s beat # wet
 
 * **Shift+FX2** switches the code view to the lets page: only the lets, edited with the same keys as blocks. Note / Instrument / Screen 1-8 on the empty page start `let0`; Insert on a let's top adds a new one below it. Shift+FX2 again (or a slot pad) goes back to the code.
 * **Play on a let** checks it and re-evaluates every playing block that uses it. An edit that would break a block using the let is refused, and a let can only be deleted when nothing uses it.
-* **Shift+FX1** on a block lists the lets that fit at the cursor: the name in place of a pattern, or `# name` after it.
+* **Bare mini-notation lets.** On an empty let, Screen 1 / Shift+Screen 6 (`""`), `[ ]`, `< >` and `{ }` start a bare pattern (`let let0 = "~"`, `"[~ ~]"` ...), Note starts `"0"` and Instrument `"<first instrument>"`; pads fill in numbers or instrument names. A bare let of numbers or names works wherever its words fit, so `let riff = "0 3 7"` can be used by `n riff` on one block and `s riff` / `note riff` on another.
+* **Shift+FX1** on a block lists the lets that fit at the cursor: the name in place of a pattern, or `# name` after it. On a function (`s "bd"`) the name replaces its `"..."`.
 * **Shift+Config** on the lets page renames the let on the keyboard screen; every use of it is renamed too (Ctrl+Z undoes it).
 * Lets belong to the project, so every page can use them. They are saved in `lets.tidal` in the project folder. A let can use other lets (up to 8 deep).
 

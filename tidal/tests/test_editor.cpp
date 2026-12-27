@@ -1136,6 +1136,32 @@ void testLets(int& pass, int& fail) {
     e.act(Action::Delete);
     EXPECT(!e.messageIsError() && fileOf(e).find("let0") == std::string::npos, "let0 deleted: %s",
            e.message().c_str());
+    // a bare mini-notation let: one string for n and s alike (numbers stay numbers for n)
+    {
+        static Program p2;
+        static Checkpoint c2;
+        static uint8_t u2[16 * 1024];
+        static Editor e2(p2, c2, u2, (int)sizeof u2);
+        RecOutput o2;
+        e2.setOutput(&o2);
+        const char* g = "let nums = \"0 3\"\n\nd1 $ n nums\n\nd2 $ s nums\n";
+        EXPECT(e2.loadText(g, (int)strlen(g), er), "n and s share a let: %s", er.c_str());
+        e2.gotoSlot(0);
+        e2.act(Action::Evaluate);
+        e2.gotoSlot(1);
+        e2.act(Action::Evaluate);
+        EXPECT(o2.calls.size() == 2 && !e2.messageIsError(), "both evaluated: %s", e2.message().c_str());
+        // the lets page: "" on the empty page starts a bare let, pads fill it with numbers
+        e2.act(Action::LetsPage);
+        e2.act(Action::BlockDown);
+        e2.act(Action::Home);
+        e2.act(Action::Insert);  // a new let below nums
+        e2.act(Action::ToPattern);
+        EXPECT(fileOf(e2).find("let let0 = \"~\"") != std::string::npos && e2.bareLetPads() == 1,
+               "bare let0:\n%s\n%s", fileOf(e2).c_str(), e2.message().c_str());
+        e2.enterNumber(5, false);
+        EXPECT(fileOf(e2).find("let let0 = \"5\"") != std::string::npos, "pad entry:\n%s", fileOf(e2).c_str());
+    }
 }
 
 // Pages (docs/tidal_pages.md): + page, switching (the lets stay, what plays
