@@ -520,7 +520,7 @@ void cSampleImporter::showAddOrEnter(bool isShiftPressed)
 
 void cSampleImporter::addNextColorControl()
 {
-    if (isFileRow(selectedFile))
+    if (hasFilesToImport())
     {
         display.setControlColors(label[1], display.getTheme().activeButtonLabelsColors);
     }
@@ -559,12 +559,22 @@ void cSampleImporter::renameColorControl()
 {
     const uint32_t* colors = display.getTheme().inactiveButtonLabelsColors;
 
-    if (selectedPlace == 1)
+    if (selectedPlace == 0)
     {
-        if (mtProject.instrument[selectedSlot].isActive == 1)
+        // The left pane has nothing to rename; the button marks files there.
+        if (isFileRow(selectedFile))
         {
             colors = display.getTheme().activeButtonLabelsColors;
         }
+        display.setControlText(label[3], getFileOrder(selectedFile) < 0 ? "Select" : "Unselect");
+    }
+    else
+    {
+        if (selectedPlace == 1 && mtProject.instrument[selectedSlot].isActive == 1)
+        {
+            colors = display.getTheme().activeButtonLabelsColors;
+        }
+        display.setControlText(label[3], "Rename");
     }
 
     display.setControlColors(label[3], colors);
@@ -575,11 +585,15 @@ void cSampleImporter::deleteUnusedColorControl()
 {
     const uint32_t* colors = display.getTheme().inactiveButtonLabelsColors;
 
-    if (selectedPlace == 1)
+    const bool hasFileSelection = selectionLength[listFiles] > 0;
+
+    if (selectedPlace == 1 || hasFileSelection)
     {
         colors = display.getTheme().activeButtonLabelsColors;
     }
 
+    display.setControlText(label[5], hasFileSelection ? "Clear" : "Delete");
+    display.setControlText2(label[5], hasFileSelection ? "selection" : "unused");
     display.setControlColors(label[5], colors);
     display.refreshControl(label[5]);
 }
@@ -613,16 +627,19 @@ void cSampleImporter::deleteColorControl()
 void cSampleImporter::importColorControl()
 {
     const uint32_t* colors = display.getTheme().activeButtonLabelsColors;
+    const bool isBeatSlice = canImportBeatSlices();
 
-    if (!isFileRow(selectedFile))
+    display.setControlText(label[4], isBeatSlice ? "Beat" : "Import");
+    display.setControlText2(label[4], isBeatSlice ? "Slice" : "");
+    display.setControlValue(label[4], isBeatSlice ? 1 : 0);
+    display.setControlStyle2(label[4],
+                             controlStyleCenterX | controlStyleCenterY | controlStyleFont3);
+
+    if (isBeatSlice)
     {
-        colors = display.getTheme().inactiveButtonLabelsColors;
+        // active, whatever row the cursor is on
     }
-    else if (getSelectionEnd(listFiles) - getSelectionStart(listFiles) > 0)
-    {
-        colors = display.getTheme().inactiveButtonLabelsColors;
-    }
-    else if (hasFileExtension(explorerRowName(selectedFile), "pti"))
+    else if (getImportFileName() == nullptr || hasFileExtension(getImportFileName(), "pti"))
     {
         colors = display.getTheme().inactiveButtonLabelsColors;
     }
