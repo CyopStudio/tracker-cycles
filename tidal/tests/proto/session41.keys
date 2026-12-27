@@ -1,0 +1,4 @@
+hw:shift+pad5 hw:shift+instr menulist pick:offbeat%20hats ok eval msg
+hw:shift+pad14 hw:shift+instr menulist pick:drum%20stack ok eval msg
+hw:shift+instr msg
+print

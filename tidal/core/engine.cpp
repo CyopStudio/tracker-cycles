@@ -80,12 +80,28 @@ static const ControlDef kControls[] = {
     // filter, MIDI program / aftertouch; coarse for the host (no decimator)
     {"size", 'f'},    {"delaytime", 'f'}, {"delayfeedback", 'f'}, {"djf", 'f'}, {"coarse", 'f'},
     {"progNum", 'f'}, {"miditouch", 'f'},
+    // acid lines on MIDI tracks (docs/tidal_acid.md): Tracker Cycles' own
+    {"oct", 'i'},     {"acc", 'b'},     {"slid", 'b'},    {"time", 'b'},
+    // MIDI identities (docs/tidal_midi_identities.md): drum sound names
+    {"drum", 's'},
+    // two-channel devices (split.h): the halves' notes
+    {"n1", 'n'},      {"n2", 'n'},
 };
-int controlCount() { return (int)(sizeof kControls / sizeof kControls[0]); }
-const ControlDef& controlDef(int key) { return kControls[key]; }
+int controlStaticCount() { return (int)(sizeof kControls / sizeof kControls[0]); }
+// device parameters (library.h): key controlStaticCount() + i is the
+// library's extra control libStaticCount() + i, a Double
+int controlCount() { return controlStaticCount() + (libCount() - libStaticCount()); }
+const ControlDef& controlDef(int key) {
+    if (key < controlStaticCount()) return kControls[key];
+    static ControlDef user;  // rebuilt per call: callers read it at once
+    user = ControlDef{lib(libStaticCount() + key - controlStaticCount()).name, 'f'};
+    return user;
+}
 int controlKey(const char* name) {
-    for (int i = 0; i < controlCount(); i++)
+    for (int i = 0; i < controlStaticCount(); i++)
         if (strcmp(kControls[i].name, name) == 0) return i;
+    for (int i = libStaticCount(); i < libCount(); i++)
+        if (strcmp(lib(i).name, name) == 0) return controlStaticCount() + i - libStaticCount();
     return -1;
 }
 // library control function -> output key, where they differ
@@ -219,15 +235,24 @@ enum class Fn : uint8_t {
 };
 enum class Side : uint8_t { Left, Both, Right };
 
+constexpr uint8_t kNoKey = 255;  // FnInfo: not a control (keys 0..254; 44 built in + kMaxUserControls fit)
 struct FnInfo {
     Fn fn = Fn::None;
     NumOp nop = NumOp::Add;
     Side side = Side::Left;
-    int8_t key = -1;  // Control: output key
+    uint8_t key = kNoKey;  // Control: output key (uint8: keeps the 256-entry table at 8 B per entry)
     float prob = 0;  // Sometimes: fixed probability
 };
 
-static const FnInfo& fnInfo(int id) {
+// by value (12 B): callers bind it to a const reference
+static FnInfo fnInfo(int id) {
+    if (id >= libStaticCount()) {  // a device parameter: a Double control (library.h)
+        FnInfo fi;
+        fi.fn = Fn::Control;
+        const int k = controlStaticCount() + id - libStaticCount();
+        fi.key = k < kNoKey ? (uint8_t)k : kNoKey;
+        return fi;
+    }
     static FnInfo table[256];
     static bool init = false;
     if (!init) {
@@ -281,7 +306,7 @@ static const FnInfo& fnInfo(int id) {
             {"trigger", Fn::Trigger},
             {"<~", Fn::ShiftL},         {"~>", Fn::ShiftR},
         };
-        for (int id = 0; id < libCount() && id < 256; id++) {
+        for (int id = 0; id < libStaticCount() && id < 256; id++) {
             const LibEntry& e = lib(id);
             FnInfo& fi = table[id];
             for (auto& n : names)
@@ -292,7 +317,8 @@ static const FnInfo& fnInfo(int id) {
                 if (!strcmp(o.n, e.name)) fi.prob = o.p;
             if (e.cat == Cat::Control) {
                 fi.fn = Fn::Control;
-                fi.key = (int8_t)controlKey(controlFor(e.name));
+                const int k = controlKey(controlFor(e.name));
+                fi.key = k >= 0 && k < kNoKey ? (uint8_t)k : kNoKey;
             }
             // numeric operators: |op, |op|, op|, and Haskell + - * /
             const char* n = e.name;
@@ -502,6 +528,10 @@ struct ParamVal {
     Val v;
     Arc part;
     bool isMap;
+#if TC_EVENT_SRC
+    uint8_t nsrc;  // the argument's steps (fast "<1 2>": its 1 / 2), joined to
+    uint16_t src[2];  // the events its value makes (user 2026-11-27: every pattern lights)
+#endif
 };
 // raw storage: with TC_ENGINE_ARENA_ATTR in SDRAM (NOLOAD) there must be
 // no static constructor (it would run before SDRAM is set up); entries
@@ -531,13 +561,27 @@ bool isStepAtom(Kind k) {
            k == Kind::MRange;
 }
 
-static void atomWalk(const Program& p, uint16_t n, uint16_t* out, int cap, int& cnt) {
+// Lets (Kind::Var) are walked into, in place: the editor's block then lists
+// the steps in the order of the live copy, where evaluate expanded them
+// (Program::copyExpanded), so a let's steps light on the lets page.
+static void atomWalk(const Program& p, uint16_t n, uint16_t* out, int cap, int& cnt, int lets = 0) {
     for (; n; n = p.at(n).next) {
+        if (p.at(n).kind == Kind::Var) {
+            const uint16_t e = lets < kMaxLetDepth ? p.varExpr(n) : 0;
+            if (e) {
+                if (isStepAtom(p.at(e).kind)) {
+                    if (cnt < cap) out[cnt] = e;
+                    cnt++;
+                }
+                atomWalk(p, p.at(e).first, out, cap, cnt, lets + 1);
+            }
+            continue;
+        }
         if (isStepAtom(p.at(n).kind)) {
             if (cnt < cap) out[cnt] = n;
             cnt++;
         }
-        atomWalk(p, p.at(n).first, out, cap, cnt);
+        atomWalk(p, p.at(n).first, out, cap, cnt, lets);
     }
 }
 
@@ -697,8 +741,31 @@ private:
         }
     }
 
+    // param's k events from gArena[m] into gParams[base ...]
+    __attribute__((noinline)) void paramStore(int m, int k, int base) {
+        for (int j = 0; j < k; j++) {
+            const Ev& e = gArena[m + j];
+            ParamVal* pv = new (&gParams[base + j]) ParamVal{e.v, e.part, e.isMap};
+#if TC_EVENT_SRC
+            pv->nsrc = e.nsrc < 2 ? e.nsrc : 2;
+            for (int t = 0; t < pv->nsrc; t++) pv->src[t] = e.src[t];
+#else
+            (void)pv;
+#endif
+        }
+    }
+#if TC_EVENT_SRC
+    // one copy, not one per withParam instance (~60: +8 KB flash inlined)
+    __attribute__((noinline)) void paramSrc(int from, const ParamVal& pv) {
+        for (int t = from; t < top; t++)
+            for (int q = 0; q < pv.nsrc; q++) addSrc(gArena[t], pv.src[q]);
+    }
+#endif
+    // f(value, part) for each event of param (innerJoin); `src`: the events
+    // f makes also name param's steps (a function's argument lights with
+    // them; a step's own *2 / (3,8) / %4 inside "..." doesn't)
     template <class F>
-    void withParam(const Pat& param, Arc a, F f) {
+    void withParam(const Pat& param, Arc a, F f, bool src = true) {
         {
             Val pv;
             if (pureValue(param, pv)) return f(pv, a);
@@ -707,7 +774,10 @@ private:
         query(param, a);
         int k = top - m, base = gParamTop;
         if (base + k > gParamCap) return fail("patterned arguments nested too deeply");
-        for (int j = 0; j < k; j++) new (&gParams[base + j]) ParamVal{gArena[m + j].v, gArena[m + j].part, gArena[m + j].isMap};
+        paramStore(m, k, base);
+#if !TC_EVENT_SRC
+        (void)src;
+#endif
         top = m;
         gParamTop = base + k;
         for (int j = 0; j < k && !bad(); j++) {
@@ -716,7 +786,13 @@ private:
                 fail("a control pattern can't be a parameter");
                 break;
             }
+#if TC_EVENT_SRC
+            const int made = top;
+#endif
             f(pv.v, pv.part);
+#if TC_EVENT_SRC
+            if (src && pv.nsrc) paramSrc(made, pv);  // after the events' own steps (kept first when full)
+#endif
         }
         gParamTop = base;
     }
@@ -1203,7 +1279,7 @@ void Eval::qNode(uint16_t n, Arc a) {
                 }
             };
             if (steps) {
-                withParam(pNode(steps), a, [&](const Val& v, Arc sub) { layers(timeOf(v), sub); });
+                withParam(pNode(steps), a, [&](const Val& v, Arc sub) { layers(timeOf(v), sub); }, false);
             } else if (nd.first) {
                 layers(seqWeight(nd.first), a);
             }
@@ -1235,7 +1311,7 @@ void Eval::qNode(uint16_t n, Arc a) {
                     r = Q{1, 1} / r;
                 }
                 qFast(x, r, sub);
-            });
+            }, false);
             return;
         }
         case Kind::MReplicate: {  // only reached outside a sequence
@@ -1259,9 +1335,9 @@ void Eval::qNode(uint16_t n, Arc a) {
                 withParam(pNode(nn), s1, [&](const Val& nv, Arc s2) {
                     int64_t steps = intOf(nv);
                     if (!rn) return both(k, steps, 0, s2);
-                    withParam(pNode(rn), s2, [&](const Val& rv, Arc s3) { both(k, steps, intOf(rv), s3); });
-                });
-            });
+                    withParam(pNode(rn), s2, [&](const Val& rv, Arc s3) { both(k, steps, intOf(rv), s3); }, false);
+                }, false);
+            }, false);
             return;
         }
         case Kind::MRange: {
@@ -2615,10 +2691,10 @@ void Eval::callLib(int id, const Pat* args, int nargs, const Pat* extra, uint16_
     switch (fi.fn) {
         case Fn::Silence: return;
         case Fn::Control: {
-            if (!need(1) || fi.key < 0) return fi.key < 0 ? fail("control not supported", at) : void();
+            if (!need(1) || fi.key == kNoKey) return fi.key == kNoKey ? fail("control not supported", at) : void();
             int m = top;
             query(all[0], a);
-            uint8_t key = (uint8_t)fi.key;
+            uint8_t key = fi.key;
             char tag = controlDef(key).tag;
             int keyN = controlKey("n");
             for (int i = m; i < top; i++) {

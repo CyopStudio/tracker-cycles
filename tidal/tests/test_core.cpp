@@ -310,7 +310,7 @@ static void testFiles() {
         "\n"
         "d3 silence\n"
         "\n"
-        "d9 $ n \"c e g\"\n";
+        "m1 $ n \"c e g\"\n";  // d9 in the file: MIDI slots render as m1..m8
     EXPECT(strcmp(out, want) == 0, "file render:\n%s---\nwant:\n%s", out, want);
     Error ce;
     EXPECT(checkProgram(gProg, ce), "file type check: %s", ce.msg);
@@ -385,8 +385,26 @@ static void testFiles() {
 
     const char* bad2 = "d17 $ s \"bd\"\n";
     Error e3;
-    EXPECT(!parseFile(gProg, bad2, (int)strlen(bad2), e3) && strstr(e3.msg, "d1..d16"),
+    EXPECT(!parseFile(gProg, bad2, (int)strlen(bad2), e3) && strstr(e3.msg, "d1..d8 and m1..m8"),
            "d17 rejected: %s", e3.msg);
+    // m1..m8 are the MIDI slots 8..15 (d9..d16 still load); m0 / m9 are errors
+    const struct {
+        const char* text;
+        int slot;  // -1: rejected
+    } mslots[] = {{"m1 $ n \"0\"\n", 8}, {"m8 $ n \"0\"\n", 15}, {"d16 $ n \"0\"\n", 15},
+                  {"m0 $ n \"0\"\n", -1}, {"m9 $ n \"0\"\n", -1}, {"m1x $ n \"0\"\n", -1}};
+    for (auto& m : mslots) {
+        Error x;
+        const bool ok = parseFile(gProg, m.text, (int)strlen(m.text), x);
+        EXPECT(ok == (m.slot >= 0) && (!ok || gProg.block[m.slot]), "'%s': slot %d (%s)", m.text, m.slot,
+               ok ? "parsed" : x.msg);
+        if (ok) {
+            char buf[64];
+            Renderer r(buf, sizeof buf);
+            r.block(gProg, m.slot);
+            EXPECT(buf[0] == 'm' && buf[1] == (char)('1' + m.slot - kSampleSlots), "'%s' renders as '%s'", m.text, buf);
+        }
+    }
 }
 
 static void testTypes() {
@@ -438,6 +456,9 @@ static void testTypes() {
     typeCheck("n \"c q\" # s \"x\"", "not a note name");
     typeCheck("cut 1.5", "fractional");
     typeCheck("s \"bd\" # speed 2 # s 1", "can't hold a number");
+    typeCheck("n 0 # acc 1", "Bool can't hold a number (write \"1\" or \"t\")");  // as in Tidal: no Num Bool
+    typeCheck("n 0 # acc \"1 0 t f\" # slid \"1\" # time \"1 0 ~\" # oct 2", nullptr);
+    typeCheck("note \"eb2\"", "'eb2' is not a note name (flats are f: 'ef2')");
     typeCheck("rev 1 2", "takes only");
     typeCheck("struct \"t x\" $ s \"bd\"", "not a Bool");
     typeCheck("s \"bd .. sd\"", "numbers or notes");
@@ -551,6 +572,7 @@ static bool sameValue(const Program& p, const golden::Value& g, const Ctl& c) {
         formatCtl(p, c, buf, sizeof buf);
         return g.text == buf;
     }
+    if (g.tag == 'b') return (g.text == "True") == (c.f != 0);
     // float32 on our side (what OSC sends), double in Tidal
     double want = atof(g.text.c_str()), got = c.f;
     return fabs(want - got) <= 1e-6 * (fabs(want) > 1 ? fabs(want) : 1);
@@ -874,6 +896,13 @@ static void testEventSrc() {
         {"s \"[bd, hh(3,8)]\" # gain 1", "0/1:bd 0/1:hh 3/8:hh 3/4:hh"},
         {"every 2 (fast 2) $ s \"bd sd\"", "0/1:bd 1/4:sd 1/2:bd 3/4:sd"},
         {"s \"bd\" # n 3", "0/1:bd"},
+        // a function's patterned argument lights with the events its value
+        // makes (user 2026-11-27); a constant one doesn't
+        {"fast \"<1 2>\" $ s \"bd sd\"", "0/1:bd+1 1/2:sd+1"},
+        {"ply \"2 3\" $ s \"bd sd\"", "0/1:bd+2 1/4:bd+2 1/2:sd+3 2/3:sd+3 5/6:sd+3"},
+        {"off \"<0.25 0.125>\" (# crush 4) $ s \"bd sd\"", "0/1:bd 1/4:bd+0.25 1/2:sd 3/4:sd+0.25"},
+        {"euclid \"<3 5>\" 8 $ s \"bd\"", "0/1:bd+3 3/8:bd+3 3/4:bd+3"},
+        {"fast 2 $ s \"bd\"", "0/1:bd 1/2:bd"},
     };
     for (auto& c : cases) {
         std::string got = srcString(c.code);
@@ -1037,7 +1066,13 @@ static void testCheckpoint() {
 }
 
 void testEditorModel(int& pass, int& fail);  // test_editor.cpp
+void testTemplates(int& pass, int& fail);  // test_editor.cpp
+void testLets(int& pass, int& fail);       // test_editor.cpp
+void testPages(int& pass, int& fail);      // test_editor.cpp
 void testWavParse(int& pass, int& fail);     // test_wav.cpp
+void testMiniInput(int& pass, int& fail);    // test_mini.cpp
+void testIdentities(int& pass, int& fail);   // test_ident.cpp
+void testTyping(int& pass, int& fail);       // test_typing.cpp
 
 int main() {
     testNodeSize();
@@ -1056,7 +1091,13 @@ int main() {
     testScheduler(gPass, gFail);
     testMapping(gPass, gFail);
     testEditorModel(gPass, gFail);
+    testTemplates(gPass, gFail);
+    testLets(gPass, gFail);
+    testPages(gPass, gFail);
     testWavParse(gPass, gFail);
+    testMiniInput(gPass, gFail);
+    testIdentities(gPass, gFail);
+    testTyping(gPass, gFail);
     printf("%d passed, %d failed\n", gPass, gFail);
     return gFail ? 1 : 0;
 }

@@ -20,8 +20,6 @@ __NOINIT(EXTERNAL_RAM) uint8_t externalRamFileManagerBuffL[READ_WRITE_BUFOR_SIZE
 __NOINIT(EXTERNAL_RAM) char* cFileManager::projectsList[cFileManager::list_length_max];
 __NOINIT(EXTERNAL_RAM) char* cFileManager::firmwaresList[cFileManager::list_length_max];
 __NOINIT(EXTERNAL_RAM) char* cFileManager::modsList[cFileManager::list_length_max];
-__NOINIT(EXTERNAL_RAM) char* cFileManager::explorerList[cFileManager::list_length_max];
-__NOINIT(EXTERNAL_RAM) uint32_t cFileManager::currentFolderMemoryFileUsage[cFileManager::list_length_max];
 __NOINIT(EXTERNAL_RAM) cFileManager::strImportFileDataCommon cFileManager::impFileData;
 
 cFileManager newFileManager;
@@ -45,8 +43,6 @@ void cFileManager::init(FileSystem* fileSystem, Synth* synth, bool stereoSampleM
     memset(projectsList, 0, sizeof(projectsList));
     memset(firmwaresList, 0, sizeof(firmwaresList));
     memset(modsList, 0, sizeof(modsList));
-    memset(explorerList, 0, sizeof(explorerList));
-    memset(currentFolderMemoryFileUsage, 0, sizeof(currentFolderMemoryFileUsage));
     memset(&impFileData, 0, sizeof(impFileData));
 
     fileTransfer.init(fileSystem);
@@ -72,17 +68,14 @@ void cFileManager::update()
         case fmOpenProject: projectOpen.update(); break;
         case fmCopyWorkspaceToProjects: projectSave.update(); break;
 
-        case fmBrowseSamples: updateBrowseSamples(); break;
         case fmBrowseFirmwares: updateBrowseFirmwares(); break;
-        case fmBrowseGames: updateBrowseGames(); break;
 
         case fmImportSamplesToWorkspace: sampleImport.update(); break;
         case fmCopyInstrumentsInWorkspace: instrumentCopy.update(); break;
         case fmPreviewSamplesFromSD: break;
         case fmDeleteInstruments: instrumentDelete.update(); break;
 
-
-
+        case fmSaveRecordedSound: sampleExport.update(); break;
         case fmImportSampleFromSampleEditor: sampleMemorySave.update(); break;
 
 
@@ -130,7 +123,7 @@ uint8_t cFileManager::getProgress()
         }
         case fmImportingSamplesToWorkspace: return sampleImport.getProgress() * 100;
         case fmCopyingInstrumentsInWorkspace: return instrumentCopy.getProgress() * 100;
-            break;
+        case fmSavingRecordedSound: return sampleExport.getProgress() * 100;
         default: return 100;
     }
 
@@ -202,8 +195,10 @@ bool cFileManager::openProject(char* path, char* name)
     return projectOpen.openProject(path, name);
 }
 
-bool cFileManager::importSamplesToProject(uint8_t fileFrom,
-                                          uint8_t fileTo,
+bool cFileManager::importSamplesToProject(const char* sourceDirPath,
+                                          char* const* sourceFileList,
+                                          uint16_t fileFrom,
+                                          uint16_t fileTo,
                                           uint8_t instrumentSlot,
                                           uint16_t dataFrom,
                                           uint16_t dataTo,
@@ -213,6 +208,8 @@ bool cFileManager::importSamplesToProject(uint8_t fileFrom,
     stopAutosave();
 
     return sampleImport.importSamplesToProject(
+      sourceDirPath,
+      sourceFileList,
       fileFrom,
       fileTo,
       instrumentSlot,
@@ -241,6 +238,17 @@ float cFileManager::importMod_getProgress() { return 0.0f; }
 uint8_t cFileManager::exportItFile_getProgress() { return 0; }
 uint8_t cFileManager::exportItFile() { return 0; }
 
+
+bool cFileManager::exportSample(const char* dirPath,
+                                const char* fileName,
+                                const int16_t* leftChannel,
+                                const int16_t* rightChannel,
+                                uint32_t length)
+{
+    stopAutosave();
+
+    return sampleExport.start(dirPath, fileName, leftChannel, rightChannel, length);
+}
 
 bool cFileManager::saveProject(char* projectPathToSave, char* projectNameToSave)
 {
@@ -451,6 +459,13 @@ void cFileManager::setPatternStructChanged(uint8_t pattern)
 
 void cFileManager::setInstrumentStructChanged(uint8_t instrument)
 {
+    // Screens pass the current instrument, which can be a MIDI or synth instrument. Those have
+    // no slot here; their settings are saved with the project.
+    if (instrument >= kSampleInstrumentsCount)
+    {
+        return;
+    }
+
     changesFlags.instrument[instrument] = 1;
 }
 

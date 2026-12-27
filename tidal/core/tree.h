@@ -17,8 +17,17 @@ constexpr int kMaxSeqSteps = 64;
 constexpr int kMaxStrings = 256;
 constexpr int kMaxStringLen = 15;     // chars, excluding terminator
 constexpr int kMaxTypes = 255;
-constexpr int kSlots = 16;            // d1..d16
-constexpr int kSampleSlots = 8;       // d1..d8; d9..d16 are MIDI 1..8
+constexpr int kSlots = 16;            // d1..d8 + m1..m8
+constexpr int kSampleSlots = 8;       // d1..d8; slots 8..15 are the MIDI tracks m1..m8
+// A slot's name: d1..d8 (sample tracks), m1..m8 (MIDI tracks). Files may
+// still say d9..d16 for m1..m8 (Tidal's own numbering); they render as mN.
+inline char slotPrefix(int s) { return s < kSampleSlots ? 'd' : 'm'; }
+inline int slotNumber(int s) { return s < kSampleSlots ? s + 1 : s - kSampleSlots + 1; }
+// Lets (1.1, docs/tidal_lets.md): `let name = expr` lines are Blocks whose
+// slot is kLetSlot (b = the name's string id); Kind::Var refers to one.
+constexpr int kLetSlot = kSlots;
+constexpr int kAllSlots = kSlots + 1;  // the dN / mN slots and the lets
+constexpr int kMaxLetDepth = 8;        // lets inside lets
 constexpr int kMaxCommentLen = 127;
 constexpr int kMaxBlocks = 32;         // blocks per file (several may share a dN)
 
@@ -62,6 +71,8 @@ enum class Kind : uint8_t {
     MNote,      // a = semitone from c5 (int32); flags = original spelling id
     MChord,     // a = string id of the full "root'name'mods" text
     MBool,      // a = 0/1; flags kDigitStyle -> rendered as 1/0
+    // lets
+    Var,        // a let's name in an expression: a = the name's string id
     Count
 };
 
@@ -77,7 +88,7 @@ constexpr uint16_t kDecimalsMask = 0x0F00; // Num/MNum: fractional digits
 constexpr uint16_t kLaunchMask = 0x3000;   // Block: when an evaluation takes effect
 // Line breaks (UI notes, Editor14): kept by the parser, written to files and
 // laid out on screen; statements sent elsewhere stay on one line.
-constexpr uint16_t kBreak = 1 << 14;       // an App argument: a new line before it
+constexpr uint16_t kBreak = 1 << 14;       // an App argument or a list element: a new line before it
 constexpr uint16_t kBreakOp = 1 << 15;     // Op / Compose / App with $: a new line before the symbol
 constexpr int kLaunchShift = 12;
 
@@ -131,7 +142,7 @@ struct CheckpointData {
     uint16_t freeHead, hwm;
     int live, nstrings, nblocks;
     uint16_t blocks[kMaxBlocks];
-    uint16_t block[kSlots];
+    uint16_t block[kAllSlots];
     uint16_t cpsExpr;
     bool commentsSaved;  // the block list changed: comments (which move with it) saved too
 };
@@ -163,6 +174,9 @@ public:
     // old's siblings). Does not free `old`.
     void replace(uint16_t old, uint16_t repl);
     uint16_t copyTree(const Program& src, uint16_t idx);  // 0 on overflow
+    // copyTree with every let name (Var) replaced by a copy of the let's
+    // expression (lets inside lets too): what evaluate sends to be played
+    uint16_t copyExpanded(const Program& src, uint16_t idx, int depth = 0);
 
     // In-place edits with rollback (see CheckpointData). begin() saves the
     // subtrees at roots[0..n) (0 entries skipped) and the header; false if
@@ -177,6 +191,7 @@ public:
 
     // strings
     int intern(const char* s, int len);   // -1 if table full or too long
+    int findString(const char* s, int len) const;  // its id, -1 if not interned
     const char* str(int id) const { return strings_[id]; }
     int stringCount() const { return nstrings_; }
 
@@ -184,16 +199,38 @@ public:
     // map use. The file can hold several blocks for one dN (alternatives,
     // editor v2): blockAt(i) lists them all in file order, each with the
     // comment lines above it; the parser selects the last one per slot.
-    uint16_t block[kSlots];
-    int blockCount() const { return nblocks_; }
-    uint16_t blockAt(int i) const { return blocks_[i]; }
+    // block[kLetSlot]: the selected let (the lets page)
+    uint16_t block[kAllSlots];
+    // The block list is seen through a view: the code (dN / mN blocks) or
+    // the lets (setLetView). blockCount / blockAt / blockIndex / insertBlock
+    // / removeBlockAt / blockComment count in the current view; a block
+    // inserted goes among the blocks of its own kind. allBlock*: every block
+    // in file order (lets first: the renderer writes them first).
+    void setLetView(bool lets) { letView_ = lets; }
+    bool letView() const { return letView_; }
+    int blockCount() const;
+    uint16_t blockAt(int i) const { return blocks_[raw(i)]; }
     int blockSlot(uint16_t b) const { return (int)nodes_[b].a; }
-    int blockIndex(uint16_t b) const;  // -1 if not in the list
-    const char* blockComment(int i) const { return blockComment_[i]; }
-    char* blockComment(int i) { return blockComment_[i]; }
-    // insert root `b` (a Block node) at list position `pos` (0..count); false if full
+    int blockIndex(uint16_t b) const;  // -1 if not in the list (or not in the view)
+    const char* blockComment(int i) const { return blockComment_[raw(i)]; }
+    char* blockComment(int i) { return blockComment_[raw(i)]; }
+    // insert root `b` (a Block node) at list position `pos` (0..count, in
+    // b's own view); false if full
     bool insertBlock(int pos, uint16_t b);
     void removeBlockAt(int pos);  // the list entry only (free the tree yourself)
+    int allBlockCount() const { return nblocks_; }
+    uint16_t allBlockAt(int i) const { return blocks_[i]; }
+    const char* allBlockComment(int i) const { return blockComment_[i]; }
+    char* commentOf(uint16_t b);  // the comment above block b (nullptr if not listed)
+    // lets
+    bool isLet(uint16_t b) const { return nodes_[b].kind == Kind::Block && nodes_[b].a == (uint32_t)kLetSlot; }
+    const char* letName(uint16_t b) const { return str((int)nodes_[b].b); }
+    uint16_t letByName(int nameId) const;  // the let block, 0 if none
+    // the expression a Var stands for (0: no such let)
+    uint16_t varExpr(uint16_t var) const {
+        const uint16_t l = letByName((int)nodes_[var].a);
+        return l ? nodes_[l].first : 0;
+    }
     uint16_t cpsExpr;  // `setcps <expr>` (0 = none)
 
 private:
@@ -210,6 +247,9 @@ private:
     char blockComment_[kMaxBlocks][kMaxCommentLen + 1];
     int nblocks_;
     struct Checkpoint* cp_;  // open checkpoint, or null
+    bool letView_;
+    bool inView(uint16_t b, bool lets) const { return (nodes_[b].a == (uint32_t)kLetSlot) == lets; }
+    int raw(int viewIndex) const;  // the view's i-th block in blocks_
     bool saveSubtree(struct Checkpoint& cp, uint16_t idx);
     void saveComments();  // before the block list changes under an open checkpoint
 };

@@ -34,10 +34,20 @@
 //                                 Rec switches; smoke sessions use tree)
 //     --instruments FILE          instrument slots for the pads, one sample
 //                                 name per line (max 48; blank = empty slot)
+//     --midi DIR                  MIDI identity files (DIR/*.txt, as the
+//                                 shared /Tidal/Midi folder; e.g. proto/Midi)
+//     --project-midi DIR          a project's own identity files (as
+//                                 <project>/Midi: replace --midi's by name)
+//     --templates FILE            block templates (as /Tidal/Templates.txt;
+//                                 Shift+Instrument on an empty slot)
+//     --project-templates FILE    a project's own (<project>/Templates.txt)
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <dirent.h>
 #include <unistd.h>
+
+#include <algorithm>
 
 #include <memory>
 #include <sstream>
@@ -49,8 +59,10 @@
 #include "editor.h"
 #include "fb.h"
 #include "controls.h"
+#include "midi_ident.h"
 #include "output.h"
 #include "panel.h"
+#include "templates.h"
 #include "view.h"
 
 namespace proto {
@@ -119,18 +131,22 @@ static bool runKeys(Editor& ed, Framebuffer& fb, const std::string& keys) {
             if (shift) id = id.substr(6);
             // Pattern acts on press / release (v2, Play's job until RC14): hw:pattern /
             // hw:shift+pattern = pressed and released alone; hw:pattern+pad3 =
-            // pad pressed while Pattern is held (hw:pattern+delete cancels)
+            // pad pressed while Pattern is held (hw:pattern+delete cancels;
+            // hw:pattern+s2 = page 2, hw:pattern+shift+config renames the page)
             if (id == "pattern" || id.rfind("pattern+", 0) == 0) {
                 const bool inMenu = ed.menuOpen();
                 press(ed, Control::Pattern, shift);
                 if (!inMenu) {
-                    if (id.size() > 8) {
+                    if (id.size() > 8) {  // hw:pattern+shift+config: Shift with the second control
+                        std::string second = id.substr(8);
+                        const bool shift2 = second.rfind("shift+", 0) == 0;
+                        if (shift2) second = second.substr(6);
                         Control c2;
-                        if (!ctlFromId(id.substr(8).c_str(), c2)) {
-                            fprintf(stderr, "unknown control '%s'\n", id.substr(8).c_str());
+                        if (!ctlFromId(second.c_str(), c2)) {
+                            fprintf(stderr, "unknown control '%s'\n", second.c_str());
                             return false;
                         }
-                        press(ed, c2, false);
+                        press(ed, c2, shift2);
                     }
                     release(ed, Control::Pattern);
                 }
@@ -208,7 +224,7 @@ static bool runKeys(Editor& ed, Framebuffer& fb, const std::string& keys) {
 }
 
 int main(int argc, char** argv) {
-    std::string backendName = "print", ghci = "ghci", boot = "proto/boot.ghci", keys, shot, file, instruments;
+    std::string backendName = "print", ghci = "ghci", boot = "proto/boot.ghci", keys, shot, file, instruments, midiDir, projectMidiDir, tplFile, projectTplFile;
     std::string osc = "127.0.0.1:57120";
     double latency = 0.1;
     std::vector<std::string> sends;
@@ -236,6 +252,10 @@ int main(int argc, char** argv) {
         else if (a == "--no-tracker-mode") trackerMode = false;
         else if (a == "--no-panel") panel = false;
         else if (a == "--instruments") instruments = next();
+        else if (a == "--midi") midiDir = next();
+        else if (a == "--project-midi") projectMidiDir = next();
+        else if (a == "--templates") tplFile = next();
+        else if (a == "--project-templates") projectTplFile = next();
         else if (a == "--panel") gPanelShots = true;
         else if (a == "--mode") cursorMode = next() != "tree";
         else if (a == "-h" || a == "--help") {
@@ -290,6 +310,64 @@ int main(int argc, char** argv) {
         fclose(f);
         for (int i = 0; i < tc::kInstrumentSlots; i++) ed.setInstrument(i, i < (int)names.size() ? names[i].c_str() : "");
     }
+    if (!midiDir.empty() || !projectMidiDir.empty()) {  // as the device: every DIR/*.txt, a file with errors skipped
+        static tc::IdentitySet ids;
+        ids.clear();
+        for (int project = 0; project < 2; project++) {  // the shared rig, then the project's own
+            const std::string& dir = project ? projectMidiDir : midiDir;
+            if (dir.empty()) continue;
+            std::vector<std::string> files;
+            if (DIR* d = opendir(dir.c_str())) {
+                while (dirent* e = readdir(d)) {
+                    const std::string n = e->d_name;
+                    if (n.size() > 4 && n[0] != '.' && n.compare(n.size() - 4, 4, ".txt") == 0) files.push_back(n);
+                }
+                closedir(d);
+            } else {
+                fprintf(stderr, "can't open %s\n", dir.c_str());
+                return 1;
+            }
+            std::sort(files.begin(), files.end());
+            for (const auto& n : files) {
+                const std::string path = dir + "/" + n;
+                FILE* f = fopen(path.c_str(), "rb");
+                if (!f) continue;
+                std::string text;
+                char buf[4096];
+                size_t k;
+                while ((k = fread(buf, 1, sizeof buf, f)) > 0) text.append(buf, k);
+                fclose(f);
+                tc::IdentError err;
+                if (!ids.load(text.data(), (int)text.size(), err, project != 0))
+                    fprintf(stderr, "%s:%d: %s\n", path.c_str(), err.line, err.msg);
+            }
+        }
+        for (int i = 0; i < tc::kInstrumentSlots; i++) ed.setMidiIdentity(i, i < ids.count() ? ids.at(i).name : "");
+        ids.registerParams();  // before the file is parsed (below)
+        ed.setIdentities(&ids);
+    }
+    if (!tplFile.empty() || !projectTplFile.empty()) {  // as the device: shared, then the project's
+        static tc::TemplateSet tpl;
+        tpl.clear();
+        for (int project = 0; project < 2; project++) {
+            const std::string& path = project ? projectTplFile : tplFile;
+            if (path.empty()) continue;
+            FILE* f = fopen(path.c_str(), "rb");
+            if (!f) {
+                fprintf(stderr, "can't open %s\n", path.c_str());
+                return 1;
+            }
+            std::string text;
+            char buf[4096];
+            size_t k;
+            while ((k = fread(buf, 1, sizeof buf, f)) > 0) text.append(buf, k);
+            fclose(f);
+            tc::TemplateError err;
+            if (!tpl.load(text.data(), (int)text.size(), err, project != 0))
+                fprintf(stderr, "%s:%d: %s\n", path.c_str(), err.line, err.msg);
+        }
+        ed.setTemplates(&tpl);
+    }
     if (!trackerMode) ed.act(Action::ToggleTrackerMode);
     ed.setCursorMode(cursorMode);  // cursor mode at boot (UI v3 D); Rec switches
     if (!file.empty()) {
@@ -304,6 +382,7 @@ int main(int argc, char** argv) {
     }
 
     std::unique_ptr<Framebuffer> fb(new Framebuffer);
+    ed.setWrapCols(codeCols(*fb));  // cursor mode's Up / Down by the rows on screen
     if (!keys.empty() && !runKeys(ed, *fb, keys)) return 1;
     if (!shot.empty()) {
         if (!writeShot(ed, *fb, shot.c_str())) {

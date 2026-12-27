@@ -215,6 +215,13 @@ static const LibEntry kLib[] = {
     // Tracker Cycles' own (not in Tidal: `let voices = pI "voices"`, see
     // docs/tidal_voices.md): notes a sample track lets ring, 1-3 (default 1)
     CTL("voices", "Int"),
+    // Tracker Cycles' own, for acid lines on MIDI tracks (docs/tidal_acid.md;
+    // boot.ghci: pI "oct", pB "acc" / "slid" / "time"): octave 0 / 1 / 2 =
+    // -12 / 0 / +12, accent, slide into the next note, 1 = note / 0 = tie
+    CTL("oct", "Int"),
+    CTL("acc", "Bool"),
+    CTL("slid", "Bool"),
+    CTL("time", "Bool"),
     // batch 3 (2026-11-12); sz / delayt / delayfb are Tidal's aliases
     CTL("size", "Double"),
     CTL("sz", "Double"),
@@ -260,13 +267,60 @@ static const LibEntry kLib[] = {
     OP("-", "Num a => Pat a -> Pat a -> Pat a", 6, Left, true),
     OP("*", "Num a => Pat a -> Pat a -> Pat a", 7, Left, true),
     OP("/", "Frac a => Pat a -> Pat a -> Pat a", 7, Left, true),
+    // Tracker Cycles' own (2026-12, docs/tidal_midi_identities.md; boot.ghci:
+    // pS "drum"): a drum machine's sound names -> its note numbers
+    CTL("drum", "String"),
+    // Tracker Cycles' own (2026-12): a two-channel device's halves (the Mono
+    // Station's oscillators; split.h; boot.ghci: pN "n1" / "n2")
+    CTL("n1", "Note"),
+    CTL("n2", "Note"),
 };
 
 #undef FN
 #undef CTL
 #undef OP
 
-int libCount() { return (int)(sizeof kLib / sizeof kLib[0]); }
+int libStaticCount() { return (int)(sizeof kLib / sizeof kLib[0]); }
+
+// device parameters: entries past the table (the device keeps them in
+// SDRAM: TC_LIB_USER_ATTR; the count is in ordinary zeroed RAM)
+#ifndef TC_LIB_USER_ATTR
+#define TC_LIB_USER_ATTR
+#endif
+namespace {
+TC_LIB_USER_ATTR LibEntry gUserLib[kMaxUserControls];
+TC_LIB_USER_ATTR char gUserNames[kMaxUserControls][16];
+int gUserCount = 0;
+uint8_t gParamBits[256 / 8];  // table controls a device defines (ids < 256)
+}  // namespace
+
+int libCount() { return libStaticCount() + gUserCount; }
+
+void libClearDeviceParams() {
+    gUserCount = 0;
+    memset(gParamBits, 0, sizeof gParamBits);
+}
+
+bool libAddDeviceParam(const char* name) {
+    const int len = (int)strlen(name);
+    if (len < 1 || len > 15) return false;
+    const int f = libFind(name, len);
+    if (f >= 0) {
+        if (f < libStaticCount() && kLib[f].cat == Cat::Control && f < 256) gParamBits[f / 8] |= (uint8_t)(1 << (f % 8));
+        return true;  // a table control (or a name already added): no new entry
+    }
+    if (gUserCount >= kMaxUserControls) return false;
+    memcpy(gUserNames[gUserCount], name, (size_t)len + 1);
+    gUserLib[gUserCount] = LibEntry{gUserNames[gUserCount], "Pat Double -> Pat Control", Cat::Control, Device::Full,
+                                    nullptr, 0, Assoc::None, false};
+    gUserCount++;
+    return true;
+}
+
+bool libIsDeviceParam(int id) {
+    if (id >= libStaticCount()) return id < libCount();
+    return id >= 0 && id < 256 && (gParamBits[id / 8] >> (id % 8) & 1);
+}
 
 bool libIsAlias(int id) {
     static const char* const kAliases[] = {"somecycles", "eoff", "stutWith", "discretise"};
@@ -274,11 +328,13 @@ bool libIsAlias(int id) {
         if (!strcmp(lib(id).name, a)) return true;
     return false;
 }
-const LibEntry& lib(int id) { return kLib[id]; }
+const LibEntry& lib(int id) { return id < libStaticCount() ? kLib[id] : gUserLib[id - libStaticCount()]; }
 
 int libFind(const char* name, int len) {
-    for (int i = 0; i < libCount(); i++)
-        if ((int)strlen(kLib[i].name) == len && strncmp(kLib[i].name, name, len) == 0) return i;
+    for (int i = 0; i < libCount(); i++) {
+        const char* n = lib(i).name;
+        if ((int)strlen(n) == len && strncmp(n, name, len) == 0) return i;
+    }
     return -1;
 }
 

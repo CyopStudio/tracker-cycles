@@ -45,7 +45,7 @@ endif
 CPP_OPTIONS=-std=gnu++20 -felide-constructors -includecstdint -fno-rtti -fno-exceptions 
 CC_OPTIONS=
 
-DEFINES+=-DAUDIO_PERFORMANCE_INFO_ENABLED -DMEMORY_USAGE_INFO_ENABLED -D__NEWLIB__ -DKINETISK -D__MK66FX1M0__ -DF_CPU=180000000 -DUSB_MIDI -DTEENSYDUINO=142 -DARDUINO=10805 -DLAYOUT_US_ENGLISH -DCPU_MK66FX1M0VMD18
+DEFINES+=-DAUDIO_PERFORMANCE_INFO_ENABLED -DMEMORY_USAGE_INFO_ENABLED -DAUDIO_NULL_IS_SILENCE=1 -D__NEWLIB__ -DKINETISK -D__MK66FX1M0__ -DF_CPU=180000000 -DUSB_MIDI -DTEENSYDUINO=142 -DARDUINO=10805 -DLAYOUT_US_ENGLISH -DCPU_MK66FX1M0VMD18
 POLYUTIL_DIR ?= ../util
 POLYSYNTH_DIR ?= ../synth
 -include ../version.mk
@@ -69,6 +69,10 @@ endif
 
 ifeq ($(PRODUCT), MINI)
 DEFINES+=-DTRACKER_MINI
+# Tracker Cycles on the Tracker Mini (feature/mini): the same editor firmware
+ifeq ($(filter -DTIDAL_TICK -DTIDAL_BENCH -DTIDAL_EDITOR_BENCH,$(CUSTOM_DEFINES)),)
+DEFINES += -DTIDAL_EDITOR -DTC_EVENT_SRC=1
+endif
 else ifeq ($(PRODUCT), ORIGINAL)
 else ifeq ($(PRODUCT), PLUS)
 else 
@@ -80,6 +84,17 @@ endif
 
 # Build rules
 
+# Tracker Cycles, Original Tracker: flash is the tightest budget, so the stock
+# screens that only do work on a key press are built for size (the code view,
+# the waveform screens and everything on the audio path stay at -O2).
+SIZE_OPT_DIRS = interface/fileBrowser interface/fileManager interface/infoViewer interface/projectEditor \
+	interface/configEditor interface/masterParams interface/instrumentEditor
+ifneq ($(PLATFORM),IMX)
+ifndef DEBUG
+$(foreach d,$(SIZE_OPT_DIRS),$(OBJ_DIR)/$(d)/%.o) $(OBJ_DIR)/source/ThemeManager.o: COMPILER_OPTIONS += -Os
+endif
+endif
+
 $(OBJ_DIR)/%.o: %.cpp
 	$(TOOLCHAIN)c++ $(DEFINES) $(INCLUDES) $(CPP_OPTIONS) $(COMPILER_OPTIONS) -o "$@" "$<"
 
@@ -87,6 +102,7 @@ $(OBJ_DIR)/%.o: %.c
 	$(TOOLCHAIN)gcc $(DEFINES) $(INCLUDES) $(CC_OPTIONS) $(COMPILER_OPTIONS) -o "$@" "$<"
 
 $(TARGET): $(OBJS)
+	@rm -f "$(BUILD_DIR)/$(TARGET)"
 	$(TOOLCHAIN)ar -r "$(BUILD_DIR)/$(TARGET)" $(OBJS_SORTED)
 	$(MAKE) --no-print-directory post-build
 	

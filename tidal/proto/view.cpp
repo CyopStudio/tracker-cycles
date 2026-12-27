@@ -43,16 +43,24 @@ constexpr uint32_t pairTok = 0x2E2440;    // the partner of the bracket / quote 
 }  // namespace col
 
 
+// the code font's advance and the code area's columns
+static const int kCodeX = 16, kCodeW = kW - kCodeX - 10;
+static int codeAdvance(const Framebuffer& fb) {
+    const Font& f = fb.font(FontId::Mono14);
+    return f.widths['m'] ? f.widths['m'] : f.width;  // monospace advance
+}
+int codeCols(const Framebuffer& fb) { return kCodeW / codeAdvance(fb); }
+
 void drawEditor(const Editor& ed, Framebuffer& fb) {
     fb.clear(col::bg);
 
     // code area: tidal/editor/layout.* (shared with the device's view)
     const Font& f = fb.font(FontId::Mono14);
-    const int adv = f.widths['m'] ? f.widths['m'] : f.width;  // monospace advance
+    const int adv = codeAdvance(fb);
     // no title bar and no d1-d16 list (UI notes, Editor14): the code from
     // the top left, a slim scroll bar at the left edge, each block's dN in
     // its slot's state colour
-    const int cx = 16, cw = kW - cx - 10, lineH = f.height + 3;
+    const int cx = kCodeX, cw = kCodeW, lineH = f.height + 3;
     const int areaTop = 6, areaBottom = 404;
     static CodeScreen scr;
     static LayoutScratch scratch;
@@ -94,7 +102,8 @@ void drawEditor(const Editor& ed, Framebuffer& fb) {
             const CodeCell& c = L.cell[i];
             const int px = cx + L.col[i] * adv;
             const bool sel = c.flags & kCellSel, lit = c.flags & kCellLit;
-            if (sel) fb.rect(px, yy - 1, adv, lineH, scr.tokenMode ? (lit ? col::litTok : col::cursorTok) : lit ? col::litSel : col::cursor);
+            if (c.flags & kCellPlayTab) fb.rect(px, yy - 1, adv, lineH, sel ? 0x2FA84A : 0x1F7A35);
+            else if (sel) fb.rect(px, yy - 1, adv, lineH, scr.tokenMode ? (lit ? col::litTok : col::cursorTok) : lit ? col::litSel : col::cursor);
             else if (c.flags & kCellPair) fb.rect(px, yy - 1, adv, lineH, lit ? col::lit : col::pairTok);
             else if (lit) fb.rect(px, yy - 1, adv, lineH, col::lit);
             if (c.flags & kCellGap) fb.rect(px - 2, yy - 1, 3, lineH, col::accent);  // gap cursor
@@ -174,7 +183,7 @@ void drawEditor(const Editor& ed, Framebuffer& fb) {
             std::string label = k == kbd::kKeyBackspace ? "Bksp" : k == kbd::kKeyCaps ? "Caps"
                               : k == kbd::kKeySpace     ? "Space" : std::string(1, ch);
             const int tw = fb.textWidth(label.c_str(), FontId::Sans12);
-            fb.text(x + (w - tw) / 2, y + (cellH - 4) / 2 - 7, label.c_str(), sel ? 0xFFFFFF : col::text,
+            fb.text(x + (w - tw) / 2, y + (cellH - 4) / 2 - 7, label.c_str(), sel ? 0xFFFFFF : ed.kbdKeyOk(k) ? col::text : col::dim,
                     FontId::Sans12);
         }
     }

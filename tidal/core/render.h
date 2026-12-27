@@ -20,7 +20,9 @@ public:
     int block(const Program& p, int slot);       // "d1 $ ..." (no comment): the slot's selected block
     int blockNode(const Program& p, uint16_t b);  // any block root (several per dN)
     int cps(const Program& p);                   // "setcps (...)" (nothing without one)
-    int file(const Program& p);                  // whole .tidal file
+    // whole .tidal file; or (pages, 1.1) only the code (a page) / only the lets (lets.tidal)
+    enum class FilePart : uint8_t { All, Code, Lets };
+    int file(const Program& p, FilePart part = FilePart::All);
     bool overflow() const { return overflow_; }
     // Line breaks (kBreak / kBreakOp) as new lines (files, the screen); off:
     // spaces (statements for GHCi, labels).

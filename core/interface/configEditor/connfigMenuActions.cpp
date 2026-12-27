@@ -15,6 +15,8 @@
 
 #include "Tracker.h"
 #include "core/interface.h"
+#include "masterParams/masterParams.h"
+#include "mtSequencer.h"
 
 // device startup actions after Config read
 void initConfigValuesAfterReadConfig()
@@ -79,13 +81,6 @@ void setDisplayFont()
     mtInterface.activateModule(&configEditor, 0);
 }
 
-void setLineInOutType()
-{
-    if (mtConfig.general.lineInOutType > 2)
-        mtConfig.general.lineInOutType = 2;
-    engine.setLineInOutType(mtConfig.general.lineInOutType);
-}
-
 void setPadsBrightness()
 {
     if (mtConfig.general.padsBrightness > 2)
@@ -138,6 +133,14 @@ void setSnapToZeroMode()
     newFileManager.setProjectStructChanged();
 }
 
+// CE's per-project "Max tracks" hides and mutes tracks of the pattern editor.
+// Tracker Cycles always uses all of them, also in a project saved by CE with
+// fewer (the project's value is kept as it is in the file until it is saved).
+void applyProjectMaxTracks()
+{
+    mtProject.values.maxTracksMode = kMaxTracksModeDefault;
+}
+
 void setMetronomValues()
 {
     // wlaczenie wylaczenie metronomu
@@ -168,6 +171,12 @@ void usbAudioChange()
 {
     Usb* usb = mtInterface.getPlatform()->getUsb();
 
+#ifndef PLATFORM_IMX
+    // Tracker Cycles, Original Tracker: Off / Output (2 out) only
+    const bool out = mtConfig.common.usbAudioMode == 1;
+    usb->setClassState(Usb::ClassType::kAudioIn, false);
+    usb->setClassState(Usb::ClassType::kAudioOut, out);
+#else
     switch (mtConfig.common.usbAudioMode)
     {
         case 1:
@@ -175,10 +184,32 @@ void usbAudioChange()
             usb->setClassState(Usb::ClassType::kAudioOut, false);
             break;
         case 2:
+            usb->setAudioOutChannels(2);
             usb->setClassState(Usb::ClassType::kAudioIn, false);
             usb->setClassState(Usb::ClassType::kAudioOut, true);
             break;
         case 3:
+            if (mtConfig.common.usbSpeedMode == 1)
+            {
+                mtConfig.common.usbSpeedMode = 0;
+                usb->setForceFullSpeed(false);
+            }
+            usb->setAudioOutChannels(28);
+            usb->setClassState(Usb::ClassType::kAudioIn, false);
+            usb->setClassState(Usb::ClassType::kAudioOut, true);
+            break;
+        case 4:
+            usb->setAudioOutChannels(2);
+            usb->setClassState(Usb::ClassType::kAudioIn, true);
+            usb->setClassState(Usb::ClassType::kAudioOut, true);
+            break;
+        case 5:
+            if (mtConfig.common.usbSpeedMode == 1)
+            {
+                mtConfig.common.usbSpeedMode = 0;
+                usb->setForceFullSpeed(false);
+            }
+            usb->setAudioOutChannels(28);
             usb->setClassState(Usb::ClassType::kAudioIn, true);
             usb->setClassState(Usb::ClassType::kAudioOut, true);
             break;
@@ -187,11 +218,32 @@ void usbAudioChange()
             usb->setClassState(Usb::ClassType::kAudioOut, false);
             break;
     }
-#ifdef PLATFORM_IMX
-    engine.refreshOutputSourceOutsideTheRecorder();
 #endif
     usb->reset();
 }
+
+#ifdef PLATFORM_IMX
+void usbSpeedChange()
+{
+    Usb* usb = mtInterface.getPlatform()->getUsb();
+    const bool fullSpeed = (mtConfig.common.usbSpeedMode == 1);
+    if (fullSpeed)
+    {
+        if (mtConfig.common.usbAudioMode == 3)
+        {
+            mtConfig.common.usbAudioMode = 2;
+            usb->setAudioOutChannels(2);
+        }
+        else if (mtConfig.common.usbAudioMode == 5)
+        {
+            mtConfig.common.usbAudioMode = 4;
+            usb->setAudioOutChannels(2);
+        }
+    }
+    usb->setForceFullSpeed(fullSpeed);
+    usb->reset();
+}
+#endif
 
 void checkFuncitonKey(int key)
 {

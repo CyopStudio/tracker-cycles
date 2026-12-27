@@ -39,13 +39,13 @@ const char* ctlFwName(Control c);  // firmware enum, e.g. "interfaceButtonSample
 bool ctlFromId(const char* s, Control& out);
 
 struct Command {
-    enum Type { None, Act, Slot, Number, Instrument, Mute, Key } type = None;
+    enum Type { None, Act, Slot, Number, Instrument, Mute, Key, Page } type = None;
     Action action = Action::Cancel;
     int slot = -1;
     int number = 0;  // Type::Number: value a pad enters
     bool rest = false;  // Type::Number: the rest pad (~)
     int instrument = -1;  // Type::Instrument: slot 0..47
-    int key = -1;         // Type::Key: keyboard screen key (keyboard.h)
+    int key = -1;         // Type::Key: keyboard screen key (keyboard.h); Type::Page: Editor::pageKey()
     Str<24> label;  // short, for the panel / screen soft-key bar
 };
 
@@ -57,6 +57,8 @@ Control slotPad(int s);
 // the bottom right pad enters a rest instead of 35.
 inline int padNumber(int pad) { return pad - kPadCols; }
 constexpr int kRestPad = kPadCols * kPadRows - 1;
+// Pattern held + this pad (pad 12, top right) = unmute all
+constexpr int kUnmuteAllPad = kPadCols - 1;
 // Find a control (+ shift) that performs `a` in the current context.
 bool controlFor(const Editor& ed, Action a, Control& c, bool& shift);
 // Runs the command; returns false if the control does nothing here.

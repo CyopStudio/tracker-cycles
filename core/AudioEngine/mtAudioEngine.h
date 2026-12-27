@@ -73,6 +73,7 @@ class audioEngine
     void setPreviewVolume(uint8_t value);
     void muteHeadphones();
     void unmuteHeadphones();
+    void resetDelay();
     void setDelayFeedback(uint8_t value);
     void setDelayTime(uint16_t value);
     int getDelayTime();
@@ -204,6 +205,7 @@ class audioEngine
     Sgtl5000* codec;
     Radio* radio;
     Usb* usb;
+    UsbAudio* usbAudio = nullptr;
 
     uint8_t forceDelaySend;
     uint8_t forceReverbSend;
@@ -276,7 +278,13 @@ class playerEngine
     // the track amp / sends run at unity (tidalVolume). Pitch, start / end,
     // slice, reverse and the amp envelope are per player; filter, crush,
     // drive, pan and sends are per track (the latest note's).
+#ifndef PLATFORM_IMX
     static constexpr int kTidalPlayers = 3;
+#else
+    // Tracker Mini / IMX (feature/mini): one (stereo) player per track for
+    // now; the note volume goes through the stock stepVelocity path
+    static constexpr int kTidalPlayers = 1;
+#endif
     uint8_t tidalNoteOn(uint8_t player,
                         uint8_t instr_idx,
                         int8_t note,

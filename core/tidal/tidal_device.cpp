@@ -1,7 +1,7 @@
 // Tracker Cycles. Copyright (C) 2026 CyopStudio and Tracker Cycles contributors.
 // GPL-3.0-or-later, with an additional permission for Polyend Tracker CE (tidal/LICENSE).
 // See tidal_device.h.
-#ifndef PLATFORM_IMX
+#if !defined(PLATFORM_IMX) || defined(TIDAL_EDITOR)
 #include "tidal_device.h"
 
 #include "ampLogarythmicValues.h"
@@ -219,8 +219,12 @@ uint16_t DeviceVoice::noteOn(int slot, const tc::Entry& e, uint32_t late) {
         return (uint16_t)(k | (serial << 2));
     }
     const uint8_t ch = (uint8_t)(e.chan + 1);  // firmware channels are 1-based
+    uint8_t chB = ch;                          // a MIDI identity's second channel (TMod::ChanB)
     for (int i = 0; i < e.nmods; i++) {
-        if (e.modId[i] == (uint8_t)tc::TMod::Cc) sendCC(e.modVal[i] >> 8, e.modVal[i] & 0x7F, ch, false);
+        if (e.modId[i] == (uint8_t)tc::TMod::Cc || e.modId[i] == (uint8_t)tc::TMod::ParamCc)
+            sendCC(e.modVal[i] >> 8, e.modVal[i] & 0x7F, ch, false);
+        else if (e.modId[i] == (uint8_t)tc::TMod::ChanB) chB = (uint8_t)((e.modVal[i] & 15) + 1);
+        else if (e.modId[i] == (uint8_t)tc::TMod::ParamCcB) sendCC(e.modVal[i] >> 8, e.modVal[i] & 0x7F, chB, false);
         else if (e.modId[i] == (uint8_t)tc::TMod::Bend) sendPitchbend((int16_t)(e.modVal[i] - 8192), ch, false);
         else if (e.modId[i] == (uint8_t)tc::TMod::Program) sendProgramChange((uint8_t)e.modVal[i], ch, false);
         else if (e.modId[i] == (uint8_t)tc::TMod::Touch) sendAfterTouch((uint8_t)e.modVal[i], ch, false);

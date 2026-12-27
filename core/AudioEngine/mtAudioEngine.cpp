@@ -165,6 +165,7 @@ void audioEngine::init(Platform* platform, [[maybe_unused]] Synth* synth)
     codec = platform->getCodecAudio();
     radio = platform->getRadio();
     usb = platform->getUsb();
+    usbAudio = platform->getUsbAudio();
 
 #ifdef PLATFORM_IMX
     AudioMemory(80);
@@ -711,10 +712,11 @@ AUDIO_CORE_RAM void audioEngine::endAllFx(bool synthOnly)
 #ifdef PLATFORM_IMX
 void audioEngine::refreshOutputSourceOutsideTheRecorder()
 {
-    bool isUsbOutputAndInput = mtConfig.common.usbAudioMode == 3;
+    bool isUsbOutputAndInput =
+      (mtConfig.common.usbAudioMode == 4) || (mtConfig.common.usbAudioMode == 5);
 
     // to handle  usb feedback loop
-    if (isUsbOutputAndInput && usb->isAttached())
+    if (isUsbOutputAndInput && usb->isAttached() && usbAudio != nullptr && usbAudio->isInputActive())
     {
         setOutputSource(audioEngine::OutputSourceType::kUsbInput);
     }
@@ -889,6 +891,14 @@ void audioEngine::setInterpolationEnable(bool value)
     for (uint8_t i = 0; i < 8; i++)
     {
         instrumentPlayer[i].setInterpolationEnable(value);
+    }
+}
+
+void audioEngine::resetDelay()
+{
+    if (delay != nullptr)
+    {
+        delay->clear();
     }
 }
 

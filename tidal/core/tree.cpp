@@ -52,6 +52,7 @@ void Program::clear() {
     memset(block, 0, sizeof block);
     cpsExpr = 0;
     cp_ = nullptr;
+    letView_ = false;
 }
 
 uint16_t Program::alloc(Kind k) {
@@ -240,13 +241,55 @@ int Program::subtreeSize(uint16_t idx) const {
     return n;
 }
 
-int Program::blockIndex(uint16_t b) const {
+int Program::blockCount() const {
+    int n = 0;
+    for (int i = 0; i < nblocks_; i++) n += inView(blocks_[i], letView_);
+    return n;
+}
+
+int Program::raw(int v) const {
     for (int i = 0; i < nblocks_; i++)
-        if (blocks_[i] == b) return i;
+        if (inView(blocks_[i], letView_) && v-- == 0) return i;
+    return nblocks_;  // past the end (callers stay below blockCount())
+}
+
+int Program::blockIndex(uint16_t b) const {
+    int v = 0;
+    for (int i = 0; i < nblocks_; i++) {
+        if (!inView(blocks_[i], letView_)) continue;
+        if (blocks_[i] == b) return v;
+        v++;
+    }
     return -1;
 }
 
-bool Program::insertBlock(int pos, uint16_t b) {
+char* Program::commentOf(uint16_t b) {
+    for (int i = 0; i < nblocks_; i++)
+        if (blocks_[i] == b) return blockComment_[i];
+    return nullptr;
+}
+
+uint16_t Program::letByName(int nameId) const {
+    for (int i = 0; i < nblocks_; i++)
+        if (isLet(blocks_[i]) && nodes_[blocks_[i]].b == (uint32_t)nameId) return blocks_[i];
+    return 0;
+}
+
+bool Program::insertBlock(int vpos, uint16_t b) {
+    // vpos counts among b's own kind (lets / code); lets stay before the code
+    const bool lets = isLet(b);
+    int pos = -1, v = 0, lastOfKind = -1;
+    for (int i = 0; i < nblocks_; i++) {
+        if (!inView(blocks_[i], lets)) continue;
+        if (v++ == vpos) pos = i;
+        lastOfKind = i;
+    }
+    if (pos < 0) {
+        if (vpos != v) return false;
+        if (lastOfKind >= 0) pos = lastOfKind + 1;
+        else if (lets) pos = 0;
+        else pos = nblocks_;
+    }
     if (nblocks_ >= kMaxBlocks || pos < 0 || pos > nblocks_) return false;
     saveComments();
     for (int i = nblocks_; i > pos; i--) {
@@ -259,8 +302,9 @@ bool Program::insertBlock(int pos, uint16_t b) {
     return true;
 }
 
-void Program::removeBlockAt(int pos) {
-    if (pos < 0 || pos >= nblocks_) return;
+void Program::removeBlockAt(int vpos) {
+    if (vpos < 0 || vpos >= blockCount()) return;
+    const int pos = raw(vpos);
     saveComments();
     for (int i = pos; i + 1 < nblocks_; i++) {
         blocks_[i] = blocks_[i + 1];
@@ -274,7 +318,7 @@ void Program::replace(uint16_t old, uint16_t repl) {
     nodes_[repl].next = nodes_[old].next;
     nodes_[old].next = 0;
     if (!p) {
-        for (int s = 0; s < kSlots; s++)
+        for (int s = 0; s < kAllSlots; s++)
             if (block[s] == old) block[s] = repl;
         for (int i = 0; i < nblocks_; i++)
             if (blocks_[i] == old) blocks_[i] = repl;
@@ -297,7 +341,7 @@ uint16_t Program::copyTree(const Program& src, uint16_t idx) {
     dn.a = sn.a;
     dn.b = sn.b;
     // strings are per program: re-intern if this node refers to one
-    if (&src != this && (sn.kind == Kind::MWord || sn.kind == Kind::MChord)) {
+    if (&src != this && (sn.kind == Kind::MWord || sn.kind == Kind::MChord || sn.kind == Kind::Var)) {
         const char* s = src.str((int)sn.a);
         int id = intern(s, (int)strlen(s));
         if (id < 0) {
@@ -317,6 +361,43 @@ uint16_t Program::copyTree(const Program& src, uint16_t idx) {
     return n;
 }
 
+uint16_t Program::copyExpanded(const Program& src, uint16_t idx, int depth) {
+    if (!idx || depth > kMaxLetDepth) return 0;  // depth: lets inside lets
+    const Node& sn = src.at(idx);
+    if (sn.kind == Kind::Var) return copyExpanded(src, src.varExpr(idx), depth + 1);
+    uint16_t n = alloc(sn.kind);
+    if (!n) return 0;
+    Node& dn = nodes_[n];
+    dn.type = sn.type;
+    dn.flags = sn.flags;
+    dn.a = sn.a;
+    dn.b = sn.b;
+    if (&src != this && (sn.kind == Kind::MWord || sn.kind == Kind::MChord)) {
+        const char* s = src.str((int)sn.a);
+        int id = intern(s, (int)strlen(s));
+        if (id < 0) {
+            freeTree(n);
+            return 0;
+        }
+        nodes_[n].a = (uint32_t)id;
+    }
+    for (uint16_t c = sn.first; c; c = src.at(c).next) {
+        uint16_t cc = copyExpanded(src, c, depth);
+        if (!cc) {
+            freeTree(n);
+            return 0;
+        }
+        appendChild(n, cc);
+    }
+    return n;
+}
+
+int Program::findString(const char* s, int len) const {
+    for (int i = 0; i < nstrings_; i++)
+        if ((int)strlen(strings_[i]) == len && memcmp(strings_[i], s, len) == 0) return i;
+    return -1;
+}
+
 int Program::intern(const char* s, int len) {
     if (len <= 0 || len > kMaxStringLen) return -1;
     for (int i = 0; i < nstrings_; i++)
@@ -333,7 +414,7 @@ const char* kindName(Kind k) {
         "Op",       "SectionL", "SectionR",  "Compose", "List",     "Tuple",    "Hole",
         "MSeq",     "MSub",    "MAlt",       "MPoly",   "MChoice",  "MFast",
         "MSlow",    "MReplicate", "MWeight", "MDegrade", "MEuclid", "MRange",
-        "MRest",    "MWord",   "MNum",       "MNote",   "MChord",   "MBool",
+        "MRest",    "MWord",   "MNum",       "MNote",   "MChord",   "MBool",    "Var",
     };
     static_assert(sizeof(names) / sizeof(names[0]) == (size_t)Kind::Count, "names");
     return (size_t)k < (size_t)Kind::Count ? names[(size_t)k] : "?";

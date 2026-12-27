@@ -14,6 +14,10 @@
 #include "../core/render.h"
 
 namespace tc {
+class IdentitySet;  // core/midi_ident.h
+struct Identity;
+class TemplateSet;  // templates.h
+
 
 // Where the editor's results go: the prototype sends Tidal statements to a
 // backend (text), the device calls the scheduler directly.
@@ -41,6 +45,32 @@ public:
         (void)out, (void)cap;
         return 0;
     }
+    // Pages: the project's files by id: page 0.. (its code), kLetsFile,
+    // kPageListFile. readFile: text valid until the next call; false with
+    // msg empty = no such file (an empty page). writeFile: p's code (a page)
+    // or lets (kLetsFile) rendered, or else `text`.
+    virtual bool readFile(int id, const char*& text, int& len, Label& msg) {
+        (void)id;
+        text = "";
+        len = 0;
+        msg = "";
+        return false;
+    }
+    virtual bool writeFile(int id, const Program* p, const char* text, int len, Label& msg) {
+        (void)id, (void)p, (void)text, (void)len;
+        msg = "no page files here";
+        return false;
+    }
+    // slot's playing block was loaded again (a page switch: new node ids):
+    // map its sounding steps to p.block[slot]
+    virtual void relink(const Program& p, int slot) { (void)p, (void)slot; }
+    virtual bool pageFiles() const { return false; }  // readFile / writeFile work (else: one page)
+    // a buffer the editor may fill between readFile and writeFile (a let
+    // renamed in the other pages' files); nullptr: none
+    virtual char* scratch(int& cap) {
+        cap = 0;
+        return nullptr;
+    }
     // Tidal sample folders (docs/tidal_sample_folders.md): their names, and
     // loading one into an instrument (in the background; msg says what
     // happens or why not).
@@ -58,6 +88,14 @@ public:
 };
 
 constexpr int kInstrumentSlots = 48;
+// Pages (1.1, docs/tidal_pages.md): a project's code in several .tidal files
+// that share the lets (lets.tidal) and the instruments
+constexpr int kMaxPages = 32;
+constexpr int kPageNameLen = 15;
+// the names of a pages.txt (one per line, blanks skipped, at most kMaxPages); returns how many
+int parsePageNames(const char* t, int len, char (*names)[kPageNameLen + 1]);
+constexpr int kLetsFile = -1;      // EditorOutput::readFile / writeFile ids: the lets
+constexpr int kPageListFile = -2;  // the page names, one per line (pages.txt)
 constexpr int kMenuMax = 160;
 using NodeList = FixVec<uint16_t, 512>;
 
@@ -78,6 +116,7 @@ enum class Action {
     Struct1, Struct2, Struct3, Struct4, Struct5, Struct6, Struct7, Struct8,
     MenuModifiers, MenuFx,
     JumpNotes, JumpSamples,            // Note / Instrument: the block's n / s pattern
+    NextSounds,                        // Shift+Instrument: the block's next s / drum pattern (stack voices)
     PlayCancel,                        // Delete while Play is held
     SelLeft, SelRight,                 // Shift+Left / Right inside "...": select a run of steps
     JumpCps,                           // Shift+Song: to `setcps` (created if missing) and back
@@ -97,6 +136,13 @@ enum class Action {
     ToPattern,                         // Shift+Screen 6 (RC19): "" a number as a pattern
     Shift7,                            // Shift+Screen 7 (RC19): \n, or ? on a step, .. at a gap
     UnmuteAll,                         // Pattern held + Screen 8 (RC17 notes)
+    MenuTemplates,                     // Shift+Instrument on an empty slot: block templates (templates.h)
+    LetsPage,                          // Shift+FX2: the lets page <-> the code (editor_lets.cpp)
+    PageNew,                           // Pattern held: the soft key after the last page
+    PageRename,                        // Pattern + Shift+Config: the page's name
+    PageDelete,                        // Pattern + Shift+Delete: an empty page goes
+    PagePrev, PageNext,                // Pattern held, > 8 pages: Screen 1 / 8 scroll the page keys
+    MenuLets,                          // Shift+FX1: the lets that fit at the cursor
 };
 const char* actionName(Action a);
 int jogFitTrials();  // trial checks the last function / operator jog list took
@@ -133,6 +179,8 @@ struct EditSpec {
     Str<4> op;
 };
 
+constexpr const char* kDrumVoiceLabel = "+ drum voice (stack)";
+
 struct MenuItem {
     Label label;
     EditSpec spec;          // what choosing it does
@@ -166,6 +214,7 @@ public:
     // Pad number entry: active anywhere in a numeric pattern (Time / Double /
     // Int / Note: a step, a group, the quotes) or on a number argument.
     bool padNumeric() const;
+    bool padBool() const;  // in a Bool pattern (acc, slid, time, struct ...): pads 1 / 2 = 0 / 1, pad 48 = ~
     // Entry pads held down (number / instrument pads, by pad index): a pad
     // entered while another is still held adds to a chord, the step before
     // the gap becomes "[a,b,...]" (and the block gets `# voices 3`).
@@ -180,10 +229,53 @@ public:
     // slots (samples_), entered the same way.
     bool padInstruments() const;
     int cursorInstrument() const;  // slot of the sample at the cursor, or -1
+    bool cursorOnSample() const;   // on a name in an s pattern (Instrument: the sample menu)
+    // Insert would arm a new block (the cursor on a block's top), and armed:
+    // the next slot pad adds a block for that dN above this one
+    bool insertAddsBlock() const;
+    bool newBlockArmed() const { return newBlockArmed_; }
     void enterInstrument(int slot);
     // instrument slot names (48, "" = empty), for pads and menus
     const char* instrument(int i) const { return i >= 0 && i < kInstrumentSlots ? samples_[i] : ""; }
     void setInstrument(int i, const char* name);
+    // MIDI identity names (docs/tidal_midi_identities.md): on MIDI blocks the
+    // s pattern names a device, so pads / menus / jog offer these instead
+    void setMidiIdentity(int i, const char* name);
+    // The identities themselves (their parameters' ranges and which device
+    // has which, for the # / FX2 menus on MIDI blocks); nullptr = none.
+    void setIdentities(const IdentitySet* ids) { ids_ = ids; drumValid_ = false; }
+    // Block templates (Templates.txt, templates.h); nullptr = none
+    void setTemplates(const TemplateSet* t) { tpl_ = t; }
+    // the cursor is on an empty slot / the new-block placeholder (Shift+Instrument: templates)
+    bool onEmptySlot() const { return !cps_ && slot_ != kLetSlot && emptyRowIndex() >= 0; }
+    // the lets page (Shift+FX2): the code view shows the lets, slot() is kLetSlot
+    bool letsPage() const { return slot_ == kLetSlot; }
+    int bareLetPads() const;  // in a bare "..." let: pads enter 1 numbers, 2 instruments; 0 not in one
+    // ---- pages (editor_pages.cpp) ----
+    int pageCount() const { return pages_; }
+    int page() const { return page_; }
+    const char* pageName(int i) const { return i >= 0 && i < pages_ ? pageNames_[i] : ""; }
+    bool pagePlaying(int i) const;  // a block of page i plays (Pattern held: the soft keys, the tabs)
+    // slot s plays a block of another page (its blocks here aren't the playing one)
+    bool playsElsewhere(int s) const { return s >= 0 && s < kSlots && playPage_[s] >= 0 && playPage_[s] != page_; }
+    // the project through the output's files: the page names, the lets, page 1
+    bool loadProject(Label& err);
+    void gotoPage(int i);  // this page's code (and the lets) written, page i loaded
+    bool writePages(Label& msg);  // this page, the lets and the names to the output's files
+    // Pattern held: soft key k (0-7) -> a page (>= 0), kPageKeyNew, kPageKeyPrev / Next, or kPageKeyNone
+    static constexpr int kPageKeyNone = -1, kPageKeyNew = -2, kPageKeyPrev = -3, kPageKeyNext = -4;
+    int pageKey(int k) const;
+    void pressPageKey(int key);  // a pageKey() value
+    // the current block is a MIDI track's (mN; the lets count as sample code)
+    bool midiSlot() const { return slot_ >= kSampleSlots && slot_ < kSlots; }
+    // the setcps line, when the view shows it (not on the lets page)
+    uint16_t cpsRoot() const { return slot_ == kLetSlot ? 0 : prog_->cpsExpr; }
+    // pad i's name in the current block's s pattern (an instrument, or on a
+    // MIDI block an identity)
+    // the cursor onto the block's k-th s / sound / drum pattern (-1: the
+    // last drum pattern), its first step
+    void cursorToSoundPattern(int k);
+    const char* padSound(int i) const { return i >= 0 && i < kInstrumentSlots ? sounds()[i] : ""; }
 
     // state for the view
     const Program& prog() const { return *prog_; }
@@ -251,7 +343,7 @@ public:
     uint16_t flashBlock() const { return flashBlk_; }
     bool flashOk() const { return flashOk_; }
     bool flashOn(double now) const { return flashBlk_ && flashStart_ >= 0 && now - flashStart_ < kFlashSeconds; }
-    const FixVec<LitStep, 256>& litSteps() const { return lit_; }
+    const FixVec<LitStep, 512>& litSteps() const { return lit_; }
     // every step lit since the last clearLitSeen() (headless reports)
     const FixVec<LitStep, 1024>& litSeen() const { return litSeen_; }
     void clearLitSeen() { litSeen_.clear(); }
@@ -267,6 +359,7 @@ public:
     int kbdPos() const { return kbdPos_; }     // text cursor
     int kbdSel() const { return kbdSel_; }     // highlighted key
     bool kbdCaps() const { return kbdCaps_; }
+    bool kbdKeyOk(int key) const;  // the key types something allowed here (a let name: letters / digits)
     const Label& kbdTitle() const { return kbdTitle_; }
     void kbdKey(int key);                      // a key's pad pressed
     bool trackerMode() const { return trackerMode_; }
@@ -282,6 +375,9 @@ public:
     // of a function name or the block's start, # behind anything else).
     // Edits are the tree mode's (cursor.cpp).
     bool cursorMode() const { return cursorMode_; }
+    // the code view's columns: cursor mode's Up / Down go by the rows it
+    // wraps a block into (wrap.h); 0 = by line breaks only
+    void setWrapCols(int cols) { wrapCols_ = cols > 0 ? cols : 0; }
     void setCursorMode(bool on);
     // the bar before the block's pattern (cursor mode; Insert: a $ function in front)
     bool headGap() const { return headGap_; }
@@ -324,7 +420,8 @@ private:
     void tokGaps(uint16_t n) const;
     bool headGap_ = false;  // cursor mode: the bar before the block's expression (cursor_ = its root)
     bool preSym_ = false;   // cursor mode: the bar before an operator / `$` (cursor_ = that node; RC17 notes)
-    mutable int tokN_ = 0, tokLines_ = 0;
+    mutable int tokN_ = 0, tokLines_ = 0;  // tokens' line / col: screen rows (wrapCols_)
+    int wrapCols_ = 0;
     // kept while the code / block don't change (layout asks every frame);
     // only the spans the last render wrote are cleared (no 16 KB memset)
     mutable bool tokValid_ = false;
@@ -351,6 +448,9 @@ private:
     uint16_t keyStep() const;  // the step the step keys act on (0: none)
     uint16_t headOf(uint16_t n) const;  // n is a function name: the application it heads (else 0)
     uint16_t controlTarget() const;     // where `# ...` goes (the top of the operator chain)
+    uint16_t controlAfter(uint16_t n) const;  // Screen 2 / FX2: what a new `# ...` wraps (after the control at n)
+    uint16_t blockEnd() const;          // the pattern at the end of the current block (past its `$`s)
+    void pasteOperator();               // paste a copied `# gain 0.9` (clipOp_)
 
     void info(const Label& m) { message_ = m; messageError_ = false; }
     void error(const Label& m) { message_ = m; messageError_ = true; }
@@ -396,10 +496,15 @@ private:
     void openMini(int k);     // [] <> {} () | around the step(s)
     void wrapMini(int k);     // [] <> {} (): at once, no menu (RC19 notes)
     void jumpControl(bool notes);  // to the block's n / s pattern (adds it if missing)
+    void nextSoundPattern();       // Shift+Instrument: the next s / sound / drum pattern of the block
+    // "+ drum voice (stack)": the edit that adds a drum voice after the one at
+    // the cursor (a stack of them); false if not in a drum pattern
+    bool drumVoiceSpec(EditSpec& out) const;
     void openWrap(WrapMode mode);
     void openNotes();
     void openLaunch();
     void openSamples();
+    void openTemplates();
     void addReplaceItems(MenuList& items, const Label& label, const Text& code,
                          bool mini);
     void ensureBlock();
@@ -494,10 +599,10 @@ private:
     void applyMenuItem(int i, bool wasOnOp);
     Label message_;
     bool messageError_ = false;
-    SlotState state_[kSlots];
-    bool muted_[kSlots] = {};
-    uint16_t playing_[kSlots] = {};
-    FixVec<LitStep, 256> lit_;
+    SlotState state_[kAllSlots];
+    bool muted_[kAllSlots] = {};
+    uint16_t playing_[kAllSlots] = {};
+    FixVec<LitStep, 512> lit_;  // up to kLitSrc steps per note (UI notes 2026-11-22: every pattern lights)
     double litPolled_ = 0;  // the last pollHighlights() time
     uint16_t flashBlk_ = 0;
     bool flashOk_ = true, flashPending_ = false, flashShown_ = false;
@@ -514,6 +619,36 @@ private:
     Label kbdText_, kbdTitle_;
     int kbdPos_ = 0, kbdSel_ = 0, kbdBlock_ = -1, kbdMax_ = 0;
     void openCommentKeyboard();
+    bool kbdRename_ = false;  // the keyboard renames a let (not a comment)
+    bool kbdPage_ = false;    // the keyboard renames the page
+    // pages
+    char pageNames_[kMaxPages][kPageNameLen + 1] = {};
+    int pages_ = 1, page_ = 0, pageScroll_ = 0;
+    int8_t playPage_[kSlots] = {};  // the page of the block slot s plays when that isn't page_ (-1: none)
+    uint8_t playIdx_[kSlots] = {};  // that block's place among the page's code blocks
+    void resetPages();
+    bool readProgram(int page, Label& err);  // the lets + page `page` into the program
+    void afterLoad();
+    void newPage();
+    void deletePage();
+    void openPageKeyboard();
+    void renamePageTo(const Text& name);
+    void renameInPages(const char* from, const char* to);
+    // lets page: an empty let starts as a bare "..." (Note, Instrument, "", [ ] < > { }); true if it did
+    bool startBareLet(const Text& code);
+    void forgetPlaying(int s) { playing_[s] = 0, playPage_[s] = -1; }
+    // ---- lets (editor_lets.cpp) ----
+    int codeSlot_ = 0;  // the slot to go back to from the lets page
+    void toggleLets();
+    void openLets();
+    void evaluateLet();
+    bool evaluateBlock(int s, uint16_t b, Label& err);  // check + play block b on slot s (re-evaluating a let's users)
+    void openRenameKeyboard();
+    void renameLetTo(const Text& name);
+    void renameLet(uint16_t b, int from, int to);  // the let and every use of it
+    int newLetName();  // the string id of the first free letN
+    bool checkLetUsers(Program& p, uint16_t let, Text& err) const;
+    Text letInUse(uint16_t let) const;  // why the let can't go ("" = it can)
     void kbdAction(Action a);
     FixVec<LitStep, 1024> litSeen_;
     bool newBlockArmed_ = false;  // Insert at a block's top: the next slot pad adds a block
@@ -545,9 +680,39 @@ private:
     bool trackerMode_ = true;
     EditorOutput* out_ = nullptr;
     char samples_[kInstrumentSlots][16];
+    char midiNames_[kInstrumentSlots][16];
+    // the names an s pattern takes in the current block
+    const char (*sounds() const)[16];  // editor_pads.cpp (a drum pattern: the device's drum sounds)
+    const char* cursorPatternControl() const;
+    const char* cursorNumberControl() const;  // any pattern's control (n1 / n2 ...)
+    mutable char drumNames_[kInstrumentSlots][16];
+    // sounds(): the drum names stand while the code / block don't change (the
+    // pad lights ask 48 times a frame: 1.1 notes, stalls on MIDI blocks)
+    mutable const Identity* drumIdent_ = nullptr;
+    mutable uint32_t drumKey_ = 0;
+    mutable bool drumValid_ = false;
+    // cursorPatternControl(): kept while the code and cursor stand (parentOf walks)
+    mutable const char* patCtl_ = nullptr;
+    mutable uint32_t patCtlKey_ = 0;
+    mutable bool patCtlValid_ = false;
+    const char* findPatternControl() const;
+    // A control's default argument in this block (controlDefault, but `s` /
+    // `sound` on a MIDI block name its first identity); false: leave the
+    // control out of menus here (s on a MIDI block without identities)
+    bool controlArg(const char* name, Text& out) const;
+    // The identity the current MIDI block's s pattern names first (nullptr:
+    // none, or not a MIDI block)
+    const Identity* blockIdentity() const;
+    // May the # / FX2 menus offer control libId here? (device parameters
+    // only on a MIDI block whose s names a device that has them)
+    bool controlFits(int libId) const;
+    const IdentitySet* ids_ = nullptr;
+    const TemplateSet* tpl_ = nullptr;
     Text lastCps_;  // the setcps expression last sent (rendered)
     Text clip_;     // copied code (rendered text)
     bool clipMini_ = false;  // clip_ is mini-notation (a step inside "...")
+    Label clipOp_;  // clip_ is an operator's right side: `# gain 0.9` = "#" + "gain 0.9" (UI notes 2026-11-22)
+    bool keyOnOp_ = false;  // this key was pressed on an operator (its symbol / the bar before it)
     Label lastControl_ = "gain 1";  // for the # context button
     uint16_t pending_ = 0;  // step appended by pad entry; Delete removes it
 };

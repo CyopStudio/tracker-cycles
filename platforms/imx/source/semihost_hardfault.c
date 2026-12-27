@@ -68,16 +68,26 @@ void HardFault_Handler(void){
             "B  _process      \n"
             "_MSP:  \n"
             "MRS    R0, MSP \n"
-        // Load the instruction that triggered hard fault
         "_process:     \n"
+#if defined (ENABLE_DEV_CONSOLE)
+        // The development console tells a semihosting instruction from a
+        // real fault itself: it must not read the faulting address before
+        // checking it, and it reports a real fault instead of hanging.
+            "PUSH   {R4, LR} \n"
+            "BL     DevConsole_HardFault \n"
+            "POP    {R4, PC} \n"
+#else
+        // Load the instruction that triggered hard fault
             "LDR    R1,[R0,#24] \n"
             "LDRH    R2,[r1] \n"
         // Semihosting instruction is "BKPT 0xAB" (0xBEAB)
             "LDR    R3,=0xBEAB \n"
             "CMP     R2,R3 \n"
             "BEQ    _semihost_return \n"
-        // Wasn't semihosting instruction so enter infinite loop
-            "B . \n"
+        // Wasn't semihosting instruction: Tracker Cycles records the fault
+        // (R0 = the stacked frame) and resets (core/tidal/tidal_editor.cpp)
+            "LDR    R3,=tcFaultRecord \n"
+            "BX     R3 \n"
         // Was semihosting instruction, so adjust location to
         // return to by 1 instruction (2 bytes), then exit function
         "_semihost_return: \n"
@@ -91,6 +101,7 @@ void HardFault_Handler(void){
     		    "STR R1,[ R0,#0 ] \n" // R0 is at location 0 on stack
     	// Return from hard fault handler to application
             "BX LR \n"
+#endif
         ".syntax divided\n") ;
 }
 

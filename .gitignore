@@ -3,11 +3,15 @@ agt/
 
 # Build outputs
 /build/
+/build-mini/
 core/build-*/
+synth/build-*/
 platforms/mk66/build/
 platforms/imx/build-*/
 editor-fx-sdk/build/
+synth-plugin-sdk/build/
 *.axf
+*.elf
 *.lss
 *.ptf
 *.ptfx
