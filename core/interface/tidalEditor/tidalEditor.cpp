@@ -599,6 +599,7 @@ void functPot(int16_t value)
 void cTidalEditorModule::start(uint32_t)
 {
     moduleRefresh = 1;
+    tidalEditorSetShown(true);
 #ifndef TRACKER_MINI
     for (uint8_t b = 0; b <= (uint8_t)Control::Right; b++) ip->setButtonObj(b, functButton);
     ip->setPadsGlobal(functPads);
@@ -621,6 +622,7 @@ void cTidalEditorModule::start(uint32_t)
 void cTidalEditorModule::stop()
 {
     moduleRefresh = 0;
+    tidalEditorSetShown(false);
 #ifdef TRACKER_MINI
     mtInterface.initSpecialMiniTrackerButtons();  // the stock Fn / +-1 / +-10 keys for the other modules
 #endif

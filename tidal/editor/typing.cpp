@@ -1,0 +1,228 @@
+// Tracker Cycles. Copyright (C) 2026 CyopStudio and Tracker Cycles contributors.
+// GPL-3.0-or-later, with an additional permission for Polyend Tracker CE (tidal/LICENSE).
+// See typing.h.
+#include "typing.h"
+
+#include "editor.h"
+#include "cold.h"
+
+namespace tc {
+
+static inline void typingBarrier() { __asm__ volatile("" ::: "memory"); }  // one core: the compiler must keep the order
+
+bool TypingQueue::receive(uint8_t channel, uint8_t cc, uint8_t value) {
+    if (channel != kTypingChannel || cc < kTypingCcChar || cc > kTypingCcMods) return false;
+    if (cc == kTypingCcMods) {
+        mods_ = value;
+        return true;
+    }
+    const uint32_t h = head_;
+    if (h - tail_ >= kSize) return true;  // full: the key is lost
+    TypedKey& k = keys_[h % kSize];
+    k.cc = cc;
+    k.value = value;
+    k.mods = mods_;
+    typingBarrier();
+    head_ = h + 1;
+    return true;
+}
+
+bool TypingQueue::peek(TypedKey& k) const {
+    if (tail_ == head_) return false;
+    typingBarrier();
+    k = keys_[tail_ % kSize];
+    return true;
+}
+
+void TypingQueue::pop() {
+    typingBarrier();
+    if (tail_ != head_) tail_ = tail_ + 1;
+}
+
+void TypingQueue::clear() { tail_ = head_; }
+
+}  // namespace tc
+
+TC_COLD_BEGIN
+namespace tc {
+namespace {
+
+constexpr char kBackspaceCh = 8, kTabCh = 9, kEnterCh = 13, kEscCh = 27, kDeleteCh = 127;
+
+TypedAction typedPress(Control c, bool shift = false) {
+    TypedAction a;
+    a.type = TypedAction::Press;
+    a.ctl = c;
+    a.shift = shift;
+    return a;
+}
+
+// the control that does `act` here, if any
+TypedAction intentOf(const Editor& ed, Action act) {
+    Control c;
+    bool shift;
+    return controlFor(ed, act, c, shift) ? typedPress(c, shift) : TypedAction();
+}
+
+TypedAction navKey(const Editor& ed, uint8_t v, bool ctrl) {
+    if (ed.keyboardOpen()) {  // the text cursor (the letters are typed, not picked)
+        if (v == kNavLeft) return typedPress(Control::JogDown);
+        if (v == kNavRight) return typedPress(Control::JogUp);
+        return {};
+    }
+    // Shift isn't sent with these keys: Ctrl stands in for the Tracker's Shift
+    switch (v) {
+        case kNavUp: return typedPress(Control::Up, ctrl);
+        case kNavDown: return typedPress(Control::Down, ctrl);
+        case kNavLeft: return typedPress(Control::Left, ctrl);
+        case kNavRight: return typedPress(Control::Right, ctrl);
+        case kNavPageUp: return typedPress(Control::JogUp, ctrl);
+        case kNavPageDown: return typedPress(Control::JogDown, ctrl);
+        case kNavHome: return intentOf(ed, Action::Home);
+        default: break;
+    }
+    if (v >= kNavF1 && v < kNavF1 + 8) return typedPress((Control)((int)Control::Screen0 + (v - kNavF1)), ctrl);
+    return {};
+}
+
+TypedAction ctrlKey(const Editor& ed, char c) {
+    switch (c) {
+        case 'c': return intentOf(ed, Action::Copy);
+        case 'v': return intentOf(ed, Action::Paste);
+        case 'z': return intentOf(ed, Action::Undo);
+        case 's': return intentOf(ed, Action::Save);
+        case kEnterCh: return intentOf(ed, Action::Evaluate);
+        case kTabCh: return intentOf(ed, Action::PrevSlot);
+        case '.': {
+            TypedAction a;
+            a.type = TypedAction::Hush;
+            return a;
+        }
+        default: return {};
+    }
+}
+
+TypedAction letterKey(const Editor& ed, char c, bool shift) {
+    switch (c) {
+        case 'c': return typedPress(Control::Fx2, shift);
+        case 'e': return typedPress(Control::Play, shift);
+        case 'f': return typedPress(Control::Fx1, shift);
+        case 'h': return ctrlKey(ed, '.');
+        case 'i': return typedPress(Control::Insert, shift);
+        case 'l': return typedPress(Control::Song, shift);
+        case 'm': return typedPress(Control::Rec);
+        case 'n': return typedPress(Control::Note, shift);
+        case 'p': return intentOf(ed, Action::EditComment);
+        case 's': return typedPress(Control::Instr, shift);
+        case 't': return intentOf(ed, Action::ToggleTrackerMode);
+        case 'x': return typedPress(Control::Delete, shift);
+        case 'z': return intentOf(ed, Action::Undo);
+        default: return {};
+    }
+}
+
+TypedAction symbolKey(const Editor& ed, char c) {
+    switch (c) {
+        case '$': return typedPress(Control::Screen0);
+        case '#': return typedPress(Control::Screen1);
+        case '[': return typedPress(Control::Screen2);
+        case '<': return typedPress(Control::Screen3);
+        case '{': return typedPress(Control::Screen4);
+        case '(': return typedPress(Control::Screen5);
+        case '|': return typedPress(Control::Screen6);
+        case '*': return typedPress(Control::Screen0, true);
+        case '/': return typedPress(Control::Screen1, true);
+        case '!': return typedPress(Control::Screen2, true);
+        case '@': return typedPress(Control::Screen3, true);
+        case ',': return typedPress(Control::Screen4, true);
+        case '"': return typedPress(Control::Screen5, true);
+        case '?': return typedPress(Control::Screen6, true);  // by context: ? | .. | a line break
+        case '~': {
+            const Control pad = padCtl(kRestPad);
+            const Command k = controlCommand(ed, pad, false);
+            if (k.type == Command::Number && k.rest) return typedPress(pad);
+            return {};
+        }
+        default: return {};
+    }
+}
+
+TypedAction charKey(const Editor& ed, char c, uint8_t mods) {
+    const bool ctrl = mods & kModCtrl, alt = mods & kModAlt;
+    if (mods & kModMeta) return {};
+    if (ed.keyboardOpen()) {
+        if (ctrl || alt) return {};
+        if (c == kEnterCh) return typedPress(Control::Screen7);
+        if (c == kEscCh) return typedPress(Control::Screen6);
+        if (c == kBackspaceCh || c == kDeleteCh) return typedPress(Control::Delete);
+        TypedAction a;
+        a.type = TypedAction::Char;
+        a.ch = c;
+        return a;
+    }
+    if (ed.menuOpen()) {  // only the menu's keys: a letter mustn't act behind it
+        if (ctrl || alt) return {};
+        switch (c) {
+            case kEnterCh:
+            case ' ': return intentOf(ed, Action::Confirm);
+            case kEscCh: return intentOf(ed, Action::Cancel);
+            case '+':
+            case '=': return typedPress(Control::JogUp);
+            case '-': return typedPress(Control::JogDown);
+            default: return {};
+        }
+    }
+    if (c >= '1' && c <= '8') {  // the slots: d1-d8, with Ctrl m1-m8; Alt mutes
+        const Control pad = slotPad(c - '1' + (ctrl ? kSampleSlots : 0));
+        TypedAction a = typedPress(pad, true);
+        if (alt) a.type = TypedAction::Mute;
+        return a;
+    }
+    if (alt) return {};
+    if (ctrl) return ctrlKey(ed, c >= 'A' && c <= 'Z' ? (char)(c - 'A' + 'a') : c);
+    if (c >= 'a' && c <= 'z') return letterKey(ed, c, false);
+    if (c >= 'A' && c <= 'Z') return letterKey(ed, (char)(c - 'A' + 'a'), true);
+    switch (c) {
+        case kBackspaceCh: return typedPress(Control::Delete, ed.cursorMode());  // tree mode: Shift+Delete unwraps
+        case kDeleteCh: return typedPress(Control::Delete);
+        case kTabCh: return intentOf(ed, Action::NextSlot);
+        case '+':
+        case '=': return typedPress(Control::JogUp);
+        case '-': return typedPress(Control::JogDown);
+        default: return symbolKey(ed, c);
+    }
+}
+
+}  // namespace
+
+TypedAction typedAction(const Editor& ed, const TypedKey& k) {
+    if (ed.playHeld()) return {};  // Pattern is held on the Tracker: its keys mean something else
+    if (k.cc == kTypingCcChar) return charKey(ed, (char)k.value, k.mods);
+    if (k.cc == kTypingCcNav && !(k.mods & (kModAlt | kModMeta))) return navKey(ed, k.value, k.mods & kModCtrl);
+    return {};
+}
+
+bool runTyped(Editor& ed, const TypedAction& a) {
+    switch (a.type) {
+        case TypedAction::Press: {
+            const bool did = press(ed, a.ctl, a.shift);
+            release(ed, a.ctl);
+            return did;
+        }
+        case TypedAction::Mute: {
+            press(ed, Control::Pattern, false);
+            const bool did = press(ed, a.ctl, false);
+            release(ed, Control::Pattern);
+            return did;
+        }
+        case TypedAction::Hush:
+            press(ed, Control::Pattern, true);
+            release(ed, Control::Pattern);
+            return true;
+        case TypedAction::Char: return typeChar(ed, a.ch);
+        default: return false;
+    }
+}
+
+}  // namespace tc
+TC_COLD_END

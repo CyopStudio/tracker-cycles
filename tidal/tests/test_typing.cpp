@@ -1,0 +1,236 @@
+// Tracker Cycles. Copyright (C) 2026 CyopStudio and Tracker Cycles contributors.
+// GPL-3.0-or-later, with an additional permission for Polyend Tracker CE (tidal/LICENSE).
+// Typing from a TrackerHead keyboard box (tidal/editor/typing.h): the MIDI
+// messages, the queue, and what the keys do in the editor.
+#include <stdio.h>
+#include <string.h>
+
+#include <string>
+
+#include "controls.h"
+#include "editor.h"
+#include "typing.h"
+
+using namespace tc;
+
+#define EXPECT(cond, ...)                          \
+    do {                                           \
+        if (cond) {                                \
+            pass++;                                \
+        } else {                                   \
+            fail++;                                \
+            printf("FAIL %s:%d: ", __FILE__, __LINE__); \
+            printf(__VA_ARGS__);                   \
+            printf("\n");                          \
+        }                                          \
+    } while (0)
+
+namespace {
+
+struct LogOutput : EditorOutput {
+    std::string calls;
+    bool evaluate(const Program&, int slot, Label&) override {
+        calls += "eval " + std::to_string(slot + 1) + ";";
+        return true;
+    }
+    void silence(int slot) override { calls += "silence " + std::to_string(slot + 1) + ";"; }
+    void hush() override { calls += "hush;"; }
+    void mute(int slot, bool on) override { calls += (on ? "mute " : "unmute ") + std::to_string(slot + 1) + ";"; }
+    void unmuteAll() override { calls += "unmuteAll;"; }
+    void setCps(const Program&) override {}
+    bool save(const Program&, Label&) override {
+        calls += "save;";
+        return true;
+    }
+    std::string take() {
+        std::string c = calls;
+        calls.clear();
+        return c;
+    }
+};
+
+Program gProg;
+Checkpoint gCp;
+uint8_t gUndo[64 * 1024];
+
+std::string fileOf(const Editor& ed) {
+    static char buf[16384];
+    ed.fileText(buf, sizeof buf);
+    return buf;
+}
+
+// the whole way: MIDI bytes -> queue -> editor
+struct Keys {
+    Editor& ed;
+    TypingQueue q;
+    void run() {
+        TypedKey k;
+        while (q.peek(k)) {
+            q.pop();
+            runTyped(ed, typedAction(ed, k));
+        }
+    }
+    void type(const char* s, uint8_t mods = 0) {
+        q.receive(16, 22, mods);
+        for (; *s; s++) q.receive(16, 20, (uint8_t)*s);
+        q.receive(16, 22, 0);
+        run();
+    }
+    void nav(uint8_t n, uint8_t mods = 0) {
+        q.receive(16, 22, mods);
+        q.receive(16, 21, n);
+        q.receive(16, 22, 0);
+        run();
+    }
+};
+
+}  // namespace
+
+void testTyping(int& pass, int& fail) {
+    {  // the queue
+        TypingQueue q;
+        TypedKey k;
+        EXPECT(!q.receive(1, 20, 'a') && !q.receive(16, 19, 1) && !q.receive(16, 23, 1), "other CCs pass through");
+        EXPECT(!q.peek(k), "and queue nothing");
+        q.receive(16, 22, 1);
+        q.receive(16, 20, 'c');
+        q.receive(16, 22, 0);
+        EXPECT(q.peek(k) && k.cc == 20 && k.value == 'c' && k.mods == kModCtrl, "Ctrl+C keeps its Ctrl");
+        q.pop();
+        EXPECT(!q.peek(k), "one key");
+        q.receive(16, 22, 1);
+        for (int i = 0; i < 100; i++) q.receive(16, 20, 'a');
+        q.receive(16, 22, 0);  // the queue is full: Ctrl must still come up
+        int n = 0;
+        while (q.peek(k)) q.pop(), n++;
+        EXPECT(n == (int)TypingQueue::kSize, "a full queue holds %d", n);
+        q.receive(16, 20, 'b');
+        EXPECT(q.peek(k) && k.value == 'b' && k.mods == 0, "Ctrl isn't stuck");
+        q.clear();
+        EXPECT(!q.peek(k), "cleared");
+    }
+
+    static Editor ed(gProg, gCp, gUndo, (int)sizeof gUndo);
+    LogOutput out;
+    ed.setOutput(&out);
+    ed.setCursorMode(true);
+    const char* text = "d1 $ n \"0 3\" # s \"bd sn\"\n\nd2 $ s \"hh*4\"\n";
+    Label err;
+    EXPECT(ed.loadText(text, (int)strlen(text), err), "load: %s", err.c_str());
+    const std::string loaded = fileOf(ed);
+    Keys k{ed, {}};
+
+    // slots, evaluate, hush, mute, save
+    k.type("2");
+    EXPECT(ed.slot() == 1, "2 = d2 (%d)", ed.slot());
+    k.type("1");
+    EXPECT(ed.slot() == 0, "1 = d1 (%d)", ed.slot());
+    k.type("\t");
+    EXPECT(ed.slot() == 1, "Tab = the next slot (%d)", ed.slot());
+    k.type("\t", kModCtrl);
+    EXPECT(ed.slot() == 0, "Ctrl+Tab = the previous slot (%d)", ed.slot());
+    out.take();
+    k.type("e");
+    std::string c = out.take();
+    EXPECT(c.find("eval 1;") != std::string::npos, "e evaluates: %s", c.c_str());
+    k.type("\r", kModCtrl);
+    c = out.take();
+    EXPECT(c.find("eval 1;") != std::string::npos, "Ctrl+Enter evaluates: %s", c.c_str());
+    k.type("\r");
+    c = out.take();
+    EXPECT(c.empty(), "Enter alone does nothing: %s", c.c_str());
+    k.type("2", kModAlt);
+    c = out.take();
+    EXPECT(c == "mute 2;" && !ed.playHeld() && ed.slot() == 0, "Alt+2 mutes d2: %s", c.c_str());
+    k.type("2", kModAlt);
+    c = out.take();
+    EXPECT(c == "unmute 2;", "again: %s", c.c_str());
+    k.type("h");
+    c = out.take();
+    EXPECT(c.find("hush;") != std::string::npos && !ed.playHeld(), "h hushes: %s", c.c_str());
+    k.type(".", kModCtrl);
+    c = out.take();
+    EXPECT(c.find("hush;") != std::string::npos, "Ctrl+. hushes: %s", c.c_str());
+    k.type("s", kModCtrl);
+    c = out.take();
+    EXPECT(c == "save;", "Ctrl+S saves: %s", c.c_str());
+    EXPECT(fileOf(ed) == loaded, "the code is unchanged: %s", fileOf(ed).c_str());
+
+    // edits: the jog keys, a structure key, undo
+    k.type("n");
+    k.type("+");
+    EXPECT(fileOf(ed).find("n \"1 3\"") != std::string::npos, "+ : %s", fileOf(ed).c_str());
+    k.nav(kNavPageDown);
+    EXPECT(fileOf(ed).find("n \"0 3\"") != std::string::npos, "PgDn: %s", fileOf(ed).c_str());
+    k.type("[");
+    EXPECT(fileOf(ed).find("n \"[0] 3\"") != std::string::npos, "[ : %s", fileOf(ed).c_str());
+    k.type("z", kModCtrl);
+    EXPECT(fileOf(ed).find("n \"0 3\"") != std::string::npos, "Ctrl+Z: %s", fileOf(ed).c_str());
+    k.type("n");
+    k.type("*");
+    EXPECT(fileOf(ed).find("n \"0*2 3\"") != std::string::npos, "* : %s", fileOf(ed).c_str());
+    k.type("z");
+    k.type("n");
+    k.type("~");
+    EXPECT(fileOf(ed).find("n \"~ 3\"") != std::string::npos, "~ : %s", fileOf(ed).c_str());
+    k.type("z");
+    k.type("n");
+    k.type("\x7f");
+    EXPECT(fileOf(ed).find("n \"~ 3\"") != std::string::npos, "Delete: %s", fileOf(ed).c_str());
+    k.type("z");
+    EXPECT(fileOf(ed) == loaded, "undone: %s", fileOf(ed).c_str());
+
+    // the arrows; Ctrl+arrow = Shift+arrow
+    k.nav(kNavDown, kModCtrl);
+    EXPECT(ed.slot() == 1, "Ctrl+Down = the next block (%d)", ed.slot());
+    k.nav(kNavUp, kModCtrl);
+    EXPECT(ed.slot() == 0, "Ctrl+Up = back (%d)", ed.slot());
+
+    // a menu: only its own keys act
+    k.type("n");
+    k.type("f");
+    EXPECT(ed.menuOpen(), "f opens the functions menu");
+    const int sel = ed.menuSel();
+    k.nav(kNavDown);
+    EXPECT(ed.menuSel() == sel + 1, "Down moves in it");
+    k.type("e2z[");
+    EXPECT(ed.menuOpen() && ed.menuSel() == sel + 1 && ed.slot() == 0, "other keys do nothing in it");
+    k.type("\x1b");
+    EXPECT(!ed.menuOpen() && fileOf(ed) == loaded, "Esc closes it");
+    k.type("f\r");
+    EXPECT(!ed.menuOpen() && fileOf(ed) != loaded, "Enter applies an item");
+    k.type("z");
+    EXPECT(fileOf(ed) == loaded, "undone: %s", fileOf(ed).c_str());
+
+    // the comment keyboard takes text
+    k.type("p");
+    EXPECT(ed.keyboardOpen(), "p opens the comment keyboard");
+    k.type("My  kick\b\bz");
+    EXPECT(ed.keyboardOpen() && !strcmp(ed.kbdText().c_str(), "My  kiz"), "typed: %s", ed.kbdText().c_str());
+    k.nav(kNavLeft);
+    k.type("n");
+    EXPECT(!strcmp(ed.kbdText().c_str(), "My  kinz"), "Left moves the text cursor: %s", ed.kbdText().c_str());
+    k.type("\r");
+    EXPECT(!ed.keyboardOpen() && fileOf(ed).find("-- My  kinz\n") != std::string::npos, "Enter: %s",
+           fileOf(ed).c_str());
+    k.type("pq\x1b");
+    EXPECT(!ed.keyboardOpen() && fileOf(ed).find("-- My  kinz\n") != std::string::npos, "Esc cancels");
+
+    // Pattern held on the Tracker: typing waits
+    press(ed, Control::Pattern, false);
+    k.type("2x");
+    EXPECT(ed.playHeld() && ed.slot() == 0, "no typing while Pattern is held");
+    release(ed, Control::Pattern);
+
+    // every byte in every state: nothing may break the code
+    for (int mods = 0; mods < 8; mods++)
+        for (int v = 0; v < 128; v++) {
+            k.q.receive(16, 22, (uint8_t)mods);
+            k.q.receive(16, 20, (uint8_t)v);
+            k.q.receive(16, 21, (uint8_t)v);
+            k.run();
+            EXPECT(!ed.playHeld(), "Pattern left held by %d / %d", v, mods);
+        }
+    const std::string after = fileOf(ed);
+    EXPECT(ed.loadText(after.c_str(), (int)after.size(), err), "still valid: %s\n%s", err.c_str(), after.c_str());
+}

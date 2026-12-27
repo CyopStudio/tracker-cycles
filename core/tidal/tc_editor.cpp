@@ -19,4 +19,5 @@
 #include "../../tidal/editor/mini.cpp"
 #include "../../tidal/editor/layout.cpp"
 #include "../../tidal/editor/templates.cpp"
+#include "../../tidal/editor/typing.cpp"
 #endif

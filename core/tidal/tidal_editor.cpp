@@ -28,6 +28,7 @@
 #include "../../tidal/editor/editor.h"
 #include "../../tidal/editor/layout.h"
 #include "../../tidal/editor/templates.h"
+#include "../../tidal/editor/typing.h"
 
 namespace {
 #ifdef PLATFORM_IMX
@@ -95,6 +96,8 @@ uintptr_t deepestAddr() {
 Platform* gPlatform = nullptr;
 int gJog = 0;  // jog detents not applied yet (tidalEditorJog)
 bool gJogShift = false;
+tc::TypingQueue gTyping;  // filled by the audio interrupt
+bool gShown = false;       // the editor is on the screen
 
 uint16_t gSlotLive[tc::kSlots];  // each slot's live root at its last evaluate
 
@@ -698,6 +701,8 @@ void tidalEditorJog(int detents, bool shift) {
     if (gJog > 64) gJog = 64;
     if (gJog < -64) gJog = -64;
 }
+bool tidalTypingMidi(uint8_t channel, uint8_t cc, uint8_t value) { return gTyping.receive(channel, cc, value); }
+void tidalEditorSetShown(bool shown) { gShown = shown; }
 bool tidalEditorTakeDirty() {
     const bool d = gDirty;
     gDirty = false;
@@ -859,6 +864,29 @@ const tc::CodeScreen& tidalEditorLayout(const tc::CodeGeometry& g) {
     return scr;
 }
 
+// Typed keys: one edit per pass, paced like the jog wheel's. Repeats of a
+// jog key collect into one edit, and what they changed goes in before the
+// key after them.
+static void updateTyping() {
+    if (tidalPlayerAheadSeconds() < 0.15f) return;
+    tc::TypedKey k;
+    while (gTyping.peek(k)) {
+        const tc::TypedAction a = tc::typedAction(*gEd, k);
+        if (a.type == tc::TypedAction::Press && (a.ctl == tc::Control::JogUp || a.ctl == tc::Control::JogDown)) {
+            if (gJog && a.shift != gJogShift) return;
+            tidalEditorJog(a.ctl == tc::Control::JogUp ? 1 : -1, a.shift);
+            gTyping.pop();
+            continue;
+        }
+        if (gJog) return;  // next pass, after the jog
+        gTyping.pop();
+        if (a.type == tc::TypedAction::None) continue;
+        tc::runTyped(*gEd, a);
+        gDirty = true;
+        return;
+    }
+}
+
 void tidalEditorUpdate(Platform* platform) {
     gPlatform = platform;
     if (!gEd) {
@@ -963,6 +991,8 @@ void tidalEditorUpdate(Platform* platform) {
         gEd->jog(n, gJogShift);
         gDirty = true;
     }
+    if (!gShown || !gLoaded) gTyping.clear();
+    else updateTyping();
     // a sample folder loading in the background: a step, and its messages
     if (!tidalPlayerCardSuspended()) tidalFoldersUpdate(platform);  // USB storage mode: the card isn't ours
     {
