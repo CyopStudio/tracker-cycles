@@ -5,18 +5,17 @@ on its own MIDI channel. The sequencer, the sample voices, the pattern editor an
 switched off. It is made to be played by tracker-cycles from its MIDI blocks (`m1` to `m8`), by
 engine name, but any MIDI sequencer can play it.
 
-**Status:** the first version (the engines, without these screens) runs on a Mini. The mixer, the
-synth screens, the sends and the patch editor are tested in the emulator as far as it goes (see
-below), not yet on a Mini.
+Released as [Tracker Mini Synths](../synth-module/README.md), which also says how to install it. The
+versions are in its [changelog](../synth-module/CHANGELOG.md).
 
 ## Build
 
 ```
-make mini CUSTOM_DEFINES=-DSYNTH_MODULE MINI_POSTFIX=TrackerMiniSynths
+make minisynths    # build/TrackerMini_Synths_<version>.ptf
 ```
 
-Clean first (`rm -rf core/build-IMX-MINI platforms/imx/build-MINI synth/build-IMX-TrackerPlus`)
-when you change between this and the normal firmware. Everything is inside `#ifdef SYNTH_MODULE`, so
+`make clean` first when you change between this and the normal firmware. The version is
+`SYNTHS_VER_*` in `version.mk`. Everything is inside `#ifdef SYNTH_MODULE`, so
 the normal firmware stays as it was.
 
 The Mini's SD card needs the `System/Synths` folder of the Community Edition's card content: the

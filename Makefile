@@ -23,7 +23,7 @@ MINI_POSTFIX     ?= $(EDITION_NAME)_$(MINI_VER_MAJOR).$(MINI_VER_MINOR).$(MINI_V
 
 .DEFAULT_GOAL := all
 
-.PHONY: all original plus mini ptfx psyn clean version bump-patch bump-minor
+.PHONY: all original plus mini minisynths ptfx psyn clean version bump-patch bump-minor
 
 all: original plus mini psyn
 
@@ -106,6 +106,10 @@ mini:
 	@mkdir -p "$(OUT_DIR)"
 	@cp "$(IMX_DIR)/build-MINI/TrackerMini_$(MINI_POSTFIX).ptf" "$(OUT_DIR)/"
 	@echo "-> Output: $(OUT_DIR)/TrackerMini_$(MINI_POSTFIX).ptf"
+
+# The synth module. Its objects go where those of the normal Mini firmware go: `make clean` in between.
+minisynths:
+	$(MAKE) mini SYNTH_MODULE=1 CUSTOM_DEFINES="-DSYNTH_MODULE $(CUSTOM_DEFINES)"
 
 ptfx:
 	@mkdir -p "$(ROOT_DIR)/editor-fx-sdk/build/System/Effects"

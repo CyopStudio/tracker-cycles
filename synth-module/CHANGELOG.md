@@ -1,0 +1,14 @@
+# Changelog of Tracker Mini Synths
+
+## [1.0.0] - 2026-12-27
+
+First release, built on Polyend Tracker Community Edition 1.1.0.
+
+- Eight synth engines at once, each on its own MIDI channel, over MIDI and USB MIDI. Every slot can
+  have any engine on the SD card.
+- A mixer with levels, meters, patches, notes and reverb and delay sends, with mute and solo.
+- A screen for each synth: waveform, filter, sends, envelopes and LFOs, and the main controls.
+- The Community Edition's patch browser and patch editor.
+- Named setups: all slots, the changes to their patches, and the reverb, delay, limiter and EQ.
+- Notes, velocity, pitch bend, pressure, program changes and CCs for every parameter.
+- MIDI identities for tracker-cycles, so that its MIDI blocks play the engines by name.
