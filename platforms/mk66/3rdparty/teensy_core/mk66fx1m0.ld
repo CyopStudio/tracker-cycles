@@ -128,10 +128,18 @@ SECTIONS
 		*(.noinit*)
 	} > RAM
 
-	.bss : {
+	.bss_sram_l (NOLOAD) : {
 		. = ALIGN(4);
 		_sbss = .;
 		__bss_start__ = .;
+		/* i2cBusControllerNXP is left to .bss: with it the platform's data
+		   ran a few hundred bytes past the boundary */
+		*(EXCLUDE_FILE(*libTracker.a:* *i2cBusControllerNXP.o) .bss*)
+		*(EXCLUDE_FILE(*libTracker.a:* *i2cBusControllerNXP.o) COMMON)
+		. = ALIGN(4);
+	} > RAM
+
+	.bss 0x20000000 (NOLOAD) : {
 		*(.bss*)
 		*(COMMON)
 		. = ALIGN(4);
@@ -180,6 +188,8 @@ SECTIONS
     _image_end = LOADADDR(.data) + SIZEOF(.data);
     _image_size = _image_end - _image_start;
 }
+
+ASSERT((ADDR(.bss_sram_l) + SIZEOF(.bss_sram_l)) <= 0x20000000, "Platform .bss overflowed SRAM_L 0x20000000 boundary");
 
 
 

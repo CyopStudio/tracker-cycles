@@ -112,9 +112,30 @@ what's new). Main points:
 - Reserved / free keys: Params (instrument parameters), Master (master
   settings), Perform (free), Smp Play / Edit / Rec.
 
+## Merged from CE after 1.1.1 (its main at 24e7d40)
+- Taken: GlobalFileBrowser, FileManagerModule, infoViewer (module slots 11,
+  13, 10), the Sample Loader list, `.ptfx` from any folder + presets, the new
+  display (lists built by the MCU: core/libs/FT812/DisplayList.*, kept in
+  SDRAM, only changed words are sent), SdPaths (`/System`), USB fixes and the
+  faster play_memory* readers. core/FileManager/SampleExport.* is ours (cut
+  down from CE's RecordingSave).
+- Not taken: stereo samples and CE's audio engine (core/AudioEngine and
+  core/libs/Audio are ours except play_memory*, play_sd_wav and the synth
+  files), pattern / song / performance / recorder / MOD code.
+- `cDisplay::synchronizeRefresh()` does nothing now, and hiding a control
+  doesn't redraw by itself: refresh something or call forceAppedStage().
+- `externalRamScratchBuff` is shared by offset: SD preview 0-320 KB, file
+  manager from 328 KB, Sample Loader 320-768 KB, viewer from 386 KB, file
+  browser the top 24 KB, `.ptfx` code and scratch from 0.
+- The stock key-press screens are built at -Os on the Original
+  (SIZE_OPT_DIRS in core/makefile): ~37 KB less flash, which pays for the
+  new modules.
+- The SD card content is sd-card/System; the CI packs it with the effects
+  (and, for the Mini, the synths).
+
 ## Device lessons (keep in mind for UI / main-loop work)
-- FT812: a display control has 8 KB of RAM_G and the whole frame's
-  appended display lists must stay under ~8172 B (overlay appended last).
+- FT812: a control's display list is at most 8 KB (kFragmentWords) and the
+  whole frame's lists must stay under 8172 B (a control past it is left out).
   The code view is two controls (text 3000 / 1500 B per half, backgrounds
   1000 / 600 B); highlight-only frames refresh just the backgrounds.
 - cDisplay::update does a few steps per main-loop pass; redraw only the

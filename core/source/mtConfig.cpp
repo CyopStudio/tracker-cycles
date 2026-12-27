@@ -327,6 +327,16 @@ void checkConfig()
         mtConfig.midi.ccInChannel = 0;
     }
 
+    if (mtConfig.midi.programChangeInMode > 3)
+    {
+        mtConfig.midi.programChangeInMode = 0;
+    }
+
+    if (mtConfig.midi.programChangeInChannel > 16)
+    {
+        mtConfig.midi.programChangeInChannel = 0;
+    }
+
     if (mtConfig.midi.middleC > 3)
     {
         mtConfig.midi.middleC = 2;
@@ -408,10 +418,13 @@ void checkConfig()
     if (mtConfig.general.patternInfo > 2)
         mtConfig.general.patternInfo = 0;
 
-    if (mtConfig.general.lineInOutType > 2)
-    {
-        mtConfig.general.lineInOutType = 0;
-    }
+    if (mtConfig.general.noteDisplayMode >= NoteDisplayMode::kNoteDisplayModeCount)
+        mtConfig.general.noteDisplayMode = NoteDisplayMode::kNoteDisplayModeDefault;
+
+    if (mtConfig.general.confirmFileDelete > 2)
+        mtConfig.general.confirmFileDelete = 1;
+
+    mtConfig.general.lineInOutType = 0;
 
     if (mtConfig.general.theme >= ThemeManager::kMaxCustomThemes)
     {
@@ -467,11 +480,24 @@ void checkConfig()
         mtConfig.common.equalSliceNumber = 8;
 
 #ifdef PLATFORM_IMX
-    if (mtConfig.common.usbAudioMode >= 4)
+    if (mtConfig.common.usbAudioMode >= 6)
         mtConfig.common.usbAudioMode = 0;
 #else
     if (mtConfig.common.usbAudioMode >= 2)  // Tracker Cycles: Off / Output only
         mtConfig.common.usbAudioMode = 0;
+#endif
+
+    if (mtConfig.common.usbSpeedMode >= 2)
+        mtConfig.common.usbSpeedMode = 0;
+
+#ifdef PLATFORM_IMX
+    if (mtConfig.common.usbSpeedMode == 1)
+    {
+        if (mtConfig.common.usbAudioMode == 3)
+            mtConfig.common.usbAudioMode = 2;
+        else if (mtConfig.common.usbAudioMode == 5)
+            mtConfig.common.usbAudioMode = 4;
+    }
 #endif
 
     // TODO dodac zapis spowrotem do configu jesli np przy sprawdzaniu wazne dane sie nie zgadzały
@@ -521,6 +547,8 @@ void resetConfig()
     mtConfig.midi.ccInChannel = 0;
     mtConfig.midi.middleC = 2;
     mtConfig.midi.slaveClockComp = kExternalClockCompDefaultVal;
+    mtConfig.midi.programChangeInMode = 0;
+    mtConfig.midi.programChangeInChannel = 0;
 
     // values ----------------------------------------
     mtConfig.values.padsLightBack = PADS_LIGHT_BACK_DEFAULT;
@@ -558,6 +586,8 @@ void resetConfig()
     mtConfig.general.lineInOutType = 0;
     mtConfig.general.previewVolume = PREVIEW_VOLUME_DEFAULT;
     mtConfig.general.recThreshold = recThreshold_default;
+    mtConfig.general.noteDisplayMode = NoteDisplayMode::kNoteDisplayModeDefault;
+    mtConfig.general.confirmFileDelete = 1;
 
     // interface ----------------------------------------
     mtConfig.interface.fxPopupDescription = 0;
@@ -584,6 +614,7 @@ void resetConfig()
     // common ----------------------------------------
     mtConfig.common.equalSliceNumber = 8;
     mtConfig.common.usbAudioMode = 0;
+    mtConfig.common.usbSpeedMode = 0;
 }
 
 uint16_t sizes[10];

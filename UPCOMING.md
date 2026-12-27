@@ -61,6 +61,23 @@ Hold Pattern and press the top right pad to unmute every slot. The pad lights wh
 
 With a TrackerHead box on the MIDI in jack, a PC keyboard drives the Tidal editor: arrows, `[` `<` `{` `(` `*` `/` and the other symbols, Ctrl+Enter to evaluate, `1`-`8` for the slots, Ctrl+C / V / Z / S, and plain typing for comments and names. The keys are in [`docs/tidal_typing.md`](docs/tidal_typing.md). It uses CC 20-22 on MIDI channel 16, which no longer reach "CC in" from the jack.
 
+### CE's file browser, file manager and viewers
+
+Merged from Polyend Tracker CE (its `main` after 1.1.1):
+
+* **File browser** (File > Open / Save As, the Sample Editor's Load / Export): the folders on the left, the recent projects next to them; it remembers the last folder of each place it is used.
+* **File manager** (File > File): two panes, copy / move / rename / delete / new folder. Renaming or copying a project folder keeps its code, also for a project from 1.0 whose code file still has the old name.
+* **Image and text viewer** (PNG / JPG / BMP, `.txt` / `.nfo` / `.ans`); a project's `project.nfo` opens once, the first time the project is loaded.
+* **Sample Loader**: up to 8,192 files in a folder, and a list that scrolls faster.
+* **Sample Editor**: effects (`.ptfx`) from any folder, with presets, and WAV export of the edited sample.
+* **Display**: the frame is built by the Tracker instead of the display chip and only what changed is sent, so highlights and menus redraw sooner.
+* **Sample playback** reads samples faster, so a voice costs less CPU, and previewing a sample no longer leaves static.
+* USB fixes (audio out and storage mode).
+
+**The SD card needs a new `System` folder**: copy it from the release (or the build's `tracker-cycles-sd-card` download) to the root of the card. It holds the second font, the themes, the hints and the Sample Editor effects. Move your own `/Effects` and theme files to `/System/Effects` and `/System/Themes`. Without it everything still works with the built-in font and theme, and the Tracker shows a message at startup.
+
+Not taken from CE: stereo samples, its new audio engine, and everything for patterns, songs, performance mode and recording.
+
 ### Flash reserved for TrackerHead
 
 The Original Tracker build keeps 16 KB of flash free for the TrackerHead receiver and fails to link if the firmware grows into it (`TC_FLASH_RESERVE` in `platforms/mk66/makefile`; test images have no reserve).
