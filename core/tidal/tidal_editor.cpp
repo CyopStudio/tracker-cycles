@@ -334,6 +334,25 @@ bool copyPagesOut(char* m, int mCap) {
     return true;
 }
 
+// Page 1 of the earlier layout is named after the project, so it no longer
+// matches once the folder is renamed or copied (the file manager, a
+// computer): then it is the one .tidal file in the folder that isn't
+// lets.tidal, unless Pages/ has a first page of its own.
+bool strayPageOne(char* path, int cap) {
+    char dir[PATCH_SIZE + 16];
+    if (!projectFile("Pages", dir, sizeof dir)) return false;
+    for (int i = listPageFiles(dir); i > 0; i--)
+        if (atoi(gPageList[i - 1]) == 1) return false;
+    *strrchr(dir, '/') = 0;  // the project folder
+    const char* found = nullptr;
+    for (int i = listPageFiles(dir); i > 0; i--) {
+        if (strcasecmp(gPageList[i - 1], "lets.tidal") == 0) continue;
+        if (found) return false;  // more than one: don't guess
+        found = gPageList[i - 1];
+    }
+    return found && snprintf(path, cap, "%s/%s", dir, found) < cap;
+}
+
 // Project folder -> workspace (a project was opened): its pages in file
 // order, the lets, the names into Workspace/pages.txt. Returns the pages.
 int copyPagesIn() {
@@ -352,7 +371,7 @@ int copyPagesIn() {
         olds = tc::parsePageNames(text, len, old);
     // page 1 of the earlier layout
     if ((projectTidalPath(path, sizeof path) && fs->exists(path)) ||
-        (projectTidalPath(path, sizeof path, true) && fs->exists(path))) {
+        (projectTidalPath(path, sizeof path, true) && fs->exists(path)) || strayPageOne(path, sizeof path)) {
         workspacePath(0, ws, sizeof ws);
         if (copyText(path, ws)) {
             snprintf(names[0], sizeof names[0], "%s", olds > 0 ? old[0] : "");
