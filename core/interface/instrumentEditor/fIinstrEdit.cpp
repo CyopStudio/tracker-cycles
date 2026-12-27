@@ -14,7 +14,6 @@
 #include "cr_section_macros.h"
 #include "fileBrowser/GlobalFileBrowser.h"
 #include "fileManager.h"
-#include "performanceMode/performanceMode.h"
 #include "util_math.h"
 #include "util_string.h"
 
@@ -936,21 +935,9 @@ static void functRight()
 //=========================================================================================================
 static void functPlayAction()
 {
-    if (sequencer.getSeqState() == Sequencer::SEQ_STATE_STOP)
-    {
-        if (IE->buttons->isButtonPressed(interfaceButtonShift))
-        {
-            sequencer.playSong();
-        }
-        else
-        {
-            sequencer.playPattern();
-        }
-    }
-    else
-    {
-        sequencer.stop();
-    }
+    // Tracker Cycles: Play on this screen does nothing; it used to stop the
+    // sequencer, which hushed every Tidal pattern (user 2026-11-27). The
+    // Tidal editor's Play / Shift+Play evaluate and silence.
 }
 static void functShift(uint8_t state)
 {
@@ -1010,10 +997,6 @@ static void functDelete(uint8_t state)
 
 static void functSwitchModule(uint8_t button)
 {
-    if (!performanceMode.canPerformanceModeContinueAfterSwitchingTo(button))
-    {
-        performanceMode.turnOffAtEndOfPattern();
-    }
 
     IE->isEffectsWindow = false;
     IE->eventFunct(eventSwitchModule, IE, &button, 0);

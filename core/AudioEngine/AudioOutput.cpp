@@ -4,6 +4,12 @@ AudioOutput::AudioOutput()
 {
     constexpr int kLimiterSidechainChannelIdx = 1;
 
+#ifndef PLATFORM_IMX
+    connections.push_back(new AudioConnection(
+      &limiterSidechainMux, 0, &limiter[OutputChannels::kLeft], kLimiterSidechainChannelIdx));
+    connections.push_back(new AudioConnection(
+      &limiterSidechainMux, 0, &limiter[OutputChannels::kRight], kLimiterSidechainChannelIdx));
+#else
     connections.push_back(new AudioConnection(&limiterSidechainMux[OutputChannels::kLeft],
                                               0,
                                               &limiter[OutputChannels::kLeft],
@@ -12,6 +18,7 @@ AudioOutput::AudioOutput()
                                               0,
                                               &limiter[OutputChannels::kRight],
                                               kLimiterSidechainChannelIdx));
+#endif
 
     constexpr int kStreamInputIdx = 0;
     connections.push_back(new AudioConnection(
@@ -53,10 +60,9 @@ AudioOutput::AudioOutput()
           idx, UsbOutputStream::SourceChannel::kRight, usbChannelRight);
     }
 #else
-    connections.push_back(
-      new AudioConnection(&finalMixer[OutputChannels::kLeft], 0, &usbOutput, 0));
-    connections.push_back(
-      new AudioConnection(&finalMixer[OutputChannels::kRight], 0, &usbOutput, 1));
+    // Original Tracker: USB audio out is the master mix (Config > USB > Audio)
+    connections.push_back(new AudioConnection(&finalMixer[OutputChannels::kLeft], 0, &usbOutput, 0));
+    connections.push_back(new AudioConnection(&finalMixer[OutputChannels::kRight], 0, &usbOutput, 1));
 
     usbOutput.connectInputToUsbChannel(
       UsbOutputStream::kMaster, UsbOutputStream::SourceChannel::kLeft, 0);
@@ -65,10 +71,17 @@ AudioOutput::AudioOutput()
 #endif
 }
 
+#ifndef PLATFORM_IMX
+AudioMux* AudioOutput::getLimiterSidechainMux()
+{
+    return &limiterSidechainMux;
+}
+#else
 AudioMux* AudioOutput::getLimiterSidechainMux(OutputChannels channel)
 {
     return &limiterSidechainMux[channel];
 }
+#endif
 
 AudioEffectLimiter* AudioOutput::getLimiter(OutputChannels channel)
 {

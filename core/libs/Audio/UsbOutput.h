@@ -4,14 +4,13 @@
 #include "AudioStream.h"
 #include <algorithm>
 #include <vector>
-
 class UsbOutputStream : public AudioStream
 {
   protected:
 #ifdef PLATFORM_IMX
     static constexpr int kInputChannelsCount = 28;
     static constexpr int kUsbChannelsCount = 28;
-#else
+#else  // Original Tracker: the master mix, stereo
     static constexpr int kInputChannelsCount = 2;
     static constexpr int kUsbChannelsCount = 2;
 #endif
@@ -49,7 +48,5 @@ class UsbOutputStream : public AudioStream
         std::fill(std::begin(usbChannelToInput), std::end(usbChannelToInput), kChannelDisconnected);
     }
     virtual void update(void);
-    void syncActive();
 };
-
 #endif /* LIBS_AUDIO_USBOUTPUT_H_ */

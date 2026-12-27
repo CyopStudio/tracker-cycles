@@ -21,6 +21,7 @@ CPP_SRCS 	+= $(shell find ./FileManager/ -name *.cpp)
 CPP_SRCS 	+= $(shell find ./Exporter/ -name *.cpp)
 CPP_SRCS 	+= $(shell find ./AudioEngine/ -name *.cpp)
 CPP_SRCS 	+= $(shell find ./synth/ -name *.cpp)
+CPP_SRCS 	+= $(shell find ./tidal/ -name *.cpp)
 C_SRCS 	 	+= $(shell find ./libs/ -name *.c)
 
 _CPP_OBJS	= $(patsubst ./%.cpp, %.o, $(CPP_SRCS))
@@ -52,6 +53,13 @@ DEFINES += $(FW_VERSION_DEFINES) $(CUSTOM_DEFINES)
 
 ifeq ($(PLATFORM), MK66)
 COMPILER_OPTIONS+=-mcpu=cortex-m4 -mfpu=fpv4-sp-d16 
+# Tracker Cycles: the device Tidal editor is the normal firmware (plan 4d);
+# the tick / bench test images own the Tidal runtime themselves
+ifeq ($(filter -DTIDAL_TICK -DTIDAL_BENCH -DTIDAL_EDITOR_BENCH,$(CUSTOM_DEFINES)),)
+# TC_EVENT_SRC: events carry their source steps (the editor's highlighting).
+# It changes tc::Event's size, so it is set here for every file, never in a header.
+DEFINES += -DTIDAL_EDITOR -DTC_EVENT_SRC=1
+endif
 else ifeq ($(PLATFORM), IMX)
 COMPILER_OPTIONS+=-mcpu=cortex-m7 -mfpu=fpv5-sp-d16 -mfp16-format=ieee
 DEFINES+=-DPLATFORM_IMX -DFEATURE_SYNTH
@@ -61,6 +69,10 @@ endif
 
 ifeq ($(PRODUCT), MINI)
 DEFINES+=-DTRACKER_MINI
+# Tracker Cycles on the Tracker Mini (feature/mini): the same editor firmware
+ifeq ($(filter -DTIDAL_TICK -DTIDAL_BENCH -DTIDAL_EDITOR_BENCH,$(CUSTOM_DEFINES)),)
+DEFINES += -DTIDAL_EDITOR -DTC_EVENT_SRC=1
+endif
 else ifeq ($(PRODUCT), ORIGINAL)
 else ifeq ($(PRODUCT), PLUS)
 else 
@@ -71,6 +83,17 @@ endif
 
 
 # Build rules
+
+# Tracker Cycles, Original Tracker: flash is the tightest budget, so the stock
+# screens that only do work on a key press are built for size (the code view,
+# the waveform screens and everything on the audio path stay at -O2).
+SIZE_OPT_DIRS = interface/fileBrowser interface/fileManager interface/infoViewer interface/projectEditor \
+	interface/configEditor interface/masterParams interface/instrumentEditor
+ifneq ($(PLATFORM),IMX)
+ifndef DEBUG
+$(foreach d,$(SIZE_OPT_DIRS),$(OBJ_DIR)/$(d)/%.o) $(OBJ_DIR)/source/ThemeManager.o: COMPILER_OPTIONS += -Os
+endif
+endif
 
 $(OBJ_DIR)/%.o: %.cpp
 	$(TOOLCHAIN)c++ $(DEFINES) $(INCLUDES) $(CPP_OPTIONS) $(COMPILER_OPTIONS) -o "$@" "$<"

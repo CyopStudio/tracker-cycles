@@ -15,14 +15,14 @@
 #include "infoViewer/infoViewer.h"
 #include "instrumentEditor/instrumentEditor.h"
 #include "masterParams/masterParams.h"
-#include "patternEditor/patternEditor.h"
-#include "performanceMode/performanceMode.h"
+#include "placeholder/placeholder.h"
+#include "tidalEditor/tidalEditor.h"
+#include "../../tidal/tidal_editor.h"
+#include "mtAudioEngine.h"
 #include "projectEditor/projectEditor.h"
 #include "sampleEditor/sampleEditor.h"
 #include "sampleImporter/sampleImporter.h"
 #include "samplePlayback/samplePlayback.h"
-#include "sampleRecorder/sampleRecorder.h"
-#include "songEditor/songEditor.h"
 
 #include "fileManager.h"
 #include "mtConfig.h"
@@ -61,14 +61,18 @@ const uint8_t Interface::modulesCount = 14;
 const hModule Interface::modules[modulesCount] = {
     &projectEditor,    // 0
     &sampleImporter,   // 1
-    &patternEditor,    // 2
+#ifdef TIDAL_EDITOR
+    &tidalEditorModule,      // 2 (was the pattern editor: the device Tidal editor, plan 4d)
+#else
+    &tidalPlaceholder,       // 2 (test images without the editor)
+#endif
     &samplePlayback,   // 3
-    &songEditor,       // 4
+    &songPlaceholder,        // 4 (was the song editor)
     &instrumentEditor, // 5
     &sampleEditor,     // 6
     &configEditor,     // 7
-    &sampleRecorder,   // 8
-    &performanceMode,  // 9
+    &recorderPlaceholder,    // 8 (was the sample recorder)
+    &performancePlaceholder, // 9 (was performance mode)
     &infoViewer,        // 10
     &globalFileBrowser, // 11
     &masterParams,      // 12
@@ -105,7 +109,6 @@ void Interface::begin(Platform* platform, Synth* synth)
     Interface::platform = platform;
     Interface::fileSystem = platform->getFileSystem();
     Interface::ip = &::ip;
-    patternEditor.initExternalRamState();
     Interface::synth = synth;
     operatingMode = mtOperatingModeStartup;
 
@@ -137,6 +140,8 @@ void Interface::update()
 {
     processOperatingMode();
 
+#ifdef PLATFORM_IMX
+    // USB is output-only on the Original: there is no input to feed back.
     if (platform != nullptr)
     {
         Usb* usb = platform->getUsb();
@@ -146,12 +151,10 @@ void Interface::update()
         if (usbAudioInputActive != lastUsbAudioInputActive)
         {
             lastUsbAudioInputActive = usbAudioInputActive;
-            if (!isOnScreenModule(&sampleRecorder))
-            {
-                engine.refreshOutputSourceOutsideTheRecorder();
-            }
+            engine.refreshOutputSourceOutsideTheRecorder();
         }
     }
+#endif
 
     if (onScreenModule != nullptr && onScreenModule->moduleRefresh)
         onScreenModule->update();
@@ -285,13 +288,17 @@ void Interface::processStartScreen()
 #ifdef TRACKER_MINI
             initSpecialMiniTrackerButtons();
 #endif
-            activateModule(&patternEditor, 0);
+#ifdef TIDAL_EDITOR
+            activateModule(&tidalEditorModule, 0);
+#else
+            activateModule(&tidalPlaceholder, 0);
+#endif
             unmuteAudioOutByKey();
 
             if (!SdPaths::isSystemContentCurrent(fileSystem))
             {
                 mtPopups.show(
-                  0, "SD /System/ content outdated", "Please update from Tracker CE", 5);
+                  0, "SD /System/ missing or old", "Copy it from Tracker Cycles", 5);
             }
 
 #ifdef TRACKER_MINI
@@ -417,6 +424,13 @@ void Interface::handleFileTransferMode(uint8_t state)
 
     if (state)
     {
+        // Tracker Cycles: hush, write the code, hold Tidal's card access (not
+        // while a sample folder is loading: the mode isn't entered then)
+        if (!tidalStorageModeEnter())
+        {
+            return;
+        }
+
         // The host is about to own the card: playback must not keep streaming
         // samples from it, and live recording must not leave changes behind
         // for autosave to write to it. The armed state covers the pre-roll.
@@ -429,6 +443,7 @@ void Interface::handleFileTransferMode(uint8_t state)
         // Also the check that no other file operation is using the card.
         if (!newFileManager.flushWorkspaceSave())
         {
+            tidalStorageModeExit();
             return;
         }
 
@@ -463,6 +478,7 @@ void Interface::handleFileTransferMode(uint8_t state)
         }
         voiceStreamManager.setSuspended(false);
         newFileManager.setWorkspaceSaveSuspended(false);
+        tidalStorageModeExit();
         activateInterface();
     }
 
@@ -507,7 +523,7 @@ void Interface::activateModule(hModule module, uint32_t options)
     ip->clearGlobalPads();
 
     onScreenModule = module;
-    if (module != &patternEditor)
+    if ((hModule)module != (hModule)Interface::modules[2])
     {
         songTimer.show();
     }
@@ -642,17 +658,17 @@ void Interface::toggleActiveModule(uint8_t state)
 
 bool Interface::isSongScreenActive()
 {
-    return isOnScreenModule(&songEditor);
+    return false;  // Tracker Cycles: no song editor
 }
 
 bool Interface::isPatternScreenActive()
 {
-    return isOnScreenModule(&patternEditor);
+    return false;  // Tracker Cycles: no pattern editor (its slot: placeholder / Tidal screen)
 }
 
 bool Interface::isPerformanceModeScreenActive()
 {
-    return isOnScreenModule(&performanceMode);
+    return false;  // Tracker Cycles: no performance mode
 }
 
 bool Interface::isMasterScreenActive()

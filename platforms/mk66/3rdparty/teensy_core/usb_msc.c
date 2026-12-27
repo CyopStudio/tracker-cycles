@@ -42,7 +42,10 @@ static uint8_t sense_key = 0x00;
 static uint8_t sense_asc = 0x00;
 static uint8_t sense_ascq = 0x00;
 
-static uint8_t msc_sector_buf[MSC_BUF_BYTES] __attribute__((aligned(4)));
+// Tracker Cycles: in SDRAM, not internal RAM (4 KB of the heap / stack):
+// only memcpy'd on the USB side, and SD DMA reaches SDRAM (the file manager
+// reads straight into it). NOLOAD: never read before it is written.
+static uint8_t msc_sector_buf[MSC_BUF_BYTES] __attribute__((section(".noinit.$EXTERNAL_RAM"), aligned(4)));
 
 static inline uint32_t read_be32(const uint8_t *p)
 {

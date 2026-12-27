@@ -1,177 +1,203 @@
 # Changelog
 
-All notable changes to the **Polyend Tracker Community Edition (CE)** firmware across **Original Tracker** (`MK66`), **Tracker+** and **Tracker Mini** (`IMX`) are documented in this file.
+Notable changes to **Tracker Cycles**, TidalCycles-style live coding for the Original Polyend Tracker (MK66). Tracker Cycles is a fork of [Polyend Tracker Community Edition (CE)](https://github.com/polyend/tracker-ce); for the changes in CE itself, see its own changelog.
 
 ---
 
-## [1.1.1] - 2026-12-15
+## [1.1.0]
 
-### Fixed
+### Type on a Bluetooth keyboard (TrackerHead)
 
-* **USB Audio Input on iPadOS / macOS (Original Tracker)**: Fixed an issue where incoming USB audio could stay silent on iPads and other Apple devices (e.g. when routing audio from AUM into the Tracker).
+With a TrackerHead box on the MIDI in jack, a PC keyboard drives the Tidal editor: arrows, `[` `<` `{` `(` `*` `/` and the other symbols, Ctrl+Enter to evaluate, `1`-`8` for the slots, Ctrl+C / V / Z / S, and plain typing for comments and names. The keys are in [`docs/tidal_typing.md`](docs/tidal_typing.md). It uses CC 20-22 on MIDI channel 16, which no longer reach "CC in" from the jack.
+
+### Block templates
+
+Ready-made blocks from a text file: `/Tidal/Templates.txt` on the SD card for every project, and a project folder's own `Templates.txt` (a template with the same name and kind replaces the shared one). Each template is a `--` name line followed by its block; `{3}` is instrument slot 3 (on an m block: MIDI identity 3) and becomes its name when the template is used. Lines starting with `--` above the name are comments. An example is in [`tidal/proto/Templates.txt`](tidal/proto/Templates.txt).
+
+```haskell
+-- four on the floor
+d1 $ s "{1}*4" # gain 0.9
+
+-- drum stack
+m1 $ stack [drum "bd ~ bd ~",
+  drum "~ sn ~ sn"] # s "{1}"
+```
+
+* **Shift+Instrument on an empty slot** (or the new-block placeholder) lists the templates of the slot's kind: `d` templates on d1-d8, `m` templates on m1-m8. The block goes into the slot you are on. A template that names an empty instrument slot is left out.
+* Lists in a template (or any loaded file) can put the comma at the start of the next line, Haskell style; each element keeps its own line.
+
+### Pages
+
+A project can have up to 32 pages of code. Every page uses the same tracks (d1-d8, m1-m8), the same instruments and the same lets.
+
+* **Hold Pattern**: the soft keys show the pages. Press one to switch to it; `[name]` is the page you are on and `*` marks a page with something playing. The key after the last page, `+ page`, adds a page. With more than 7 pages, Screen 1 and Screen 8 scroll (`<` / `>`).
+* A thin row of tabs at the top of the code shows the pages when there is more than one. A page with a playing block has a green background.
+* Switching pages doesn't stop anything. Evaluating d1 on page 2 replaces whatever d1 was playing from page 1. On a page whose d1 isn't the playing one, its `d1` is orange (edited), not green.
+* **Pattern + Shift+Config** renames the page. **Pattern + Shift+Delete** deletes the page, only when it has no blocks left; the pages after it move up.
+* Files: every page is `Pages/NN-<name>.tidal` in the project folder (`Pages/01-intro.tidal`, `Pages/02-drop.tidal` ...), page 1 included; the lets are in `lets.tidal`. A project from 1.0 (`<project>.tidal`) still opens, and the next save moves its code to `Pages/01-page1.tidal`. You can add or rename page files on a computer: they open in name order. Undo starts again on each page switch.
+* **Pattern** pressed alone on the lets page goes back to the code. Renaming a let only takes letters and digits (a small letter first); the other keys are greyed out.
+* **Unmute all** is now Pattern + pad 12 only (Pattern + Screen 8 is a page key). On the Mini, Fn1 + Middle still unmutes all.
+
+### Lets
+
+Name a pattern or an effects chain once and use it in any block, as in Tidal:
+
+```haskell
+let beat = "bd*2 [~ sn]"
+
+let wet = room 0.3 # size 0.8
+
+d1 $ s beat # wet
+```
+
+* **Shift+FX2** switches the code view to the lets page: only the lets, edited with the same keys as blocks. Note / Instrument / Screen 1-8 on the empty page start `let0`; Insert on a let's top adds a new one below it. Shift+FX2 again (or a slot pad) goes back to the code.
+* **Play on a let** checks it and re-evaluates every playing block that uses it. An edit that would break a block using the let is refused, and a let can only be deleted when nothing uses it.
+* **Bare mini-notation lets.** On an empty let, Screen 1 / Shift+Screen 6 (`""`), `[ ]`, `< >` and `{ }` start a bare pattern (`let let0 = "~"`, `"[~ ~]"` ...), Note starts `"0"` and Instrument `"<first instrument>"`; pads fill in numbers or instrument names. A bare let of numbers or names works wherever its words fit, so `let riff = "0 3 7"` can be used by `n riff` on one block and `s riff` / `note riff` on another.
+* **Shift+FX1** on a block lists the lets that fit at the cursor: the name in place of a pattern, or `# name` after it. On a function (`s "bd"`) the name replaces its `"..."`.
+* **Shift+Config** on the lets page renames the let on the keyboard screen; every use of it is renamed too (Ctrl+Z undoes it).
+* Lets belong to the project, so every page can use them. They are saved in `lets.tidal` in the project folder. A let can use other lets (up to 8 deep).
+
+### Unmute all on Pattern + pad 12
+
+Hold Pattern and press the top right pad to unmute every slot. The pad lights while any slot is muted. (Pattern + Screen 8 is now a page key, see Pages.)
+
+### CE's file browser, file manager and viewers
+
+Merged from Polyend Tracker CE (its `main` after 1.1.1):
+
+* **File browser** (File > Open / Save As, the Sample Editor's Load / Export): the folders on the left, the recent projects next to them; it remembers the last folder of each place it is used.
+* **File manager** (File > File): two panes, copy / move / rename / delete / new folder. Renaming or copying a project folder keeps its code, also for a project from 1.0 whose code file still has the old name.
+* **Image and text viewer** (PNG / JPG / BMP, `.txt` / `.nfo` / `.ans`); a project's `project.nfo` opens once, the first time the project is loaded.
+* **Sample Loader**: up to 8,192 files in a folder, and a list that scrolls faster.
+* **Sample Editor**: effects (`.ptfx`) from any folder, with presets, and WAV export of the edited sample.
+* **Display**: the frame is built by the Tracker instead of the display chip and only what changed is sent, so highlights and menus redraw sooner.
+* **Sample playback** reads samples faster, so a voice costs less CPU, and previewing a sample no longer leaves static.
+* USB fixes (audio out and storage mode).
+
+**The SD card needs a new `System` folder**: copy it from the release (or the build's `tracker-cycles-sd-card` download) to the root of the card. It holds the second font, the themes, the hints and the Sample Editor effects. Move your own `/Effects` and theme files to `/System/Effects` and `/System/Themes`. Without it everything still works with the built-in font and theme, and the Tracker shows a message at startup.
+
+Not taken from CE: stereo samples, its new audio engine, and everything for patterns, songs, performance mode and recording.
+
+### Flash reserved for TrackerHead
+
+The Original Tracker build keeps 16 KB of flash free for the TrackerHead receiver and fails to link if the firmware grows into it (`TC_FLASH_RESERVE` in `platforms/mk66/makefile`; test images have no reserve).
+
+### MIDI identities
+
+Describe your MIDI gear in text files, one per device: its channel(s), mono / poly / drum machine, named CC parameters, drum sound names and presets. Put your rig in `/Tidal/Midi/` on the SD card and every project uses it; a file in a project folder's own `Midi` folder with the same `name` replaces that device for that project only (other names are added). The format is in [`docs/tidal_midi_identities.md`](docs/tidal_midi_identities.md). The files load with the project and the status screen (Shift+Master) lists them (`*` = the project's own), or the first error with its line number.
+
+* `# s "td3"` on a MIDI block (m1-m8) sends its notes on the TD-3's channel. `# midichan` still wins; without `s` (or with `s "midi"`) a block plays on its own channel as before. An unknown name skips the note and the status screen says so.
+* Instrument on a MIDI block jumps to its `s` pattern (an empty slot starts `n "0" # s "<first device>"`), and the pads there pick devices.
+* Named parameters: `m2 $ n "0" # s "nymphes" # cutoff 30 # lfo1rate 90` sends the Nymphes' CCs with each note (on the device's channel; the Mono Station's `chan b` parameters on its second). FX2 on a device's block lists its parameters; the default value is the middle of the range.
+* Drum machines: `m3 $ drum "bd [~ sn] bd sn, ch*8" # s "drumbrute"` plays the drum names from its file (`drum bd 36`). Instrument on a drum machine's block jumps to the `drum` pattern and the pads pick its sounds; press Instrument again for the `s` pattern (the device).
+* Drum stacks: `stack [drum "bd*4", drum "~ sn", drum "ch*8"] # s "drumbrute"`, one voice per line. In a `drum` pattern, Instrument's menu has "+ drum voice (stack)" to add a voice; Shift+Instrument steps through the voices and the device.
+* Two-channel devices (the Mono Station): `m4 $ n1 "0 3 5" # n2 "0 7" # s "mono" # cutoff 40` plays n1 on the first channel and n2 on the second, each with its own rhythm; CCs go once, on their own channels. On its block Note goes to n1, again to n2. Both halves light their own steps as they play (fixed after MIDI RC7: the highlights were mapped as if the block weren't split).
+
+### MIDI tracks are m1-m8
+
+The eight MIDI tracks are now written `m1` ... `m8` (they were `d9` ... `d16`). Files that say `d9` ... `d16` still load, and are saved as `m1` ... `m8` the next time you save. The status screen, pad labels and messages use the new names. `jumpMod` / `jumpIn` keep Tidal's slot numbers (`jumpIn 9 4` is m1).
+
+### Acid lines on MIDI tracks (m1-m8)
+
+For 303-style synths such as the Behringer TD-3: slide, accent, octave and note / tie / rest timing, each as its own mini-notation pattern next to the notes. Each pattern can have its own length, so `{...}%16` on every one gives polymeters. The details are in [`docs/tidal_acid.md`](docs/tidal_acid.md).
+
+```haskell
+m1 $ time  "{1 1 0 ~ 1 1 ~}%16"       -- 1 = note, 0 = tie, ~ = rest
+   # note  "{c2 c3 ef2 g2 bf2}%16"
+   # oct   "{1 1 2 1 0 1}%16"         -- 0 / 1 / 2 = an octave down / as written / up
+   # acc   "{0 0 1 0 0 1 0 1 0}%16"   -- accent (velocity 127); t / f work too
+   # slid  "{0 0 0 1 0 0 0 0 1 0}%16" -- slide into the next note
+```
+
+* Put `time` first, so it gives the rhythm and the other patterns are read on its steps.
+* A slide holds the note until the next one has started. A slide or tie to the same pitch holds one note instead of starting a new one.
+* Accent sends velocity 127. Other notes on such a line are sent at 80 unless you give a velocity, which keeps them below the TD-3's accent threshold.
+* The four controls are in the `#` controls menu on MIDI blocks; the jog wheel toggles 1 / 0.
+
+### USB storage and USB audio out (from Tracker CE)
+
+* **USB storage** (Config > USB > Storage): mount the SD card on your computer over USB to copy samples, projects and `.tidal` files. While it is mounted the Tracker hushes, writes your code to the card first, and holds autosave and sample-folder loading until you end the mode. The code stays in the editor. The mode can't start while a sample folder is loading.
+* **USB audio out** (Config > USB > Audio: `Off` / `Output (2 out)`): the master mix as a 44.1 kHz / 16-bit stereo USB audio device, to record a set into a DAW. Connect the Tracker directly to the computer (no hub). USB audio input isn't offered (the sample recorder it fed was removed). On a busy set, streaming adds audio-interrupt load.
+* Ported from Tracker CE (USB storage and audio for the Original Tracker, and its Windows mount fix); stereo samples from the same CE change are not included.
+
+### Editor polish (Original Tracker and Mini)
+
+* **Scrolling up** through blocks that are more than a page: the cursor moves up through the blocks on screen, and the page scrolls only when the current block reaches the top (it used to scroll on every step).
+* **Screen 2 `#` / FX2 at the end of a block** append the new control (on the last value, e.g. the `0.3` of `# room 0.3`, they used to say "nothing fits here"). From inside any control the new one goes straight after it, without brackets (`# gain 0.9 # crush 4 # room 0.3`, not `# (gain 0.9 # crush 4)`).
+* **Copy on a `#`** (the `#` itself, or the stop just before it) copies the whole control, `# gain 0.9`. **Paste** of it on a `#` replaces that control; anywhere else it is added at the end of the block. Other operators (`|+ n 12` ...) work the same way.
+* **New blocks** (Insert at a block's top, then a slot pad) start as the empty placeholder above the current block, like the one Delete leaves, instead of `dN $ silence`. Note / Instrument / Screen 1-8 start it, Up / Down leave it.
+* **Pads in Bool patterns** (the acid `acc` / `slid` / `time`, `struct`, `mask` ...): pad 1 enters `0`, pad 2 `1` (`f` / `t` in a pattern written with t / f), pad 48 a rest `~`. On the Mini's note entry these are Screen 1, 2 and 8.
+* **Highlights on every pattern:** each note now lights the steps of up to 6 patterns of its block (was 2 on the Tracker), so an acid line's `time`, `note`, `oct`, `acc` and `slid` all light as they play, like `n` / `s`. Costs 1 KB internal RAM and ~31 KB SDRAM.
+* Copy no longer moves the cursor back to the start of the block when it is on an operator, and a slot pad pressed while on a `#` no longer leaves the cursor on the new block's operator.
+* **Function arguments light too:** a patterned argument lights with the notes its value makes, e.g. the `1` / `2` of `fast "<1 2>"`, the `2` / `3` of `ply "2 3"`, `degradeBy "0.1 0.2"`, `euclid "<3 5>" 8`. A step's own `*2` or `(3,8)` inside `"..."` doesn't light, and neither does a plain number argument (`fast 2`). Costs 512 B of internal RAM.
+* **The block's `$` is a cursor stop** (cursor mode): Left from the pattern's first token selects the `$` after `dN`, and Insert or Screen 1 there put a `$` function in front of the whole pattern (`d1 $ fast 2 $ every 4 ...`). It used to be a thin bar just before the first function, which was easy to miss, so Left seemed to jump straight to `dN`.
+* **Up / Down on wrapped lines** (cursor mode): a block too long for one line wraps on screen, and Up / Down now move through those screen lines. They used to jump over the wrapped part to the next block.
+* **Wrapped long lines no longer overlap** other text on the Tracker's screen. Characters in the last columns (from x 768) were drawn about 512 pixels to the left.
+* **Shift+Delete removes a selection** as Delete does. Shift is usually still held after selecting with Shift+arrows, and Shift+Delete used to remove a step next to the cursor and keep the selection. Selecting from the `2` of `bd*2` now selects the step `bd*2` (it selected the `2` on its own, and Delete turned it into `bd*~`).
+* **Play on the other screens** (sample loader, config, project, instrument, master, sample playback) no longer stops all patterns; it does nothing there. Play / Shift+Play in the Tidal editor evaluate and silence.
+
+### Other changes
+
+* Moving the cursor quickly over MIDI blocks (drum patterns most) no longer stalls the screen or drops audio: the pad lights searched the block for its device about 2,300 times per key press; they now reuse the answer until the code or cursor changes.
+* MIDI: a note of a pitch that is still sounding (overlapping notes, e.g. `legato 2`) now releases the old note before it starts again.
+* Flats are written with `f` (`ef2`), as in Tidal; `eb2` now says so in its error.
 
 ---
 
-## [1.1.0] - 2026-12-15
+## [1.0.1]
 
-> **⚠️ Important -> Unified `/System/` SD Card Layout:**
-> Firmware-managed assets (`Effects`, `Envelopes`, `Fonts`, `Snapshots`, `Synths/{Patches,Samples,*.psyn}`, `Text`, `Themes`, `info.txt`, `version.txt`, and IMX `trackerConfig`) are now consolidated under `/System/` (or `/.system/` if you prefer to hide it). Please copy the `System/` folder from the release SD Card Content archive to the root of your microSD card. The firmware will warn on boot if SD content is missing or outdated.
+### Changed
+
+* The example project is withdrawn for now. Its samples came from the Tracker's stock library, which may not be ours to share; a new example project is coming in [`docs/ExampleProject/`](docs/ExampleProject/).
+* **Licence:** the parts written for Tracker Cycles (the pattern engine, the editor and their firmware glue) are now GPL-3.0-or-later, with an additional permission to combine them with Polyend Tracker CE, at the request of TidalCycles' author. Everything inherited from CE keeps CE's licence. See the README's licence section.
+* The firmware is otherwise the same as 1.0.0.
+
+---
+
+## [1.0.0] - First release
 
 ### Added
 
-1. **Loadable `.psyn` Synth Plugin SDK, `PHZ` & `OXIDE` Synth Engines (Tracker+ & Tracker Mini)**
-   * **SD-Card Synth Plugins (`/System/Synths/*.psyn`)**: All synthesizer engines now load dynamically from the SD card without recompiling firmware, with hot-reload after USB Storage sessions, sample-based engine support (`SampleSlot` & shared `4 MB` `SamplePool`), and a 100% open-source firmware link (zero proprietary `.a` libraries).
-   * **Added `PHZ` (Phase Distortion Synth)**: Added the factory `PHZ` engine alongside 44 factory patches.
-   * **Added `OXIDE` (Open-Source Sample-Slot Synth)**: New stereo tape/lo-fi reference engine with `SampleSlot` playback, Wow & Flutter, Sallen-Key filter, and Tape Dust/Bitcrush, complete with factory patches and samples.
-   * See [`docs/custom_synth_sdk.md`](docs/custom_synth_sdk.md) and [`synth-plugin-sdk/README.md`](synth-plugin-sdk/README.md).
+* **Tidal pattern engine.** Patterns are written in real Tidal syntax and evaluated on the Tracker. The engine is type-checked like GHC would, and checked against event lists captured from Tidal 1.10.3 (241 exact cases; random functions are checked by their behaviour).
+  * About 140 functions and operators: time, structure, randomness, layering, harmony, signals, pairs (`within`, `zoom` …), conditional ones (`fix`, `contrast`), restarts (`qtrigger`) and the operator families (`#`, `|+|` … `|%|`, `|**|`, `|<|`, `|>|`). The list is in `docs/tidal_code_tree.md`.
+  * `d1`–`d8` play the 8 sample tracks. `d9`–`d16` send MIDI notes, CCs, pitch bend, program changes and aftertouch (`midichan`, `ccn`, `ccv`, `midibend`, `progNum`, `miditouch`); a pattern with no `n` / `note` sends just those messages.
+  * `setcps` sets the tempo; MIDI clock out follows it.
+  * `slice` plays one part of a sample per event (begin / end), exactly on the Tracker; `splice` also fits the part to the event's length.
+  * `mute` / `unmute` / solo / `hush`; launch modes `jumpMod` / `jumpIn`.
+* **Scheduler.** Patterns are queried on the main loop ahead of time, so the audio interrupt only plays the notes that are due.
+* **Sound mapping.** Tidal controls map onto the Tracker's engine: gain, pan, filters, resonance, delay / reverb sends, bit crush, overdrive, sample start / end, envelopes, pitch and slices.
+  * `# voices 1-3` (Tracker Cycles' own control) gives a track overlapping notes. The editor adds or raises it when an edit brings in layering (`jux`, `off`, `superimpose`, echoes, `ghost`, stacks, chords); a value you lower yourself stays.
+  * A load-driven governor keeps at most 16 notes sounding.
+* **Code editor on the Tracker.** A structured editor works on the code tree, so the code is always valid.
+  * Two editing modes, switched with Rec. Cursor mode (the default) moves token by token and line by line, like a text editor that only allows valid code. Tree mode moves through the code tree.
+  * The jog wheel changes values in steps that suit what they mean. The pads enter notes, instruments and chords.
+  * Screen 1 / 2 open the functions and controls menus, which only offer choices that type-check (alphabetical). Screen 3–6 put `[ ]`, `< >`, `{ }%4` or a euclid `( )` around the step at once; Screen 7 is random choice `|`; Screen 8 changes an operator (`#` → `|+` …) or adds one.
+  * Shift + Screen 1–8: step marks `*`, `/`, `!`, `@`, a layer `,` (chords, polyrhythms), `""` (a number as a pattern), `?` / `..` / a line break by context, and undo.
+  * Delete unwraps functions and operators and never leaves a hole. Insert adds a `$` function or a `#` control depending on where the cursor is. Copy, paste and block duplication.
+  * Play evaluates the block; hold Pattern and press pads to mute, Shift + Pattern to solo.
+  * Functions that layer notes (`jux`, `off`, echoes, stacks, chords) add `# voices` for you.
+  * Evaluating flashes the block green (accepted) or red (refused).
+  * Several blocks per `dN`, line breaks, and block comments (edited on the Tracker's naming keyboard).
+  * Each event's steps light up as they sound.
+  * The status view (Shift + Master) shows tempo, audio load, voices and errors.
+* **Projects.** The code is saved with the project as `<Name>.tidal`, and the working copy is saved about 2 s after each edit. Instruments, samples and settings load and save as before.
+* **Tidal sample folders.** Shift + Sample Loader loads a `/Tidal/<folder>/` of WAV files as one sliced instrument, so `s "bd:3"` works as in SuperDirt.
+  * It converts most WAV formats and reports refused files in `/tidal_folders.txt`.
+  * Loading waits whenever the scheduler needs the main loop, so it doesn't cost notes.
 
-2. **One-Click Synth Patch Randomizer (Tracker+ & Tracker Mini)**
-   * Hold **`[Shift]`** in the Synth Patch Editor to swap **`Init Patch`** to **`Randomize Patch`**, powered by curated engine-owned randomizers across all bundled synths. See [`docs/custom_synth_sdk.md`](docs/custom_synth_sdk.md).
+### Changed
 
-3. **Unified File Browser & Dual-Pane File Manager with File Viewer (All 3 Devices)**
-   * **Unified File Browser**: Replaced legacy single-folder pickers with a folder-navigating browser across Project `Open`/`Save As`, `.mod`/`.it` Import, `Save .pti`, Synth Patch & Sample Slot loading, and Sample Editor Effects/Presets. See [`docs/global_file_browser.md`](docs/global_file_browser.md).
-   * **Dual-Pane File Manager (`File → File Manager`)**: Copy, move, rename, and delete files/folders with progress bar, cancellation, collision prompts, system-folder protection, metadata-aware Project & `.pti` renaming, and configurable confirmations (`Config → General → File Manager`).
-   * **Built-In Image & Text Viewer**: Open any `.jpg`/`.jpeg` or textfiles (including ANSI and ASCII files) directly from File Manager with sibling navigation. See [`docs/info_viewer.md`](docs/info_viewer.md).
+* **Audio CPU load.** Idle voices, delay and reverb no longer process silence; the reverb runs at half rate. Together these cut the base audio load from about 60 % to about 7 %.
+* **Reduced firmware.** The pattern editor, song mode, step sequencer, performance mode, sample recorder, audio export and MOD / IT import / export are removed. The Tracker is a Tidal instrument now.
+* **Version label.** The firmware is named `PolyendTracker_Cycles_<version>.ptf` and shows `tracker-cycles <version>`.
 
-1. **Sample Editor: New Effects, On-Demand Loader, Presets & SDK Upgrades (All 3 Devices)**
-   * **5 New `.ptfx` Effects/Generators**: **`Transient Shaper`**, **`Haas Effect`** (stereo widener), **`Sample Cross-Mod`**, **`Convolution Reverb`** (loads `.wav` IRs up to ~550 ms), and **`Speech Gen`** (retro formant speech synthesizer with on-screen text input).
-   * **On-Demand Loader, Presets & Auto-Stereo**: Removed the 128-plugin startup limit via **`Load Effect...`** (supporting subfolders), added effect preset save/load/reset via **`More`**, and automatic mono-to-stereo conversion for stereo effects.
-   * **`.ptfx` SDK Upgrades**: Added file picker (`PTFX_PARAM_FILE` / `PTFX_PARAM_SAVE_FILE`), on-screen text (`PTFX_PARAM_TEXT`), dynamic generator length, secondary `.wav` decoding, and SD file I/O helpers. See [`docs/modular_effects_system.md`](docs/modular_effects_system.md).
+### Known limitations
 
-5. **Stereo Samples, USB Storage Mode & Stereo USB Audio on Original Tracker (Original Tracker + All 3 Devices)**
-   * **Stereo Samples**: Original Tracker can now load, preview, record, edit, and stream stereo samples; mono samples now use a single voice channel across all 3 devices to save CPU.
-   * **USB Storage & 2-in / 2-out USB Audio (Original Tracker)**: Mount the SD card over USB and stream 44.1 kHz / 16-bit stereo USB audio (`Off`, `Input`, `Output`, `In/Out`).
-   > [!NOTE]
-   > Heavy use of stereo samples, SD streaming or USB audio on Original Tracker (180 MHz / 16 MB RAM) can push the hardware to its limits; use at your own discretion.
-
-6. **Per-Sample SD Streaming Controls & "Add to Empty Slot" (All 3 Devices)**
-   * Newly imported samples now default to **RAM** (`Mem: RAM`), with a **`Mem: RAM` / `Auto` / `[S]`** import selector, per-instrument **`Mode: RAM` / `[S]`** toggle, **`Import Stream`** in the crop screen, and **`Shift + Add`** to import directly into the first empty slot.
-
-7. **Workflow & Sequencer Additions (All 3 Devices)**
-   * **Project Max Tracks (`4` / `8` / `12` / `16`)**: Per-project track count in `Config → Project Settings → Max tracks` (non-destructively hiding/silencing unused tracks across Pattern, Song, Perform, Mixer, and Exports).
-   * **38 New Chord Inversions**: Expanded the `Chord` (`f`) Step FX from 30 to **68 voicings**.
-   * **MIDI Program Change Pattern Switching**: Queue or switch Patterns `1–128` via incoming MIDI Program Change (`Config → MIDI → Program Change in` / `ch.`).
-   * **Standalone `.pti` Export**: Added **`Save .pti`** on the Instrument Effects screen.
-   * **Clearer `[m | V]` View & Volume Lane `!OFF`**: Empty slots now show dimmed `m--`/`V--`, and `!OFF` resets track volume to the Instrument Parameters default directly from the Volume lane.
-   * **Sample Recorder Source Cleanup**: Direct Mono/Stereo Line In, USB (Mono Merge/Stereo), Radio, and Mic choices (removed redundant `Line in channel` config option).
-   * **Note Display Style**: Added `Config → General → Note display` (`Original` `C4` vs `Traditional` `C-4`).
-   * **SD-Offloaded Text, Hints & `"New"` Font**: Moved random-name wordlists, Config/FX hints, `info.txt`, and the `"New"` font to `/System/` (customizable on SD, reclaiming `~47 KB` Flash).
-   * **USB Serial Dev Console & Fault Reporting (Tracker+ & Tracker Mini)**: Opt-in `ENABLE_DEV_CONSOLE` automation commands and fault call-chain output. See [`docs/developer_guide.md`](docs/developer_guide.md).
-
-### Changed & Fixed
-
-* **Faster UI Rendering (~3×–4×) & Lower Display CPU Overhead (All 3 Devices)**: Rebuilt display composition with dirty-region updates and hardware DMA transfers on IMX (~5×–10× lower display CPU on Tracker+/Mini, ~3×–5× on Original Tracker), plus instant recovery after screenshots.
-* **Major Real-Time Audio & Synth CPU Reduction (All 3 Devices)**: Average ~36% lower Audio CPU on Original Tracker and ~30% lower on Tracker+/Mini via automatic voice/track/Master-FX sleep, per-patch `Voice Sleep` & `.psyn` `tickIdle()`, faster DSP math, and a **~1.5×–3.3×** active-voice speedup across all factory `.psyn` engines (`ACD`, `FAT`, `VAP`, `WTFM`, `PERC`, `DIRT`, `PHZ`) and `CHIP`. See [`docs/memory_map.md`](docs/memory_map.md).
-* **Tighter Audio Output Latency & Engine Fixes (All 3 Devices)**: Removed ~2.9 ms of output latency by reordering `AudioOutput`, fixed Delay/Reverb echo bleed after stop and boot-time Delay/Reverb defaults, added smooth Delay crossfading and saturation, fixed short-loop/granular noise bursts and long-sample grain clamping, fixed out-of-bounds pitch/wavetable/delay lookups, fixed `Tune` modulation, and eliminated audio-ISR heap allocations during `.wav` preview.
-* **Safer Synth Loading & Hot-Reload (Tracker+ & Tracker Mini)**: Debounced jog-wheel synth model switching, parked the audio ISR during `.psyn` swaps, and hardened `.psyn` loading & hot-reload stability.
-* **USB Storage, USB Audio & MIDI Hardening (Tracker+ & Tracker Mini)**: Fixed swapped USB Audio `Input`/`Output` modes and single-direction USB Audio/MIDI enumeration, lowered reported USB current to `100 mA` for portable hosts (e.g. OP-1 Field), hardened IMX USB audio streaming, and made USB Storage safely pause/refresh playback and SD streaming.
-* **Sequencer, Pattern, Song & Performance Fixes (All 3 Devices)**: Fixed `!OFF` after `V`/`RV`/`R` FX, Performance Mode exit freezes and pattern-edit resets, FX slot swapping & MIDI CC row editing, Synth FX MIDI CC in Performance Mode, 255-slot Song end/delete freezes, Song block copy/paste (<32 steps), `Shift + Insert` jump to Song Slot 1, auto-save / external `MIDI Start` overlap, Pattern cursor/Fill/Roll edge cases, and Beat-Slice pad lights during Live Recording.
-* **Sample Loader, Editor, Recorder & FM Radio Fixes (All 3 Devices)**: Replaced 100-item virtual folders with a flat **8,192-entry** Sample Loader, fixed parentheses in folder names and `Delete unused` edge cases, fixed Sample Editor undo stereo/mono restoration, slice marker jumbling, low-quality preview pitch, and `Analog Kick Gen` decay click, and hardened FM Radio scanning and Sample Recorder interruption recovery.
-* **File Safety & Power-Loss Recovery (All 3 Devices)**: Zero-length pattern files after power loss now load as empty patterns instead of wiping `Workspace`; hardened project, pattern, `.pti`, and `.wav` loaders against corrupt/out-of-range files; fixed `Save As` / `Export` error handling and standby/USB Storage screen return behavior.
-
----
-
-## [1.0.0] - Initial Community Edition Release
-
-> **⚠️ Important :: Project Compatibility Notice:**
-> To support dedicated per-step **Micro-move (`m`)** and **Volume (`V`)** columns alongside **`Fx1`** and **`Fx2`**, pattern files (`.mtp`) have been updated to a new format (**Version 6**).
-> 
-> - **Loading old projects works automatically**: Existing projects created on official/older firmwares load seamlessly and are upgraded in memory.
->   
-> - **Saving updates the project to Version 6 (not backward-compatible with older firmware)**: Once you save a project on Community Edition firmware, its saved `.mtp` pattern files cannot be read by older firmwares. **Please make a backup of your `Projects/` folder on your SD card or use `Save As` to save under a new project name, if you ever plan to roll back to an older firmware.**
-
-### Added
-
-1. **Open Synth SDK & New `CHIP` + `DIRT` Synthesizer Engines (Tracker+ & Tracker Mini)**
-   * Added a new Open Synth SDK allowing the community to add new synthesizer engines. `CHIP` is the first implementation of this open architecture.
-   * Added **`DIRT`** (wave-shaping/distortion synth).
-   * See [`docs/custom_synth_sdk.md`](docs/custom_synth_sdk.md) to learn more about developing your own engines.
-
-2. **Modular Sample Editor Effect & Generator Plugins (All 3 Devices)**
-   * Added hot-swappable DSP plugins loaded from `/Effects/*.ptfx` on the SD card. 
-   * Supports up to **12 parameters** (across 3 pages) and up to **128 installed plugins**.
-   * Added the complete `.ptfx` SDK, `ptfx_builder.py`, and 6 reference effects/generators (`Add Silence`, `Analog Kick Gen`, `Chiptune Voice Gen`, `Multi-Mode Filter`, `Stereo Delay`, `Stereo to Mono`) in [`editor-fx-sdk/`](editor-fx-sdk/).
-   * See [`docs/modular_effects_system.md`](docs/modular_effects_system.md) to learn more about developing your own plugins.
-
-3. **Wavetable Envelopes (`WT Env`), Wavetable LFOs (`WT LFO`) & Step FX (`w` / `y`) (All 3 Devices)**
-   * Added `WT Env` and `WT LFO` modulation types across all 7 instrument parameters (`Volume`, `Panning`, `Cutoff`, `Wavetable Position`, `Granular Position`, `Granular Length`, `Finetune`) with **128 Factory (`F 001`–`F 128`)** and **128 User (`U 001`–`U 128`)** morphable contours and dual-axis `Warp X/Y` shaping.
-   * Load your own wavetables to overwrite the 128 User shapes, by uploading them to `/Envelopes/*.wav`
-   * Added `w` (WT Volume Env) and `y` (WT Filter Env) pattern step FX for per-step envelope duration/warp/ADSR shaping.
-   * See [`docs/wavetable_envelopes.md`](docs/wavetable_envelopes.md).
-
-4. **Custom Color Themes & Font Packages (All 3 Devices)**
-   * You can now create your own themes and load them from `/Themes/*.json` on your SD Card (up to 29 custom themes alongside the 3 built-in themes) and custom antialiased font packages from `/Fonts/*.ptfont` (up to 30 custom fonts) selectable in `Config > General > Theme / Font`.
-   * Create your own with the [Web Theme & Font Editor](https://polyend.github.io/tracker-theme-editor/) ([`polyend/tracker-theme-editor`](https://github.com/polyend/tracker-theme-editor)). For more information see: [`docs/custom_themes_and_fonts.md`](docs/custom_themes_and_fonts.md).
-
-5. **Performance Mode Enhancement (All 3 Devices)**
-   * Added page toggling between Sample Tracks and MIDI/Synth Tracks in Performance Mode. Just keep pressing `[Perform]` to toggle between the views.
-   * Oh, for OG Tracker users, there's a small surprise that goes along well with this change.
-
-6. **Hybrid SD Card Sample Streaming (All 3 Devices)**
-   * Long samples  (`256 KB` and larger) now keep only their initial attack in sample memory while streaming the rest of the audio directly from the SD card in the background. This lets you load a massive amount of stems, loops, and recordings into a single project while using only a fraction of your sample RAM.
-     
-   * **What Streams on Each Device**:
-     * **Tracker+ & Tracker Mini**: Streams **`One-Shot`**, **`Forward Loop`**, **`Backward Loop`**, **`Ping-Pong Loop`**, **`Slice`**, and **`Beat Slice`** instruments (`Wavetable` and `Granular` instruments remain fully in RAM).
-       
-     * **Original Tracker**: Streams **`One-Shot`**, **`Forward Loop`**, **`Backward Loop`**, and **`Ping-Pong Loop`** instruments, while keeping **`Slice`** and **`Beat Slice`** instruments (alongside `Wavetable` and `Granular`) fully in RAM to keep performance solid across multiple tracks.
-       
-   * **Works Transparently with the Sample Editor**: You can still edit streamed samples in the Sample Editor or switch play modes at any time. The Tracker automatically loads the full sample into RAM while you edit it and returns to streaming once your edits are applied. This excludes very long sample however, due to RAM restrictions. If you plan to stream multi-minutes samples, please prepare them outside of the device.
-   * See [`docs/developer_guide.md`](docs/developer_guide.md#1-copy-on-write-workspaceinstruments-incremental-project-saver--hybrid-sd-streaming) for technical details.
-
-7. **`Slice` & `Beat Slice` Instruments can now `Play Thru` (All 3 Devices)**
-   * Added a per-instrument **`Play Thru`** (`Off` / `On`) setting on the **`More`** page of the **Sample Playback** screen for both **`Slice`** and **`Beat Slice`** modes.
-   * When **`Play Thru`** is **`On`**, triggering any slice starts at that slice marker and continues playing through subsequent slices until the note is released (`Note Off` / `CUT` / `FAD`) or the end of the sample is reached.
-
-8. **Dedicated Micro-move (`m`) & Volume (`V`) Step View (All 3 Devices)**
-   * Each pattern step now stores dedicated **Micro-move (`m`)** (`0..100`) and **Volume / Velocity (`V`)** (`0..100`) values in addition to its two custom step FX slots (**`Fx1`** and **`Fx2`**), freeing both FX slots for creative use.
-   * Pressing **`[Note]`** in Pattern View while the cursor is already on the **`Note`** column toggles the two effect columns between the standard **`[Fx1 | Fx2]`** view and the new **`[m | V]`** view.
-   * Unquantized live recording (**Record Micro-move**) and velocity recording (**Record Velocity**) now write directly into the dedicated **`m`** and **`V`** step fields instead of occupying **`Fx1`** and **`Fx2`**.
-   * Full support in **`[m | V]`** view for Jog-wheel / `±` editing, Pad entry, `Delete`, `Copy` / `Paste`, `Invert`, `Undo` / `Redo`, and the **`Fill`** tool (`Constant`, `From-To`, `Random`, `Euclidean`).
-
-9. **Granular Length Automation & Step FX (`z`) (All 3 Devices)**
-   * Added **`Granular Length`** as a modulatable parameter in **Instrument Automation**, allowing you to animate grain size over time using an Envelope, LFO and the new Wavetable Envelope or LFOs.
-   * Added the **`z`** step FX (`0`–`100%`) to control grain length on a per-step basis (`0–50%` gives fine `1.0–100.0 ms` control for tight micro-grains, while `50–100%` sweeps `100.0–1000.0 ms` for lush clouds).
-     
-10. **More Chance Conditions (All 3 Devices)**
-   * Spiced up the **`Chance` (`C`)** step FX beyond percentage probability (`C  0`–`C100`) with conditional and cycle-based modes inspired by the Polyend Play:
-     * **Group with Last (`C GL`)**: Plays only if the previous conditional step evaluated on the same track played.
-     * **Not Last (`C !L`)**: Plays only if the previous conditional step evaluated on the same track was skipped.
-     * **Play N / Skip M (`C1:1`–`C6:6`)**: Plays the step for `N` consecutive pattern playthroughs, then skips it for `M` playthroughs (`N, M` in `1..6`).
-     * **Skip N / Play M (`CS11`–`CS66`)**: Skips the step for `N` consecutive pattern playthroughs, then plays it for `M` playthroughs (`N, M` in `1..6`).
-     
-11. **Reactivated Multi-Folder SD Card Image Viewer (All 3 Devices)**
-   * Reactivated and expanded the JPEG image viewer under `Config > Info` with three user folders (`Reference`, `Notes`, and `Custom` in `/Images/<Folder>/1.jpg` … `48.jpg`), supporting Left/Right, Jog-wheel, and direct Pad `1–48` selection.
-   * See [`docs/info_viewer.md`](docs/info_viewer.md).
-
-### Changed & Fixed
-
- * **Live Recording Improvements (All 3 Devices)**:
-	* You can now play much tigther notes on single-armed tracks. As in: If you play a second note before releasing the first, it won't get lost.
-	* Audible first note after preroll, and configurable first-note recording timing threshold (if you tend to play early).
-	  
-* **Exact `44100 Hz` Offline Audio Export (All 3 Devices)**:
-	* Fixed sample rate drift during offline master and stem export so rendered `.wav` files match real-time `44100 Hz` playback pitch and timing.
-	* Also removed excessive silence at end of renders.
-	  
-* **Removed clicks on rendered samples and editor effects (All 3 devices)**
-	* No more clicks at the end of your samples.
-	  
-* **MIDI Overhaul (All 3 devices)**
-	* Fixed USB MIDI enumeration for Windows 11 (March 2026 update).
-	* Fixed long-term tempo drift and overhauled how MIDI Clock is sent out. Timing is now ~15× tighter and stays locked over hours of playback.
-	* Fixed an issue where the Tracker could start slightly late (by one clock tick) when pressing Play on an external master clock or DAW. Step 1 now fires dead-on the downbeat.
-	* The Tracker now responds to MIDI `Continue` and `Song Position Pointer` messages.
-	* Improved how the Tracker follows incoming MIDI Clock when your computer or master device sends slightly uneven clock bursts, and fixed the `Clock Sync Delay` setting so fine-tuning your setup's latency works predictably.
-	* Fixed low-level USB and TRS MIDI buffer issues that could occasionally drop clocks, notes, or CC automation during busy patterns.
-	
-* **Faster Project Loading & Saving (All 3 Devices)**:
-	* Opening a project no longer duplicates all of its audio samples into a temporary folder on the SD card before loading them into memory. Instead, samples are loaded directly from your project folder, making even large, sample-heavy projects open in a fraction of the time while drastically reducing SD card wear.
-	* Saving changes to your current project now only writes out samples whose audio was actually edited or newly added, while pattern edits and instrument parameter tweaks save almost instantly. (`Save As` still saves a complete, standalone copy of your project and all its samples).
-	  
-* **Major Internal Memory, SDRAM & Audio Engine Optimization (All 3 Devices)**:
-	* Reclaimed internal SRAM and SDRAM across all three devices to power Hybrid SD Card Sample Streaming while keeping 100% of the original sample RAM pool intact (`11.25 MB` on Original Tracker / `60 MB` on Tracker+ & Tracker Mini), leaving generous internal RAM headroom (`~128 KB` free on Original Tracker, `~22.5 KB` `SRAM_ITC` + `~21.5 KB` `SRAM_DTC` + `~9.3 KB` `SRAM_OC` on Tracker+ & Tracker Mini) and up to `~29 MB` (`IMX`) / `~5.3 MB` (`MK66`) of reclaimable SDRAM for future community ideas.
-	* Optimized real-time audio rendering for cleaner playback on heavy multi-track projects.
-	  
-* **Open-Source Build Consolidation (All 3 Devices)**:
-	* Unified `core/`, `platforms/mk66/`, `platforms/imx/`, `synth/`, `util/`, and `editor-fx-sdk/` into a single monorepo built via a top-level [`Makefile`](Makefile) and [`version.mk`](version.mk).
-	* Removed the proprietary NES emulator and repurposed its `EXTERNAL_RAM` region (`externalRamScratchBuff`, `768 KB`) as the shared scratch pool for `.ptfx` plugins, offline audio export, SD `.wav` preview, and modal file browsers. (Sorry gamers).
+* Original Tracker (MK66) only.
+* No SuperCollider synths. Playback rate is approximated through tuning. `chop` / `striate` are not available on the device yet.
+* No lambdas, `let` or user-defined functions. Tuples are pairs only. `echoWith` / `plyWith` are limited to 8 layers.
+* Random functions follow Tidal's probabilities, not Tidal's values.
+* At most 48 instruments and 48 files per sample folder, and about 7.5 MB of sample memory.
+* Loading a sample folder can pause the screen briefly; load folders before a performance.
+* While several patterns play, a menu with many choices opens at once but can take a moment to finish checking which choices fit ("checking k of N"); the same menu in the same kind of place is remembered and opens checked.
+* A sample whose name has no letters (`808 5.wav` → `808_5`) can't be used in a pattern; rename the file to include a letter.

@@ -9,7 +9,6 @@
 #include "mtPadsBacklight.h"
 
 __NOINIT(EXTERNAL_RAM) static char s_configHintBuf[640];
-__NOINIT(EXTERNAL_RAM) static char s_aboutTextBuf[2048];
 
 static const uint16_t framesPlacesConfig[4][4] = {
     { (800 / 8) * 0 + 1, 31, 800 / 4 - 3, 391 },
@@ -30,7 +29,23 @@ static const uint16_t framesPlacesConfigGridScreen[3][4] = {
     { (800 / 8) * 2 + 1, 424, 800 / 8 - 3, 55 }
 };
 
-static constexpr const char kAboutFallbackText[] = "Polyend Tracker Community Edition (CE)";
+const char creditsText[] = {
+    "Tracker Cycles: TidalCycles-style live coding for the Polyend Tracker"
+    "\ngithub.com/CyopStudio/tracker-cycles"
+    "\nInspired by TidalCycles (tidalcycles.org); an independent implementation,"
+    "\nnot affiliated with the TidalCycles project."
+    "\n"
+    "\nBased on Polyend Tracker Community Edition (CE),"
+    "\nlicensed under the MIT License"
+    "\n(No Wholesale Commercial Clones; see LICENSE)."
+    "\n"
+    "\nAll provided demo projects and samples are under a CC BY-NC 4.0 license."
+    "\n"
+    "\nMore licenses can be found at github.com/polyend/tracker-ce"
+    "\nand polyend.com/licenses"
+    "\n\n\n\n\n\n\n\n\n\n\n\n\n"
+    "Sandroid was here ;)"
+};
 
 void cConfigEditor::initDisplayControls()
 {
@@ -647,27 +662,10 @@ void cConfigEditor::showInlineInfoPanel()
     display.setControlShow(blankSpaceCover[1]);
     display.refreshControl(blankSpaceCover[1]);
 
-    const char* aboutPtr = kAboutFallbackText;
-    auto* tracker = TrackerImpl::getInstance();
-    auto* platform = (tracker != nullptr) ? tracker->getPlatform() : nullptr;
-    FileSystem* fs = (platform != nullptr) ? platform->getFileSystem() : nullptr;
-    if (fs != nullptr && fs->isSdCardInserted())
-    {
-        std::string aboutPath = SdPaths::infoFile(fs);
-        if (SdTextFile::readAll(fs, aboutPath.c_str(), s_aboutTextBuf, sizeof(s_aboutTextBuf)))
-        {
-            SdTextFile::stripCr(s_aboutTextBuf);
-            if (s_aboutTextBuf[0] != '\0')
-            {
-                aboutPtr = s_aboutTextBuf;
-            }
-        }
-    }
-
     display.setControlPosition(creditsTextBox, (800 / 8) * 2 + 12, 34);
     display.setControlSize(creditsTextBox, 800 / 2 - 24, 384);
     display.setControlShow(creditsTextBox);
-    display.setControlText(creditsTextBox, aboutPtr);
+    display.setControlText(creditsTextBox, creditsText);
     display.refreshControl(creditsTextBox);
 }
 

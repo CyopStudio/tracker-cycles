@@ -5,6 +5,7 @@
 #include "mtAudioEngine.h"
 #include "mtStructs.h"
 
+#include <cr_section_macros.h>
 #include <cmath>
 #include <cstring>
 #include <cstdlib>
@@ -13,7 +14,20 @@ extern uint8_t externalRamScratchBuff[];
 
 static uint32_t s_secondarySampleFrames = 0;
 static uint8_t s_secondarySampleChannels = 0;
-static char s_selectedFilePaths[12][kMaxFilePathLen + 1]{};
+// In SDRAM to spare internal RAM; not zeroed at boot, so every
+// access goes through selectedFilePaths().
+__NOINIT(EXTERNAL_RAM) static char s_selectedFilePaths[12][kMaxFilePathLen + 1];
+static bool s_selectedFilePathsReady = false;
+
+static char (*selectedFilePaths())[kMaxFilePathLen + 1]
+{
+    if (!s_selectedFilePathsReady)
+    {
+        memset(s_selectedFilePaths, 0, sizeof(s_selectedFilePaths));
+        s_selectedFilePathsReady = true;
+    }
+    return s_selectedFilePaths;
+}
 
 static FileSystem* getFileSystem()
 {
@@ -345,25 +359,25 @@ void PtfxLoader::setSelectedFilePath(uint8_t paramIndex, const char* filepath)
         return;
     if (!filepath)
     {
-        s_selectedFilePaths[paramIndex][0] = '\0';
+        selectedFilePaths()[paramIndex][0] = '\0';
         return;
     }
-    strncpy(s_selectedFilePaths[paramIndex], filepath, kMaxFilePathLen);
-    s_selectedFilePaths[paramIndex][kMaxFilePathLen] = '\0';
+    strncpy(selectedFilePaths()[paramIndex], filepath, kMaxFilePathLen);
+    selectedFilePaths()[paramIndex][kMaxFilePathLen] = '\0';
 }
 
 const char* PtfxLoader::getSelectedFilePath(uint8_t paramIndex)
 {
     if (paramIndex >= 12)
         return "";
-    return s_selectedFilePaths[paramIndex];
+    return selectedFilePaths()[paramIndex];
 }
 
 void PtfxLoader::clearSelectedFiles()
 {
     s_secondarySampleFrames = 0;
     s_secondarySampleChannels = 0;
-    memset(s_selectedFilePaths, 0, sizeof(s_selectedFilePaths));
+    s_selectedFilePathsReady = false;
 }
 
 uint8_t* PtfxLoader::getCodeBuffer()

@@ -2,7 +2,6 @@
 #include "fileManagerDefs.h"
 #include "log.h"
 #include "mtAudioEngine.h"
-#include "mtAudioExport.h"
 #include "mtConfig.h"
 #include "mtStructs.h"
 
@@ -55,8 +54,6 @@ void cFileManager::init(FileSystem* fileSystem, Synth* synth, bool stereoSampleM
 
 void cFileManager::update()
 {
-    startRequestedPatternLoad();
-
     if (currentOperation == fmNoOperation && !sequencer.isRenderMode())
     {
         autoSaveProjectToWorkspace();
@@ -79,16 +76,9 @@ void cFileManager::update()
         case fmPreviewSamplesFromSD: break;
         case fmDeleteInstruments: instrumentDelete.update(); break;
 
-        case fmLoadWorkspacePattern: updateLoadWorkspacePattern(); break;
-
-        case fmExportSound: updateExportSound(); break;
-        case fmExportProjectSamples: updateExportProjectSamples(); break;
-        case fmSaveRecordedSound: recordingSave.update(); break;
-
+        case fmSaveRecordedSound: sampleExport.update(); break;
         case fmImportSampleFromSampleEditor: sampleMemorySave.update(); break;
 
-        case fmImportModFile: updateImportModFile(); break;
-        case fmExportModFile: updateExportModFile(); break;
 
         case fmReloadSamples: sampleMemoryReload.update(); break;
 
@@ -135,11 +125,7 @@ uint8_t cFileManager::getProgress()
         case fmImportingSamplesToWorkspace: return sampleImport.getProgress() * 100;
         case fmImportingBeatSlices: return beatSliceImport.getProgress() * 100;
         case fmCopyingInstrumentsInWorkspace: return instrumentCopy.getProgress() * 100;
-        case fmExportingProjectSamples:
-            actualMemoryTransfered = getTotalSamplesMemoryExported();
-            break;
-        case fmSavingImportingRecordedSound:
-        case fmSavingRecordedSound: return recordingSave.getProgress();
+        case fmSavingRecordedSound: return sampleExport.getProgress() * 100;
         default: return 100;
     }
 
@@ -258,53 +244,23 @@ bool cFileManager::importBeatSlicesToProject(const char* sourceDirPath,
     return beatSliceImport.start(sourceDirPath, sourceFileList, fileFrom, fileTo, instrumentSlot);
 }
 
-bool cFileManager::importModAfterLoadNewProject(char* path, char* name)
-{
-    // pobranie nazwy otwieranego projektu tu
-    int pathLen = snprintf(impFileData.path, sizeof(impFileData.path), "%s/%s", path, name);
+// Tracker Cycles (plan 4a): MOD / IT import and IT export are removed; the
+// project screen's remaining calls get these no-ops until 4e replaces it.
+bool cFileManager::importModAfterLoadNewProject(char*, char*) { return false; }
+float cFileManager::importMod_getProgress() { return 0.0f; }
+uint8_t cFileManager::exportItFile_getProgress() { return 0; }
+uint8_t cFileManager::exportItFile() { return 0; }
 
-    // A file whose path does not fit could not be opened, so there is nothing to import.
-    if (pathLen >= (int)sizeof(impFileData.path))
-    {
-        return false;
-    }
 
-    strcpy(impFileData.filename, name);
-
-    char modName[PROJECT_NAME_SIZE + 1]{ 0 };
-
-    for (uint8_t a = 0; a < sizeof(modName); a++)
-    {
-        if (impFileData.filename[a] != '.')
-        {
-            modName[a] = impFileData.filename[a];
-        }
-        else
-        {
-            break;
-        }
-    }
-
-    // PROJECT_NAME_SIZE
-    strncpy(currentProjectName, modName, PROJECT_NAME_SIZE);
-    currentProjectName[PROJECT_NAME_SIZE - 1] = 0;
-
-    importModFileAfterNewProject = 1;
-
-    return true;
-}
-
-bool cFileManager::saveRecordedSound(char* dirPath,
-                                     char* fileName,
-                                     std::optional<int8_t> importSlot,
-                                     int16_t* leftChannelAddress,
-                                     int16_t* rightChannelAddress,
-                                     uint32_t length)
+bool cFileManager::exportSample(const char* dirPath,
+                                const char* fileName,
+                                const int16_t* leftChannel,
+                                const int16_t* rightChannel,
+                                uint32_t length)
 {
     stopAutosave();
 
-    return recordingSave.saveRecordedSound(
-      dirPath, fileName, importSlot, leftChannelAddress, rightChannelAddress, length);
+    return sampleExport.start(dirPath, fileName, leftChannel, rightChannel, length);
 }
 
 bool cFileManager::saveProject(char* projectPathToSave, char* projectNameToSave)
@@ -331,58 +287,6 @@ bool cFileManager::deleteInstruments(uint8_t instrumentSlotFrom, uint8_t instrum
     return instrumentDelete.deleteInstruments(instrumentSlotFrom, instrumentSlotTo);
 }
 
-// Called from the sequencer tick, which runs in the audio callback and must not use the SD
-// card, so the load is only asked for here; update() starts it.
-void cFileManager::loadWorkspacePattern(uint8_t index)
-{
-    assert(index > 0);
-
-    if (preloadedPattern == index && requestedPattern == 0)
-    {
-        return;
-    }
-
-    preloadedPattern = 0;
-    requestedPattern = index;
-}
-
-void cFileManager::startRequestedPatternLoad()
-{
-    if (requestedPattern == 0)
-    {
-        return;
-    }
-
-    stopAutosave(); // TODO: sprawdzic czy nie opoznia ladowania patternu
-
-    // to wyjatek który moze byc wywolywany podczas exportu songa
-    if (status != fmIdle && status != fmExportingSoundSong && status != fmExportingSoundSongStems &&
-        status != fmSavingProjectToWorkspace)
-        return;
-    if (currentOperation != fmNoOperation && currentOperation != fmExportSound &&
-        currentOperation != fmSaveWorkspaceProject)
-        return;
-
-    DISABLE_GLOBAL_INTERRUPTS();
-    uint8_t index = requestedPattern;
-    requestedPattern = 0;
-    ENABLE_GLOBAL_INTERRUPTS();
-
-    if (index == 0)
-    {
-        return;
-    }
-
-    currentPattern = index;
-
-    if (status != fmExportingSoundSong && status != fmExportingSoundSongStems)
-    {
-        status = fmLoadingPatternFromWorkspace;
-    }
-
-    currentOperationStep = 0;
-    currentOperation = fmLoadWorkspacePattern;
-}
 
 bool cFileManager::deleteProjectOrFolder(char* projectPath)
 {
@@ -664,34 +568,6 @@ void cFileManager::startAudioEngine()
 //-----------------------------------------------------------------------------------------------------
 //------------------------------------- -----------------------------------------------
 //-----------------------------------------------------------------------------------------------------
-bool cFileManager::isPatternPreloaded(uint8_t index)
-{
-    return index > 0 && preloadedPattern == index;
-}
-
-bool cFileManager::isPatternReadyOrLoading(uint8_t index)
-{
-    if (index == 0)
-    {
-        return false;
-    }
-    if (preloadedPattern == index || requestedPattern == index)
-    {
-        return true;
-    }
-    return (currentOperation == fmLoadWorkspacePattern) && (currentPattern == index);
-}
-
-void cFileManager::forgetPreloadedPattern()
-{
-    preloadedPattern = 0;
-}
-
-bool cFileManager::isPatternLoading()
-{
-    return (status == fmLoadingPatternFromWorkspace) ||
-           (currentOperation == fmLoadWorkspacePattern) || (requestedPattern != 0);
-}
 
 bool cFileManager::projectExist(char* path, char* name)
 {

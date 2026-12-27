@@ -17,10 +17,6 @@
 #include "core/interface.h"
 #include "masterParams/masterParams.h"
 #include "mtSequencer.h"
-#include "patternEditor/patternEditor.h"
-#include "performanceMode/performanceEngine.h"
-#include "performanceMode/performanceMode.h"
-#include "songEditor/songEditor.h"
 
 // device startup actions after Config read
 void initConfigValuesAfterReadConfig()
@@ -137,37 +133,12 @@ void setSnapToZeroMode()
     newFileManager.setProjectStructChanged();
 }
 
+// CE's per-project "Max tracks" hides and mutes tracks of the pattern editor.
+// Tracker Cycles always uses all of them, also in a project saved by CE with
+// fewer (the project's value is kept as it is in the file until it is saved).
 void applyProjectMaxTracks()
 {
-    if (mtProject.values.maxTracksMode >= kMaxTracksModeCount)
-    {
-        mtProject.values.maxTracksMode = kMaxTracksModeDefault;
-    }
-
-    const uint8_t maxTracks = getProjectMaxTracks();
-
-    sequencer.onMaxTracksChanged(maxTracks);
-
-    for (uint8_t tr = 0; tr < kSampleTracks; tr++)
-    {
-        engine.muteTrack(tr, isSampleTrackMutedOrHidden(tr) ? 1 : 0);
-        if (tr >= maxTracks)
-        {
-            instrumentPlayer[tr].noteOff();
-        }
-    }
-
-    performance.disarmHiddenTracks(maxTracks);
-    performanceMode.onMaxTracksChanged(maxTracks);
-    patternEditor.onMaxTracksChanged(maxTracks);
-    songEditor.onMaxTracksChanged(maxTracks);
-    masterParams.onMaxTracksChanged(maxTracks);
-}
-
-void setMaxTracks()
-{
-    applyProjectMaxTracks();
-    newFileManager.setProjectStructChanged();
+    mtProject.values.maxTracksMode = kMaxTracksModeDefault;
 }
 
 void setMetronomValues()
@@ -200,13 +171,18 @@ void usbAudioChange()
 {
     Usb* usb = mtInterface.getPlatform()->getUsb();
 
+#ifndef PLATFORM_IMX
+    // Tracker Cycles, Original Tracker: Off / Output (2 out) only
+    const bool out = mtConfig.common.usbAudioMode == 1;
+    usb->setClassState(Usb::ClassType::kAudioIn, false);
+    usb->setClassState(Usb::ClassType::kAudioOut, out);
+#else
     switch (mtConfig.common.usbAudioMode)
     {
         case 1:
             usb->setClassState(Usb::ClassType::kAudioIn, true);
             usb->setClassState(Usb::ClassType::kAudioOut, false);
             break;
-#ifdef PLATFORM_IMX
         case 2:
             usb->setAudioOutChannels(2);
             usb->setClassState(Usb::ClassType::kAudioIn, false);
@@ -237,22 +213,12 @@ void usbAudioChange()
             usb->setClassState(Usb::ClassType::kAudioIn, true);
             usb->setClassState(Usb::ClassType::kAudioOut, true);
             break;
-#else
-        case 2:
-            usb->setClassState(Usb::ClassType::kAudioIn, false);
-            usb->setClassState(Usb::ClassType::kAudioOut, true);
-            break;
-        case 3:
-            usb->setClassState(Usb::ClassType::kAudioIn, true);
-            usb->setClassState(Usb::ClassType::kAudioOut, true);
-            break;
-#endif
         default:
             usb->setClassState(Usb::ClassType::kAudioIn, false);
             usb->setClassState(Usb::ClassType::kAudioOut, false);
             break;
     }
-    engine.refreshOutputSourceOutsideTheRecorder();
+#endif
     usb->reset();
 }
 

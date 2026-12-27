@@ -17,7 +17,6 @@
 #include "mtPadsBacklight.h"
 #include "mtSequencer.h"
 #include "mtTest.h"
-#include "patternEditor/patternEditor.h"
 
 cConfigEditor configEditor;
 static cConfigEditor* CE = &configEditor;
@@ -850,28 +849,9 @@ static void functEncoderPadScreen(int16_t value)
 #endif
 static void functPlayAction()
 {
-    if (CE->updatePopupShown)
-    {
-        return;
-    }
-
-    if (sequencer.getSeqState() == Sequencer::SEQ_STATE_STOP)
-    {
-        if (CE->buttons->isButtonPressed(interfaceButtonShift))
-        {
-            sequencer.playSong();
-        }
-        else
-        {
-            sequencer.playPattern();
-        }
-    }
-    else
-    {
-        sequencer.stop();
-    }
-
-    Profiler::getInstance()->resetMeasuringAudio();
+    // Tracker Cycles: Play on this screen does nothing; it used to stop the
+    // sequencer, which hushed every Tidal pattern (user 2026-11-27). The
+    // Tidal editor's Play / Shift+Play evaluate and silence.
 }
 
 static void functRecAction()

@@ -1,22 +1,28 @@
-# Upcoming Changes (Beta / Unreleased)
+# Upcoming Changes (Unreleased)
 
-> **ℹ️ Note:** The features and fixes listed below have been merged since the **[v1.1.1](CHANGELOG.md)** stable release. They are **not yet in the stable release download**, but you can try them today via the **[Latest Beta Builds](README.md#latest-beta-builds)**.
->
-> Looking for what's included in the current stable release? See **[`CHANGELOG.md`](CHANGELOG.md)**.
+Changes merged since the latest release. They are not in the release download yet; the build workflow publishes test builds for every push (see the Actions tab).
+
+For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
-### Added
+### Tracker Mini (feature/mini, device testing: RC1-RC5)
 
-* **USB Bus Speed Selector & 2-Channel Stereo USB Audio Modes** (Tracker+ & Tracker Mini)**
-	* **`Config → USB → Speed`**: Choose between **`High-Speed`** (`480 Mbps`, default, required for 28-channel USB Audio) and **`Full-Speed`** (`12 Mbps`, for improved compatibility with embedded/portable USB hosts such as the Teenage Engineering OP-XY).
-	* **2-Channel Stereo USB Audio Output**: Added **`Output (2 out)`** and **`In/Out (2 in, 2 out)`** alongside the 28-channel multitrack modes so Tracker+ and Tracker Mini can stream stereo Master L/R audio in both High-Speed and Full-Speed modes.
-	* **Reordered `Config → USB → Audio` List (Tracker+ & Tracker Mini)**: If you previously saved a 28-channel USB Audio mode on v1.1.x, re-select your preferred mode once after updating.
-	* **Developer USB Debug Logging (`-DUSB_DEBUG_LOG`)**: Added opt-in `make mini-usb-debug` / `make plus-usb-debug` targets that log USB enumeration, control transfers, hardware port registers, and audio/MIDI stats to `/usb_debug.log` (see [`docs/developer_guide.md`](docs/developer_guide.md)).
-* **Beat Slice Instruments from the Sample Loader (All 3 Devices)**
-	* **`Select` button**: With the SD card list active, the greyed-out `Rename` button is now `Select`. Tap it and move through the list to select several files (tap again to clear), or hold it while moving. `Shift` + `Up`/`Down` still works.
-	* **`Shift` + `Import` (`Beat Slice`)**: With two or more files selected, builds one instrument in the current slot: the WAV files are joined in list order, each file gets its own slice (up to 48), and the instrument is set to `Beat Slice`. It is named after the folder. Files that are not usable WAVs are skipped and counted in a message.
-
-### Changed & Fixed
-
-* **Fixed Static Bursts During SD Sample Preview (All 3 Devices)**: Fixed an issue where previewing samples from the SD card (especially when adjusting `Start` on the Sample Loader crop/import screen with high-bitrate or 24-bit WAV files) could briefly play a burst of static noise before the audio recovered. [Bug Report](https://backstage.polyend.com/t/sample-import-preview-distortion/6100).
+- The Tidal editor firmware now builds for the Tracker Mini (`make mini`).
+  The Mini plays one note at a time per track for now (`# voices` plays as 1).
+- Mini controls: Fn1-4 = Pattern / Song / File / Config, Menu = the module
+  menu (Shift: Tidal folders), Middle = OK / chord menu (Shift: status),
+  +-1 / +-10 = jog. **Shift+Note** turns the screen keys into note entry:
+  8 pads of a window, Left / Right move it 1, Up / Down an octave (or 8
+  instruments). Hold Fn1 and press a screen key to mute a track.
+  Details: docs/tidal_mini.md.
+- Numbers showed as "1d" on the Mini (its printf has no 64-bit integers):
+  the code view writes digits itself now.
+- Insert on a dN: the screen keys become d1-d8 for a new block (Shift+Insert
+  d9-d16). Note entry in an `s` pattern lists only loaded instruments.
+  Instrument on a sample name opens the sample menu (both models).
+- **Open bug (parked):** `d1 $ splice 4 "0 1 2 3" $ s "amen_brother"`
+  as a project's code stops the Mini during the boot's code load (RC2
+  hung at 100%, RC3+ power off). The Mini now sets such code aside (Workspace/crash.tidal)
+  and boots empty; the cause isn't found yet (docs/tidal_mini.md, "Boot
+  diagnostics").

@@ -1,3 +1,4 @@
+#include "mtSequencer.h"
 #include "mtAudioEngine.h"
 #include "Platform.h"
 #include "VoiceStreamManager.h"
@@ -11,10 +12,8 @@
 #include "mtMidi.h"
 #include "mtMasterEnhancer.h"
 #include "mtStructs.h"
-#include "sampleRecorder/sampleRecorder.h"
 #include "tempoSyncRateValues.h"
 #include "util.h"
-#include <Recorder.h>
 
 static constexpr int kSdStreamBufferSize = (256 + 64) * 1024;
 extern uint8_t externalRamScratchBuff[];
@@ -113,10 +112,6 @@ AudioOutput* audioEngine::getAudioOutput()
     return &output;
 }
 
-ExportQueues* audioEngine::getExportQueues()
-{
-    return &exportQueues;
-}
 
 MixerAndFxs<audioEngine::kVoices>* audioEngine::getMixerAndFx()
 {
@@ -134,21 +129,16 @@ audioEngine::audioEngine()
     {
         connectVoiceToMixer(instrumentPlayer[voiceIdx].getAudioVoice(), &mixerAndFxs, voiceIdx);
         connectVoiceToOutput(instrumentPlayer[voiceIdx].getAudioVoice(), &output, voiceIdx);
-        connectVoiceToExportQueue(
-          instrumentPlayer[voiceIdx].getAudioVoice(), &exportQueues, voiceIdx);
     }
 #ifdef FEATURE_SYNTH
     connectSynthToMixer(&mixerAndFxs, &synthVoice);
-    connectSynthToExportQueue(&synthVoice, &exportQueues);
     connectSynthToOutput(&synthVoice, &output);
 #endif
 
     connectInputToOutput(&input, &output);
     connectInputToMixer(&input, &mixerAndFxs);
     connectMixerToOutput(&mixerAndFxs, &output);
-    connectMixerToExportQueue(&mixerAndFxs, &exportQueues);
     connectSpecialInputsToOutput(&output);
-    connectOutputToExportQueue(&output, &exportQueues);
 
     for (int channel = 0; channel < AudioOutput::kChannelsCount; channel++)
     {
@@ -220,7 +210,7 @@ void audioEngine::init(Platform* platform, [[maybe_unused]] Synth* synth)
     //	filterReverbOut.setType(filterType::lowPass);
     //	filterReverbOut.setCutoff(1.0);
     //	filterReverbOut.connect();
-    delay->begin(mtProject.values.delayFeedback / 100.0,
+    delay->begin(mtProject.values.delayFeedback,
                  mtProject.values.delayTime,
                  mtProject.values.delayParams & 0b10000000,
                  mtProject.values.delayParams & 0b01000000,
@@ -250,7 +240,7 @@ void audioEngine::init(Platform* platform, [[maybe_unused]] Synth* synth)
 
     polyverb->reset();
     polyverb->setTime(mtProject.values.reverb.size);
-    polyverb->setDamp(1.0f - mtProject.values.reverb.damp);
+    polyverb->setDamp(mtProject.values.reverb.damp);
     polyverb->SetPredelayLength(mtProject.values.reverb.predelay);
     polyverb->SetDiffusion(mtProject.values.reverb.diffusion);
     polyverb->unblockUpdate();
@@ -261,7 +251,7 @@ void audioEngine::init(Platform* platform, [[maybe_unused]] Synth* synth)
     masterEnhancer.fiveBandsEq.enable(mtProject.values.eqBandAdjustment);
     masterEnhancer.enable();
 
-    setLineInOutType(AudioStereoToMono::OutSignalType::stereo);
+    setLineInOutType(mtConfig.general.lineInOutType);
 
     input.getGate(AudioInput::InputChannels::kLeft)->gate(GATE_DB);
     input.getGate(AudioInput::InputChannels::kRight)->gate(GATE_DB);
@@ -273,9 +263,7 @@ void audioEngine::init(Platform* platform, [[maybe_unused]] Synth* synth)
 
 AUDIO_CORE_RAM void audioEngine::update()
 {
-    recorder.update();
-
-    if (!recorder.isRecordingActive())
+    // Tracker Cycles: no sample recorder (it was only skipped while recording)
     {
         currentTempo = sequencer.getCurrentTempo();
 
@@ -317,21 +305,44 @@ void audioEngine::updateSdStream()
 AUDIO_CORE_RAM void audioEngine::updateAudioBuffers(void* left, void* right, int length)
 {
     (void)length;
-    output.getUsbStream()->syncActive();
     output.getStream()->setOutBuffers(left, right);
     AudioStream::update_all();
 }
 
 AUDIO_CORE_RAM void audioEngine::updateInputAudioBuffers(void* i2sData,
-                                                         void* usbData,
+                                                         [[maybe_unused]] void* usbData,
                                                          int length)
 {
     (void)length;
 
     input.getI2sStream()->setInBuffer(i2sData);
+#ifdef PLATFORM_IMX
     input.getUsbStream()->setInBuffer(usbData);
+#endif
 }
 
+#ifndef PLATFORM_IMX
+void audioEngine::connectVoiceToMixer(AudioVoice* voice, MixerAndFxs<kVoices>* mixerAndFxs, int idx)
+{
+    connections.push_back(new AudioConnection(
+      voice->getMonoToStereo(), 0, mixerAndFxs->getTracksMixer(MixerAndFxChannelType::kLeft), idx));
+    connections.push_back(
+      new AudioConnection(voice->getMonoToStereo(),
+                          1,
+                          mixerAndFxs->getTracksMixer(MixerAndFxChannelType::kRight),
+                          idx));
+    connections.push_back(
+      new AudioConnection(voice->getFilter(),
+                          0,
+                          mixerAndFxs->getPreFxMixer(MixerAndFxs<kVoices>::FxType::kReverb),
+                          idx));
+    connections.push_back(
+      new AudioConnection(voice->getFilter(),
+                          0,
+                          mixerAndFxs->getPreFxMixer(MixerAndFxs<kVoices>::FxType::kDelay),
+                          idx));
+}
+#else
 void audioEngine::connectVoiceToMixer(AudioVoice* voice, MixerAndFxs<kVoices>* mixerAndFxs, int idx)
 {
     constexpr int kInputsChannels = 2;
@@ -368,6 +379,7 @@ void audioEngine::connectVoiceToMixer(AudioVoice* voice, MixerAndFxs<kVoices>* m
                           mixerAndFxs->getPreFxMixer(MixerAndFxs<kVoices>::FxType::kDelay),
                           kVoices + kInputsChannels + idx));
 }
+#endif
 
 void audioEngine::connectInputToMixer(AudioInput* input, MixerAndFxs<kVoices>* mixerAndFxs)
 {
@@ -398,19 +410,6 @@ void audioEngine::connectInputToMixer(AudioInput* input, MixerAndFxs<kVoices>* m
                           mixerAndFxs->getPreFxMixer(MixerAndFxs<kVoices>::FxType::kReverb),
                           kRightInputMixerChannel));
 
-#ifdef AUDIO_NULL_IS_SILENCE
-    input->getGate(AudioInput::InputChannels::kLeft)
-      ->setSilenceWatch(mixerAndFxs->getPreFxMixer(MixerAndFxs<kVoices>::FxType::kDelay),
-                        kLeftInputMixerChannel,
-                        mixerAndFxs->getPreFxMixer(MixerAndFxs<kVoices>::FxType::kReverb),
-                        kLeftInputMixerChannel);
-    input->getGate(AudioInput::InputChannels::kRight)
-      ->setSilenceWatch(mixerAndFxs->getPreFxMixer(MixerAndFxs<kVoices>::FxType::kDelay),
-                        kRightInputMixerChannel,
-                        mixerAndFxs->getPreFxMixer(MixerAndFxs<kVoices>::FxType::kReverb),
-                        kRightInputMixerChannel);
-#endif
-
     constexpr int kTracksAndSendsMixerInputIdx = 3;
 
     connections.push_back(
@@ -426,20 +425,26 @@ void audioEngine::connectInputToMixer(AudioInput* input, MixerAndFxs<kVoices>* m
                           kTracksAndSendsMixerInputIdx));
 }
 
+#ifndef PLATFORM_IMX
 void audioEngine::connectVoiceToOutput(AudioVoice* voice, AudioOutput* output, int idx)
 {
     connections.push_back(
-      new AudioConnection(voice->getStereoMirror(),
+      new AudioConnection(voice->getAmplifier(), 0, output->getLimiterSidechainMux(), idx));
+}
+#else
+void audioEngine::connectVoiceToOutput(AudioVoice* voice, AudioOutput* output, int idx)
+{
+    connections.push_back(
+      new AudioConnection(voice->getAmplifier(AudioVoice::VoiceChannels::kLeft),
                           0,
                           output->getLimiterSidechainMux(AudioOutput::OutputChannels::kLeft),
                           idx));
     connections.push_back(
-      new AudioConnection(voice->getStereoMirror(),
-                          1,
+      new AudioConnection(voice->getAmplifier(AudioVoice::VoiceChannels::kRight),
+                          0,
                           output->getLimiterSidechainMux(AudioOutput::OutputChannels::kRight),
                           idx));
 
-#ifdef PLATFORM_IMX
     int leftOutAudioUsbIdx = AudioOutput::OutputChannels::kChannelsCount * idx;
     int rightOutAudioUsbIdx = leftOutAudioUsbIdx + 1;
 
@@ -453,8 +458,26 @@ void audioEngine::connectVoiceToOutput(AudioVoice* voice, AudioOutput* output, i
                           0,
                           output->getUsbStream(),
                           rightOutAudioUsbIdx));
-#endif
 }
+#endif
+
+#ifndef PLATFORM_IMX
+void audioEngine::connectInputToOutput(AudioInput* input, AudioOutput* output)
+{
+    constexpr int kLeftInputMixerChannel = 8;
+    constexpr int kRightInputMixerChannel = 9;
+
+    connections.push_back(new AudioConnection(input->getStereoToMono(),
+                                              AudioInput::InputChannels::kLeft,
+                                              output->getLimiterSidechainMux(),
+                                              kLeftInputMixerChannel));
+
+    connections.push_back(new AudioConnection(input->getStereoToMono(),
+                                              AudioInput::InputChannels::kRight,
+                                              output->getLimiterSidechainMux(),
+                                              kRightInputMixerChannel));
+}
+#else
 
 void audioEngine::connectInputToOutput(AudioInput* input, AudioOutput* output)
 {
@@ -499,6 +522,7 @@ void audioEngine::connectInputToOutput(AudioInput* input, AudioOutput* output)
                           output->getStream(),
                           kRightUsbToOutputChannel));
 }
+#endif
 
 void audioEngine::connectMixerToOutput(MixerAndFxs<kVoices>* mixerAndFxs, AudioOutput* output)
 {
@@ -595,27 +619,6 @@ void audioEngine::connectSynthToMixer(MixerAndFxs<kVoices>* mixerAndFxs, SynthVo
     }
 }
 
-void audioEngine::connectSynthToExportQueue(SynthVoice* synth, ExportQueues* exportQueues)
-{
-    for (int synthIdx = 0; synthIdx < kSynthParts; synthIdx++)
-    {
-        connections.push_back(new AudioConnection(
-          synth->getPanningAmplifier(synthIdx, SynthVoice::Channels::kRight),
-          0,
-          exportQueues->getQueue(
-            ExportQueues::ExportChannels::kRight,
-            (mtAudioExport::enStem)((int)mtAudioExport::stem_synth_1 + synthIdx)),
-          0));
-
-        connections.push_back(new AudioConnection(
-          synth->getPanningAmplifier(synthIdx, SynthVoice::Channels::kLeft),
-          0,
-          exportQueues->getQueue(
-            ExportQueues::ExportChannels::kLeft,
-            (mtAudioExport::enStem)((int)mtAudioExport::stem_synth_1 + synthIdx)),
-          0));
-    }
-}
 
 void audioEngine::connectSynthToOutput(SynthVoice* synth, AudioOutput* output)
 {
@@ -677,74 +680,11 @@ void audioEngine::connectSpecialInputsToOutput(AudioOutput* output)
     }
 }
 
-void audioEngine::connectVoiceToExportQueue(AudioVoice* voice, ExportQueues* exportQueues, int idx)
-{
-    connections.push_back(new AudioConnection(
-      voice->getPanningAmplifier(AudioVoice::VoiceChannels::kLeft),
-      0,
-      exportQueues->getQueue(ExportQueues::ExportChannels::kLeft,
-                             (mtAudioExport::enStem)((int)mtAudioExport::stem_tracks_start + idx)),
-      0));
+#ifndef PLATFORM_IMX
+#else
+#endif
 
-    connections.push_back(new AudioConnection(
-      voice->getPanningAmplifier(AudioVoice::VoiceChannels::kRight),
-      0,
-      exportQueues->getQueue(ExportQueues::ExportChannels::kRight,
-                             (mtAudioExport::enStem)((int)mtAudioExport::stem_tracks_start + idx)),
-      0));
-}
 
-void audioEngine::connectMixerToExportQueue(MixerAndFxs<kVoices>* mixerAndFxs,
-                                            ExportQueues* exportQueues)
-{
-
-    connections.push_back(
-      new AudioConnection(mixerAndFxs->getPolyverb(),
-                          ExportQueues::ExportChannels::kLeft,
-                          exportQueues->getQueue(ExportQueues::ExportChannels::kLeft,
-                                                 mtAudioExport::enStem::stem_reverb),
-                          0));
-
-    connections.push_back(
-      new AudioConnection(mixerAndFxs->getPolyverb(),
-                          ExportQueues::ExportChannels::kRight,
-                          exportQueues->getQueue(ExportQueues::ExportChannels::kRight,
-                                                 mtAudioExport::enStem::stem_reverb),
-                          0));
-
-    connections.push_back(
-      new AudioConnection(mixerAndFxs->getDelay(),
-                          ExportQueues::ExportChannels::kLeft,
-                          exportQueues->getQueue(ExportQueues::ExportChannels::kLeft,
-                                                 mtAudioExport::enStem::stem_delay),
-                          0));
-
-    connections.push_back(
-      new AudioConnection(mixerAndFxs->getDelay(),
-                          ExportQueues::ExportChannels::kRight,
-                          exportQueues->getQueue(ExportQueues::ExportChannels::kRight,
-                                                 mtAudioExport::enStem::stem_delay),
-                          0));
-}
-
-void audioEngine::connectOutputToExportQueue(AudioOutput* output, ExportQueues* exportQueues)
-{
-    connections.push_back(
-      new AudioConnection(output->getFinalMixer(AudioOutput::OutputChannels::kLeft),
-                          exportQueues->getQueue(ExportQueues::ExportChannels::kLeft,
-                                                 mtAudioExport::enStem::stem_master)));
-    connections.push_back(
-      new AudioConnection(output->getFinalMixer(AudioOutput::OutputChannels::kRight),
-                          exportQueues->getQueue(ExportQueues::ExportChannels::kRight,
-                                                 mtAudioExport::enStem::stem_master)));
-    connections.push_back(
-      new AudioConnection(output->getFinalMixer(AudioOutput::OutputChannels::kLeft),
-                          exportQueues->getChannelRms(ExportQueues::ExportChannels::kLeft)));
-
-    connections.push_back(
-      new AudioConnection(output->getFinalMixer(AudioOutput::OutputChannels::kRight),
-                          exportQueues->getChannelRms(ExportQueues::ExportChannels::kRight)));
-}
 
 AUDIO_CORE_RAM void audioEngine::endAllFx(bool synthOnly)
 {
@@ -768,40 +708,12 @@ AUDIO_CORE_RAM void audioEngine::endAllFx(bool synthOnly)
 #endif
 }
 
-void audioEngine::performanceModeEndAll()
-{
-    for (uint8_t i = 0; i < 8; i++)
-    {
-        instrumentPlayer[i].endCutoffPerformanceMode();
-        instrumentPlayer[i].endEndPointPerformanceMode();
-        instrumentPlayer[i].endFilterTypePerformanceMode();
-        instrumentPlayer[i].endGranularPositionPerformanceMode();
-        instrumentPlayer[i].endPanningPerformanceMode();
-        instrumentPlayer[i].endDelaySendPerformanceMode();
-        instrumentPlayer[i].endReverbSendPerformanceMode();
-        instrumentPlayer[i].endSamplePlaybackPerformanceMode();
-        instrumentPlayer[i].endStartPointPerformanceMode();
-        instrumentPlayer[i].endTunePerformanceMode();
-        instrumentPlayer[i].endVolumePerformanceMode();
-        instrumentPlayer[i].endWavetableWindowPerformanceMode();
-        instrumentPlayer[i].endAmpLfoRatePerformanceMode();
-        instrumentPlayer[i].endCutoffLfoRatePerformanceMode();
-        instrumentPlayer[i].endPositionLfoRatePerformanceMode();
-        instrumentPlayer[i].endPanningLfoRatePerformanceMode();
-        instrumentPlayer[i].endFinetuneLfoRatePerformanceMode();
-        instrumentPlayer[i].endBitDepthPerformanceMode();
-        instrumentPlayer[i].endOverdrivePerformanceMode();
-    }
-}
 
+#ifdef PLATFORM_IMX
 void audioEngine::refreshOutputSourceOutsideTheRecorder()
 {
-#ifdef PLATFORM_IMX
     bool isUsbOutputAndInput =
       (mtConfig.common.usbAudioMode == 4) || (mtConfig.common.usbAudioMode == 5);
-#else
-    bool isUsbOutputAndInput = mtConfig.common.usbAudioMode == 3;
-#endif
 
     // to handle  usb feedback loop
     if (isUsbOutputAndInput && usb->isAttached() && usbAudio != nullptr && usbAudio->isInputActive())
@@ -819,6 +731,7 @@ void audioEngine::forceUsbGainOutsideTheRecorder()
     input.getUsbRecordingAmplifier(AudioInput::InputChannels::kLeft)->gain(1.0f);
     input.getUsbRecordingAmplifier(AudioInput::InputChannels::kRight)->gain(1.0f);
 }
+#endif
 
 void audioEngine::refreshTrackVolume()
 {
@@ -981,6 +894,14 @@ void audioEngine::setInterpolationEnable(bool value)
     }
 }
 
+void audioEngine::resetDelay()
+{
+    if (delay != nullptr)
+    {
+        delay->clear();
+    }
+}
+
 void audioEngine::setDelayFeedback(uint8_t value)
 {
     delay->setFeedback(value / 100.0);
@@ -1042,15 +963,17 @@ void audioEngine::setLimiterThreshold(uint16_t threshold)
 
 void audioEngine::setLimiterSidechain(uint8_t sidechain)
 {
-    uint8_t mux = sidechain ? sidechain - 1 : 0;
-
-    output.getLimiterSidechainMux(AudioOutput::OutputChannels::kLeft)->setOut(mux);
-    output.getLimiterSidechainMux(AudioOutput::OutputChannels::kLeft)->setEnabled(sidechain != 0);
-    output.getLimiterSidechainMux(AudioOutput::OutputChannels::kRight)->setOut(mux);
-    output.getLimiterSidechainMux(AudioOutput::OutputChannels::kRight)->setEnabled(sidechain != 0);
-    __atomic_signal_fence(__ATOMIC_SEQ_CST);
     limiter[AudioOutput::OutputChannels::kLeft]->setSidechainEnable((bool)sidechain);
     limiter[AudioOutput::OutputChannels::kRight]->setSidechainEnable((bool)sidechain);
+
+    uint8_t mux = sidechain ? sidechain - 1 : 0;
+
+#ifndef PLATFORM_IMX
+    output.getLimiterSidechainMux()->setOut(mux);
+#else
+    output.getLimiterSidechainMux(AudioOutput::OutputChannels::kLeft)->setOut(mux);
+    output.getLimiterSidechainMux(AudioOutput::OutputChannels::kRight)->setOut(mux);
+#endif
 }
 #ifdef FEATURE_SYNTH
 
@@ -1262,10 +1185,6 @@ AUDIO_CORE_RAM void audioEngine::updateSynthParams()
 {
     for (int synthIdx = 0; synthIdx < kSynthParts; synthIdx++)
     {
-        if (isSynthParamDirty[synthIdx].none())
-        {
-            continue;
-        }
         for (int paramIdx = 0; paramIdx < SynthParam::kSynthParamsCount; paramIdx++)
         {
             updateSynthParam(synthIdx, (SynthParam)paramIdx);
@@ -1562,11 +1481,14 @@ void audioEngine::setSaturationType(SaturationType type)
     getMixerAndFx()->getTracksAndSendsMixer(MixerAndFxChannelType::kRight)->setSaturationType(type);
 }
 
+#ifdef PLATFORM_IMX
+
 void audioEngine::setOutputSource(OutputSourceType source)
 {
     getAudioOutput()->getStream()->selectSource(0, source);
     getAudioOutput()->getStream()->selectSource(1, source);
 }
+#endif
 
 void audioEngine::setInputConfigOutsideRecorderInterfaceModule()
 {
@@ -1621,6 +1543,14 @@ playerEngine::playerEngine()
     // umieszczone w tablicy(instrumentPlayer) na tej podstawie jest wyznaczany index(nChannel)
     nChannel = ((uint32_t)this - (uint32_t)instrumentPlayer) / sizeof(playerEngine);
 
+#ifndef PLATFORM_IMX
+    monoToStereoPtr = audioVoice.getMonoToStereo();
+    playMemPtr.push_back(audioVoice.getMemoryPlayer());
+    filterPtr.push_back(audioVoice.getFilter());
+    bitDepthPtr.push_back(audioVoice.getBitDepth());
+    ampPtr.push_back(audioVoice.getAmplifier());
+    rmsPtr.push_back(audioVoice.getRMS());
+#else
     for (int channel = 0; channel < AudioVoice::VoiceChannels::kChannelsCount; channel++)
     {
         playMemPtr.push_back(audioVoice.getMemoryPlayer((AudioVoice::VoiceChannels)channel));
@@ -1631,6 +1561,7 @@ playerEngine::playerEngine()
           audioVoice.getPanningAmplifier((AudioVoice::VoiceChannels)channel));
         rmsPtr.push_back(audioVoice.getRMS((AudioVoice::VoiceChannels)channel));
     }
+#endif
     envelopePtr[envCutoff] =
       audioVoice.getEnvelopeGenerator(AudioVoice::EnvelopeGeneratorType::kFilter);
     envelopePtr[envWtPos] =
@@ -1655,6 +1586,13 @@ playerEngine::playerEngine()
             playMemPtr[channel]->setSamplePointsSource(playMemPtr[0]);
         }
     }
+#ifndef PLATFORM_IMX
+    for (int k = 1; k < AudioVoice::kPlayers; k++)
+    {
+        audioVoice.getPlayer(k)->envelopeReleaseNoteOn(RELEASE_NOTE_ON_VAL);
+        audioVoice.getPlayer(k)->setSamplePointsSource(nullptr);
+    }
+#endif
 }
 
 AUDIO_CORE_RAM void playerEngine ::modGlide(uint16_t value)
@@ -1691,8 +1629,13 @@ AUDIO_CORE_RAM void playerEngine ::modPanning(int16_t value)
         gainR = 1.0;
         gainL = 1.0;
     }
+#ifndef PLATFORM_IMX
+    monoToStereoPtr->gain(gainL, MonoToStereo::Channel::left);
+    monoToStereoPtr->gain(gainR, MonoToStereo::Channel::right);
+#else
     panningAmplifierPtr[(int)MixerAndFxChannelType::kLeft]->gain(gainL);
     panningAmplifierPtr[(int)MixerAndFxChannelType::kRight]->gain(gainR);
+#endif
 }
 
 AUDIO_CORE_RAM void playerEngine::modVolume(float value)
@@ -1798,27 +1741,25 @@ AUDIO_CORE_RAM void playerEngine ::modTune(int8_t value)
 
 AUDIO_CORE_RAM void playerEngine ::modDelaySend(uint8_t value)
 {
+#ifdef PLATFORM_IMX
     static constexpr int kInputsChannels = 2;
+#endif
     if (mtProject.values.sendsMode == sendsModePreFader)
     {
 
         float gain = mtProject.values.delayMute
                        ? AMP_MUTED
                        : sendsAmpLogValues[value] * mixAmpLogValues[mtProject.values.delayVolume];
-        if (voiceIsStereo)
-        {
-            preDelayMixer->gain(nChannel, gain / 2.0f);
-            preDelayMixer->gain(nChannel + audioEngine::kVoices + kInputsChannels, gain / 2.0f);
-        }
-        else
-        {
-            preDelayMixer->gain(nChannel, gain);
-            preDelayMixer->gain(nChannel + audioEngine::kVoices + kInputsChannels, 0.0f);
-        }
+#ifndef PLATFORM_IMX
+        preDelayMixer->gain(nChannel, gain);
+#else
+        preDelayMixer->gain(nChannel, gain / 2.0f);
+        preDelayMixer->gain(nChannel + audioEngine::kVoices + kInputsChannels, gain / 2.0f);
+#endif
     }
     else if (mtProject.values.sendsMode == sendsModePostFader)
     {
-        bool isMute = (mtProject.values.delayMute || isSampleTrackMutedOrHidden(nChannel));
+        bool isMute = (mtProject.values.delayMute || mtProject.values.trackMute[nChannel]);
         float gainFromDelay =
           sendsAmpLogValues[value] * mixAmpLogValues[mtProject.values.delayVolume];
         float gainFromVolume = getMostSignificantAmount() *
@@ -1826,16 +1767,12 @@ AUDIO_CORE_RAM void playerEngine ::modDelaySend(uint8_t value)
                                mixAmpLogValues[mtProject.values.trackVolume[nChannel]];
 
         float gain = isMute ? AMP_MUTED : gainFromDelay * gainFromVolume;
-        if (voiceIsStereo)
-        {
-            preDelayMixer->gain(nChannel, gain / 2.0f);
-            preDelayMixer->gain(nChannel + audioEngine::kVoices + kInputsChannels, gain / 2.0f);
-        }
-        else
-        {
-            preDelayMixer->gain(nChannel, gain);
-            preDelayMixer->gain(nChannel + audioEngine::kVoices + kInputsChannels, 0.0f);
-        }
+#ifndef PLATFORM_IMX
+        preDelayMixer->gain(nChannel, gain);
+#else
+        preDelayMixer->gain(nChannel, gain / 2.0f);
+        preDelayMixer->gain(nChannel + audioEngine::kVoices + kInputsChannels, gain / 2.0f);
+#endif
     }
 }
 AUDIO_CORE_RAM void playerEngine ::modReverbSend(uint8_t value)
@@ -1846,20 +1783,16 @@ AUDIO_CORE_RAM void playerEngine ::modReverbSend(uint8_t value)
         float gain = mtProject.values.reverbMute
                        ? AMP_MUTED
                        : sendsAmpLogValues[value] * mixAmpLogValues[mtProject.values.reverbVolume];
-        if (voiceIsStereo)
-        {
-            prePolyverbMixer->gain(nChannel, gain / 2.0f);
-            prePolyverbMixer->gain(nChannel + audioEngine::kVoices + kInputsChannels, gain / 2.0f);
-        }
-        else
-        {
-            prePolyverbMixer->gain(nChannel, gain);
-            prePolyverbMixer->gain(nChannel + audioEngine::kVoices + kInputsChannels, 0.0f);
-        }
+#ifndef PLATFORM_IMX
+        prePolyverbMixer->gain(nChannel, gain);
+#else
+        prePolyverbMixer->gain(nChannel, gain / 2.0f);
+        prePolyverbMixer->gain(nChannel + audioEngine::kVoices + kInputsChannels, gain / 2.0f);
+#endif
     }
     else if (mtProject.values.sendsMode == sendsModePostFader)
     {
-        bool isMute = (mtProject.values.reverbMute || isSampleTrackMutedOrHidden(nChannel));
+        bool isMute = (mtProject.values.reverbMute || mtProject.values.trackMute[nChannel]);
         float gainFromReverb =
           sendsAmpLogValues[value] * mixAmpLogValues[mtProject.values.reverbVolume];
         float gainFromVolume = getMostSignificantAmount() *
@@ -1867,16 +1800,12 @@ AUDIO_CORE_RAM void playerEngine ::modReverbSend(uint8_t value)
                                mixAmpLogValues[mtProject.values.trackVolume[nChannel]];
 
         float gain = isMute ? AMP_MUTED : gainFromReverb * gainFromVolume;
-        if (voiceIsStereo)
-        {
-            prePolyverbMixer->gain(nChannel, gain / 2.0f);
-            prePolyverbMixer->gain(nChannel + audioEngine::kVoices + kInputsChannels, gain / 2.0f);
-        }
-        else
-        {
-            prePolyverbMixer->gain(nChannel, gain);
-            prePolyverbMixer->gain(nChannel + audioEngine::kVoices + kInputsChannels, 0.0f);
-        }
+#ifndef PLATFORM_IMX
+        prePolyverbMixer->gain(nChannel, gain);
+#else
+        prePolyverbMixer->gain(nChannel, gain / 2.0f);
+        prePolyverbMixer->gain(nChannel + audioEngine::kVoices + kInputsChannels, gain / 2.0f);
+#endif
     }
 }
 
@@ -2048,6 +1977,12 @@ void playerEngine::setInterpolationEnable(bool value)
     {
         playMemPtr[channel]->setInterpolationEnable(value);
     }
+#ifndef PLATFORM_IMX
+    for (int k = 0; k < AudioVoice::kPlayers; k++)
+    {
+        audioVoice.getPlayer(k)->setInterpolationEnable(value);
+    }
+#endif
 }
 
 float playerEngine ::fmap(float x, float in_min, float in_max, float out_min, float out_max)
@@ -2061,6 +1996,7 @@ uint8_t playerEngine ::noteOnWithoutInstrument(std::vector<int16_t*> addr,
                                                uint8_t note,
                                                int8_t velocity)
 {
+    tidalRestoreStock();  // Tracker Cycles polyphony: stock notes use player 0
 
     initEnvelopesParameters(envAmp, (envelopeGenerator::strEnv*)&passEnvelope);
 
@@ -2098,41 +2034,19 @@ uint8_t playerEngine ::noteOnWithoutInstrument(std::vector<int16_t*> addr,
 
     assert(playMemPtr.size() <= addr.size());
 
-    AudioNoInterrupts();
-
-    const bool isStereo = (addr.size() > 1 && addr[1] != nullptr && addr[1] != addr[0]);
-    voiceIsStereo = isStereo;
-    audioVoice.setStereo(isStereo);
-
-    playMemPtr[0]->envelopeSetIsRandom(false);
-    if (note == 255)
+    for (int channel = 0; channel < (int)playMemPtr.size(); channel++)
     {
-        playMemPtr[0]->envelopeNoteOnForPrev(addr[0], len, type);
-    }
-    else
-    {
-        playMemPtr[0]->envelopeNoteOnForPrev(addr[0], len, note, type);
-    }
+        playMemPtr[channel]->envelopeSetIsRandom(false);
 
-    if (isStereo)
-    {
-        playMemPtr[1]->envelopeSetIsRandom(false);
         if (note == 255)
         {
-            playMemPtr[1]->envelopeNoteOnForPrev(addr[1], len, type);
+            playMemPtr[channel]->envelopeNoteOnForPrev(addr[channel], len, type);
         }
         else
         {
-            playMemPtr[1]->envelopeNoteOnForPrev(addr[1], len, note, type);
+            playMemPtr[channel]->envelopeNoteOnForPrev(addr[channel], len, note, type);
         }
     }
-    else
-    {
-        playMemPtr[1]->envelopeSetIdle();
-        playMemPtr[1]->stop();
-    }
-
-    AudioInterrupts();
 
     return 1;
 }
@@ -2201,14 +2115,14 @@ void audioEngine::soloTrack(uint8_t channel, uint8_t state)
         {
             if (i == channel)
             {
-                if (!isSampleTrackMutedOrHidden(i))
+                if (!mtProject.values.trackMute[i])
                 {
                     muteDelaySend(i, 1);
                     muteReverbSend(i, 1);
                 }
                 continue;
             }
-            if (!isSampleTrackMutedOrHidden(i))
+            if (!mtProject.values.trackMute[i])
                 muteTrack(i, 1);
         }
     }
@@ -2222,7 +2136,7 @@ void audioEngine::soloTrack(uint8_t channel, uint8_t state)
                 muteReverbSend(i, 0);
                 continue;
             }
-            if (!isSampleTrackMutedOrHidden(i))
+            if (!mtProject.values.trackMute[i])
                 muteTrack(i, 0);
         }
     }
@@ -2236,7 +2150,7 @@ void audioEngine::soloDelaySend(uint8_t state)
         forceDelaySend = 1;
         for (uint8_t i = 0; i < 8; i++)
         {
-            if (!isSampleTrackMutedOrHidden(i))
+            if (!mtProject.values.trackMute[i])
                 muteTrack(i, 1);
         }
     }
@@ -2245,7 +2159,7 @@ void audioEngine::soloDelaySend(uint8_t state)
         forceDelaySend = 0;
         for (uint8_t i = 0; i < 8; i++)
         {
-            if (!isSampleTrackMutedOrHidden(i))
+            if (!mtProject.values.trackMute[i])
                 muteTrack(i, 0);
         }
     }
@@ -2258,7 +2172,7 @@ void audioEngine::soloReverbSend(uint8_t state)
         forceReverbSend = 1;
         for (uint8_t i = 0; i < 8; i++)
         {
-            if (!isSampleTrackMutedOrHidden(i))
+            if (!mtProject.values.trackMute[i])
                 muteTrack(i, 1);
         }
     }
@@ -2267,7 +2181,7 @@ void audioEngine::soloReverbSend(uint8_t state)
         forceReverbSend = 0;
         for (uint8_t i = 0; i < 8; i++)
         {
-            if (!isSampleTrackMutedOrHidden(i))
+            if (!mtProject.values.trackMute[i])
                 muteTrack(i, 0);
         }
     }
@@ -2302,25 +2216,20 @@ void audioEngine::clearReverb()
 #endif
 }
 
-void audioEngine::resetDelay()
-{
-    if (delay != nullptr)
-    {
-        delay->clear();
-    }
-}
-
 void audioEngine::resetLimiter()
 {
     limiter[AudioOutput::OutputChannels::kLeft]->begin();
     limiter[AudioOutput::OutputChannels::kRight]->begin();
 
-    const bool scEnabled = mtProject.values.limiterSidechain != 0;
-    const uint8_t scMux = mtProject.values.limiterSidechain ? mtProject.values.limiterSidechain - 1 : 0;
-    output.getLimiterSidechainMux(AudioOutput::OutputChannels::kLeft)->setOut(scMux);
-    output.getLimiterSidechainMux(AudioOutput::OutputChannels::kLeft)->setEnabled(scEnabled);
-    output.getLimiterSidechainMux(AudioOutput::OutputChannels::kRight)->setOut(scMux);
-    output.getLimiterSidechainMux(AudioOutput::OutputChannels::kRight)->setEnabled(scEnabled);
+#ifndef PLATFORM_IMX
+    output.getLimiterSidechainMux()->setOut(
+      mtProject.values.limiterSidechain ? mtProject.values.limiterSidechain - 1 : 0);
+#else
+    output.getLimiterSidechainMux(AudioOutput::OutputChannels::kLeft)
+      ->setOut(mtProject.values.limiterSidechain ? mtProject.values.limiterSidechain - 1 : 0);
+    output.getLimiterSidechainMux(AudioOutput::OutputChannels::kRight)
+      ->setOut(mtProject.values.limiterSidechain ? mtProject.values.limiterSidechain - 1 : 0);
+#endif
 }
 
 void audioEngine::muteDelaySend(uint8_t channel, uint8_t state)
@@ -2413,6 +2322,15 @@ void playerEngine::init(
     {
         playMemPtr[channel]->init(timer, channel, nChannel);
     }
+#ifndef PLATFORM_IMX
+    // Tracker Cycles polyphony: the extra players never stream (no stream
+    // buffer: voiceIdx -1); the Tidal allocator keeps streamed instruments
+    // on player 0
+    for (int k = 1; k < AudioVoice::kPlayers; k++)
+    {
+        audioVoice.getPlayer(k)->init(timer, 0, -1);
+    }
+#endif
 }
 
 uint32_t playerEngine::getEnvelopeWtPosMod()

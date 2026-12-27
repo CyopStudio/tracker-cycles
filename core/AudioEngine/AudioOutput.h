@@ -25,17 +25,25 @@ class AudioOutput
 
     AudioOutput();
     UsbOutputStream* getUsbStream();
+#ifndef PLATFORM_IMX
+    AudioMux* getLimiterSidechainMux();
+#else
     AudioMux* getLimiterSidechainMux(OutputChannels channel);
+#endif
     AudioEffectLimiter* getLimiter(OutputChannels channel);
     AudioMixer<FinalMixInputs::kFinalMixerSize>* getFinalMixer(OutputChannels channel);
     AudioOutputStream* getStream();
 
   private:
+#ifndef PLATFORM_IMX
+    AudioMux limiterSidechainMux;
+#else
     AudioMux limiterSidechainMux[OutputChannels::kChannelsCount];
+#endif
+    UsbOutputStream usbOutput;  // Original Tracker: the master mix, 2 channels (USB audio out)
     AudioEffectLimiter limiter[OutputChannels::kChannelsCount];
-    AudioMixer<FinalMixInputs::kFinalMixerSize> finalMixer[OutputChannels::kChannelsCount];
     AudioOutputStream outputStream;
-    UsbOutputStream usbOutput;
+    AudioMixer<FinalMixInputs::kFinalMixerSize> finalMixer[OutputChannels::kChannelsCount];
     std::vector<AudioConnection*> connections;
 };
 

@@ -1465,21 +1465,9 @@ static void functDown()
 
 static void functPlayAction()
 {
-    if (sequencer.getSeqState() == Sequencer::SEQ_STATE_STOP)
-    {
-        if (SI->buttons->isButtonPressed(interfaceButtonShift))
-        {
-            sequencer.playSong();
-        }
-        else
-        {
-            sequencer.playPattern();
-        }
-    }
-    else
-    {
-        sequencer.stop();
-    }
+    // Tracker Cycles: Play on this screen does nothing; it used to stop the
+    // sequencer, which hushed every Tidal pattern (user 2026-11-27). The
+    // Tidal editor's Play / Shift+Play evaluate and silence.
 }
 
 static void functSwitchModule(uint8_t button)
@@ -2727,39 +2715,10 @@ static void functDeleteInstrumentConfirm()
 
 void cSampleImporter::initDeleteUnusedInstruments()
 {
-    memset(instrUseMap, 0, sizeof(instrUseMap));
-
-    // The scan reads the pattern files, and the pattern in memory can be newer than its file
-    // until the next autosave.
-    newFileManager.saveWorkspacePatternNow(mtProject.values.actualPattern);
-
-    for (int patternIdx = PATTERN_INDEX_MIN; patternIdx <= PATTERN_INDEX_MAX; patternIdx++)
-    {
-        const Sequencer::strPattern* pattern =
-          newFileManager.loadWorkspacePatternToTempBuffer(patternIdx);
-
-        if (pattern == nullptr)
-        {
-            continue;
-        }
-
-        for (int trackIdx = 0; trackIdx < kSampleTracks; trackIdx++)
-        {
-            // The length of a track is the index of its last step.
-            for (int stepIdx = 0; stepIdx <= pattern->track[trackIdx].length; stepIdx++)
-            {
-                const struct Sequencer::strPattern::strTrack::strStep& step =
-                  pattern->track[trackIdx].step[stepIdx];
-
-                // Sample tracks can also hold MIDI and synth instruments, which have no slot.
-                if (step.note > Sequencer::STEP_NOTE_EMPTY &&
-                    step.instrument < kSampleInstrumentsCount)
-                {
-                    instrUseMap[step.instrument] = 1;
-                }
-            }
-        }
-    }
+    // Tracker Cycles (plan 4a): "used" came from the patterns, which are
+    // gone; until it comes from the .tidal program (4e), every instrument
+    // counts as used, so nothing is deleted
+    memset(instrUseMap, 1, sizeof(instrUseMap));
 
     stepDelete = true;
 }

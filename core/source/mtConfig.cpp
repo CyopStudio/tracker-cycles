@@ -8,7 +8,6 @@
 
 #include "mtStructs.h"
 
-#include "performanceMode/performanceEngine.h"
 
 #include "convertOldFileVersionVolume.h"
 #include "mtConfig.h"
@@ -367,10 +366,6 @@ void checkConfig()
 
     for (uint8_t i = 0; i < 12; i++)
     {
-        if (mtConfig.values.perfFxPlaces[i] > performance.getFxCount() - 1)
-        {
-            mtConfig.values.perfFxPlaces[i] = (i + 1 < performance.getFxCount()) ? i + 1 : 0;
-        }
 
         if (mtConfig.values.perfSelectedValues[i] > 3)
             mtConfig.values.perfSelectedValues[i] = 0;
@@ -488,7 +483,7 @@ void checkConfig()
     if (mtConfig.common.usbAudioMode >= 6)
         mtConfig.common.usbAudioMode = 0;
 #else
-    if (mtConfig.common.usbAudioMode >= 4)
+    if (mtConfig.common.usbAudioMode >= 2)  // Tracker Cycles: Off / Output only
         mtConfig.common.usbAudioMode = 0;
 #endif
 

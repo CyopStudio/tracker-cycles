@@ -27,7 +27,7 @@ class AudioInput
 
   private:
     AudioInputStream i2sStream;
-    AudioInputStream usbStream{ true };
+    AudioInputStream usbStream;
     AudioAmplifier usbRecordingAmplifier[InputChannels::kChannelsCount];
     AudioRecordQueue recordingQueueI2s[InputChannels::kChannelsCount];
     AudioAnalyzeRMS recordingRmsI2s[InputChannels::kChannelsCount];

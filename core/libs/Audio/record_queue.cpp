@@ -25,6 +25,8 @@
  */
 
 #include "record_queue.h"
+
+#include <string.h>
 #include "utility/dspinst.h"
 
 AUDIO_CORE_FLASH int AudioRecordQueue::available(void)
@@ -87,27 +89,20 @@ AUDIO_CORE_FLASH void AudioRecordQueue::update(void)
     uint32_t h;
 
     block = receiveReadOnly();
+    if (!enabled)
+    {
+        if (block)
+            release(block);
+        return;
+    }
     if (!block)
     {
-#ifdef AUDIO_NULL_IS_SILENCE
-        if (!enabled)
-        {
-            sleepIfIdle();
-            return;
-        }
+        // silence upstream sends no block (Tracker Cycles audio floor):
+        // record it as zeros so stems and recordings keep their length
         block = allocate();
         if (!block)
             return;
-        memset(block->data, 0, sizeof(block->data));
-#else
-        return;
-#endif
-    }
-    if (!enabled)
-    {
-        release(block);
-        sleepIfIdle();
-        return;
+        memset(block->data, 0, sizeof block->data);
     }
     h = head + 1;
     if (h >= QUEUE_SIZE)

@@ -40,6 +40,9 @@ __base_RAM4 = 0x70000000 ; /* RAM4 */
 __top_EXTERNAL_RAM = 0x70000000 + 0x1000000 ; /* 16M bytes */  
 __top_RAM4 = 0x70000000 + 0x1000000 ; /* 16M bytes */  
 
+/* Tracker Cycles: the makefile sets it (--defsym); 0 when linked without it */
+PROVIDE(__tc_flash_reserve = 0);
+
 SECTIONS
 {
 	.text : {
@@ -97,6 +100,12 @@ SECTIONS
 		_edata = .; 
 	} > RAM
 
+	/* Tracker Cycles: flash reserved for the TrackerHead receiver
+	   (TC_FLASH_RESERVE in platforms/mk66/makefile) */
+	__tc_flash_used = _etext + SIZEOF(.data);
+	ASSERT(__tc_flash_used <= ORIGIN(FLASH) + LENGTH(FLASH) - __tc_flash_reserve,
+		"Tracker Cycles: the firmware reaches into the flash reserved for TrackerHead (TC_FLASH_RESERVE)")
+
 
     /* NOINIT section for EXTERNAL_RAM */
     .noinit_RAM4 (NOLOAD) : ALIGN(8)
@@ -123,8 +132,10 @@ SECTIONS
 		. = ALIGN(4);
 		_sbss = .;
 		__bss_start__ = .;
-		*(EXCLUDE_FILE(*libTracker.a:*) .bss*)
-		*(EXCLUDE_FILE(*libTracker.a:*) COMMON)
+		/* i2cBusControllerNXP is left to .bss: with it the platform's data
+		   ran a few hundred bytes past the boundary */
+		*(EXCLUDE_FILE(*libTracker.a:* *i2cBusControllerNXP.o) .bss*)
+		*(EXCLUDE_FILE(*libTracker.a:* *i2cBusControllerNXP.o) COMMON)
 		. = ALIGN(4);
 	} > RAM
 

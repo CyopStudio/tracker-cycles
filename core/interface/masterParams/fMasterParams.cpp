@@ -4,8 +4,6 @@
 #include "mtPadsBacklight.h"
 #include "mtSequencer.h"
 
-#include "patternEditor/patternEditor.h"
-#include "performanceMode/performanceMode.h"
 
 #include "masterParams/masterParams.h"
 #include "mtGainLevelLogarithmicTab.h"
@@ -1034,26 +1032,9 @@ static void functDelete()
 
 static void functPlayAction()
 {
-    if (MP->sourceModuleButton == interfaceButtonSampleRec)
-    {
-        return;
-    }
-
-    if (sequencer.getSeqState() == Sequencer::SEQ_STATE_STOP)
-    {
-        if (MP->buttons->isButtonPressed(interfaceButtonShift))
-        {
-            sequencer.playSong();
-        }
-        else
-        {
-            sequencer.playPattern();
-        }
-    }
-    else
-    {
-        sequencer.stop();
-    }
+    // Tracker Cycles: Play on this screen does nothing; it used to stop the
+    // sequencer, which hushed every Tidal pattern (user 2026-11-27). The
+    // Tidal editor's Play / Shift+Play evaluate and silence.
 }
 
 static void functRecAction()
@@ -1126,10 +1107,6 @@ static void functSelectStereoBoost()
 
 static void functSwitchModule(uint8_t button)
 {
-    if (!performanceMode.canPerformanceModeContinueAfterSwitchingTo(button))
-    {
-        performanceMode.turnOffAtEndOfPattern();
-    }
 
     if (MP->sourceModuleButton == interfaceButtonSampleRec)
     {

@@ -809,6 +809,10 @@ void cSampleEditor::noteOffHandle(uint8_t channel,
 
 bool cSampleEditor::isCurrentSampleStereo()
 {
+    if constexpr (mtEffect::kChannels == 1)
+    {
+        return false;
+    }
     if (confirmedDataIsChanged)
     {
         return confirmedSampleIsStereo;
@@ -819,6 +823,11 @@ bool cSampleEditor::isCurrentSampleStereo()
 void cSampleEditor::updateStereoStateOnApply()
 {
     undoSampleIsStereo = confirmedSampleIsStereo;
+
+    if constexpr (mtEffect::kChannels == 1)
+    {
+        return;
+    }
 
     if (currentEffectIdx == editorEffectModular &&
         (sampleEditorModular.getFlags() & PTFX_FLAG_CONVERT_TO_MONO))
@@ -2191,12 +2200,7 @@ static void functExportWav()
 
         newFileManager.flushWorkspaceSave();
         if (leftPtr != nullptr && sampleLen > 0 &&
-            newFileManager.saveRecordedSound(dirBuf,
-                                             nameBuf,
-                                             std::nullopt,
-                                             const_cast<int16_t*>(leftPtr),
-                                             const_cast<int16_t*>(rightPtr),
-                                             sampleLen))
+            newFileManager.exportSample(dirBuf, nameBuf, leftPtr, rightPtr, sampleLen))
         {
             SE->ip->blockAllInputs();
         }

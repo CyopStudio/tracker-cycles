@@ -18,7 +18,6 @@ void setSendsMode();
 void setHeadroomMode();
 void setSnapToZeroMode();
 void applyProjectMaxTracks();
-void setMaxTracks();
 
 void setMetronomValues();
 void setSlaveClockCompValue();

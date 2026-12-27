@@ -3,6 +3,15 @@
 #include "AudioStream.h"
 
 #include "reverb.h"
+#include "reverb_half.h"
+
+// Tracker Cycles: the Original Tracker runs the reverb at half rate
+// (Polyverb/reverb_half.h: ~10 % of the audio block instead of ~17 %)
+#ifndef PLATFORM_IMX
+using PolyverbReverb = ReverbHalf;
+#else
+using PolyverbReverb = Reverb;
+#endif
 
 class AudioEffectPolyverb : public AudioStream
 {
@@ -35,22 +44,14 @@ class AudioEffectPolyverb : public AudioStream
     // Predelay length, 0-1
     void SetPredelayLength(float length) { reverb.SetPredelayLength(length); }
 
-    void blockUpdate()
-    {
-        isBlockedUpdate = true;
-        __atomic_signal_fence(__ATOMIC_SEQ_CST);
-    }
+    void blockUpdate() { isBlockedUpdate = true; }
 
-    void unblockUpdate()
-    {
-        __atomic_signal_fence(__ATOMIC_SEQ_CST);
-        isBlockedUpdate = false;
-    }
+    void unblockUpdate() { isBlockedUpdate = false; }
 
   private:
     audio_block_t* inputQueueArray[2];
-    Reverb reverb;
+    PolyverbReverb reverb;
     uint16_t* buffer;
     uint16_t* buffer2;
-    volatile bool isBlockedUpdate;
+    bool isBlockedUpdate;
 };

@@ -94,8 +94,6 @@ void handleJackSongPosition(unsigned int);
 void handleJackControlChange(byte channel, byte number, byte value);
 void handleUSBControlChange(byte channel, byte number, byte value);
 
-void handleJackProgramChange(byte channel, byte program);
-void handleUsbProgramChange(byte channel, byte program);
 
 void receiveClock();
 void receiveStart();

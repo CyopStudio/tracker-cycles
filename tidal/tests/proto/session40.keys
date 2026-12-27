@@ -1,0 +1,5 @@
+hw:shift+pad18 hw:note msg hw:pad13 hw:pad17
+hw:instr hw:pad3 msg
+hw:note msg hw:pad20 msg
+hw:note msg
+print

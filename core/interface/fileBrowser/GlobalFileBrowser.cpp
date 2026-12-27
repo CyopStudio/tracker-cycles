@@ -67,8 +67,20 @@ struct SavedContextEntry
 };
 
 static constexpr int kMaxSavedContexts = 10;
-SavedContextEntry s_savedContexts[kMaxSavedContexts]{};
+// In SDRAM to spare internal RAM; not zeroed at boot, so
+// prepareSavedContexts() runs before each use.
+__NOINIT(EXTERNAL_RAM) SavedContextEntry s_savedContexts[kMaxSavedContexts];
+bool s_savedContextsReady = false;
 uint32_t s_contextStampCounter = 1;
+
+void prepareSavedContexts()
+{
+    if (!s_savedContextsReady)
+    {
+        memset(s_savedContexts, 0, sizeof(s_savedContexts));
+        s_savedContextsReady = true;
+    }
+}
 
 bool isProtectedRootFolder(const char* folderName)
 {
@@ -625,6 +637,7 @@ void cGlobalFileBrowser::saveCurrentContext() const
     {
         return;
     }
+    prepareSavedContexts();
     std::string effKey = buildEffectiveContextKey();
     int matchIdx = -1;
     int emptyIdx = -1;
@@ -768,6 +781,7 @@ void cGlobalFileBrowser::start(uint32_t options)
     if (config.rememberLastPath && fs != nullptr)
     {
         std::string effKey = buildEffectiveContextKey();
+        prepareSavedContexts();
         for (const auto& entry : s_savedContexts)
         {
             if (entry.valid && strcmp(entry.key, effKey.c_str()) == 0)

@@ -254,11 +254,11 @@ const char* const kUsbSpeedList[2] = {
     "Full-Speed",
 };
 #else
-const char* const kUsbAudioList[4] = {
+// Tracker Cycles on the Original Tracker: output only (the master mix to the
+// computer); mtConfig.common.usbAudioMode 1 = output here
+const char* const kUsbAudioList[2] = {
     "Off",
-    "Input (2 in)",
     "Output (2 out)",
-    "In/Out (2 in, 2 out)",
 };
 #endif
 //############################################################################################
