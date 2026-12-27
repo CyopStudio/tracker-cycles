@@ -1,7 +1,7 @@
 # Polyend Tracker Community Edition (CE)
 
-> **This branch is [Tracker Mini Synths](synth-module/README.md)**, a firmware that turns the Tracker
-> Mini into a MIDI sound module with eight synth engines. The rest of this page is about the Community
+> **This branch is [Tracker Synths](synth-module/README.md)**, a firmware that turns the Tracker+ or
+> the Tracker Mini into a MIDI sound module with eight synth engines. The rest of this page is about the Community
 > Edition that it is built on.
 
 Welcome to the **Polyend Tracker Community Edition** repository!

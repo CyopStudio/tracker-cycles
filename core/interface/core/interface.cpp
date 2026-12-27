@@ -594,6 +594,14 @@ void Interface::setPreviousModule(hModule module, uint32_t options)
 
 void Interface::switchModuleByButton(hModule module, uint8_t button, uint32_t options)
 {
+#ifdef SYNTH_MODULE
+    // The Tracker+ has buttons for all of the normal firmware's screens. Few are left here.
+    if (button != interfaceButtonConfig && button != interfaceButtonMaster)
+    {
+        button = interfaceButtonPattern;
+        options = 0;
+    }
+#endif
     int8_t index = getButtonIndex(button);
     if (index < 0)
         return;

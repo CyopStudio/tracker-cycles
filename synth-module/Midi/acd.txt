@@ -1,4 +1,4 @@
--- ACD on the Tracker Mini synth module: saw, square and sub: basses and leads
+-- ACD on Tracker Synths: saw, square and sub: basses and leads
 -- Values are 0 to 127, or the range at the end of the line. Patches: # progNum N,
 -- with the number that the module shows. Channel: as on the module's screen.
 -- More of its parameters: # ccn N # ccv V, with the numbers in docs/synth_module.md.

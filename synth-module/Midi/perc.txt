@@ -1,4 +1,4 @@
--- PERC on the Tracker Mini synth module: drum machine: 6 drums
+-- PERC on Tracker Synths: drum machine: 6 drums
 -- Values are 0 to 127, or the range at the end of the line. Patches: # progNum N,
 -- with the number that the module shows. Channel: as on the module's screen.
 -- More of its parameters: # ccn N # ccv V, with the numbers in docs/synth_module.md.

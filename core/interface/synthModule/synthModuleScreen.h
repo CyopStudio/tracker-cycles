@@ -66,7 +66,10 @@ class SynthModuleScreen : public ModuleBase
     void instrButton(uint8_t state);
     void shiftButton(uint8_t state);
     void noteButton(uint8_t state);
-    void middleButton(uint8_t state);
+    void testButton(uint8_t state);
+    void modeButton(uint8_t button);
+    void pad(uint8_t which, uint8_t state);
+    void releasePads();
     void selectSynth(int which);
     void holdButton(bool& held, uint8_t state);
     void changeVoices(int slot, int by);
@@ -112,7 +115,7 @@ class SynthModuleScreen : public ModuleBase
     bool shift = false;
     bool instr = false;
     bool instrUsed = false; // together with a screen button
-    bool middle = false; // held, as the next three
+    bool testHeld = false; // the button for the test note: held, as the next three
     bool note = false;
     bool mute = false;
     bool solo = false;
@@ -121,6 +124,7 @@ class SynthModuleScreen : public ModuleBase
     int fxBefore = kLevel;
     int testing = -1;       // the slot that plays the test note
     int testingNote = 0;
+    std::array<int8_t, 48> padNotes{}; // of the pads that are held; -1 = it isn't
     int engineChoice = -1;  // about to be loaded
     uint32_t engineMs = 0;
     bool unsaved = false;

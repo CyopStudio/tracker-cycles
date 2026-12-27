@@ -1,6 +1,6 @@
 #!/bin/bash
 # Plays the synth module in QEMU (qemu-system-arm), with the real host and plugins. Build first:
-#   make minisynths; make psyn
+#   make synths; make psyn
 # Usage: util/synth_module_emu/run.sh
 # TESTS=12 runs only some: C (print the CC numbers), 1 engines, 2 controls, 3 stress, 4 settings,
 # 5 sends and the patch editor's calls, 6 what the screen shows,

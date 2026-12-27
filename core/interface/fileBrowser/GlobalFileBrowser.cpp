@@ -9,6 +9,7 @@
 #include "core/interfacePopups.h"
 #include "core/songTimer.h"
 #include "core/titleBar.h"
+#include "cr_section_macros.h"
 #include "display.h"
 #include "fileManager.h"
 #include "mtAudioEngine.h"
@@ -67,6 +68,9 @@ struct SavedContextEntry
 };
 
 static constexpr int kMaxSavedContexts = 10;
+#ifdef SYNTH_MODULE
+__BSS(SRAM_OC) // the Tracker+ has no room for it next to the CPU
+#endif
 SavedContextEntry s_savedContexts[kMaxSavedContexts]{};
 uint32_t s_contextStampCounter = 1;
 

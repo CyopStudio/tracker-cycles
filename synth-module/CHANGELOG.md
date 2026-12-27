@@ -1,8 +1,9 @@
-# Changelog of Tracker Mini Synths
+# Changelog of Tracker Synths
 
 ## [1.0.0] - 2026-12-27
 
-First release, built on Polyend Tracker Community Edition 1.1.0.
+First release, for the Tracker+ and the Tracker Mini, built on Polyend Tracker Community Edition
+1.1.0. It was developed on a Mini and hasn't been tried on a Tracker+ yet.
 
 - Eight synth engines at once, each on its own MIDI channel, over MIDI and USB MIDI. Every slot can
   have any engine on the SD card.

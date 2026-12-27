@@ -1,24 +1,27 @@
 # Synth module
 
-A firmware for the Tracker Mini that turns it into a sound module: eight synth engines at once, each
+A firmware for the Tracker+ and the Tracker Mini that turns them into a sound module: eight synth engines at once, each
 on its own MIDI channel. The sequencer, the sample voices, the pattern editor and the projects are
 switched off. It is made to be played by tracker-cycles from its MIDI blocks (`m1` to `m8`), by
 engine name, but any MIDI sequencer can play it.
 
-Released as [Tracker Mini Synths](../synth-module/README.md), which also says how to install it. The
+**Status:** developed and played on a Mini. The Tracker+ has the same processor and engines and its own
+keys, but hasn't been tried yet.
+
+Released as [Tracker Synths](../synth-module/README.md), which also says how to install it. The
 versions are in its [changelog](../synth-module/CHANGELOG.md).
 
 ## Build
 
 ```
-make minisynths    # build/TrackerMini_Synths_<version>.ptf
+make synths    # build/TrackerPlus_Synths_<version>.ptf and build/TrackerMini_Synths_<version>.ptf
 ```
 
 `make clean` first when you change between this and the normal firmware. The version is
 `SYNTHS_VER_*` in `version.mk`. Everything is inside `#ifdef SYNTH_MODULE`, so
 the normal firmware stays as it was.
 
-The Mini's SD card needs the `System/Synths` folder of the Community Edition's card content: the
+The SD card needs the `System/Synths` folder of the Community Edition's card content: the
 engines and patches are loaded from there. To go back, flash any other firmware from Config.
 
 ## Engines
@@ -41,7 +44,7 @@ has. OXIDE isn't among the first eight, because it plays samples.
 
 This needs a tracker-cycles firmware that has MIDI identities. Copy the files of
 [`synth-module/Midi/`](../synth-module/Midi) to `/Tidal/Midi/` on **its** SD card, and connect its
-MIDI out to the Mini (a MIDI cable, or USB through a host). Then:
+MIDI out to the module (a MIDI cable, or USB through a host). Then:
 
 ```haskell
 m1 $ n "0 3 7" # s "acd" # cutoff 40
@@ -51,8 +54,8 @@ m4 $ n "0" # s "wtfm" # progNum 12
 ```
 
 - Any of the eight blocks can play any engine; `s` picks the channel.
-- If you change a channel on the Mini, change the `channel` line of that file as well.
-- `# progNum N` loads the patch with that number on the Mini's screen. It takes a moment, and the
+- If you change a channel on the module, change the `channel` line of that file as well.
+- `# progNum N` loads the patch with that number on the module's screen. It takes a moment, and the
   engine's notes wait for it, so change patches in a gap.
 - Values go from 0 to 127 over the whole range of a parameter. Parameters with named steps take
   the step's number (`# ftype 1`).
@@ -66,6 +69,8 @@ The files share tracker-cycles' limit of 192 new parameter names and 16 files wi
 gear on the card, which is why some parameters have only a CC number.
 
 ## The screen
+
+The keys here are those of the Mini. For the Tracker+, see [its keys](#keys-of-the-tracker).
 
 ### Mixer
 
@@ -146,6 +151,25 @@ CPU time, and it comes back in the middle of its notes.
 
 The Fn keys also work in the patch editor, the patch browser, Config and Master. They no longer
 follow the function key settings in Config.
+
+### Keys of the Tracker+
+
+Everything works as on the Mini, with these keys instead:
+
+| Mini | Tracker+ |
+| --- | --- |
+| Value buttons | jog wheel |
+| Centre button | Play |
+| Fn1, mixer | Pattern |
+| Fn2, the selected synth | Instrument Parameters |
+| Fn3, load a patch | Sample Loader |
+| Fn4, edit the patch | Sample Editor; Pattern goes back to the mixer |
+| Shift + Fn2, save the setup | Shift + File. File alone loads one |
+| Shift + Fn3, Shift + Fn4 | Master, Config |
+| Shift + Fn1, all notes off | Shift + screen button 2 on the mixer |
+
+The pads play the synth that is selected, in the scale of the open project. In Master, Config and the
+patch editor, the buttons of the normal firmware's other screens go to the mixer.
 
 ### Setups
 

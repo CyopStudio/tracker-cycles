@@ -1,4 +1,4 @@
--- PHZ on the Tracker Mini synth module: phase modulation, 2 oscillators
+-- PHZ on Tracker Synths: phase modulation, 2 oscillators
 -- Values are 0 to 127, or the range at the end of the line. Patches: # progNum N,
 -- with the number that the module shows. Channel: as on the module's screen.
 -- More of its parameters: # ccn N # ccv V, with the numbers in docs/synth_module.md.

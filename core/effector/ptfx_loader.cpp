@@ -2,6 +2,7 @@
 #include "mtEffectModular.h"
 #include "Platform.h"
 #include "TrackerImpl.h"
+#include "cr_section_macros.h"
 #include "mtAudioEngine.h"
 #include "mtStructs.h"
 
@@ -13,6 +14,9 @@ extern uint8_t externalRamScratchBuff[];
 
 static uint32_t s_secondarySampleFrames = 0;
 static uint8_t s_secondarySampleChannels = 0;
+#ifdef SYNTH_MODULE
+__BSS(SRAM_OC) // the Tracker+ has no room for it next to the CPU
+#endif
 static char s_selectedFilePaths[12][kMaxFilePathLen + 1]{};
 
 static FileSystem* getFileSystem()

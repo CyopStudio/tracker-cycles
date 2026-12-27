@@ -12,6 +12,8 @@
 #include "core/songTimer.h"
 #include "fileBrowser/GlobalFileBrowser.h"
 #include "instrumentEditor/instrumentEditor.h"
+#include "mtPadBoard.h"
+#include "mtPadsBacklight.h"
 #include "mtStructs.h"
 
 #include <algorithm>
@@ -33,6 +35,12 @@ constexpr float kMeterFall = 0.8f;  // each refresh
 constexpr uint32_t kMasterEffects = 1 << 8; // the first page of Master
 constexpr uint8_t kSetupNameLength = 24; // fits the title
 constexpr float kMeterSteps = 95;   // no need to draw smaller changes
+
+#ifdef TRACKER_MINI
+constexpr uint8_t kTestButton = interfaceButtonMiniMiddle;
+#else
+constexpr uint8_t kTestButton = interfaceButtonPlay;
+#endif
 
 enum Picture
 {
@@ -164,9 +172,8 @@ void SynthModuleScreen::start(uint32_t options)
     shift = buttons->isButtonPressed(interfaceButtonShift);
     instr = buttons->isButtonPressed(interfaceButtonInstr);
     instrUsed = instr;
-#ifdef TRACKER_MINI
-    middle = buttons->isButtonPressed(interfaceButtonMiniMiddle); // it chose something elsewhere
-#endif
+    testHeld = buttons->isButtonPressed(kTestButton); // it chose something elsewhere
+    padNotes.fill(-1);
     note = false;
     mute = false;
     solo = false;
@@ -185,6 +192,7 @@ void SynthModuleScreen::start(uint32_t options)
 void SynthModuleScreen::stop()
 {
     stopTest();
+    releasePads();
     applyEngine();
     synthModule().watch(-1);
     moduleRefresh = 0;
@@ -215,10 +223,23 @@ void SynthModuleScreen::setButtons()
                      [](uint8_t state) { synthModuleScreen.fxButton(kDelay, state); });
     ip->setButtonObj(interfaceButtonInstr, [](uint8_t state) { synthModuleScreen.instrButton(state); });
     ip->setButtonObj(interfaceButtonShift, [](uint8_t state) { synthModuleScreen.shiftButton(state); });
+    ip->setButtonObj(kTestButton, [](uint8_t state) { synthModuleScreen.testButton(state); });
 #ifdef TRACKER_MINI
     ip->setButtonObj(interfaceButtonMiniMenu, showMenu);
-    ip->setButtonObj(interfaceButtonMiniMiddle,
-                     [](uint8_t state) { synthModuleScreen.middleButton(state); });
+#else
+    for (uint8_t button : { interfaceButtonPattern,
+                            interfaceButtonParams,
+                            interfaceButtonSampleLoad,
+                            interfaceButtonSampleEdit,
+                            interfaceButtonFile,
+                            interfaceButtonMaster,
+                            interfaceButtonConfig })
+    {
+        ip->setButtonObj(
+          button, buttonPress, [](uint8_t which) { synthModuleScreen.modeButton(which); });
+    }
+    ip->setPadsGlobal([](uint8_t which, uint8_t state, int16_t)
+                      { synthModuleScreen.pad(which, state); });
 #endif
 }
 
@@ -242,6 +263,7 @@ void SynthModuleScreen::showSynth(int newSlot)
 {
     applyEngine();
     stopTest();
+    releasePads();
     oneSynth = true;
     slot = newSlot;
     synthView = {};
@@ -267,12 +289,10 @@ void SynthModuleScreen::update()
     Profiler::AudioProcessorUsage usage{};
     Profiler::getInstance()->getAudioProcessingUsagePercent(usage);
     cpu += (static_cast<float>(usage.last) - cpu) / 32.0f;
-#ifdef TRACKER_MINI
-    if (middle && !buttons->isButtonPressed(interfaceButtonMiniMiddle))
+    if (testHeld && !buttons->isButtonPressed(kTestButton))
     {
-        middleButton(buttonRelease); // the menu had the buttons when it was let go
+        testButton(buttonRelease); // the menu had the buttons when it was let go
     }
-#endif
     if (engineChoice >= 0 && now - engineMs >= kEngineMs)
     {
         applyEngine();
@@ -654,18 +674,78 @@ void SynthModuleScreen::noteButton(uint8_t state)
     }
 }
 
-// Plays one note for as long as it is held. It repeats its press as well.
-void SynthModuleScreen::middleButton(uint8_t state)
+// Plays one note for as long as it is held. The Mini's repeats its press as well.
+void SynthModuleScreen::testButton(uint8_t state)
 {
-    if (state == buttonPress && !middle)
+    if (state == buttonPress && !testHeld)
     {
-        middle = true;
+        testHeld = true;
         playTest(slot, synthModule().lastNote(slot));
     }
     else if (state == buttonRelease)
     {
-        middle = false;
+        testHeld = false;
         stopTest();
+    }
+}
+
+// The Tracker+ has no Fn keys and no menu, but a button for each screen of the normal firmware.
+void SynthModuleScreen::modeButton(uint8_t button)
+{
+    switch (button)
+    {
+        case interfaceButtonPattern:
+            if (oneSynth)
+            {
+                showMixer();
+            }
+            break;
+        case interfaceButtonParams:
+            if (!oneSynth)
+            {
+                showSynth(slot);
+            }
+            break;
+        case interfaceButtonSampleLoad: loadPatch(); break;
+        case interfaceButtonSampleEdit: editPatch(); break;
+        case interfaceButtonFile: shift ? save() : openSetup(); break;
+        case interfaceButtonMaster:
+            mtInterface.switchModuleByButton(this, button, kMasterEffects);
+            break;
+        default: mtInterface.switchModuleByButton(this, button, 0); break;
+    }
+}
+
+// The pads of the Tracker+ play the synth that is selected.
+void SynthModuleScreen::pad(uint8_t which, uint8_t state)
+{
+    if (which >= padNotes.size() || (state != buttonPress && state != buttonRelease))
+    {
+        return;
+    }
+    if (padNotes[which] >= 0)
+    {
+        synthModule().playNote(slot, padNotes[which], false);
+        padNotes[which] = -1;
+    }
+    if (state == buttonPress)
+    {
+        padNotes[which] = static_cast<int8_t>(std::min<int>(mtPadBoard.getNoteFromPad(which), 127));
+        synthModule().playNote(slot, padNotes[which], true);
+    }
+    padsBacklight.setFrontLayer(
+      padNotes[which] >= 0 ? 1 : 0, mtConfig.values.padsLightFront, which);
+}
+
+// Before another synth is selected.
+void SynthModuleScreen::releasePads()
+{
+    for (uint8_t which = 0; which < padNotes.size(); which++)
+    {
+        if (padNotes[which] >= 0)
+        {
+            pad(which, buttonRelease);
+        }
     }
 }
 
@@ -845,6 +925,7 @@ void SynthModuleScreen::selectSynth(int which)
         return;
     }
     stopTest();
+    releasePads();
     slot = which;
     refreshMixer(false);
     refreshButtons(false);
@@ -934,7 +1015,7 @@ void SynthModuleScreen::change(int by)
         changeVoices(slot, std::clamp(by, -1, 1));
         return;
     }
-    if (middle)
+    if (testHeld)
     {
         // The value keys go in steps of 1 and 10.
         transposeTest(std::abs(by) >= 10 ? (by > 0 ? 12 : -12) : by);

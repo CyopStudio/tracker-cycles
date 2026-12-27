@@ -2,7 +2,7 @@
 // The synth module (SYNTH_MODULE images only): 8 slots, each with a synth engine of its choice on
 // its own MIDI channel. See docs/synth_module.md.
 //
-// This class only depends on the PolySynth API, so the same code runs on the Mini
+// This class only depends on the PolySynth API, so the same code runs on the device
 // (SynthModuleDevice.cpp) and in the emulator (util/synth_module_emu/).
 #if defined(SYNTH_MODULE) && defined(FEATURE_SYNTH)
 

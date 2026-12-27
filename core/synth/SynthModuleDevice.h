@@ -1,5 +1,5 @@
 #pragma once
-// The synth module on the Mini (SYNTH_MODULE images only): its memory, MIDI ports, audio and
+// The synth module on the device (SYNTH_MODULE images only): its memory, MIDI ports, audio and
 // settings file. See SynthModule.h and docs/synth_module.md.
 #if defined(SYNTH_MODULE) && defined(FEATURE_SYNTH)
 #include "PolySynth/Core.h"
