@@ -131,16 +131,25 @@ class cSampleImporter : public ModuleBase
     void BrowseOrAdd();
     void importSamples();
 
-    // Select button: a tap switches selecting on until the next tap, and holding it while
-    // moving through the list selects like holding Shift.
-    void handleSelectButton(uint8_t state);
-    void endFileSelectMode();
-    bool fileSelectMode = false;
-    bool selectButtonHeld = false;
-    bool movedWhileSelectHeld = false;
+    // Order of the selected files. The files selected with Shift are in list order and stay
+    // selected until the cursor moves. The Select button marks single files in any order, and
+    // marked files stay selected while the cursor moves.
+    static uint16_t fileOrder[MAX_SELECT]; // rows, selectionLength[listFiles] of them
+    static uint32_t fileOrderMemory[MAX_SELECT];
+    static bool fileOrderIsStereo[MAX_SELECT];
+    static char* fileOrderNames[MAX_SELECT];
+    bool filesMarked = false;
+    void toggleFileMark();
+    bool markFile(uint16_t row);
+    int getFileOrder(uint16_t row) const;
+    void setFileOrderFromList();
+    void updateFileOrder();
+    uint16_t collectFilesToImport();
+    // The file for Import: the only marked one, or the one under the cursor.
+    uint16_t getImportRow() const;
 
     // Beat Slice: the selected files become one instrument with a slice per file.
-    bool canImportBeatSlices();
+    bool canImportBeatSlices() const;
     void importBeatSlices();
     void showBeatSliceResult();
     bool isBeatSliceImport = false;
@@ -359,7 +368,7 @@ class cSampleImporter : public ModuleBase
     void previewColorControl();
     void renameColorControl();
     void deleteColorControl();
-    void importColorControl(bool isShiftPressed);
+    void importColorControl();
     void deleteUnusedColorControl();
     bool checkIfAnyInstrActive();
 

@@ -21,6 +21,10 @@ extern uint8_t externalRamScratchBuff[];
 
 __NOINIT(EXTERNAL_RAM) strTrackerSpectrum cSampleImporter::spectrum[2];
 __NOINIT(EXTERNAL_RAM) uint8_t cSampleImporter::instrumentSelectionTab[kSampleInstrumentsCount];
+__NOINIT(EXTERNAL_RAM) uint16_t cSampleImporter::fileOrder[MAX_SELECT];
+__NOINIT(EXTERNAL_RAM) uint32_t cSampleImporter::fileOrderMemory[MAX_SELECT];
+__NOINIT(EXTERNAL_RAM) bool cSampleImporter::fileOrderIsStereo[MAX_SELECT];
+__NOINIT(EXTERNAL_RAM) char* cSampleImporter::fileOrderNames[MAX_SELECT];
 // Raw aligned storage avoids a static constructor writing to EXTERNAL_RAM (0x70000000)
 // during .init_array before MK66 ExternalSdram::init() runs in setup().
 __NOINIT(EXTERNAL_RAM)
@@ -44,6 +48,8 @@ static constexpr uint32_t kExplorerPtrsBytes =
   cSampleImporter::kMaxExplorerEntries * sizeof(char*); // 32 KB
 static constexpr uint32_t kFileSelectionBytes =
   cSampleImporter::kMaxExplorerEntries * sizeof(uint8_t); // 8 KB
+static constexpr uint32_t kFileMemoryUnknown = 0xFFFFFFFF; // not read from the card yet
+
 static constexpr uint32_t kFileNamesPoolBytes =
   kTotalSampleLoaderScratchBytes - kExplorerPtrsBytes - kFileSelectionBytes; // 408 KB
 
@@ -70,7 +76,7 @@ static void functPlayAction();
 
 static void functEnter();
 static void functRename();
-static void functRenameOrSelect(uint8_t state);
+static void functRenameOrSelect();
 static void functDeleteUnused();
 static void functShift(uint8_t state);
 
@@ -153,12 +159,13 @@ void cSampleImporter::update()
     }
     else if (managerStatus == fmImportSamplesEnd)
     {
-        endFileSelectMode();
-
+        if (filesMarked || isBeatSliceImport)
+        {
+            cancelSelect(listFiles);
+        }
         if (isBeatSliceImport)
         {
             isBeatSliceImport = false;
-            cancelSelect(listFiles);
             showBeatSliceResult();
         }
 
@@ -425,8 +432,6 @@ void cSampleImporter::start(uint32_t options)
     showDefaultScreen();
     setDefaultScreenFunct();
 
-    endFileSelectMode();
-    selectButtonHeld = false;
     beatSliceMessagePending = false;
     cancelSelect(listFiles);
     cancelSelect(listInstruments);
@@ -443,7 +448,7 @@ void cSampleImporter::stop()
 
     stopPlayingAll();
 
-    endFileSelectMode();
+    explorerList.numberedRowsCount = 0;
     explorerNames = nullptr;
     fileSelectionTab = nullptr;
     explorerList.data = nullptr;
@@ -482,7 +487,7 @@ void cSampleImporter::setDefaultScreenFunct()
     ip->setButtonObj(interfaceButton1, buttonPress, functInstrumentAddNext); // 3
     commonPreviewButton = interfaceButton2;
     ip->setButtonObj(commonPreviewButton, functPreviewFile);      // 4
-    ip->setButtonObj(interfaceButton3, functRenameOrSelect);      // 2
+    ip->setButtonObj(interfaceButton3, buttonPress, functRenameOrSelect); // 2
     ip->setButtonObj(interfaceButton4, buttonPress, functInstrumentImport);
     ip->setButtonObj(interfaceButton5, buttonPress, functDeleteUnused);
     ip->setButtonObj(interfaceButton6, functSelectPreviewVolume);
@@ -510,10 +515,9 @@ static void instrumentAdd(bool addNext)
 
     SI->playFromPads(INTERFACE_BUTTON_PREVIEW, buttonRelease, -1);
 
-    uint16_t fileSelStart = static_cast<uint16_t>(SI->getSelectionStart(listFiles));
-    uint16_t fileSelEnd = static_cast<uint16_t>(SI->getSelectionEnd(listFiles));
+    uint16_t filesCount = SI->selectionLength[listFiles] > 0 ? SI->selectionLength[listFiles] : 1;
     uint16_t replaceStart = static_cast<uint16_t>(SI->getSelectionStart(listInstruments));
-    uint16_t replaceEnd = replaceStart + (fileSelEnd - fileSelStart);
+    uint16_t replaceEnd = replaceStart + filesCount - 1;
 
     if (replaceEnd >= kSampleInstrumentsCount)
     {
@@ -649,19 +653,21 @@ void cSampleImporter::processPoints()
 
 static void functInstrumentImport()
 {
-    if (SI->buttons->isButtonPressed(interfaceButtonShift) && SI->canImportBeatSlices())
+    if (SI->canImportBeatSlices())
     {
         functImportBeatSlices();
         return;
     }
 
-    if (!SI->isFileRow(SI->selectedFile))
+    if (!SI->isFileRow(SI->getImportRow()))
     {
         return;
     }
-    if (SI->getSelectionEnd(listFiles) - SI->getSelectionStart(listFiles) > 0)
+    if (SI->selectedFile != SI->getImportRow())
     {
-        return;
+        // The import screen works with the file under the cursor.
+        SI->selectedFile = SI->getImportRow();
+        SI->showFilesTree();
     }
 
     SI->playFromPads(INTERFACE_BUTTON_PREVIEW, buttonRelease, -1);
@@ -1127,19 +1133,15 @@ static void functRename()
     SI->showRenameKeyboard();
 }
 
-static void functRenameOrSelect(uint8_t state)
+static void functRenameOrSelect()
 {
     if (SI->selectedPlace == 0)
     {
-        SI->handleSelectButton(state);
+        SI->toggleFileMark();
     }
-    else if (state == buttonPress)
+    else
     {
         functRename();
-    }
-    else if (state == buttonRelease)
-    {
-        SI->selectButtonHeld = false;
     }
 }
 
@@ -1321,7 +1323,6 @@ static void functShift(uint8_t state)
 
         SI->selectionActive[SI->selectedPlace] = 1;
         SI->showAddOrEnter(true);
-        SI->importColorControl(true);
 
         //		if(SI->currSelectPlace != SI->selectedPlace)
         //		{
@@ -1355,9 +1356,8 @@ static void functShift(uint8_t state)
     }
     else if (state == buttonRelease)
     {
-        SI->selectionActive[SI->selectedPlace] = SI->selectedPlace == 0 && SI->fileSelectMode;
+        SI->selectionActive[SI->selectedPlace] = 0;
         SI->showAddOrEnter(false);
-        SI->importColorControl(false);
     }
 }
 
@@ -1384,7 +1384,6 @@ static void functLeft()
     else if (SI->selectedPlace == 0)
     {
         SI->rewindListToBeggining();
-        SI->endFileSelectMode();
         SI->cancelSelect(listFiles);
         SI->handleMemoryBar();
     }
@@ -1414,7 +1413,6 @@ static void functRight()
 
     if (SI->selectedPlace == 0)
     {
-        SI->endFileSelectMode();
         SI->selectedPlace = 1;
         //        memset(&SI->selectionTab[listFiles][0], 0, SI->maxListLength);
         //        SI->selectionLength[listFiles] = 0;
@@ -1512,9 +1510,28 @@ uint8_t cSampleImporter::changeFileSelection(int16_t value)
 
     value = clamp<int>(value, -5, 5);
 
-    movedWhileSelectHeld = selectButtonHeld;
+    if (filesMarked)
+    {
+        const uint16_t target =
+          static_cast<uint16_t>(clamp<int>(selectedFile + value, 0, locationExplorerCount - 1));
 
-    if (selectionActive[selectedPlace])
+        if (selectionActive[selectedPlace])
+        {
+            // Shift marks the files the cursor passes.
+            const int direction = target < selectedFile ? -1 : 1;
+            bool isRoom = markFile(selectedFile);
+            while (isRoom && selectedFile != target)
+            {
+                selectedFile += direction;
+                isRoom = markFile(selectedFile);
+            }
+            updateFileOrder();
+            showAddOrEnter(true);
+        }
+        selectedFile = target;
+        renameColorControl();
+    }
+    else if (selectionActive[selectedPlace])
     {
         if (fileSelectionTab[selectedFile] != 1 && checkIfValidSelection(selectedFile))
         {
@@ -1522,6 +1539,7 @@ uint8_t cSampleImporter::changeFileSelection(int16_t value)
             selectionLength[listFiles]++;
         }
         selectedFile = handleSelecting(selectedFile, locationExplorerCount, value, 1);
+        setFileOrderFromList();
         updateSelection();
         showAddOrEnter(buttons->isButtonPressed(interfaceButtonShift));
     }
@@ -1531,6 +1549,7 @@ uint8_t cSampleImporter::changeFileSelection(int16_t value)
           static_cast<uint16_t>(clamp<int>(selectedFile + value, 0, locationExplorerCount - 1));
         memset(fileSelectionTab, 0, locationExplorerCount);
         SI->selectionLength[listFiles] = 0;
+        updateFileOrder();
     }
 
     browserData().browserListPosition = selectedFile;
@@ -1617,7 +1636,7 @@ void cSampleImporter::refreshActionButtons()
     renameColorControl();
     addNextColorControl();
     previewColorControl();
-    importColorControl(buttons->isButtonPressed(interfaceButtonShift));
+    importColorControl();
     deleteUnusedColorControl();
     updateMemoryButtonLabel();
 }
@@ -1653,7 +1672,6 @@ void cSampleImporter::BrowseOrAdd()
             dirGeneration++;
             memUsageCacheFileIdx = 0xFFFF;
 
-            endFileSelectMode();
             cancelSelect(listFiles);
             setSelect();
             showFilesTree();
@@ -1689,20 +1707,19 @@ void cSampleImporter::importSamples()
 {
     if (!fullMemoryFlag)
     {
-        uint16_t selStart = static_cast<uint16_t>(getSelectionStart(listFiles));
-        uint16_t selEnd = static_cast<uint16_t>(getSelectionEnd(listFiles));
+        const uint16_t filesCount = collectFilesToImport();
 
         bool result = newFileManager.importSamplesToProject(
           browserData().currentPath,
-          explorerNames,
-          selStart,
-          selEnd,
+          fileOrderNames,
+          0,
+          filesCount - 1,
           selectedSlot,
           0,
           MAX_16BIT,
           false,
           static_cast<FileManagerOperation::SampleLoadMode>(sampleLoadMode));
-        addNextOffset = static_cast<uint8_t>((selEnd - selStart) + 1);
+        addNextOffset = static_cast<uint8_t>(filesCount);
 
         if (result)
         {
@@ -1715,45 +1732,120 @@ void cSampleImporter::importSamples()
     }
 }
 
-void cSampleImporter::handleSelectButton(uint8_t state)
+// Marks the file under the cursor, or removes its mark. The files after it move up in the order.
+void cSampleImporter::toggleFileMark()
 {
-    if (state == buttonPress)
+    if (fileSelectionTab == nullptr || !isFileRow(selectedFile))
     {
-        selectButtonHeld = true;
-        movedWhileSelectHeld = false;
+        return;
+    }
 
-        if (fileSelectMode)
-        {
-            endFileSelectMode();
-            cancelSelect(listFiles);
-            handleMemoryBar();
-        }
-        else
-        {
-            fileSelectMode = true;
-            selectionActive[listFiles] = 1;
-        }
-        refreshActionButtons();
-    }
-    else if (state == buttonRelease)
+    const int order = getFileOrder(selectedFile);
+
+    // Files selected with Shift are kept as marks.
+    filesMarked = true;
+
+    if (order < 0)
     {
-        if (selectButtonHeld && movedWhileSelectHeld)
-        {
-            endFileSelectMode();
-            refreshActionButtons();
-        }
-        selectButtonHeld = false;
+        markFile(selectedFile);
     }
+    else
+    {
+        fileSelectionTab[selectedFile] = 0;
+        selectionLength[listFiles]--;
+        for (int i = order; i < selectionLength[listFiles]; i++)
+        {
+            fileOrder[i] = fileOrder[i + 1];
+            fileOrderMemory[i] = fileOrderMemory[i + 1];
+            fileOrderIsStereo[i] = fileOrderIsStereo[i + 1];
+        }
+        filesMarked = selectionLength[listFiles] > 0;
+    }
+
+    updateFileOrder();
+    updateSelection();
+    refreshActionButtons();
+    refreshGuiAfterDelay();
 }
 
-// The files stay selected until the cursor moves, as after releasing Shift.
-void cSampleImporter::endFileSelectMode()
+// Returns false when there is no room for another file. Folders are passed over.
+bool cSampleImporter::markFile(uint16_t row)
 {
-    fileSelectMode = false;
-    selectionActive[listFiles] = 0;
+    if (!isFileRow(row) || getFileOrder(row) >= 0)
+    {
+        return true;
+    }
+    if (selectionLength[listFiles] >= MAX_SELECT)
+    {
+        mtPopups.show(0, "Up to 48 files can be selected");
+        return false;
+    }
+
+    const uint8_t order = selectionLength[listFiles]++;
+    fileOrder[order] = row;
+    fileOrderMemory[order] = kFileMemoryUnknown;
+    fileSelectionTab[row] = 1;
+    return true;
 }
 
-bool cSampleImporter::canImportBeatSlices()
+int cSampleImporter::getFileOrder(uint16_t row) const
+{
+    for (int i = 0; i < selectionLength[listFiles]; i++)
+    {
+        if (fileOrder[i] == row)
+        {
+            return i;
+        }
+    }
+    return -1;
+}
+
+void cSampleImporter::setFileOrderFromList()
+{
+    const uint16_t end = static_cast<uint16_t>(getSelectionEnd(listFiles));
+    uint8_t count = 0;
+
+    for (uint16_t row = getSelectionStart(listFiles); row <= end && count < MAX_SELECT; row++)
+    {
+        if (fileSelectionTab[row] == 1)
+        {
+            fileOrder[count] = row;
+            fileOrderMemory[count] = kFileMemoryUnknown;
+            count++;
+        }
+    }
+    selectionLength[listFiles] = count;
+    updateFileOrder();
+}
+
+void cSampleImporter::updateFileOrder()
+{
+    explorerList.numberedRows = fileOrder;
+    explorerList.numberedRowsCount = selectionLength[listFiles];
+}
+
+// Returns the number of names in fileOrderNames.
+uint16_t cSampleImporter::collectFilesToImport()
+{
+    if (selectionLength[listFiles] == 0)
+    {
+        fileOrderNames[0] = explorerNames[selectedFile];
+        return 1;
+    }
+
+    for (uint8_t i = 0; i < selectionLength[listFiles]; i++)
+    {
+        fileOrderNames[i] = explorerNames[fileOrder[i]];
+    }
+    return selectionLength[listFiles];
+}
+
+uint16_t cSampleImporter::getImportRow() const
+{
+    return (filesMarked && selectionLength[listFiles] == 1) ? fileOrder[0] : selectedFile;
+}
+
+bool cSampleImporter::canImportBeatSlices() const
 {
     return selectionLength[listFiles] > 1;
 }
@@ -1761,12 +1853,8 @@ bool cSampleImporter::canImportBeatSlices()
 void cSampleImporter::importBeatSlices()
 {
     addNextFlag = 0;
-    isBeatSliceImport =
-      newFileManager.importBeatSlicesToProject(browserData().currentPath,
-                                               explorerNames,
-                                               static_cast<uint16_t>(getSelectionStart(listFiles)),
-                                               static_cast<uint16_t>(getSelectionEnd(listFiles)),
-                                               selectedSlot);
+    isBeatSliceImport = newFileManager.importBeatSlicesToProject(
+      browserData().currentPath, fileOrderNames, 0, collectFilesToImport() - 1, selectedSlot);
 
     if (isBeatSliceImport)
     {
@@ -1859,7 +1947,7 @@ std::optional<uint8_t> cSampleImporter::getFirstEmptyInstrumentSlot()
 void cSampleImporter::handleMemoryBar()
 {
 
-    if (checkIfValidSelection(selectedFile))
+    if (checkIfValidSelection(selectedFile) || filesMarked)
     {
         calculateFileMemUsage();
     }
@@ -1893,10 +1981,8 @@ void cSampleImporter::calculateFileMemUsage()
         return rawBytes;
     };
 
-    if (selectionLength[listFiles] && selectedPlace == 0)
+    if (selectionLength[listFiles] && (selectedPlace == 0 || filesMarked))
     {
-        uint16_t selectionStart = static_cast<uint16_t>(getSelectionStart(listFiles));
-
         if (selectedSlot + selectionLength[listFiles] > kSampleInstrumentsCount)
         {
             tempSelectionLength =
@@ -1909,11 +1995,13 @@ void cSampleImporter::calculateFileMemUsage()
         }
 
         // get file selection size
-        for (uint16_t i = selectionStart; i < (selectionStart + tempSelectionLength); i++)
+        for (uint16_t i = 0; i < tempSelectionLength; i++)
         {
-            bool entryStereo = false;
-            uint32_t rawBytes = getEntryMemoryUsage(i, &entryStereo);
-            tempSelectMemorySize += estimateFileRamUsage(rawBytes, entryStereo);
+            if (fileOrderMemory[i] == kFileMemoryUnknown)
+            {
+                fileOrderMemory[i] = getEntryMemoryUsage(fileOrder[i], &fileOrderIsStereo[i]);
+            }
+            tempSelectMemorySize += estimateFileRamUsage(fileOrderMemory[i], fileOrderIsStereo[i]);
         }
 
         // get size when pasted on current isntrument slot
@@ -2240,6 +2328,7 @@ void cSampleImporter::cancelSelect(uint8_t placeToCancel)
         {
             memset(fileSelectionTab, 0, kFileSelectionBytes);
         }
+        filesMarked = false;
     }
     else
     {
@@ -2247,6 +2336,7 @@ void cSampleImporter::cancelSelect(uint8_t placeToCancel)
     }
     selectionLength[placeToCancel] = 0;
 
+    updateFileOrder();
     updateSelection();
 }
 
@@ -2513,12 +2603,6 @@ void cSampleImporter::setReplaceInstrumentHandlerFunctions()
 }
 void cSampleImporter::clearInfoPopupHandlerFunctions()
 {
-    // Shift may have been released while the popup was blocking the other buttons.
-    if (!buttons->isButtonPressed(interfaceButtonShift))
-    {
-        selectionActive[listFiles] = fileSelectMode;
-    }
-
     ip->clearButton(interfaceButton6);
     ip->clearButton(interfaceButton7);
 

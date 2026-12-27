@@ -157,6 +157,44 @@ void cList::setData(void* data)
     }
 }
 
+// Draws over the end of a long text, so the numbers have a background of their own.
+// firstRowY is the vertical centre of the first row.
+void cList::drawRowNumbers(uint16_t firstRow, uint16_t rowsCount, int16_t right, int16_t firstRowY)
+{
+    constexpr int16_t kRowHeight = 27;
+    constexpr int16_t kBoxWidth = 20;
+    constexpr int16_t kBoxHalfHeight = 8;
+
+    if (list->numberedRows == nullptr)
+    {
+        return;
+    }
+
+    const strFont* numberFont = &fonts[controlStyleFont5 / controlStyleFont1 - 1];
+    const uint32_t boxColor = colors[5] != colors[4] ? colors[5] : display.getTheme().red;
+
+    for (uint8_t i = 0; i < list->numberedRowsCount; i++)
+    {
+        const uint16_t row = list->numberedRows[i];
+        if (row < firstRow || row >= firstRow + rowsCount)
+        {
+            continue;
+        }
+
+        const int16_t y = firstRowY + (row - firstRow) * kRowHeight;
+
+        API_COLOR(boxColor);
+        API_LINE_WIDTH(16);
+        API_BEGIN(RECTS);
+        API_VERTEX2F(right - kBoxWidth, y - kBoxHalfHeight);
+        API_VERTEX2F(right, y + kBoxHalfHeight);
+        API_END();
+
+        API_COLOR(colors[3]);
+        API_CMD_NUMBER(right - kBoxWidth / 2, y, numberFont->handle, OPT_CENTER, i + 1);
+    }
+}
+
 //--------------------------------------------------------------------------------
 //--------------------------------------------------------------------------------
 //--------------------------------------------------------------------------------
@@ -375,6 +413,8 @@ void cList::update()
             //			}
         }
 
+        drawRowNumbers(textListPos, lines, posX + w_bar - 3, y_pos);
+
         API_RESTORE_CONTEXT();
     }
     else
@@ -544,6 +584,8 @@ void cList::update()
                     //						}
                     //					}
                 }
+
+                drawRowNumbers(textListPos, lines, posX + w_bar - 3, y_pos);
             }
             else if (dir == -1) // tekst porusza sie w dol (wartosci w gore)
             {
@@ -592,6 +634,9 @@ void cList::update()
                     //						}
                     //					}
                 }
+
+                drawRowNumbers(
+                  textListPos > 0 ? textListPos - 1 : 0, lines + 1, posX + w_bar - 3, y_pos);
             }
         }
         else
@@ -637,6 +682,8 @@ void cList::update()
                     }
                 }
             }
+
+            drawRowNumbers(textListPos, lines, posX + w_bar - 3, y_pos);
         }
 
         API_RESTORE_CONTEXT();
