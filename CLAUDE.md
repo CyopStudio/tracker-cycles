@@ -101,7 +101,7 @@ what's new). Main points:
   pad = solo, Pattern + Screen 8 = unmute all, Shift+Pattern = hush.
   Song = launch menu, Shift+Song = setcps. File = save, Config = Tracker
   mode, Shift+Config = comment, Shift+Master = status. Sample
-  folders: Sample Loader, Select files, Shift+Import = Beat Slice
+  folders: Sample Loader, mark files with Select, Import = Beat Slice
   (core/FileManager/BeatSliceImport.*, a CE-side feature).
 - Screen 1-8: structure ($ # [] <> {} () | operators); Shift+Screen 1-8:
   * / ! @ , "" (? | .. | <CR>) Ctrl+Z (undo). FX1 = functions, FX2 =

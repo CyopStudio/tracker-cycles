@@ -133,10 +133,10 @@ Tracker Cycles evaluates real Tidal syntax: function application, `$`, `.`, oper
 Copy your sample folders anywhere on the card, for example `/Samples/bd/` and `/Samples/hh/` with WAV files inside. The Sample Loader builds one instrument from the files you select:
 
 1. Open the **Sample Loader**, open the folder in the list on the left, and choose the instrument slot on the right.
-2. Back on the left, press **Select** and move through the list to select the files (press it again to clear). Holding **Shift** or **Select** while moving works too.
-3. Hold **Shift**: **Import** becomes **Beat Slice**. Press it.
+2. Back on the left, press **Select** on each file you want. Small numbers show the order; **Unselect** on a marked file removes it and the later numbers move up. Holding **Shift** while moving selects a run of files, and **Left** clears the selection.
+3. With two or more files selected, **Import** becomes **Beat Slice**. Press it.
 
-* The files are joined in list order into one Beat Slice instrument named after the folder, so `s "bd:3"` (or `s "bd" # n 3`) plays the fourth file, as in SuperDirt. Up to 48 files.
+* The files are joined in the order of their numbers into one Beat Slice instrument named after the folder, so `s "bd:3"` (or `s "bd" # n 3`) plays the fourth file, as in SuperDirt. Up to 48 files.
 * WAV files of any common format (8–32 bit PCM or 32-bit float, mono or stereo, 8 kHz and up) are converted to 16-bit 44.1 kHz. Files that can't be used are skipped, and a message says how many.
 * Large folders take a few seconds, so build instruments before a performance rather than during one.
 * Sample memory is about 7.5 MB (around 89 seconds of mono audio), shared with the project's other instruments.

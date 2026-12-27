@@ -2,7 +2,7 @@
 
 **Replaced:** the `/Tidal/` folder loader described here is gone. The Sample
 Loader builds the same kind of instrument from any selected files (Select,
-then Shift+Import = Beat Slice; `core/FileManager/BeatSliceImport.*`, see the
+then Import = Beat Slice; `core/FileManager/BeatSliceImport.*`, see the
 README, "Sample folders"). Sections 1, 2 and 6 still apply; the rest is
 history.
 

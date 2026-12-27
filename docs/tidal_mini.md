@@ -133,7 +133,7 @@ first draws, to see which step stops it. If it comes back,
 7. Fn2 launch menu, Shift+Fn2 setcps; Shift+Fn3 saves; Fn3 / Fn4 / Menu
    leave and come back with the Fn keys working in the other modules.
 8. +1 / -1 / +10 / -10 change values and move in menus.
-9. Sample Loader: Select several files, Shift+Import builds a Beat Slice instrument.
+9. Sample Loader: mark several files with Select, Import (Beat Slice) builds a Beat Slice instrument.
 10. USB storage mode (Config): playback hushes, the card mounts, the code
     is saved first.
 11. Status view (Shift+Middle): audio load, stack depth.

@@ -9,11 +9,15 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 ### Beat Slice instruments from the Sample Loader
 
 - With the SD card list active, **Select** replaces the greyed-out Rename:
-  tap it and move to select several files (tap again to clear), or hold it
-  while moving. Shift + Up/Down still works.
-- With two or more files selected, **Shift+Import (Beat Slice)** joins the
-  WAV files into one instrument in the current slot, a slice per file (up
-  to 48), named after the folder: `s "kit:3"` plays its fourth file.
+  it marks the file under the cursor, and small numbers show the order.
+  Marked files stay marked while you move. **Unselect** on a marked file
+  removes its mark and the later numbers move up. Shift + Up/Down still
+  selects a run of files (and adds to the marks); Left clears them all.
+- With two or more files selected, **Import becomes Beat Slice**: the WAV
+  files are joined in the order of their numbers into one instrument in the
+  current slot, a slice per file (up to 48), named after the folder:
+  `s "kit:3"` plays its fourth file. Add / Add next import the marked files
+  as separate instruments, in the same order.
 - This replaces the Tidal folders menu (Shift+Smp Load; Shift+Menu on the
   Mini). Files can now be in any folder, not only `/Tidal/<name>/`.
 - Not tested on a Tracker yet.

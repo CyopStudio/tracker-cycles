@@ -558,15 +558,15 @@ void cSampleImporter::previewColorControl()
 void cSampleImporter::renameColorControl()
 {
     const uint32_t* colors = display.getTheme().inactiveButtonLabelsColors;
-    bool isHighlighted = false;
 
     if (selectedPlace == 0)
     {
-        // The left pane has nothing to rename; the button selects files there.
-        isHighlighted = fileSelectMode;
-        colors = isHighlighted ? display.getTheme().highlightedButtonLabelsColors
-                               : display.getTheme().activeButtonLabelsColors;
-        display.setControlText(label[3], isHighlighted ? "Unselect" : "Select");
+        // The left pane has nothing to rename; the button marks files there.
+        if (isFileRow(selectedFile))
+        {
+            colors = display.getTheme().activeButtonLabelsColors;
+        }
+        display.setControlText(label[3], getFileOrder(selectedFile) < 0 ? "Select" : "Unselect");
     }
     else
     {
@@ -577,14 +577,6 @@ void cSampleImporter::renameColorControl()
         display.setControlText(label[3], "Rename");
     }
 
-    if (isHighlighted)
-    {
-        display.setAddControlStyle(label[3], controlStyleBackground);
-    }
-    else
-    {
-        display.setRemoveControlStyle(label[3], controlStyleBackground);
-    }
     display.setControlColors(label[3], colors);
     display.refreshControl(label[3]);
 }
@@ -628,10 +620,10 @@ void cSampleImporter::deleteColorControl()
     display.synchronizeRefresh();
 }
 
-void cSampleImporter::importColorControl(bool isShiftPressed)
+void cSampleImporter::importColorControl()
 {
     const uint32_t* colors = display.getTheme().activeButtonLabelsColors;
-    const bool isBeatSlice = isShiftPressed && canImportBeatSlices();
+    const bool isBeatSlice = canImportBeatSlices();
 
     display.setControlText(label[4], isBeatSlice ? "Beat" : "Import");
     display.setControlText2(label[4], isBeatSlice ? "Slice" : "");
@@ -643,15 +635,11 @@ void cSampleImporter::importColorControl(bool isShiftPressed)
     {
         // active, whatever row the cursor is on
     }
-    else if (!isFileRow(selectedFile))
+    else if (!isFileRow(getImportRow()))
     {
         colors = display.getTheme().inactiveButtonLabelsColors;
     }
-    else if (getSelectionEnd(listFiles) - getSelectionStart(listFiles) > 0)
-    {
-        colors = display.getTheme().inactiveButtonLabelsColors;
-    }
-    else if (hasFileExtension(explorerRowName(selectedFile), "pti"))
+    else if (hasFileExtension(explorerRowName(getImportRow()), "pti"))
     {
         colors = display.getTheme().inactiveButtonLabelsColors;
     }
