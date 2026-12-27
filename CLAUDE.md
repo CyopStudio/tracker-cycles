@@ -179,7 +179,7 @@ what's new). Main points:
 ## Build
 - `make original` -> build/PolyendTracker_Cycles_<ver>.ptf (the editor
   firmware; test images: CUSTOM_DEFINES=-DTIDAL_TICK etc.)
-  (version in version.mk, ORIGINAL_VER_*; currently 1.0.1)
+  (version in version.mk, ORIGINAL_VER_*; currently 1.1.0 on the 1.1 release branch)
 - Host: `make -C tidal test smoke arm` (unit + golden tests, scripted
   prototype sessions, ARM size check); prototype: tidal/run_proto.sh.
 - `make clean`, `make version`
