@@ -72,10 +72,27 @@ float levelToGain(int level)
     return x * x;
 }
 
-// Leaves everything up to the knee alone, and never reaches 1.
+// Some patches are far louder than 1, and count on the stock firmware's soft clip of each synth part
+// (synth_part_clip.h). The same here, before the slot's level: then one synth can't push all the
+// others into distortion.
+void clipLikeStock(std::array<float, polysynth::kAudioBufferSize>& samples)
+{
+    for (float& sample : samples)
+    {
+        const float x = std::clamp(sample, -1.5f, 1.5f);
+        sample = x - x * x * x * (1.0f / 6.72f);
+    }
+}
+
+constexpr float kCeiling = 0.9f;        // the loudest that the sum may get
+constexpr float kLimiterRelease = 0.02f; // of the way back in each block: about 150 ms
+constexpr int kLimiterAttack = 32;      // samples
+
+// Catches what the limiter is too late for. Leaves everything up to the knee alone, and never
+// reaches 1.
 float limitPeak(float x)
 {
-    constexpr float kKnee = 0.7f;
+    constexpr float kKnee = kCeiling;
     const float over = std::fabs(x) - kKnee;
     if (over <= 0.0f)
     {
@@ -1067,6 +1084,16 @@ void SynthModule::renderSlot(int i)
         synth->renderAudioBuffer({ AudioBufferRef(main[0]), AudioBufferRef(main[1]) },
                                  std::span<AudioBufferRef>(auxRefs),
                                  firstId + i);
+        clipLikeStock(main[0]);
+        if (slot.stereo)
+        {
+            clipLikeStock(main[1]);
+        }
+        if (slot.drums)
+        {
+            clipLikeStock(aux[0]);
+            clipLikeStock(aux[1]);
+        }
         const int ring = static_cast<int>((blockCounter + b) % kBatch);
         auto& to = mix[ring];
         for (int channel = 0; channel < 2; channel++)
@@ -1217,11 +1244,24 @@ void SynthModule::render(Out& out)
       });
 
     auto& done = mix[blockCounter % kBatch];
+    float loudest = kCeiling;
+    for (const auto& channel : done)
+    {
+        for (float x : channel)
+        {
+            loudest = std::max(loudest, std::fabs(x));
+        }
+    }
+    const float before = limiterGain;
+    limiterGain = std::min(before + (1.0f - before) * kLimiterRelease, kCeiling / loudest);
+    const float step = (limiterGain - before) / kLimiterAttack;
     for (int channel = 0; channel < 2; channel++)
     {
+        float gain = before;
         for (int s = 0; s < polysynth::kAudioBufferSize; s++)
         {
-            out.main[channel][s] = limitPeak(done[channel][s]);
+            gain = s < kLimiterAttack ? gain + step : limiterGain;
+            out.main[channel][s] = limitPeak(done[channel][s] * gain);
         }
     }
     done = {};

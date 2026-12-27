@@ -600,6 +600,43 @@ void testEditor()
     expect(module.patchName(slot) == name && level > 0.01f, "plugin reload", slot);
 }
 
+// No synth is louder than its level, and the sum is turned down rather than distorted.
+void testLoudness()
+{
+    for (int s = 0; s < SynthModule::kSlots; s++)
+    {
+        send(s, Message::kNoteOn, 48, 127);
+        const Level level = play(200);
+        send(s, Message::kNoteOff, 48);
+        module.silenceSlot(s); // some have long releases
+        play(100);
+        printf("%-4s alone at %d: %.3f\n", module.name(s), module.level(s), level.peak());
+        expect(level.peak() <= 0.38f, "louder than its level", s);
+    }
+    for (int s = 0; s < SynthModule::kSlots; s++)
+    {
+        module.setLevel(s, 100);
+        send(s, Message::kNoteOn, 48, 127);
+    }
+    const Level attack = play(20);
+    int over = 0;
+    constexpr int kBlocks = 300;
+    for (int b = 0; b < kBlocks; b++)
+    {
+        over += play(1).peak() > 0.93f ? 1 : 0;
+    }
+    printf("all at 100: first %.3f, then above the ceiling in %d of %d blocks\n",
+           attack.peak(),
+           over,
+           kBlocks);
+    expect(over <= kBlocks / 20, "the limiter lets too much through");
+    for (int s = 0; s < SynthModule::kSlots; s++)
+    {
+        send(s, Message::kNoteOff, 48);
+        module.setLevel(s, 60);
+    }
+}
+
 // What the screen shows.
 void testView()
 {
@@ -786,6 +823,10 @@ int main()
     {
         testSends();
         testEditor();
+    }
+    if (strchr(TESTS, '7') != nullptr)
+    {
+        testLoudness();
     }
     if (strchr(TESTS, '6') != nullptr)
     {

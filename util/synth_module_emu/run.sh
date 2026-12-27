@@ -3,7 +3,8 @@
 #   make mini CUSTOM_DEFINES=-DSYNTH_MODULE; make psyn
 # Usage: util/synth_module_emu/run.sh
 # TESTS=12 runs only some: C (print the CC numbers), 1 engines, 2 controls, 3 stress, 4 settings,
-# 5 sends and the patch editor's calls, 6 what the screen shows.
+# 5 sends and the patch editor's calls, 6 what the screen shows,
+# 7 loudness.
 # OUT=dir builds and runs somewhere else, so that several can run at once.
 set -e
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -17,7 +18,7 @@ cp "$root"/synth/prebuilt/*.psyn "$root"/synth-plugin-sdk/build/*.psyn "$out/sd/
 find "$out/sd/Synths" -type d | while read -r d; do (cd "$d" && ls > index.txt); done
 "${cc}g++" -std=c++20 -includecstdint -O2 -Wall -Wextra -Wno-psabi -mcpu=cortex-m7 -mthumb -mfloat-abi=hard \
     -mfpu=fpv5-sp-d16 -mfp16-format=ieee -fno-exceptions -fno-rtti -ffast-math -fsingle-precision-constant \
-    -DSYNTH_MODULE -DFEATURE_SYNTH -DHEAP_BYTES="$heap" -DTESTS="\"${TESTS:-123456}\"" -DCLOCK_MHZ=720 \
+    -DSYNTH_MODULE -DFEATURE_SYNTH -DHEAP_BYTES="$heap" -DTESTS="\"${TESTS:-1234567}\"" -DCLOCK_MHZ=720 \
     -Wl,--defsym=HEAP_BYTES="$heap" -u _printf_float \
     -I"$root/core/synth" -I"$root/synth/include" -I"$root/synth/config" \
     -I"$root/util/include" -I"$root/util/3rdparty" \

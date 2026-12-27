@@ -90,8 +90,11 @@ The top right corner shows, on both screens:
 The short coloured line at the very top is the worst block of the last moment: yellow, orange, then
 red when it comes close to the limit. Red alone isn't a dropout.
 
-Measured with the stress test and no effects (first version): red from about 11 voices, dropouts at
-13.
+Measured on a Mini with the stress test: "late" starts at 14 voices, and 13 with reverb and delay is
+the limit.
+
+Loud patches are clipped softly before their level, as in the normal firmware, and a limiter turns
+the sum of the synths down when it gets too loud.
 
 ### One synth
 

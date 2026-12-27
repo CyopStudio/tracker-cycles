@@ -313,6 +313,7 @@ class SynthModule
     volatile uint32_t overloadCount = 0;
     uint32_t blockCounter = 0;
     uint32_t backlog = 0; // cycles
+    float limiterGain = 1; // of the sum of all slots
 };
 
 #endif
