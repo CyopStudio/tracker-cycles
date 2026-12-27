@@ -24,6 +24,7 @@
 #include "sampleRecorder/sampleRecorder.h"
 #include "songEditor/songEditor.h"
 #ifdef SYNTH_MODULE
+#include "SynthModule.h"
 #include "SynthModuleDevice.h"
 #include "synthModule/synthModuleScreen.h"
 #endif
@@ -516,6 +517,19 @@ void Interface::refreshInterfaceControlsColors()
 //=======================================================================
 void Interface::activateModule(hModule module, uint32_t options)
 {
+#ifdef SYNTH_MODULE
+    // The patch editor and its file browser only work on a synth of the module. Every other screen
+    // is a way out of them.
+    if (module == &instrumentEditor && synthModule().editedSlot() < 0)
+    {
+        module = &synthModuleScreen;
+        options = 0;
+    }
+    if (module != &instrumentEditor && module != &globalFileBrowser)
+    {
+        synthModuleEndEdit();
+    }
+#endif
     ip->clearAllButtons();
     ip->clearAllPots();
     ip->clearGlobalPads();

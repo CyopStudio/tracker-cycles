@@ -4,9 +4,11 @@
 #include "SynthModuleHeap.h"
 
 #include "Platform.h"
+#include "Profiler.h"
 #include "Synth.h"
 #include "TrackerImpl.h"
 #include "interruptsControl.h"
+#include "mtAudioEngine.h"
 #include "mtStructs.h"
 
 #include <algorithm>
@@ -20,7 +22,7 @@ constexpr const char* kSettingsPath = "/SynthModule.txt";
 constexpr size_t kMaxSettings = 4096;
 
 // Internal RAM that the CPU reads without waiting: what the audio code leaves free of the
-// instruction RAM. The reverb's buffer joins it.
+// instruction RAM. The reverb's buffer joins it, and the reverb gets external RAM instead.
 __attribute__((section(".noinit.$SRAM_ITC"), aligned(16))) uint8_t fastMemory[64 * 1024];
 
 SynthModule module;
@@ -111,6 +113,36 @@ void usbRealTime(uint8_t type)
     }
 }
 
+// ---- How long the engines may take
+
+constexpr uint32_t kBlockUs = 2902;
+constexpr uint32_t kMarginUs = 80; // the display and the SD card need the CPU too
+constexpr uint32_t kLongestUs = 2600;
+constexpr uint32_t kShortestUs = 1600;
+
+// The rest of the audio takes longer with the reverb and the delay. It is measured: the last
+// block's time, less what the engines took of it.
+void updateLimit(uint32_t moduleUs)
+{
+    static uint32_t lastModuleUs = 0;
+    static float restUs = 200;
+    Profiler::AudioProcessorUsage usage{};
+    Profiler::getInstance()->getAudioProcessingUsageUs(usage);
+    const float rest =
+      std::max(static_cast<float>(usage.last) - static_cast<float>(lastModuleUs), 0.0f);
+    lastModuleUs = moduleUs;
+    restUs += (rest - restUs) * (rest > restUs ? 0.1f : 0.002f);
+    module.setLimitUs(std::clamp<uint32_t>(
+      kBlockUs - kMarginUs - static_cast<uint32_t>(std::min(restUs, 2000.0f)),
+      kShortestUs,
+      kLongestUs));
+}
+
+// ---- What the patch editor changes in the project, which isn't its business here
+
+SynthPartSettings savedPart;
+uint8_t savedInstrument = 0;
+
 std::string readSettings()
 {
     FileSystem* files = platform()->getFileSystem();
@@ -177,6 +209,10 @@ void synthModuleStart()
     size_t reverbBytes = 0;
     uint16_t* reverbBuffer = synthModuleReverbBuffer(reverbBytes);
     SynthModuleHeap::addFast(reverbBuffer, reverbBytes);
+    {
+        SynthModuleHeap::Scope heap(SynthModuleHeap::Memory::kExternal);
+        engine.startModuleReverb(new uint16_t[reverbBytes / sizeof(uint16_t)]);
+    }
 
     Synth& synth = TrackerImpl::getInstance()->getSynth();
     for (int part = 0; part < kSynthParts; part++)
@@ -233,13 +269,76 @@ void synthModuleSuspendCard(bool suspended)
     cardSuspended = suspended;
 }
 
-bool synthModuleRender(polysynth::AudioBufferStereoRef out)
+bool synthModuleBeginEdit(int slot)
+{
+    synthModuleEndEdit();
+    Synth& synth = TrackerImpl::getInstance()->getSynth();
+    auto& part = mtProject.values.synthPart[0];
+    savedPart = part;
+    savedInstrument = mtProject.values.lastUsedInstrument;
+    if (!synth.bindModuleSlot(slot))
+    {
+        return false;
+    }
+    mtProject.values.lastUsedInstrument = SYNTH_INSTRUMENTS_START_IDX;
+    part.synthType = synth.getInstrumentTypeIdx(0);
+    part.voiceCount = module.voices(slot);
+    snprintf(part.patchName, sizeof(part.patchName), "%s", synth.getPatchName(0).c_str());
+    return true;
+}
+
+void synthModuleEndEdit()
+{
+    if (module.editedSlot() < 0)
+    {
+        return;
+    }
+    TrackerImpl::getInstance()->getSynth().unbindModuleSlot();
+    mtProject.values.synthPart[0] = savedPart;
+    mtProject.values.lastUsedInstrument = savedInstrument;
+}
+
+void synthModuleSetEngine(int slot, int typeIndex)
+{
+    Synth& synth = TrackerImpl::getInstance()->getSynth();
+    const auto& types = synth.getSynthTypes();
+    if (typeIndex < 0 || typeIndex >= static_cast<int>(types.size()))
+    {
+        return;
+    }
+    if (module.state(slot) == SynthModule::SlotState::kMissing)
+    {
+        module.setMissingEngine(slot, synth.getInstrumentTypeName(typeIndex).c_str());
+        return;
+    }
+    if (!synthModuleBeginEdit(slot))
+    {
+        return;
+    }
+    const int voices = std::max(module.voices(slot), 1);
+    synth.setInstrumentType(0, types[typeIndex]);
+    synthModuleEndEdit();
+    module.setVoices(slot, voices);
+    module.selectPatch(slot, 0);
+}
+
+bool synthModuleRender(
+  std::array<std::array<polysynth::sample_t, polysynth::kAudioBufferSize>, 4>& out, bool& sends)
 {
     if (!rendering)
     {
         return false;
     }
-    module.render(out);
+    Timer* timer = platform()->getTimer();
+    const uint32_t start = timer->clockCycles();
+    SynthModule::Out to = {
+        .main = { polysynth::AudioBufferRef(out[0]), polysynth::AudioBufferRef(out[1]) },
+        .delay = polysynth::AudioBufferRef(out[2]),
+        .reverb = polysynth::AudioBufferRef(out[3]),
+    };
+    module.render(to);
+    sends = to.sends;
+    updateLimit((timer->clockCycles() - start) / timer->clockCyclesPerUs());
     return true;
 }
 #endif

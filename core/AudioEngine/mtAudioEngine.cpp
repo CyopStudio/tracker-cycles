@@ -1177,8 +1177,26 @@ void audioEngine::cleanSynthParam(SynthParam param, int synthIdx, SynthValuesSou
     ENABLE_AUDIO_INTERRUPTS();
 }
 
+#ifdef SYNTH_MODULE
+void audioEngine::startModuleReverb(uint16_t* memory)
+{
+    polyverb->setModuleBuffer(memory);
+    polyverb->setTime(mtProject.values.reverb.size);
+    polyverb->setDamp(1.0f - mtProject.values.reverb.damp);
+    polyverb->SetPredelayLength(mtProject.values.reverb.predelay);
+    polyverb->SetDiffusion(mtProject.values.reverb.diffusion);
+}
+#endif
+
 AUDIO_CORE_RAM void audioEngine::setSynthDelaySend(int synthIdx, float value)
 {
+#ifdef SYNTH_MODULE
+    // The module mixes what its slots send. What is left is the volume of the effect.
+    mixerAndFxs.getPreFxMixer(MixerAndFxs<kVoices>::FxType::kDelay)
+      ->gain(2 + 2 * kVoices + synthIdx,
+             mtProject.values.delayMute ? AMP_MUTED : mixAmpLogValues[mtProject.values.delayVolume]);
+    return;
+#endif
     float gain = 1.0f;
 
     if (mtProject.values.sendsMode == sendsModePreFader)
@@ -1203,6 +1221,13 @@ AUDIO_CORE_RAM void audioEngine::setSynthDelaySend(int synthIdx, float value)
 
 AUDIO_CORE_RAM void audioEngine::setSynthReverbSend(int synthIdx, float value)
 {
+#ifdef SYNTH_MODULE
+    mixerAndFxs.getPreFxMixer(MixerAndFxs<kVoices>::FxType::kReverb)
+      ->gain(2 + 2 * kVoices + synthIdx,
+             mtProject.values.reverbMute ? AMP_MUTED
+                                         : mixAmpLogValues[mtProject.values.reverbVolume]);
+    return;
+#endif
     float gain = 1.0f;
 
     if (mtProject.values.sendsMode == sendsModePreFader)

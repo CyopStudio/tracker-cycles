@@ -1,6 +1,6 @@
 #pragma once
-// The synth module (SYNTH_MODULE images only): every synth engine at once, each on its own MIDI
-// channel. See docs/synth_module.md.
+// The synth module (SYNTH_MODULE images only): 8 slots, each with a synth engine of its choice on
+// its own MIDI channel. See docs/synth_module.md.
 //
 // This class only depends on the PolySynth API, so the same code runs on the Mini
 // (SynthModuleDevice.cpp) and in the emulator (util/synth_module_emu/).
@@ -14,6 +14,8 @@
 #include "PolySynth/Synth.h"
 
 #include <array>
+#include <atomic>
+#include <bitset>
 #include <memory>
 #include <span>
 #include <string>
@@ -25,6 +27,8 @@ class SynthModule
     static constexpr int kSlots = 8;
     static constexpr int kMaxVoices = 8; // for each engine
     static constexpr int kMaxLevel = 100;
+    static constexpr int kMaxPan = 50; // -50..50
+    static constexpr int kScopePoints = 198;
 
     struct Host
     {
@@ -43,6 +47,14 @@ class SynthModule
         kMissing, // the engine isn't on the SD card, or didn't load
     };
 
+    struct Out
+    {
+        polysynth::AudioBufferStereoRef main;
+        polysynth::AudioBufferRef delay;
+        polysynth::AudioBufferRef reverb;
+        bool sends = false; // render() sets it: false = both are silent and weren't written
+    };
+
     // ---- Main loop
 
     // `settings` is what formatSettings() made, or empty.
@@ -53,11 +65,25 @@ class SynthModule
     // Loads engines and patches, one a call. Returns true when something to show has changed.
     bool update();
 
-    [[nodiscard]] static const char* name(int slot);
+    // As in the plugin: "ACD".
+    [[nodiscard]] const char* name(int slot) const { return slots[slot].engine; }
     [[nodiscard]] SlotState state(int slot) const { return slots[slot].state; }
     [[nodiscard]] int channel(int slot) const { return slots[slot].channel; } // 1..16
     [[nodiscard]] int voices(int slot) const { return slots[slot].voices; }
     [[nodiscard]] int level(int slot) const { return slots[slot].level; }
+    [[nodiscard]] int pan(int slot) const { return slots[slot].pan; }
+    [[nodiscard]] int reverb(int slot) const { return slots[slot].reverb; }
+    [[nodiscard]] int delay(int slot) const { return slots[slot].delay; }
+    // The name of the patch that is loaded or about to be. It needn't be in the list.
+    [[nodiscard]] std::string patchName(int slot) const;
+    // The sound is no longer what its patch file says.
+    [[nodiscard]] bool edited(int slot) const { return slots[slot].edited; }
+    [[nodiscard]] const polysynth::Patch* patch(int slot) const
+    {
+        return slots[slot].state == SlotState::kReady ? slots[slot].patchData.get() : nullptr;
+    }
+    // Changes whenever the slot gets another engine or patch.
+    [[nodiscard]] uint32_t generation(int slot) const { return slots[slot].generation; }
     // The one it is about to load, if any. -1 = none.
     [[nodiscard]] int patchIndex(int slot) const
     {
@@ -68,15 +94,59 @@ class SynthModule
     [[nodiscard]] std::string patchName(int slot, int patch) const;
     // Counts the notes that the engine has started.
     [[nodiscard]] uint32_t noteCount(int slot) const { return slots[slot].noteCount; }
+    [[nodiscard]] int lastNote(int slot) const { return slots[slot].lastNote; }
+    [[nodiscard]] bool noteHeld(int slot) const { return slots[slot].notesHeld; }
+    // The loudest sample since the last call, at the slot's level.
+    float takePeak(int slot);
+    // Which slot to watch; -1 = none.
+    void watch(int slot);
+    // True when `points` got a new picture of the watched slot's sound: -127..127, scaled to fit.
+    // `peak` is how loud it is, before the slot's level.
+    bool takeScope(std::array<int8_t, kScopePoints>& points, float& peak);
     // Counts the times that the engines needed more than a block.
     [[nodiscard]] uint32_t overloads() const { return overloadCount; }
 
     void setChannel(int slot, int channel);
     void setVoices(int slot, int voices);
     void setLevel(int slot, int level);
+    void setPan(int slot, int pan);
+    void setReverb(int slot, int level);
+    void setDelay(int slot, int level);
     void selectPatch(int slot, int patch);
-    void testNote(int slot, bool on);
+    // 0..1 along the range that the patch editor shows.
+    void setParam(int slot, int param, float position);
+    void playNote(int slot, int note, bool on);
+    void silenceSlot(int slot);
     void allNotesOff();
+    // How long render() may take on average, from what the rest of the audio leaves.
+    void setLimitUs(uint32_t us) { limitUs = us; }
+
+    // ---- Editing with the stock patch editor, which works on the first stock synth part:
+    // the part borrows the slot's instrument and patch (Synth::bindModuleSlot).
+
+    struct Loan
+    {
+        int typeId = 0;
+        std::shared_ptr<polysynth::Instrument> instrument;
+        std::shared_ptr<polysynth::Patch> patch;
+        std::string patchName;
+        bool edited = false;
+    };
+    // While `busy` is true, the slot isn't played. Program changes don't reach it until endEdit.
+    Loan beginEdit(int slot, const std::atomic<bool>* busy);
+    // The editor put another patch, perhaps of another engine, into the instrument (busy).
+    void adoptPatch(int typeId, std::shared_ptr<polysynth::Patch> patch, const std::string& name);
+    // The editor saved the patch: there may be one more in the list.
+    void patchSaved(const std::string& name);
+    void endEdit(bool edited);
+    [[nodiscard]] int editedSlot() const { return editing; }
+
+    // A plugin is about to be replaced by a newer file: free what uses it, then load it again.
+    void releaseEngine(int typeId);
+    void reloadEngine(int typeId);
+    void setMissingEngine(int slot, const char* engine);
+    // Engines may have been added: try those that were missing again.
+    void retryMissing();
 
     [[nodiscard]] std::string formatSettings() const;
     // The CC numbers of every engine, for writing its MIDI identity.
@@ -95,7 +165,7 @@ class SynthModule
     };
     void midi(Message message, int channel, uint8_t data1, uint8_t data2);
     // One block.
-    void render(polysynth::AudioBufferStereoRef out);
+    void render(Out& out);
 
   private:
     static constexpr int kBatch = 2; // blocks that an engine renders in one go
@@ -148,11 +218,15 @@ class SynthModule
         std::shared_ptr<polysynth::Instrument> instrument;
         std::shared_ptr<polysynth::Patch> patchData;
         SlotState state = SlotState::kLoading;
+        int typeId = 0;
+        char engine[12] = {};
         bool drums = false;
         bool stereo = false;
         int maxVoices = 1;
-        int patch = -1;
-        std::string wantedPatchName; // from the settings, until the engine has loaded
+        int patch = -1;        // its place in the list; -1 = not from there
+        std::string patchTitle; // from the settings, until the engine has loaded
+        bool edited = false;
+        uint32_t generation = 0;
         std::string patchNames;      // one after the other
         std::vector<uint16_t> patchNameEnds;
         std::array<uint8_t, kControls> params{}; // CC -> parameter
@@ -161,7 +235,13 @@ class SynthModule
         volatile int channel = 1;
         volatile int voices = 1;
         volatile int level = 0;
+        volatile int pan = 0;
+        volatile int reverb = 0;
+        volatile int delay = 0;
         volatile uint32_t noteCount = 0;
+        volatile uint8_t lastNote = 60;
+        volatile bool notesHeld = false;
+        volatile float peak = 0;
         volatile bool held = true;       // the main loop is changing this slot: hands off
         volatile int patchRequest = -1;  // the slot is also held until this has loaded
 
@@ -169,20 +249,44 @@ class SynthModule
         EventQueue events;
         std::array<uint8_t, kControls> controls{}; // the last value of each CC
         bool notesDeferred = false;
-        uint8_t lastNote = 60;
-        float pan = 0.5f;
+        std::bitset<128> sounding; // notes that are held
         std::array<float, 2> gain{};
+        std::array<float, 2> sendGain{}; // delay, reverb
+    };
+
+    // Catches the watched slot's sound for the screen.
+    struct Scope
+    {
+        volatile int slot = -1;
+        volatile bool ready = false; // the main loop's turn
+        volatile float peak = 0;
+        std::array<float, kScopePoints> points{};
+        // Audio interrupt only.
+        int count = -1; // -1 = waits for the wave to start
+        int waited = 0;
+        int step = 1;
+        int skip = 0;
+        float last = 0;
+        float loudest = 0;
     };
 
     void loadSlot(int slot);
     void loadPatch(int slot, int patch);
-    void listPatches(int slot, int typeId);
+    bool usePatch(int slot, int typeId, std::shared_ptr<polysynth::Patch> patch);
+    void listPatches(int slot);
+    [[nodiscard]] int findPatch(int slot, const std::string& name) const;
+    [[nodiscard]] bool busy(int slot) const
+    {
+        return slots[slot].held ||
+               (slot == editing && editorBusy != nullptr &&
+                editorBusy->load(std::memory_order_acquire));
+    }
     void mapControls(int slot);
     void applyVoices(int slot);
     void readSettings(const std::string& text);
     void hold(int slot);
     void letGo(int slot);
-    [[nodiscard]] int findType(const char* name) const;
+    [[nodiscard]] int findType(const std::string& name) const;
 
     void queue(int slot, const Event& event);
     void handleEvents(int slot, int& noteBudget);
@@ -190,14 +294,20 @@ class SynthModule
     void control(int slot, uint8_t number, uint8_t value);
     void silence(int slot);
     void renderSlot(int slot);
+    void addToScope(int slot, const float* samples);
 
     Host host{};
     std::shared_ptr<polysynth::Synth> synth;
     std::shared_ptr<polysynth::PatchStore> store;
     NoteSource notes;
     std::array<Slot, kSlots> slots;
+    Scope scope;
     int firstId = 0;
     int loadedSlots = 0;
+    volatile int editing = -1;
+    const std::atomic<bool>* editorBusy = nullptr;
+    volatile uint32_t limitUs = 2600; // a block (2902 us), less some room for the rest of the audio
+    int sendTail = 0;                 // blocks until the sends are known to be silent
 
     volatile bool running = false;
     volatile uint32_t overloadCount = 0;

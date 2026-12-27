@@ -5,7 +5,9 @@ on its own MIDI channel. The sequencer, the sample voices, the pattern editor an
 switched off. It is made to be played by tracker-cycles from its MIDI blocks (`m1` to `m8`), by
 engine name, but any MIDI sequencer can play it.
 
-**Status:** tested in the emulator (see below), not yet on a Mini.
+**Status:** the first version (the engines, without these screens) runs on a Mini. The mixer, the
+synth screens, the sends and the patch editor are tested in the emulator as far as it goes (see
+below), not yet on a Mini.
 
 ## Build
 
@@ -33,8 +35,8 @@ engines and patches are loaded from there. To go back, flash any other firmware 
 | `vap` | 15 | Bladerunner | virtual analogue pads and leads |
 | `wtfm` | 16 | Scanner Darkly | FM |
 
-All settings can be changed on the screen. OXIDE is left out, because it plays samples. The reverb
-and delay sends do nothing yet: the module plays the engines dry.
+That is how it starts. Every slot can have any engine of the SD card, also one that another slot
+has. OXIDE isn't among the first eight, because it plays samples.
 
 ## From tracker-cycles
 
@@ -55,6 +57,8 @@ m4 $ n "0" # s "wtfm" # progNum 12
   engine's notes wait for it, so change patches in a gap.
 - Values go from 0 to 127 over the whole range of a parameter. Parameters with named steps take
   the step's number (`# ftype 1`).
+- `# room 60` and `# delay 40` set the reverb and delay sends of the engine. On `perc` each drum also
+  has its own, set in the patch, and this scales them.
 - A parameter without a name in the tables below: `# ccn 90 # ccv 100`. For one with steps, spread
   the steps over 0 to 127: step `k` of `n` steps is `k * 127 / (n - 1)`.
 - Drums on `perc`: `bd sn ch oh cy cp lt mt ht`; any other note is a tom of that pitch.
@@ -64,16 +68,59 @@ gear on the card, which is why some parameters have only a CC number.
 
 ## The screen
 
-The arrows choose an engine and a column. `-`, `+` and the value buttons change the value.
-**Test note** plays the engine, **Notes off** silences everything, and **Save** writes the settings
-to `/SynthModule.txt` on the SD card (a `*` in the title means unsaved). The title also shows:
+### Mixer
+
+The main screen: a strip for each of the 8 synths, with its engine, patch, level, a meter, the
+reverb and delay sends (`R40 D25`) when it has any, and the last note, which lights up while it
+plays. A patch in yellow has been changed and not saved.
+
+- A screen button or Left / Right chooses a synth.
+- Up / Down and the value buttons change its level.
+- The middle button plays the synth's last note.
+- **Instr + a screen button** opens the screen of that synth.
+- **Shift** shows **Save** and **Notes off**.
+
+The title shows:
 
 - **voices**: the total. Keep it to about 10.
-- **CPU**: how much of the available time the engines use.
-- **late**: how many times they needed more than that. It should stay at 0; if it counts up, use
-  fewer voices.
+- **CPU**: how much of the available time the audio uses.
+- **late**: how many times the engines needed more than that. It should stay at 0; if it counts up,
+  use fewer voices.
 
-Voices at 0 turn an engine off. The Menu button also reaches Config.
+### One synth
+
+The waveform of what it plays now, its filter, its sends and level, its envelopes and its LFOs. For
+`perc`: the level and the sends of each drum, in place of the filter, envelopes and LFOs. Everything
+follows the controls that come in over MIDI.
+
+A screen button or Left / Right chooses a value, and Up / Down and the value buttons change it.
+
+| | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| | Cutoff | Resonance | Reverb | Delay | Level | Pan | **Load** | **Edit** |
+| Shift | Voices | Channel | Engine | Patch | **Notes off** | **Save** | | **Mixer** |
+
+- **Load** opens the patch browser. It plays the patch under the cursor; Cancel puts the old one
+  back.
+- **Edit** opens the patch editor of the Community Edition, with all parameters, Save, Save as and
+  Init. Its Back button returns here.
+- **Engine** shows the list of engines, and loads the one you stop at.
+- Voices at 0 turn a synth off.
+- **Instr + a screen button** goes to another synth, Instr alone goes back to the mixer.
+
+The filter's curve and the envelopes are drawn from the parameters. They show the shape, not a
+measurement.
+
+### Save
+
+**Save** writes the settings of all slots to `/SynthModule.txt` on the SD card: engine, channel,
+voices, level, pan, sends and the name of the patch. A `*` in the mixer's title means that they have
+changed. It doesn't write changes to a patch: save those from the patch editor.
+
+### Menu
+
+The Menu button also reaches Config, and **Master**, with the settings of the reverb, the delay, the
+limiter and the EQ. They belong to the open project, as in the normal firmware.
 
 ## MIDI
 
@@ -85,6 +132,7 @@ The MIDI input and USB MIDI work at the same time.
 | Program change | patch, counting from 0 as on the screen |
 | Pitch bend, channel pressure | passed to the engine |
 | CC 7, CC 10 | level, pan (64 is the middle) |
+| CC 8, CC 9 | reverb send, delay send (`room` and `delay` in the tracker-cycles files) |
 | CC 102 to 107 | the patch's macros |
 | CC 120, CC 123, Stop | all notes off |
 | Clock | tempo of the synced LFOs |
@@ -105,8 +153,12 @@ start on the same step.
 ## Emulator test
 
 `util/synth_module_emu/run.sh` plays the same module code and engines in QEMU, and checks channels,
-note offs, program changes, controls, a random stress run and the settings. It does not run the
-screen, the MIDI ports or the SD card, and its timing is not that of a Mini.
+note offs, program changes, controls, a random stress run, the settings, the sends, and what the
+patch editor and the screen ask of it. It does not run the buttons, the patch editor itself, the
+MIDI ports or the SD card, and its timing is not that of a Mini.
+
+`util/synth_module_emu/screens/run.sh` then draws the screens as pictures from what it found, with
+the drawing code and the fonts of the Mini.
 
 ## All controls
 

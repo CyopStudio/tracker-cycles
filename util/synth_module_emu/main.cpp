@@ -3,6 +3,8 @@
 // instructions (qemu -icount shift=0). Ends with "0 failed" when all is well.
 #include "SynthModule.h"
 #include "SynthModuleHeap.h"
+#include "SynthModuleView.h"
+#include "screen_dump.h"
 
 #include "PolySynth/FileSystem.h"
 #include "PolySynth/SampleStore.h"
@@ -183,7 +185,7 @@ uint32_t cycles()
 }
 
 SynthModule module;
-std::array<std::array<float, polysynth::kAudioBufferSize>, 2> out;
+std::array<std::array<float, polysynth::kAudioBufferSize>, 4> out; // left, right, delay, reverb
 int failed = 0;
 using Message = SynthModule::Message;
 using State = SynthModule::SlotState;
@@ -193,7 +195,7 @@ void expect(bool ok, const char* what, int slot = -1)
     if (!ok)
     {
         failed++;
-        printf("FAILED: %s %s\n", slot >= 0 ? SynthModule::name(slot) : "", what);
+        printf("FAILED: %s %s\n", slot >= 0 ? module.name(slot) : "", what);
     }
 }
 
@@ -201,6 +203,8 @@ struct Level
 {
     float left = 0;
     float right = 0;
+    float delay = 0;
+    float reverb = 0;
     [[nodiscard]] float peak() const { return std::max(left, right); }
 };
 
@@ -211,13 +215,23 @@ Level play(int blocks)
     for (int b = 0; b < blocks; b++)
     {
         module.update();
-        module.render({ polysynth::AudioBufferRef(out[0]), polysynth::AudioBufferRef(out[1]) });
+        SynthModule::Out to = {
+            .main = { polysynth::AudioBufferRef(out[0]), polysynth::AudioBufferRef(out[1]) },
+            .delay = polysynth::AudioBufferRef(out[2]),
+            .reverb = polysynth::AudioBufferRef(out[3]),
+        };
+        module.render(to);
         for (int i = 0; i < polysynth::kAudioBufferSize; i++)
         {
             expect(out[0][i] > -1.0f && out[0][i] < 1.0f && out[1][i] > -1.0f && out[1][i] < 1.0f,
                    "sample out of range");
             level.left = std::max(level.left, std::fabs(out[0][i]));
             level.right = std::max(level.right, std::fabs(out[1][i]));
+            if (to.sends)
+            {
+                level.delay = std::max(level.delay, std::fabs(out[2][i]));
+                level.reverb = std::max(level.reverb, std::fabs(out[3][i]));
+            }
         }
     }
     return level;
@@ -261,7 +275,7 @@ void testEngines()
         send(s, Message::kNoteOff, 60);
         const float after = (play(2500), play(20).peak());
         printf("%-4s channel %2d, %2d patches, playing %2d \"%s\": peak %.3f / %.3f, before %.4f, after %.4f\n",
-               SynthModule::name(s),
+               module.name(s),
                module.channel(s),
                module.patchCount(s),
                module.patchIndex(s),
@@ -385,7 +399,7 @@ void testBend()
             send(s, Message::kBend, 0, 64);
             play(1500);
         }
-        printf("%-4s note 60: %.0f Hz, bent down %.0f Hz\n", SynthModule::name(s), hz[0], hz[1]);
+        printf("%-4s note 60: %.0f Hz, bent down %.0f Hz\n", module.name(s), hz[0], hz[1]);
         bending += hz[1] < hz[0] * 0.97f ? 1 : 0;
     }
     expect(bending >= 4, "pitch bend");
@@ -469,11 +483,225 @@ void testStress()
     expect(play(100).peak() < 0.02f, "a note hangs after the stress test");
 }
 
+// What goes to the effects follows the slot's sends and its level.
+void testSends()
+{
+    for (int s : { 0, 4 })
+    {
+        const char* name = module.name(s);
+        auto hit = [s]
+        {
+            play(400);
+            send(s, Message::kNoteOn, 62, 110);
+            const Level level = play(60);
+            send(s, Message::kNoteOff, 62);
+            return level;
+        };
+        module.allNotesOff();
+        const Level dry = (play(400), hit());
+        module.setReverb(s, 100);
+        const Level wet = hit();
+        send(s, Message::kControl, 9, 127);
+        const Level both = hit();
+        module.setLevel(s, 0);
+        const Level muted = (play(4), hit());
+        module.setLevel(s, 60);
+        module.setReverb(s, 0);
+        module.setDelay(s, 0);
+        const Level after = (play(6), hit());
+        printf("%-4s sends delay / reverb: off %.3f / %.3f, reverb %.3f / %.3f, both %.3f / %.3f, "
+               "muted %.3f / %.3f\n",
+               name,
+               dry.delay,
+               dry.reverb,
+               wet.delay,
+               wet.reverb,
+               both.delay,
+               both.reverb,
+               muted.delay,
+               muted.reverb);
+        expect(dry.delay == 0 && dry.reverb == 0 && after.delay == 0 && after.reverb == 0,
+               "sends when off",
+               s);
+        expect(wet.reverb > 0.01f && wet.delay == 0, "reverb send", s);
+        expect(both.delay > 0.01f && both.reverb > 0.01f, "delay send", s);
+        expect(muted.delay < 0.001f && muted.reverb < 0.001f, "sends ignore the level", s);
+    }
+}
+
+// The same calls as Synth.cpp makes for the stock patch editor.
+void testEditor()
+{
+    const int slot = 2;
+    std::atomic<bool> busy = false;
+    send(slot, Message::kNoteOn, 60, 100);
+    play(20);
+    SynthModule::Loan loan = module.beginEdit(slot, &busy);
+    expect(loan.patch != nullptr && loan.instrument->getVoiceCount() == module.voices(slot), "loan");
+    expect(module.beginEdit(1, &busy).patch == nullptr, "two loans");
+    const std::string before = module.patchName(slot);
+    send(slot, Message::kProgram, 3);
+    play(10);
+    expect(module.patchName(slot) == before, "a program change disturbs the editor");
+
+    // Another engine, that also plays in another slot.
+    for (const char* wanted : { "OXIDE", "ACD", "PERC", "DIRT" })
+    {
+        busy = true;
+        play(4);
+        int type = 0;
+        for (int id : synth->getInstrumentTypeIds())
+        {
+            type = synth->getInstrumentName(id) == wanted ? id : type;
+        }
+        loan.instrument->setVoiceCount(0);
+        std::shared_ptr<polysynth::Patch> patch;
+        {
+            SynthModuleHeap::Scope heap(SynthModuleHeap::Memory::kFast);
+            patch = store->createPatch(type);
+        }
+        loan.patch = patch;
+        module.adoptPatch(type, patch, "Init");
+        loan.instrument->assignPatch(patch);
+        {
+            SynthModuleHeap::Scope heap(SynthModuleHeap::Memory::kFastVoice);
+            loan.instrument->setVoiceCount(1);
+        }
+        send(slot, Message::kNoteOn, 50, 100); // waits
+        busy = false;
+        const float level = play(60).peak();
+        send(slot, Message::kNoteOff, 50);
+        printf("%s in slot %d: %.3f, %d patches, patch \"%s\"\n",
+               module.name(slot),
+               slot + 1,
+               level,
+               module.patchCount(slot),
+               module.patchName(slot).c_str());
+        expect(strcmp(module.name(slot), wanted) == 0, "engine's name", slot);
+        expect(strcmp(wanted, "OXIDE") == 0 || level > 0.01f, "silent after a new engine", slot);
+        play(400);
+    }
+    module.endEdit(true);
+    expect(module.edited(slot), "edited mark");
+    send(slot, Message::kProgram, 3);
+    play(10);
+    expect(module.patchIndex(slot) == 3 && !module.edited(slot), "program change after the editor");
+
+    // A plugin file that was replaced.
+    const std::string name = module.patchName(slot);
+    const int type = module.beginEdit(slot, &busy).typeId;
+    module.endEdit(false);
+    module.releaseEngine(type);
+    play(4);
+    module.reloadEngine(type);
+    send(slot, Message::kNoteOn, 50, 100);
+    const float level = play(120).peak();
+    send(slot, Message::kNoteOff, 50);
+    expect(module.patchName(slot) == name && level > 0.01f, "plugin reload", slot);
+}
+
+// What the screen shows.
+void testView()
+{
+    using View = SynthModuleView;
+    static View view;
+    static std::array<int8_t, SynthModule::kScopePoints> points;
+    for (int s = 0; s < SynthModule::kSlots; s++)
+    {
+        view.read(module, s);
+        const uint32_t signature = view.signature;
+        view.read(module, s);
+        expect(signature != 0 && signature == view.signature, "signature", s);
+        printf("%s: cutoff %s (%.2f) resonance %s (%.2f) type %s %d %s\n",
+               module.name(s),
+               view.filter.cutoff.text,
+               view.filter.cutoff.position,
+               view.filter.resonance.text,
+               view.filter.amount,
+               view.filter.name,
+               static_cast<int>(view.filter.type),
+               view.filter.steep ? "steep" : "");
+        for (const auto& e : view.envelopes)
+        {
+            if (e.shown)
+            {
+                printf("  %s %.3f %.3f %.2f %.3f\n", e.name, e.attack, e.decay, e.sustain, e.release);
+            }
+        }
+        for (const auto& l : view.lfos)
+        {
+            if (l.shown)
+            {
+                printf("  %s wave %d %.2f Hz \"%s\" depth %.2f\n",
+                       l.name,
+                       static_cast<int>(l.wave),
+                       l.hz,
+                       l.rate,
+                       l.depth);
+            }
+        }
+        for (int d = 0; d < view.drumCount; d++)
+        {
+            const auto& drum = view.drums[d];
+            printf("  %s level %.2f delay %.2f reverb %.2f\n", drum.name, drum.level, drum.delay, drum.reverb);
+        }
+        static ScreenDump dump;
+        dump = {};
+        snprintf(dump.engine, sizeof(dump.engine), "%s", module.name(s));
+        snprintf(dump.patch, sizeof(dump.patch), "%s", module.patchName(s).c_str());
+        dump.view = view;
+        dump.level = module.level(s);
+        const bool drums = view.drumCount > 0;
+        expect(drums ? view.drumCount == 6 : view.filter.cutoff.param >= 0 && view.envelopes[0].shown,
+               "nothing to show",
+               s);
+        if (!drums)
+        {
+            module.setParam(s, view.filter.cutoff.param, 1.0f);
+            view.read(module, s);
+            expect(view.filter.cutoff.position > 0.99f && signature != view.signature, "cutoff", s);
+            expect(module.edited(s), "edited mark", s);
+        }
+        module.watch(s);
+        send(s, Message::kNoteOn, 60, 110);
+        expect((play(2), module.noteHeld(s) && module.lastNote(s) == 60), "note", s);
+        float peak = 0;
+        bool got = false;
+        for (int b = 0; b < 200 && !got; b++)
+        {
+            play(1);
+            got = module.takeScope(points, peak);
+        }
+        send(s, Message::kNoteOff, 60);
+        play(4);
+        expect(got && peak > 0.001f && !module.noteHeld(s), "waveform", s);
+        dump.wave = points;
+        dump.peak = peak;
+        dump.meter = module.takePeak(s);
+        const std::string file = "screen" + std::to_string(s + 1) + ".bin";
+        if (FILE* f = fopen(file.c_str(), "wb"))
+        {
+            fwrite(&dump, sizeof(dump), 1, f);
+            fclose(f);
+        }
+        printf("  peak %.3f meter %.3f wave", peak, dump.meter);
+        for (int i = 0; i < SynthModule::kScopePoints; i++)
+        {
+            printf(" %d", points[i]);
+        }
+        printf("\n");
+    }
+    module.watch(-1);
+}
+
 void testSettings()
 {
     module.setChannel(0, 3);
     module.setVoices(2, 0);
     module.setLevel(3, 77);
+    module.setPan(3, -12);
+    module.setReverb(1, 40);
+    module.setDelay(1, 7);
     module.selectPatch(4, 7);
     play(4);
     const std::string text = module.formatSettings();
@@ -486,6 +714,22 @@ void testSettings()
         second.update();
     }
     expect(second.formatSettings() == text, "settings don't survive saving");
+
+    // The first version's file, and an engine twice.
+    static SynthModule third;
+    third.start(host(),
+                synth,
+                store,
+                "wtfm channel 5 voices 2 level 33 patch Init\nslot 1 engine dirt patch 80bass\n");
+    for (int i = 0; i < SynthModule::kSlots; i++)
+    {
+        third.update();
+    }
+    printf("%s", third.formatSettings().c_str());
+    expect(third.channel(7) == 5 && third.level(7) == 33 && third.voices(7) == 2, "old settings");
+    expect(strcmp(third.name(0), "DIRT") == 0 && third.patchName(0) == "80bass" &&
+             third.patchName(2) == "80bass",
+           "an engine twice");
 }
 }
 
@@ -537,6 +781,15 @@ int main()
         {
             printf("%s", module.describeControls(s).c_str());
         }
+    }
+    if (strchr(TESTS, '5') != nullptr)
+    {
+        testSends();
+        testEditor();
+    }
+    if (strchr(TESTS, '6') != nullptr)
+    {
+        testView();
     }
     if (strchr(TESTS, '1') != nullptr)
     {

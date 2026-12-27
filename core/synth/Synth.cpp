@@ -1,6 +1,8 @@
 #ifdef FEATURE_SYNTH
 
 #include "Synth.h"
+#include "SynthModule.h"
+#include "SynthModuleDevice.h"
 #include "SynthModuleHeap.h"
 #include "FileSystemAdapter.h"
 #include "MidiAdapter.h"
@@ -246,7 +248,73 @@ int Synth::attachModuleInstruments(std::span<std::shared_ptr<polysynth::Instrume
     ENABLE_AUDIO_INTERRUPTS();
     return kSynthParts;
 }
+
+bool Synth::bindModuleSlot(int slot)
+{
+    auto& part = parts[0];
+    SynthModule::Loan loan = synthModule().beginEdit(slot, &part.loading);
+    if (loan.patch == nullptr)
+    {
+        return false;
+    }
+    boundSlot = slot;
+    stockPart.instrumentTypeId = part.instrumentTypeId;
+    stockPart.instrument = std::move(part.instrument);
+    stockPart.patch = std::move(part.patch);
+    stockPart.patchName = std::move(part.patchName);
+    stockPart.patchDirty = part.patchDirty;
+    part.instrumentTypeId = static_cast<polysynth::InstrumentTypeId>(loan.typeId);
+    part.instrument = std::move(loan.instrument);
+    part.patch = std::move(loan.patch);
+    part.patchName = std::move(loan.patchName);
+    part.patchDirty = loan.edited;
+    return true;
+}
+
+void Synth::unbindModuleSlot()
+{
+    if (boundSlot < 0)
+    {
+        return;
+    }
+    auto& part = parts[0];
+    silencePart(0);
+    synthModule().endEdit(part.patchDirty);
+    boundSlot = -1;
+    part.instrumentTypeId = stockPart.instrumentTypeId;
+    part.instrument = std::move(stockPart.instrument);
+    part.patch = std::move(stockPart.patch);
+    part.patchName = std::move(stockPart.patchName);
+    part.patchDirty = stockPart.patchDirty;
+}
 #endif
+
+namespace
+{
+// Where the memory of part 1's patch and voices comes from while it is on loan from the module.
+#ifdef SYNTH_MODULE
+using ModuleMemory = SynthModuleHeap::Memory;
+#define MODULE_MEMORY(memory)                                                                      \
+    std::optional<SynthModuleHeap::Scope> moduleMemory;                                            \
+    if (boundSlot >= 0)                                                                            \
+    {                                                                                              \
+        moduleMemory.emplace(memory);                                                              \
+    }
+#else
+#define MODULE_MEMORY(memory)
+#endif
+}
+
+std::string Synth::workspacePatchName(int part) const
+{
+#ifdef SYNTH_MODULE
+    if (boundSlot >= 0 && part == 0)
+    {
+        return "module"; // the project's own patch stays as it is
+    }
+#endif
+    return fmt::format("{}", part);
+}
 
 void Synth::rebuildPluginTypes()
 {
@@ -423,6 +491,10 @@ void Synth::rescanPlugins()
         return;
     }
 
+#ifdef SYNTH_MODULE
+    synthModuleEndEdit();
+#endif
+
     // Complete hot-reload for any updated .psyn currently active on one or more synth parts.
     for (int updatedId : rescan.updatedTypeIds)
     {
@@ -447,6 +519,11 @@ void Synth::rescanPlugins()
             }
         }
 
+#ifdef SYNTH_MODULE
+        synthModule().releaseEngine(updatedId);
+        ScopeExit reloadModule([updatedId] { synthModule().reloadEngine(updatedId); });
+        anyPartUsesUpdated = true;
+#endif
         if (anyPartUsesUpdated)
         {
             synth->finishPluginReload(updatedId);
@@ -502,6 +579,9 @@ void Synth::rescanPlugins()
     }
 
     rebuildPluginTypes();
+#ifdef SYNTH_MODULE
+    synthModule().retryMissing();
+#endif
 }
 
 ::Midi* Synth::getVirtualMidiPort()
@@ -613,7 +693,7 @@ bool Synth::savePatch(int part, const char* name)
     {
         std::string noExtFull = stripPatchExtension(pName);
         ensureParentDirsForSdFile(filesystem, noExtFull + ".patch");
-        return patchStoreWorkspace->savePatch(noExtFull, *parts[part].patch);
+        return patchSaved(part, patchStoreWorkspace->savePatch(noExtFull, *parts[part].patch));
     }
 
     if (pName.find('/') != std::string::npos)
@@ -622,7 +702,19 @@ bool Synth::savePatch(int part, const char* name)
         ensureParentDirsForSdFile(filesystem, fullPath);
     }
 
-    return patchStore->savePatch(pName, *parts[part].patch);
+    return patchSaved(part, patchStore->savePatch(pName, *parts[part].patch));
+}
+
+bool Synth::patchSaved(int part, bool success)
+{
+#ifdef SYNTH_MODULE
+    if (success && part == 0 && boundSlot >= 0)
+    {
+        parts[0].patchDirty = false;
+        synthModule().patchSaved(parts[0].patchName);
+    }
+#endif
+    return success;
 }
 
 bool Synth::savePatch(int part)
@@ -641,6 +733,7 @@ void Synth::initPatch(int part)
     ScopeExit clearLoading(
       [this, part] { parts[part].loading.store(false, std::memory_order_release); });
 
+    MODULE_MEMORY(ModuleMemory::kFast);
     std::shared_ptr<polysynth::Patch> newPatch =
       patchStore->createPatch(*parts[part].instrumentTypeId);
 
@@ -725,7 +818,7 @@ bool Synth::randomizePatch(int part)
 void Synth::savePatchToWorkspace(int part)
 {
     clearPatchWireCache();
-    patchStoreWorkspace->savePatch(fmt::format("{}", part), *parts[part].patch);
+    patchStoreWorkspace->savePatch(workspacePatchName(part), *parts[part].patch);
     parts[part].patchDirty = false;
 }
 
@@ -734,7 +827,7 @@ bool Synth::loadPatchFromWorkspace(int part, std::optional<std::string> override
     // Resolve the synth engine from the saved workspace .patch's instrumentTypeId so
     // projects remain independent of synthTypes list ordering (even as .psyn plugins
     // are added, removed, or sorted alphabetically).
-    std::string wsPatchPath = std::string(kWorkspaceFolder) + "/" + fmt::format("{}", part);
+    std::string wsPatchPath = std::string(kWorkspaceFolder) + "/" + workspacePatchName(part);
     if (!wsPatchPath.empty() && wsPatchPath.front() != '/')
     {
         wsPatchPath.insert(wsPatchPath.begin(), '/');
@@ -782,7 +875,7 @@ bool Synth::loadPatchFromWorkspace(int part, std::optional<std::string> override
         parts[part].patchName = std::move(*overrideName);
     }
 
-    if (!patchStoreWorkspace->loadPatch(fmt::format("{}", part), *parts[part].patch, true))
+    if (!patchStoreWorkspace->loadPatch(workspacePatchName(part), *parts[part].patch, true))
     {
         if (!loadPatch(part, parts[part].patchName.c_str()))
         {
@@ -792,6 +885,12 @@ bool Synth::loadPatchFromWorkspace(int part, std::optional<std::string> override
     }
 
     parts[part].patchDirty = false;
+#ifdef SYNTH_MODULE
+    if (part == 0 && boundSlot >= 0)
+    {
+        synthModule().adoptPatch(*parts[0].instrumentTypeId, parts[0].patch, parts[0].patchName);
+    }
+#endif
     return fileLoaded;
 }
 
@@ -799,6 +898,12 @@ void Synth::saveDirtyWorkspacePatches()
 {
     for (int part = 0; part < kSynthParts; part++)
     {
+#ifdef SYNTH_MODULE
+        if (part == 0 && boundSlot >= 0)
+        {
+            continue; // it isn't the project's, and its mark tells that it isn't saved
+        }
+#endif
         if (parts[part].patchDirty)
         {
             savePatchToWorkspace(part);
@@ -810,6 +915,7 @@ void Synth::setVoiceCount(int part, int voiceCount)
 {
     if (parts[part].instrument->getVoiceCount() != voiceCount)
     {
+        MODULE_MEMORY(ModuleMemory::kFastVoice);
         DISABLE_AUDIO_INTERRUPTS();
         parts[part].instrument->setVoiceCount(voiceCount);
         ENABLE_AUDIO_INTERRUPTS();
@@ -853,10 +959,14 @@ void Synth::setInstrumentType(int partIdx, polysynth::InstrumentTypeId typeId)
         ENABLE_AUDIO_INTERRUPTS();
 
         part.instrumentTypeId = typeId;
-        setPatch(partIdx, patchStore->createPatch(*typeId), kInitPatchName);
+        {
+            MODULE_MEMORY(ModuleMemory::kFast);
+            setPatch(partIdx, patchStore->createPatch(*typeId), kInitPatchName);
+        }
 
         const int newVoiceCount = std::min(savedVoiceCount, getMaxVoiceCount(partIdx));
 
+        MODULE_MEMORY(ModuleMemory::kFastVoice);
         DISABLE_AUDIO_INTERRUPTS();
         part.instrument->assignPatch(part.patch);
         part.instrument->setVoiceCount(newVoiceCount);
@@ -868,6 +978,13 @@ void Synth::setPatch(int part, std::shared_ptr<polysynth::Patch> patch, std::str
 {
     parts[part].patch = std::move(patch);
     parts[part].patchName = std::move(name);
+#ifdef SYNTH_MODULE
+    if (part == 0 && boundSlot >= 0)
+    {
+        parts[0].patchDirty = false;
+        synthModule().adoptPatch(*parts[0].instrumentTypeId, parts[0].patch, parts[0].patchName);
+    }
+#endif
 
     //    updateCCDefaults(part);
 }
@@ -915,6 +1032,12 @@ std::string Synth::getSynthName(int part)
     std::string synthName = parts[part].instrument->getVoiceCount() > 0
                               ? synth->getInstrumentName(*parts[part].instrumentTypeId)
                               : "Off";
+#ifdef SYNTH_MODULE
+    if (part == 0 && boundSlot >= 0)
+    {
+        part = boundSlot;
+    }
+#endif
     return fmt::format("Synth {} ({})", part + 1, synthName);
 }
 
@@ -1730,7 +1853,7 @@ bool Synth::savePatchByPath(int part, const std::string& fullSdPath)
 
     parts[part].patchName = std::move(storedName);
     parts[part].patchDirty = false;
-    return true;
+    return patchSaved(part, true);
 }
 
 std::string Synth::describePatchFile(int part, const std::string& fullSdPath)
@@ -1941,6 +2064,13 @@ void Synth::validateSynthPartSettings(int part, SynthPartSettings& settings)
 
 void Synth::triggerTestNote(int part, int note, bool noteOn)
 {
+#ifdef SYNTH_MODULE
+    if (part == 0 && boundSlot >= 0)
+    {
+        synthModule().playNote(boundSlot, note, noteOn);
+        return;
+    }
+#endif
     DISABLE_AUDIO_INTERRUPTS();
     if (noteOn)
     {
@@ -1977,6 +2107,16 @@ void Synth::silencePart(int part)
     {
         return;
     }
+#ifdef SYNTH_MODULE
+    if (part == 0 && boundSlot >= 0)
+    {
+        synthModule().silenceSlot(boundSlot);
+        DISABLE_AUDIO_INTERRUPTS();
+        parts[0].instrument->reset();
+        ENABLE_AUDIO_INTERRUPTS();
+        return;
+    }
+#endif
     DISABLE_AUDIO_INTERRUPTS();
     midiAdapter->sendControlChange(
       polysynth::MidiEvent::Data::ControlChange::kAllNotesOffCC, 0, part + 1);

@@ -361,8 +361,10 @@ void cInstrumentEditor::setBaseScreenFunct()
 
     setPlayButtonAction();
 
+#ifndef SYNTH_MODULE // no choice of instruments: it edits one synth of the module
     ip->setButtonObj(interfaceButtonNote, functNote);
     ip->setButtonObj(interfaceButtonInstr, functInstrument);
+#endif
 }
 
 void cInstrumentEditor::setDefaultScreenFunct()

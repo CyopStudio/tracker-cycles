@@ -14,11 +14,24 @@ static __NOINIT(EXTERNAL_RAM) uint16_t internalRamReverbBuff[16384];
 #endif
 
 #ifdef SYNTH_MODULE
-// The synth module uses this buffer for its voices, so it has no reverb.
+// The synth module uses this buffer for its voices, and gives the reverb slower memory for it. The
+// reverb is off until then.
+static bool moduleReverbReady = false;
+
 uint16_t* synthModuleReverbBuffer(size_t& bytes)
 {
     bytes = sizeof(internalRamReverbBuff);
     return internalRamReverbBuff;
+}
+
+void AudioEffectPolyverb::setModuleBuffer(uint16_t* memory)
+{
+    blockUpdate();
+    buffer = memory;
+    reverb.Init(buffer, buffer2);
+    reverb.Reset();
+    moduleReverbReady = true;
+    unblockUpdate();
 }
 #endif
 
@@ -59,7 +72,8 @@ static bool isSilentOrMissing(const audio_block_t* block)
 AUDIO_CORE_RAM void AudioEffectPolyverb::update(void)
 {
 #ifdef SYNTH_MODULE
-    return;
+    if (!moduleReverbReady)
+        return;
 #endif
     if (isBlockedUpdate)
         return;
@@ -149,7 +163,8 @@ AUDIO_CORE_RAM void AudioEffectPolyverb::update(void)
 AUDIO_CORE_FLASH void AudioEffectPolyverb::reset(void)
 {
 #ifdef SYNTH_MODULE
-    return;
+    if (!moduleReverbReady)
+        return;
 #endif
     blockUpdate();
     reverb.Reset();

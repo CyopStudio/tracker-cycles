@@ -26,11 +26,13 @@ AUDIO_CORE_RAM void PolySynth::update(void)
 
 #ifdef SYNTH_MODULE
     // The synth module plays its own instruments through part 1 outputs.
-    static std::array<std::array<polysynth::sample_t, polysynth::kAudioBufferSize>, 2> moduleOut;
-    if (synthModuleRender(
-          { polysynth::AudioBufferRef(moduleOut[0]), polysynth::AudioBufferRef(moduleOut[1]) }))
+    // Left, right, what goes to the delay and to the reverb.
+    static std::array<std::array<polysynth::sample_t, polysynth::kAudioBufferSize>, 4> moduleOut;
+    static constexpr int kModuleOutputs[] = { 0, kRightChannelOffset, kSend1Offset, kSend2Offset };
+    bool sends = false;
+    if (synthModuleRender(moduleOut, sends))
     {
-        for (int channel = 0; channel < 2; channel++)
+        for (int channel = 0; channel < (sends ? 4 : 2); channel++)
         {
             audio_block_t* block = allocate();
             if (block == NULL)
@@ -41,7 +43,7 @@ AUDIO_CORE_RAM void PolySynth::update(void)
             {
                 block->data[i] = static_cast<int16_t>(moduleOut[channel][i] * INT16_MAX);
             }
-            transmit(block, channel == 0 ? 0 : kRightChannelOffset);
+            transmit(block, kModuleOutputs[channel]);
             release(block);
         }
         return;

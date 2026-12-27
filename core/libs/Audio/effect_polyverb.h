@@ -35,6 +35,11 @@ class AudioEffectPolyverb : public AudioStream
     // Predelay length, 0-1
     void SetPredelayLength(float length) { reverb.SetPredelayLength(length); }
 
+#ifdef SYNTH_MODULE
+    // For the 32 KB that are in the internal RAM otherwise. The settings have to follow.
+    void setModuleBuffer(uint16_t* memory);
+#endif
+
     void blockUpdate()
     {
         isBlockedUpdate = true;

@@ -10,6 +10,7 @@
 #include "barControl.h"
 #include "batteryControl.h"
 #include "boxMenuControl.h"
+#include "canvas.h"
 #include "commonControls.h"
 #include "gridEditorControl.h"
 #include "horizontalBarControl.h"

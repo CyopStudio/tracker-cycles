@@ -1,67 +1,106 @@
 #pragma once
-// The synth module's screen (SYNTH_MODULE images only), in place of the pattern editor.
-// See docs/synth_module.md.
+// The synth module's screens (SYNTH_MODULE images only), in place of the pattern editor: a mixer of
+// the 8 synths, and a screen for one of them. See docs/synth_module.md.
 #if defined(SYNTH_MODULE) && defined(FEATURE_SYNTH)
 #include "SynthModule.h"
 #include "core/modulesBase.h"
 #include "display.h"
+#include "synthModuleDraw.h"
 
 #include <array>
 
 class SynthModuleScreen : public ModuleBase
 {
   public:
+    // For Interface::activateModule. 0 is the mixer.
+    static uint32_t optionsForSynth(int slot) { return slot + 1; }
+
     void update() override;
     void start(uint32_t options) override;
     void stop() override;
     void initDisplayControls() override;
     void destroyDisplayControls() override {}
 
-    void moveRow(int by);
-    void moveColumn(int by);
+  private:
+    // The buttons under the synth's screen: the second eight are behind Shift.
+    enum Field
+    {
+        kCutoff,
+        kResonance,
+        kReverb,
+        kDelay,
+        kLevel,
+        kPan,
+        kLoad,
+        kEdit,
+
+        kVoices,
+        kChannel,
+        kEngine,
+        kPatch,
+        kNotesOff,
+        kSave,
+        kNothing,
+        kMixer,
+        kFields
+    };
+    static constexpr int kButtons = 8;
+    static constexpr int kPictures = 5;
+
+    void setButtons();
+    void showMixer();
+    void showSynth(int slot);
+    void showTitle();
+    void refreshMixer(bool all);
+    void refreshSynth(bool all);
+    void refreshButtons(bool all);
+    void refreshPicture(int picture);
+    void measure();
+
+    void screenButton(int button);
+    void instrButton(uint8_t state);
+    void shiftButton(uint8_t state);
+    void arrow(int x, int y);
     void change(int by);
+
+    [[nodiscard]] bool canChange(int field) const;
+    void fieldText(int field, synthModuleDraw::Buttons::Button& button) const;
+    void act(int field);
+    void chooseEngine(int by);
+    void applyEngine();
     void save();
     void allNotesOff();
     void testNote(bool on);
+    void loadPatch();
+    void editPatch();
 
-  private:
-    enum Column
-    {
-        kEngine,
-        kChannel,
-        kPatch,
-        kVoices,
-        kLevel,
-        kNotes,
-        kColumns
-    };
-    static constexpr int kEditable = kNotes; // the last column only shows
-    static constexpr int kTextLength = 48;
+    std::array<hControl, SynthModule::kSlots> strips;
+    std::array<hControl, kPictures> pictures;
+    hControl buttonRow;
+    std::array<strCanvasData, SynthModule::kSlots> stripCanvas;
+    std::array<strCanvasData, kPictures> pictureCanvas;
+    strCanvasData buttonCanvas;
+    std::array<synthModuleDraw::Strip, SynthModule::kSlots> stripViews;
+    synthModuleDraw::Synth synthView;
+    synthModuleDraw::Buttons buttonView;
+    char title[80] = {};
 
-    void writeCells();
-    void showColumn(int column);
-    void showSelection();
-    void showTitle();
-
-    hControl lists[kColumns];
-    hControl headers[kColumns];
-    hControl label[8];
-    hControl bgLabel;
-    hControl frameControl;
-    strFrameData frameData;
-    strList listData[kColumns];
-    char text[kColumns][SynthModule::kSlots][kTextLength];
-    char* lines[kColumns][SynthModule::kSlots];
-    char title[48];
-
-    int row = 0;
-    int column = kPatch;
-    int testing = -1; // the engine that plays the test note
+    int slot = 0;           // the synth that is selected
+    bool oneSynth = false;  // its own screen rather than the mixer
+    int field = kCutoff;
+    bool shift = false;
+    bool instr = false;
+    bool instrUsed = false; // together with a screen button
+    int testing = -1;       // the slot that plays the test note
+    int testingNote = 0;
+    int engineChoice = -1;  // about to be loaded
+    uint32_t engineMs = 0;
     bool unsaved = false;
     std::array<uint32_t, SynthModule::kSlots> notesSeen{};
     std::array<uint32_t, SynthModule::kSlots> noteMs{};
+    std::array<float, SynthModule::kSlots> meters{};
     float cpu = 0; // percent of the time between audio blocks
-    uint32_t cellsMs = 0;
+    uint32_t refreshMs = 0;
     uint32_t titleMs = 0;
 };
 

@@ -8,6 +8,8 @@ channel 7
 
 cc level        7
 cc pan         10            -- 64 is the middle
+cc room         8            -- reverb send
+cc delay        9            -- delay send
 
 -- oscillators
 cc osc1lvl     20            -- Saw Mix

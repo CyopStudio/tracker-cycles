@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string_view>
 
 using polysynth::AudioBufferRef;
 using polysynth::MidiEvent;
@@ -17,13 +18,14 @@ using SynthModuleHeap::Memory;
 
 namespace
 {
-constexpr uint32_t kLimitUs = 2600; // a block (2902 us), less some room for the rest of the audio
-constexpr int kNoteBudget = 2;      // engines that may start notes in one block: starts cost most
+constexpr int kNoteBudget = 2; // engines that may start notes in one block: starts cost most
 constexpr int kDefaultLevel = 60;
 constexpr size_t kHeapForPatch = 64 * 1024;
 constexpr size_t kHeapForVoice = 16 * 1024;
 
 constexpr uint8_t kVolumeCC = 7;
+constexpr uint8_t kReverbCC = 8;
+constexpr uint8_t kDelayCC = 9;
 constexpr uint8_t kPanCC = 10;
 constexpr uint8_t kAllSoundOffCC = 120;
 constexpr uint8_t kAllNotesOffCC = 123;
@@ -33,27 +35,36 @@ constexpr int kDrumControlStart = 12;
 // Where the other engines' parameters without a CC number of their own go, in order.
 constexpr std::pair<int, int> kExtraControls[] = { { 84, 101 }, { 108, 119 } };
 
-struct Engine
+struct Default
 {
-    const char* name; // as in the MIDI identities
-    const char* type; // as in the plugin
-    int channel;      // these leave the channels of the tracker-cycles example rig alone
+    const char* engine;
+    int channel; // these leave the channels of the tracker-cycles example rig alone
     const char* patch;
 };
-constexpr std::array<Engine, SynthModule::kSlots> kEngines = { {
-  { "acd", "ACD", 7, "Kaini" },
-  { "chip", "CHIP", 9, "Spooky" },
-  { "dirt", "DIRT", 11, "80bass" },
-  { "fat", "FAT", 12, "Mice Brass" },
-  { "perc", "PERC", 13, "BrainPrance" },
-  { "phz", "PHZ", 14, "Clocktowers" },
-  { "vap", "VAP", 15, "Bladerunner" },
-  { "wtfm", "WTFM", 16, "Scanner Darkly" },
+constexpr std::array<Default, SynthModule::kSlots> kDefaults = { {
+  { "ACD", 7, "Kaini" },
+  { "CHIP", 9, "Spooky" },
+  { "DIRT", 11, "80bass" },
+  { "FAT", 12, "Mice Brass" },
+  { "PERC", 13, "BrainPrance" },
+  { "PHZ", 14, "Clocktowers" },
+  { "VAP", 15, "Bladerunner" },
+  { "WTFM", 16, "Scanner Darkly" },
 } };
 
-// Engines take turns, and render ahead into this ring.
+// Engines take turns, and render ahead into these rings. The effects get what is sent to them in
+// mono, as from the stock synth parts.
 using StereoBlock = std::array<std::array<float, polysynth::kAudioBufferSize>, 2>;
 std::array<StereoBlock, 2> mix;
+std::array<StereoBlock, 2>* sendMix = nullptr; // [ring][delay, reverb]; not in the fastest RAM
+
+bool sameEngine(std::string_view a, std::string_view b)
+{
+    return std::ranges::equal(
+      a,
+      b,
+      [](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); });
+}
 
 float levelToGain(int level)
 {
@@ -100,11 +111,6 @@ void SynthModule::NoteSource::send(int slot, const MidiEvent& event, int note)
     }
 }
 
-const char* SynthModule::name(int slot)
-{
-    return kEngines[slot].name;
-}
-
 int SynthModule::patchCount(int slot) const
 {
     return static_cast<int>(slots[slot].patchNameEnds.size());
@@ -121,11 +127,31 @@ std::string SynthModule::patchName(int slot, int patch) const
     return s.patchNames.substr(begin, s.patchNameEnds[patch] - begin);
 }
 
-int SynthModule::findType(const char* name) const
+std::string SynthModule::patchName(int slot) const
+{
+    const auto& s = slots[slot];
+    const int request = s.patchRequest;
+    return request >= 0 ? patchName(slot, request) : s.patchTitle;
+}
+
+int SynthModule::findPatch(int slot, const std::string& name) const
+{
+    const int count = patchCount(slot);
+    for (int i = 0; i < count; i++)
+    {
+        if (patchName(slot, i) == name)
+        {
+            return i;
+        }
+    }
+    return -1;
+}
+
+int SynthModule::findType(const std::string& name) const
 {
     for (int id : synth->getInstrumentTypeIds())
     {
-        if (synth->getInstrumentName(id) == name)
+        if (id > 0 && sameEngine(synth->getInstrumentName(id), name))
         {
             return id;
         }
@@ -145,15 +171,18 @@ void SynthModule::start(const Host& host_,
     synth = std::move(synth_);
     store = std::move(store_);
 
+    sendMix = new std::array<StereoBlock, 2>{};
+
     SynthModuleHeap::Scope heap(Memory::kExternal);
 
     std::array<std::shared_ptr<polysynth::Instrument>, kSlots> instruments;
     for (int i = 0; i < kSlots; i++)
     {
         auto& slot = slots[i];
-        slot.channel = kEngines[i].channel;
+        snprintf(slot.engine, sizeof(slot.engine), "%s", kDefaults[i].engine);
+        slot.channel = kDefaults[i].channel;
         slot.level = kDefaultLevel;
-        slot.wantedPatchName = kEngines[i].patch;
+        slot.patchTitle = kDefaults[i].patch;
         slot.params.fill(kNoParam);
         slot.controls.fill(kUnknown);
         slot.instrument = synth->createInstrument(i);
@@ -190,56 +219,81 @@ bool SynthModule::update()
     return changed;
 }
 
+// The slot has to be held.
 void SynthModule::loadSlot(int i)
 {
     auto& slot = slots[i];
     slot.state = SlotState::kMissing;
-    const int typeId = findType(kEngines[i].type);
+    slot.generation++;
+    const int typeId = findType(slot.engine);
     if (typeId <= 0 || SynthModuleHeap::available() < kHeapForPatch)
     {
         return;
     }
-    listPatches(i, typeId);
     {
         SynthModuleHeap::Scope heap(Memory::kFast);
-        slot.patchData = store->createPatch(typeId);
-        if (slot.patchData == nullptr || slot.patchData->getMetadata().instrumentTypeId != typeId)
+        std::shared_ptr<Patch> patch = store->createPatch(typeId);
+        if (patch == nullptr || patch->getMetadata().instrumentTypeId != typeId)
         {
-            slot.patchData = nullptr;
             return;
         }
-        slot.instrument->assignPatch(slot.patchData);
+        slot.instrument->assignPatch(patch);
+        usePatch(i, typeId, std::move(patch));
     }
+    applyVoices(i);
+
+    slot.state = SlotState::kReady;
+    const int listed = findPatch(i, slot.patchTitle);
+    if (listed >= 0)
+    {
+        loadPatch(i, listed);
+        return;
+    }
+    // Patches in folders aren't in the list.
+    if (!slot.patchTitle.empty() && slot.patchTitle.find('/') != std::string::npos &&
+        store->loadPatch(slot.patchTitle, *slot.patchData, false))
+    {
+        slot.patch = -1;
+        letGo(i);
+        return;
+    }
+    if (patchCount(i) > 0)
+    {
+        loadPatch(i, 0);
+        return;
+    }
+    slot.patchTitle = "Init";
+    letGo(i);
+}
+
+// What the slot has to know about the patch in its instrument. Returns true when the slot has
+// another engine now.
+bool SynthModule::usePatch(int i, int typeId, std::shared_ptr<Patch> patch)
+{
+    auto& slot = slots[i];
+    const bool changed = slot.typeId != typeId || patchCount(i) == 0;
+    slot.typeId = typeId;
+    slot.patchData = std::move(patch);
+    snprintf(slot.engine, sizeof(slot.engine), "%s", synth->getInstrumentName(typeId).c_str());
     const auto& metadata = slot.patchData->getMetadata();
     slot.drums = metadata.rendersAuxSends;
     slot.stereo = metadata.outputChannels == Patch::Metadata::OutputChannels::kStereo;
     slot.maxVoices = std::clamp(metadata.maxVoices, 1, kMaxVoices);
     slot.voices = std::min(static_cast<int>(slot.voices), slot.maxVoices);
+    slot.generation++;
     mapControls(i);
-    applyVoices(i);
-
-    const int count = patchCount(i);
-    int first = 0;
-    while (first < count && patchName(i, first) != slot.wantedPatchName)
+    if (changed)
     {
-        first++;
+        listPatches(i);
     }
-    slot.state = SlotState::kReady;
-    if (count > 0)
-    {
-        loadPatch(i, first < count ? first : 0);
-    }
-    else
-    {
-        letGo(i);
-    }
+    return changed;
 }
 
-void SynthModule::listPatches(int i, int typeId)
+void SynthModule::listPatches(int i)
 {
     auto& slot = slots[i];
     // Program changes pick patches by number, so the order must not depend on the SD card.
-    auto names = store->listPatchesByType(typeId);
+    auto names = store->listPatchesByType(slot.typeId);
     std::ranges::sort(names,
                       [](std::string_view a, std::string_view b)
                       {
@@ -254,14 +308,23 @@ void SynthModule::listPatches(int i, int typeId)
     {
         length += name.size();
     }
-    SynthModuleHeap::Scope heap(Memory::kExternal);
-    slot.patchNames.reserve(length);
-    slot.patchNameEnds.reserve(names.size());
-    for (auto name : names)
+    std::string joined;
+    std::vector<uint16_t> ends;
     {
-        slot.patchNames += name;
-        slot.patchNameEnds.push_back(static_cast<uint16_t>(slot.patchNames.size()));
+        SynthModuleHeap::Scope heap(Memory::kExternal);
+        joined.reserve(length);
+        ends.reserve(names.size());
+        for (auto name : names)
+        {
+            joined += name;
+            ends.push_back(static_cast<uint16_t>(joined.size()));
+        }
     }
+    // Program changes look at the length.
+    host.lockAudio();
+    slot.patchNames.swap(joined);
+    slot.patchNameEnds.swap(ends);
+    host.unlockAudio();
 }
 
 void SynthModule::mapControls(int i)
@@ -310,8 +373,15 @@ void SynthModule::mapControls(int i)
 void SynthModule::loadPatch(int i, int patch)
 {
     auto& slot = slots[i];
-    const bool loaded = store->loadPatch(patchName(i, patch), *slot.patchData, false);
+    const std::string name = patchName(i, patch);
+    const bool loaded = store->loadPatch(name, *slot.patchData, false);
     slot.controls.fill(kUnknown);
+    if (loaded)
+    {
+        slot.patchTitle = name;
+        slot.edited = false;
+        slot.generation++;
+    }
     host.lockAudio();
     if (loaded)
     {
@@ -340,7 +410,7 @@ void SynthModule::applyVoices(int i)
     slot.controls.fill(kUnknown); // without voices, the engine ignores them
 }
 
-// ---------------------------------------------------------------- main loop: settings
+// ---------------------------------------------------------------- main loop: controls
 
 void SynthModule::hold(int i)
 {
@@ -382,10 +452,40 @@ void SynthModule::setLevel(int i, int level)
     slots[i].level = std::clamp(level, 0, kMaxLevel);
 }
 
+void SynthModule::setPan(int i, int pan)
+{
+    slots[i].pan = std::clamp(pan, -kMaxPan, kMaxPan);
+}
+
+void SynthModule::setReverb(int i, int level)
+{
+    slots[i].reverb = std::clamp(level, 0, kMaxLevel);
+}
+
+void SynthModule::setDelay(int i, int level)
+{
+    slots[i].delay = std::clamp(level, 0, kMaxLevel);
+}
+
+void SynthModule::setParam(int i, int param, float position)
+{
+    auto& slot = slots[i];
+    if (slot.state != SlotState::kReady || slot.held)
+    {
+        return;
+    }
+    host.lockAudio();
+    slot.patchData->setParamValueEditMapped(
+      param, std::clamp(position, 0.0f, 1.0f), Patch::ParamChangeSource::kKnob);
+    slot.controls.fill(kUnknown); // the next control change counts, even with its old value
+    host.unlockAudio();
+    slot.edited = true;
+}
+
 void SynthModule::selectPatch(int i, int patch)
 {
     auto& slot = slots[i];
-    if (slot.state != SlotState::kReady || patchCount(i) == 0)
+    if (slot.state != SlotState::kReady || patchCount(i) == 0 || i == editing)
     {
         return;
     }
@@ -395,10 +495,17 @@ void SynthModule::selectPatch(int i, int patch)
     host.unlockAudio();
 }
 
-void SynthModule::testNote(int i, bool on)
+void SynthModule::playNote(int i, int note, bool on)
 {
     host.lockAudio();
-    queue(i, { on ? Message::kNoteOn : Message::kNoteOff, 60, 100 });
+    queue(i, { on ? Message::kNoteOn : Message::kNoteOff, static_cast<uint8_t>(note & 0x7F), 100 });
+    host.unlockAudio();
+}
+
+void SynthModule::silenceSlot(int i)
+{
+    host.lockAudio();
+    silence(i);
     host.unlockAudio();
 }
 
@@ -416,28 +523,204 @@ void SynthModule::allNotesOff()
     host.unlockAudio();
 }
 
+// ---------------------------------------------------------------- main loop: what is on screen
+
+float SynthModule::takePeak(int i)
+{
+    const float peak = slots[i].peak;
+    slots[i].peak = 0;
+    return peak;
+}
+
+void SynthModule::watch(int slot)
+{
+    if (!running)
+    {
+        return;
+    }
+    host.lockAudio();
+    scope.slot = slot;
+    scope.count = -1;
+    scope.waited = 0;
+    scope.ready = false;
+    host.unlockAudio();
+}
+
+bool SynthModule::takeScope(std::array<int8_t, kScopePoints>& points, float& peak)
+{
+    if (!scope.ready)
+    {
+        return false;
+    }
+    float loudest = 1e-4f;
+    for (float x : scope.points)
+    {
+        loudest = std::max(loudest, std::fabs(x));
+    }
+    peak = scope.peak;
+    for (int i = 0; i < kScopePoints; i++)
+    {
+        points[i] = static_cast<int8_t>(std::lround(scope.points[i] / loudest * 127.0f));
+    }
+    scope.ready = false;
+    return true;
+}
+
+// ---------------------------------------------------------------- main loop: the patch editor
+
+SynthModule::Loan SynthModule::beginEdit(int i, const std::atomic<bool>* busy)
+{
+    auto& slot = slots[i];
+    if (slot.state != SlotState::kReady || editing >= 0)
+    {
+        return {};
+    }
+    if (slot.patchRequest >= 0)
+    {
+        loadPatch(i, slot.patchRequest);
+    }
+    host.lockAudio();
+    editorBusy = busy;
+    editing = i;
+    host.unlockAudio();
+    return { .typeId = slot.typeId,
+             .instrument = slot.instrument,
+             .patch = slot.patchData,
+             .patchName = slot.patchTitle,
+             .edited = slot.edited };
+}
+
+void SynthModule::adoptPatch(int typeId, std::shared_ptr<Patch> patch, const std::string& name)
+{
+    const int i = editing;
+    if (i < 0)
+    {
+        return;
+    }
+    auto& slot = slots[i];
+    if (usePatch(i, typeId, std::move(patch)))
+    {
+        // Its events were for the engine that it had.
+        host.lockAudio();
+        slot.events.clear();
+        slot.sounding.reset();
+        slot.notesHeld = false;
+        host.unlockAudio();
+    }
+    slot.controls.fill(kUnknown);
+    slot.patchTitle = name;
+    slot.patch = findPatch(i, name);
+    slot.edited = false;
+}
+
+void SynthModule::patchSaved(const std::string& name)
+{
+    const int i = editing;
+    if (i < 0)
+    {
+        return;
+    }
+    listPatches(i);
+    slots[i].patchTitle = name;
+    slots[i].patch = findPatch(i, name);
+    slots[i].edited = false;
+}
+
+void SynthModule::endEdit(bool edited)
+{
+    const int i = editing;
+    if (i < 0)
+    {
+        return;
+    }
+    slots[i].edited = edited;
+    slots[i].voices = slots[i].instrument->getVoiceCount();
+    host.lockAudio();
+    slots[i].controls.fill(kUnknown);
+    editing = -1;
+    editorBusy = nullptr;
+    host.unlockAudio();
+}
+
+// ---------------------------------------------------------------- main loop: plugins
+
+void SynthModule::releaseEngine(int typeId)
+{
+    for (int i = 0; i < kSlots; i++)
+    {
+        auto& slot = slots[i];
+        if (slot.state == SlotState::kReady && slot.typeId == typeId)
+        {
+            hold(i);
+            silence(i);
+            slot.instrument->setVoiceCount(0);
+            slot.state = SlotState::kLoading;
+        }
+    }
+}
+
+void SynthModule::reloadEngine(int typeId)
+{
+    for (int i = 0; i < kSlots; i++)
+    {
+        if (slots[i].state == SlotState::kLoading && slots[i].typeId == typeId && loadedSlots > i)
+        {
+            slots[i].patchRequest = -1;
+            loadSlot(i);
+        }
+    }
+}
+
+void SynthModule::setMissingEngine(int i, const char* engine)
+{
+    if (slots[i].state == SlotState::kMissing && i < loadedSlots)
+    {
+        snprintf(slots[i].engine, sizeof(slots[i].engine), "%s", engine);
+        loadSlot(i);
+    }
+}
+
+void SynthModule::retryMissing()
+{
+    for (int i = 0; i < loadedSlots; i++)
+    {
+        if (slots[i].state == SlotState::kMissing)
+        {
+            loadSlot(i);
+        }
+    }
+}
+
+// ---------------------------------------------------------------- main loop: the settings file
+
 std::string SynthModule::formatSettings() const
 {
     std::string text = "-- Synth module settings (docs/synth_module.md). Saved from its screen.\n";
     for (int i = 0; i < kSlots; i++)
     {
         const auto& slot = slots[i];
-        const std::string patch = slot.patch >= 0 ? patchName(i, slot.patch) : slot.wantedPatchName;
-        char line[128];
+        char line[160];
         snprintf(line,
                  sizeof(line),
-                 "%-4s channel %d voices %d level %d patch %s\n",
-                 kEngines[i].name,
+                 "slot %d engine %-5s channel %-2d voices %d level %-3d pan %-3d reverb %-3d delay "
+                 "%-3d patch %s\n",
+                 i + 1,
+                 slot.engine,
                  slot.channel,
                  slot.voices,
                  slot.level,
-                 patch.c_str());
+                 slot.pan,
+                 slot.reverb,
+                 slot.delay,
+                 slot.patchTitle.c_str());
         text += line;
     }
     return text;
 }
 
-// One engine a line: NAME [channel N] [voices N] [level N] [patch THE REST OF THE LINE].
+// One slot a line: slot N [engine NAME] [channel N] [voices N] [level N] [pan N] [reverb N]
+// [delay N] [patch THE REST OF THE LINE]. The first version had the engine's name instead of
+// "slot N": those lines are for the slot that has this engine by default.
 // What isn't understood is left at its default.
 void SynthModule::readSettings(const std::string& text)
 {
@@ -461,22 +744,37 @@ void SynthModule::readSettings(const std::string& text)
             pos = wordEnd;
             return found;
         };
-        const std::string engine = word();
-        const auto* it = std::ranges::find_if(kEngines, [&](const auto& e) { return engine == e.name; });
-        if (it == kEngines.end())
+        std::string first = word();
+        int index = -1;
+        if (first == "slot")
+        {
+            index = static_cast<int>(strtol(word().c_str(), nullptr, 10)) - 1;
+        }
+        else
+        {
+            const auto* it = std::ranges::find_if(
+              kDefaults, [&](const auto& d) { return sameEngine(first, d.engine); });
+            index = it != kDefaults.end() ? static_cast<int>(it - kDefaults.begin()) : -1;
+        }
+        if (index < 0 || index >= kSlots)
         {
             continue;
         }
-        auto& slot = slots[it - kEngines.begin()];
+        auto& slot = slots[index];
         for (std::string key = word(); !key.empty(); key = word())
         {
             if (key == "patch")
             {
                 pos = std::min(line.find_first_not_of(" \t", pos), line.size());
-                slot.wantedPatchName = line.substr(pos);
+                slot.patchTitle = line.substr(pos);
                 break;
             }
             const std::string value = word();
+            if (key == "engine")
+            {
+                snprintf(slot.engine, sizeof(slot.engine), "%s", value.c_str());
+                continue;
+            }
             char* rest = nullptr;
             const int number = static_cast<int>(strtol(value.c_str(), &rest, 10));
             if (value.empty() || *rest != '\0')
@@ -494,6 +792,18 @@ void SynthModule::readSettings(const std::string& text)
             else if (key == "level")
             {
                 slot.level = std::clamp(number, 0, kMaxLevel);
+            }
+            else if (key == "pan")
+            {
+                slot.pan = std::clamp(number, -kMaxPan, kMaxPan);
+            }
+            else if (key == "reverb")
+            {
+                slot.reverb = std::clamp(number, 0, kMaxLevel);
+            }
+            else if (key == "delay")
+            {
+                slot.delay = std::clamp(number, 0, kMaxLevel);
             }
         }
     }
@@ -519,7 +829,7 @@ std::string SynthModule::describeControls(int i) const
         snprintf(line,
                  sizeof(line),
                  "%s cc %3d = %2d %s%s (%d..%d /1000)\n",
-                 kEngines[i].name,
+                 slot.engine,
                  cc,
                  slot.params[cc],
                  param.displayName.c_str(),
@@ -570,7 +880,7 @@ void SynthModule::queue(int i, const Event& event)
     }
     // Full. Late notes are of no use, and a lost note-off would hang.
     slot.events.clear();
-    if (!slot.held)
+    if (!busy(i))
     {
         silence(i);
     }
@@ -583,7 +893,7 @@ void SynthModule::silence(int i)
     slot.events.clear();
     slot.notesDeferred = false;
     const Event off = { Message::kControl, kAllNotesOffCC, 0 };
-    if (slot.held)
+    if (busy(i))
     {
         slot.events.push(off);
     }
@@ -620,7 +930,7 @@ void SynthModule::handleEvents(int i, int& noteBudget)
         slot.events.pop();
         if (event.message == Message::kProgram)
         {
-            if (event.data1 != slot.patch && event.data1 < patchCount(i))
+            if (event.data1 != slot.patch && event.data1 < patchCount(i) && i != editing)
             {
                 // The main loop loads it. What comes after it waits.
                 slot.patchRequest = event.data1;
@@ -651,10 +961,14 @@ void SynthModule::handle(int i, const Event& event)
         case Message::kNoteOn:
             slot.lastNote = event.data1;
             slot.noteCount = slot.noteCount + 1;
+            slot.sounding[event.data1] = true;
+            slot.notesHeld = true;
             break;
         case Message::kNoteOff:
             out.type = MidiEvent::Type::kNoteOff;
             out.data.note.velocity = 0;
+            slot.sounding[event.data1] = false;
+            slot.notesHeld = slot.sounding.any();
             break;
         case Message::kControl: control(i, event.data1, event.data2); return;
         case Message::kPressure:
@@ -683,12 +997,23 @@ void SynthModule::control(int i, uint8_t number, uint8_t value)
     }
     if (number == kPanCC)
     {
-        slot.pan = value <= 64 ? value / 128.0f : 0.5f + (value - 64) / 126.0f;
+        slot.pan = value <= 64 ? (value * kMaxPan + 32) / 64 - kMaxPan
+                               : ((value - 64) * kMaxPan + 31) / 63;
+        return;
+    }
+    if (number == kReverbCC || number == kDelayCC)
+    {
+        (number == kReverbCC ? slot.reverb : slot.delay) = (value * kMaxLevel + 63) / 127;
         return;
     }
     const bool notesOff = number == kAllSoundOffCC || number == kAllNotesOffCC;
     const bool macro = number >= Patch::Metadata::Macro::kMacroCCStart &&
                        number < Patch::Metadata::Macro::kMacroCCStart + polysynth::kUserMacroCount;
+    if (notesOff)
+    {
+        slot.sounding.reset();
+        slot.notesHeld = false;
+    }
     if (notesOff || macro)
     {
         MidiEvent out = { .type = MidiEvent::Type::kControlChange,
@@ -730,15 +1055,20 @@ void SynthModule::renderSlot(int i)
 
     auto& slot = slots[i];
     const float level = levelToGain(slot.level);
-    const std::array<float, 2> target = { level * std::min(1.0f, 2.0f - 2.0f * slot.pan),
-                                          level * std::min(1.0f, 2.0f * slot.pan) };
+    const float pan = static_cast<float>(slot.pan) / kMaxPan;
+    const std::array<float, 2> target = { level * std::min(1.0f, 1.0f - pan),
+                                          level * std::min(1.0f, 1.0f + pan) };
+    const std::array<float, 2> sendTarget = { level * levelToGain(slot.delay),
+                                              level * levelToGain(slot.reverb) };
+    float peak = slot.peak;
     for (int b = 0; b < kBatch; b++)
     {
         std::array<AudioBufferRef, 2> auxRefs = { AudioBufferRef(aux[0]), AudioBufferRef(aux[1]) };
         synth->renderAudioBuffer({ AudioBufferRef(main[0]), AudioBufferRef(main[1]) },
                                  std::span<AudioBufferRef>(auxRefs),
                                  firstId + i);
-        auto& to = mix[(blockCounter + b) % kBatch];
+        const int ring = static_cast<int>((blockCounter + b) % kBatch);
+        auto& to = mix[ring];
         for (int channel = 0; channel < 2; channel++)
         {
             const auto& from = slot.stereo ? main[channel] : main[0];
@@ -747,16 +1077,93 @@ void SynthModule::renderSlot(int i)
             for (int s = 0; s < polysynth::kAudioBufferSize; s++)
             {
                 gain += step;
-                to[channel][s] += from[s] * gain;
+                const float x = from[s] * gain;
+                peak = std::max(peak, std::fabs(x));
+                to[channel][s] += x;
             }
             slot.gain[channel] = target[channel];
+        }
+        for (int send = 0; send < 2; send++)
+        {
+            float gain = slot.sendGain[send];
+            if (gain == 0.0f && sendTarget[send] == 0.0f)
+            {
+                continue;
+            }
+            // Drum engines have a send level for each drum, and render the sum for each effect.
+            const auto& left = slot.drums ? aux[send] : main[0];
+            const auto& right = !slot.drums && slot.stereo ? main[1] : left;
+            auto& toSend = (*sendMix)[ring][send];
+            const float step = (sendTarget[send] - gain) / polysynth::kAudioBufferSize;
+            for (int s = 0; s < polysynth::kAudioBufferSize; s++)
+            {
+                gain += step;
+                toSend[s] += (left[s] + right[s]) * 0.5f * gain;
+            }
+            slot.sendGain[send] = sendTarget[send];
+            sendTail = kBatch + 1;
+        }
+        if (i == scope.slot)
+        {
+            addToScope(i, main[0].data());
+        }
+    }
+    slot.peak = peak;
+}
+
+void SynthModule::addToScope(int i, const float* samples)
+{
+    if (scope.ready)
+    {
+        return;
+    }
+    constexpr int kPatience = 3000; // samples to wait for the wave to start
+    constexpr float kDrumStart = 0.02f;
+    const auto& slot = slots[i];
+    for (int s = 0; s < polysynth::kAudioBufferSize; s++)
+    {
+        const float x = samples[s];
+        if (scope.count < 0)
+        {
+            const float start = slot.drums ? kDrumStart : 0.0f;
+            if ((scope.last <= start && x > start) || ++scope.waited > kPatience)
+            {
+                // Two and a half waves of the last note, or a tenth of a second of drums.
+                const float hz = 440.0f * std::exp2((slot.lastNote - 69) / 12.0f);
+                const float length = slot.drums ? 4410.0f : 2.5f * 44100.0f / hz;
+                scope.step = std::clamp(static_cast<int>(length / kScopePoints + 0.5f), 1, 32);
+                scope.count = 0;
+                scope.skip = 0;
+                scope.loudest = 0;
+            }
+        }
+        scope.last = x;
+        if (scope.count < 0)
+        {
+            continue;
+        }
+        scope.loudest = std::max(scope.loudest, std::fabs(x));
+        if (scope.skip-- > 0)
+        {
+            continue;
+        }
+        scope.skip = scope.step - 1;
+        scope.points[scope.count++] = x;
+        if (scope.count == kScopePoints)
+        {
+            scope.count = -1;
+            scope.waited = 0;
+            scope.peak = scope.loudest;
+            scope.ready = true;
+            return;
         }
     }
 }
 
-void SynthModule::render(polysynth::AudioBufferStereoRef out)
+void SynthModule::render(Out& out)
 {
-    const uint32_t limit = kLimitUs * host.cyclesPerUs;
+    const uint32_t limit = limitUs * host.cyclesPerUs;
+    out.sends = false;
     if (!running || backlog > limit)
     {
         // Behind by a block: gives the main loop the time that late blocks took from it.
@@ -765,8 +1172,8 @@ void SynthModule::render(polysynth::AudioBufferStereoRef out)
             backlog -= limit;
             overloadCount = overloadCount + 1;
         }
-        std::ranges::fill(out[0], 0.0f);
-        std::ranges::fill(out[1], 0.0f);
+        std::ranges::fill(out.main[0], 0.0f);
+        std::ranges::fill(out.main[1], 0.0f);
         return;
     }
 
@@ -778,7 +1185,7 @@ void SynthModule::render(polysynth::AudioBufferStereoRef out)
     {
         for (int i = turn; i < kSlots; i += kBatch)
         {
-            if (!slots[i].held && slots[i].state == SlotState::kReady)
+            if (slots[i].state == SlotState::kReady && !busy(i))
             {
                 function(i);
             }
@@ -814,10 +1221,22 @@ void SynthModule::render(polysynth::AudioBufferStereoRef out)
     {
         for (int s = 0; s < polysynth::kAudioBufferSize; s++)
         {
-            out[channel][s] = limitPeak(done[channel][s]);
+            out.main[channel][s] = limitPeak(done[channel][s]);
         }
     }
     done = {};
+    if (sendTail > 0)
+    {
+        sendTail--;
+        auto& sent = (*sendMix)[blockCounter % kBatch];
+        for (int s = 0; s < polysynth::kAudioBufferSize; s++)
+        {
+            out.delay[s] = limitPeak(sent[0][s]);
+            out.reverb[s] = limitPeak(sent[1][s]);
+        }
+        sent = {};
+        out.sends = true;
+    }
     blockCounter++;
 
     backlog = std::max(backlog + (host.cycles() - start), limit) - limit;

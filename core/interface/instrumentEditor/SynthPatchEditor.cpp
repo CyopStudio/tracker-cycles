@@ -14,6 +14,12 @@
 #include "util_string.h"
 
 #include "mtAudioEngine.h"
+#ifdef SYNTH_MODULE
+#include "SynthModule.h"
+#include "SynthModuleDevice.h"
+#include "core/interface.h"
+#include "synthModule/synthModuleScreen.h"
+#endif
 
 #include <cmath>
 
@@ -709,6 +715,12 @@ static void functSynthInitCancel()
 static void functSynthBack()
 {
     sequencer.stopManualNotes();
+#ifdef SYNTH_MODULE
+    const uint32_t options = SynthModuleScreen::optionsForSynth(synthModule().editedSlot());
+    mtInterface.deactivateModule(IE);
+    mtInterface.activateModule(&synthModuleScreen, options);
+    return;
+#endif
     IE->cleanPatchEditorResources();
     IE->mode = mtInstEditModeSynth;
     IE->start(0);

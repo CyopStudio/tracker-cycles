@@ -7,8 +7,8 @@ InterfaceMenuPopup mtMenuPopup;
 const uint8_t kMenuModulesCount = 11;
 #ifdef SYNTH_MODULE
 // The function keys may still be set to any of the 11.
-const uint8_t kMenuBoxesCount = 2;
-const char* const kModuleNamesList[kMenuModulesCount] = { "Synths", "Config", "Synths", "Synths",
+const uint8_t kMenuBoxesCount = 3;
+const char* const kModuleNamesList[kMenuModulesCount] = { "Synths", "Config", "Master", "Synths",
                                                           "Synths", "Synths", "Synths", "Synths",
                                                           "Synths", "Synths", "Synths" };
 #else
@@ -39,7 +39,7 @@ InterfaceMenuPopup::ModuleModes performModes = { 2, performOptions, { 2, 0 } };
 const InterfaceMenuPopup::ModuleRef InterfaceMenuPopup::modules[kMenuModulesCount] = {
     { mtInterface.modules[2], interfaceButtonPattern, 0, nullptr },
     { mtInterface.modules[7], interfaceButtonConfig, 0, nullptr },
-    { mtInterface.modules[2], interfaceButtonPattern, 0, nullptr },
+    { mtInterface.modules[12], interfaceButtonMaster, 1 << 8, nullptr }, // its first page only
     { mtInterface.modules[2], interfaceButtonPattern, 0, nullptr },
     { mtInterface.modules[2], interfaceButtonPattern, 0, nullptr },
     { mtInterface.modules[2], interfaceButtonPattern, 0, nullptr },
@@ -221,7 +221,12 @@ void InterfaceMenuPopup::hideModulePopup(ModuleBase* modulePtr)
     uint8_t moduleToSwitch = modules[menuFunctions[selectedBox]].button;
     uint32_t startOptions = modules[menuFunctions[selectedBox]].defaultOption;
 
+#ifdef SYNTH_MODULE
+    // The patch editor isn't in the menu.
+    if (modules[menuFunctions[selectedBox]].module != modulePtr)
+#else
     if (modules[selectedModuleOnShow].button != modules[menuFunctions[selectedBox]].button)
+#endif
     {
         if (switchModuleCallback != nullptr)
         {
