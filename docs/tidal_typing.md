@@ -50,8 +50,8 @@ one key press; key repeat comes from the box.
 | 21 | 1 Up, 2 Down, 3 Left, 4 Right, 5 Home, 6 End, 7 PgUp, 8 PgDn, 16-27 F1-F12 |
 | 22 | the modifiers held, sent when they change: 1 Ctrl + 2 Alt + 4 Meta |
 
-The mapping is a draft until it has been tried on a Tracker; TrackerHead's
-`firmware-plan.md` owns it. These three CCs on channel 16 never reach the "CC
+TrackerHead's `firmware-plan.md` owns the mapping (tried on an Original Tracker
+2026-12-27). These three CCs on channel 16 never reach the "CC
 in" functions (volume envelope type, attack and decay); every other CC and
 channel does.
 
