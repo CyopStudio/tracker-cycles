@@ -282,12 +282,11 @@ int main(int count, char** arguments)
             synthModuleDraw::Strip strip;
             strip.index = s;
             strip.selected = s == 2;
-            strip.playable = s != 6;
-            strip.status = s == 6 ? "not on the SD card" : nullptr;
+            strip.playable = true;
             strcpy(strip.engine, dumps[s].engine);
             strcpy(strip.patch, dumps[s].patch);
             strip.edited = s == 3;
-            strip.level = std::max(5, dumps[s].level - 7 * s);
+            strip.level = dumps[s].level - 5 * (s * 3 % 8);
             strip.meter = s % 3 == 2 ? 0 : dumps[s].meter;
             strip.note = 36 + 7 * s;
             strip.noteOn = s % 3 == 0;
