@@ -7,6 +7,7 @@
 
 #include "Platform.h"
 #include "TrackerImpl.h"
+#include "../tidal/tidal_editor.h"
 #include "core/interface.h"
 #include "util_math.h"
 #include <cmath>
@@ -105,6 +106,9 @@ void handleUsbNoteOff(byte channel, byte pitch, [[maybe_unused]] byte velocity)
 
 void handleJackControlChange(byte channel, byte number, byte value)
 {
+    // a TrackerHead keyboard box types on channel 16, whatever "CC in" says
+    if (tidalTypingMidi(channel, number, value))
+        return;
 
     if ((mtConfig.midi.ccInMode == ccIn_None) || (mtConfig.midi.ccInMode == ccIn_usb))
         return;

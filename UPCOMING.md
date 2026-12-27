@@ -57,6 +57,10 @@ d1 $ s beat # wet
 
 Hold Pattern and press the top right pad to unmute every slot. The pad lights while any slot is muted. (Pattern + Screen 8 is now a page key, see Pages.)
 
+### Type on a Bluetooth keyboard (TrackerHead)
+
+With a TrackerHead box on the MIDI in jack, a PC keyboard drives the Tidal editor: arrows, `[` `<` `{` `(` `*` `/` and the other symbols, Ctrl+Enter to evaluate, `1`-`8` for the slots, Ctrl+C / V / Z / S, and plain typing for comments and names. The keys are in [`docs/tidal_typing.md`](docs/tidal_typing.md). It uses CC 20-22 on MIDI channel 16, which no longer reach "CC in" from the jack.
+
 ### Flash reserved for TrackerHead
 
 The Original Tracker build keeps 16 KB of flash free for the TrackerHead receiver and fails to link if the firmware grows into it (`TC_FLASH_RESERVE` in `platforms/mk66/makefile`; test images have no reserve).
