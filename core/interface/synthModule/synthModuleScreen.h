@@ -84,6 +84,7 @@ class SynthModuleScreen : public ModuleBase
     synthModuleDraw::Synth synthView;
     synthModuleDraw::Buttons buttonView;
     char title[80] = {};
+    char load[40] = {}; // on the right of the title
 
     int slot = 0;           // the synth that is selected
     bool oneSynth = false;  // its own screen rather than the mixer

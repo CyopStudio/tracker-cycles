@@ -80,12 +80,18 @@ plays. A patch in yellow has been changed and not saved.
 - **Instr + a screen button** opens the screen of that synth.
 - **Shift** shows **Save** and **Notes off**.
 
-The title shows:
+The top right corner shows, on both screens:
 
 - **voices**: the total. Keep it to about 10.
 - **CPU**: how much of the available time the audio uses.
 - **late**: how many times the engines needed more than that. It should stay at 0; if it counts up,
-  use fewer voices.
+  use fewer voices. Each count is a gap of 3 ms.
+
+The short coloured line at the very top is the worst block of the last moment: yellow, orange, then
+red when it comes close to the limit. Red alone isn't a dropout.
+
+Measured with the stress test and no effects (first version): red from about 11 voices, dropouts at
+13.
 
 ### One synth
 

@@ -203,11 +203,19 @@ struct Screen
         total += count;
         largest = std::max(largest, count);
     }
+    // As titleBar.cpp: the title is cut off after 270 pixels.
     void title(const char* text)
     {
         static const char* now;
         now = text;
-        draw([](const void*) { API_CMD_TEXT(7, 6, fonts[3].handle, 0, now, 0); }, nullptr);
+        draw(
+          [](const void*)
+          {
+              const int length = getMaxTextLengthThatFitSpecificWidth(&fonts[3], now, 270);
+              API_CMD_TEXT(9, 13, fonts[3].handle, OPT_CENTERY, now, length);
+              API_CMD_TEXT(762, 13, fonts[3].handle, OPT_RIGHTX | OPT_CENTERY, "11 voices  CPU 54%  late 0", 0);
+          },
+          nullptr);
     }
     ~Screen()
     {
@@ -276,7 +284,7 @@ int main(int count, char** arguments)
     {
         Screen screen;
         screen.name = to + "/mixer";
-        screen.title("Synth module  11 voices  CPU 54%  late 0");
+        screen.title("Synth module");
         for (int s = 0; s < 8; s++)
         {
             synthModuleDraw::Strip strip;

@@ -155,8 +155,9 @@ void SynthModuleScreen::start(uint32_t options)
     synthModuleStart();
 
     songTimer.hide();
-    titleBar->show();
+    titleBar->show(true);
     title[0] = '\0';
+    load[0] = '\0';
 
     shift = buttons->isButtonPressed(interfaceButtonShift);
     instr = buttons->isButtonPressed(interfaceButtonInstr);
@@ -519,23 +520,30 @@ void SynthModuleScreen::showTitle()
     }
     else
     {
-        int voices = 0;
-        for (int s = 0; s < SynthModule::kSlots; s++)
-        {
-            voices += module.voices(s);
-        }
-        snprintf(value,
-                 sizeof(value),
-                 "Synth module%s  %d voices  CPU %d%%  late %u",
-                 unsaved ? "*" : "",
-                 voices,
-                 static_cast<int>(cpu),
-                 static_cast<unsigned>(module.overloads()));
+        snprintf(value, sizeof(value), "Synth module%s", unsaved ? "*" : "");
     }
     if (strcmp(title, value) != 0)
     {
         strcpy(title, value);
         titleBar->setTitle(title);
+    }
+
+    int voices = 0;
+    for (int s = 0; s < SynthModule::kSlots; s++)
+    {
+        voices += module.voices(s);
+    }
+    char now[sizeof(load)];
+    snprintf(now,
+             sizeof(now),
+             "%d voices  CPU %d%%  late %u",
+             voices,
+             static_cast<int>(cpu),
+             static_cast<unsigned>(module.overloads()));
+    if (strcmp(load, now) != 0)
+    {
+        strcpy(load, now);
+        titleBar->setRightLabel(load);
     }
 }
 
