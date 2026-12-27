@@ -132,11 +132,23 @@ void TrackerImpl::init(Platform* platform)
     newFileManager.setCrcCalculator(platform->getCrcCalculator());
 
     initConfig(platform);
-    if (mtConfig.common.usbAudioMode != 0)  // USB audio (Config > USB) as saved
+#ifdef PLATFORM_IMX
+    if (mtConfig.common.usbSpeedMode != 0)
+    {
+        platform->getUsb()->setForceFullSpeed(true);
+    }
+#endif
+    if (mtConfig.common.usbAudioMode != 0)
     {
         extern void usbAudioChange();
         usbAudioChange();
     }
+#ifdef PLATFORM_IMX
+    else if (mtConfig.common.usbSpeedMode != 0)
+    {
+        platform->getUsb()->reset();
+    }
+#endif
     // UI init at the end
 #ifdef FEATURE_SYNTH
     mtInterface.begin(platform, &synth);
@@ -144,9 +156,10 @@ void TrackerImpl::init(Platform* platform)
     mtInterface.begin(platform, nullptr);
 #endif
 
-    bool stereoSampleMode = false;
 #ifdef PLATFORM_IMX
-    stereoSampleMode = true;
+    bool stereoSampleMode = true;
+#else
+    bool stereoSampleMode = false;
 #endif
 
 #ifdef FEATURE_SYNTH

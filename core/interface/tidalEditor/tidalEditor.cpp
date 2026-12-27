@@ -768,7 +768,7 @@ void cTidalEditorModule::redraw()
     } else if (menuShown_ || forceAll_) {
         display.setControlHide(menu_);
         menuShown_ = false;
-        any = true;  // the frame without it
+        display.forceAppedStage();  // a frame without it (hiding alone draws nothing)
     }
     gShiftShown = shiftHeld();
 #ifndef TRACKER_MINI

@@ -16,13 +16,15 @@ CORE_OBJ  := $(CORE_SRC:%.cpp=$(BUILD)/%.o)
 TEST_SRC  := $(filter-out tests/bench.cpp tests/edbench.cpp tests/layoutbench.cpp,$(wildcard tests/*.cpp))
 TEST_OBJ  := $(TEST_SRC:%.cpp=$(BUILD)/%.o)
 
-# The prototype draws with the firmware's own fonts (core/libs/fonts).
+# The prototype draws with the firmware's own fonts (core/libs/fonts); the
+# small one is on the SD card since the CE merge (System/Fonts/New.ptfont),
+# so the prototype keeps its own copy (proto/fonts).
 FW_LIBS   := ../core/libs
 FONT_SRC  := $(FW_LIBS)/fonts/RobotoMono-Regular_14_L4.cpp \
              $(FW_LIBS)/fonts/RobotoMono-Bold_17_L4.cpp \
-             $(FW_LIBS)/fonts/LiberationSans-Regular_12_L4.cpp \
              $(FW_LIBS)/NewDisplay/CompressionRLE.cpp
-FONT_OBJ  := $(patsubst $(FW_LIBS)/%.cpp,$(BUILD)/fw/%.o,$(FONT_SRC))
+FONT_OBJ  := $(patsubst $(FW_LIBS)/%.cpp,$(BUILD)/fw/%.o,$(FONT_SRC)) \
+             $(BUILD)/proto/fonts/LiberationSans-Regular_12_L4.o
 PROTO_SRC := $(filter-out proto/sdl_window.cpp,$(wildcard proto/*.cpp))
 PROTO_OBJ := $(PROTO_SRC:%.cpp=$(BUILD)/%.o)
 # the editor model (plan 4d): portable, no heap, also built by `make arm`
