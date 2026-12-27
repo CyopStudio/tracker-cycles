@@ -70,6 +70,7 @@ static void functPlayAction();
 
 static void functEnter();
 static void functRename();
+static void functRenameOrSelect(uint8_t state);
 static void functDeleteUnused();
 static void functShift(uint8_t state);
 
@@ -79,6 +80,8 @@ static void functInstrumentAddNext();
 static void functInstrumentDelete();
 
 static void functInstrumentImport();
+static void functImportBeatSlices();
+static void functReplaceWithBeatSlicesConfirm();
 
 static void functImportAndReplaceInstrumentConfirm();
 
@@ -150,6 +153,15 @@ void cSampleImporter::update()
     }
     else if (managerStatus == fmImportSamplesEnd)
     {
+        endFileSelectMode();
+
+        if (isBeatSliceImport)
+        {
+            isBeatSliceImport = false;
+            cancelSelect(listFiles);
+            showBeatSliceResult();
+        }
+
         if (addNextFlag)
         {
             addNextFlag = 0;
@@ -209,6 +221,23 @@ void cSampleImporter::update()
         ip->unblockAllInputs();
 
         newFileManager.clearStatus();
+
+        if (isBeatSliceImport)
+        {
+            isBeatSliceImport = false;
+            listInstrumentSlots();
+            refreshInstrumentsList();
+            handleMemoryBar();
+            showDefaultScreen();
+            showBeatSliceResult();
+        }
+    }
+
+    // The progress popup shares its text with this one, so it has to be gone first.
+    if (beatSliceMessagePending && beatSliceMessageDelay > 100)
+    {
+        beatSliceMessagePending = false;
+        mtPopups.show(0, beatSliceMessage);
     }
 
     if (refreshProgressCalc && refreshPlayProgressValue > 10)
@@ -396,6 +425,9 @@ void cSampleImporter::start(uint32_t options)
     showDefaultScreen();
     setDefaultScreenFunct();
 
+    endFileSelectMode();
+    selectButtonHeld = false;
+    beatSliceMessagePending = false;
     cancelSelect(listFiles);
     cancelSelect(listInstruments);
 
@@ -411,6 +443,7 @@ void cSampleImporter::stop()
 
     stopPlayingAll();
 
+    endFileSelectMode();
     explorerNames = nullptr;
     fileSelectionTab = nullptr;
     explorerList.data = nullptr;
@@ -449,7 +482,7 @@ void cSampleImporter::setDefaultScreenFunct()
     ip->setButtonObj(interfaceButton1, buttonPress, functInstrumentAddNext); // 3
     commonPreviewButton = interfaceButton2;
     ip->setButtonObj(commonPreviewButton, functPreviewFile);      // 4
-    ip->setButtonObj(interfaceButton3, buttonPress, functRename); // 2
+    ip->setButtonObj(interfaceButton3, functRenameOrSelect);      // 2
     ip->setButtonObj(interfaceButton4, buttonPress, functInstrumentImport);
     ip->setButtonObj(interfaceButton5, buttonPress, functDeleteUnused);
     ip->setButtonObj(interfaceButton6, functSelectPreviewVolume);
@@ -616,6 +649,12 @@ void cSampleImporter::processPoints()
 
 static void functInstrumentImport()
 {
+    if (SI->buttons->isButtonPressed(interfaceButtonShift) && SI->canImportBeatSlices())
+    {
+        functImportBeatSlices();
+        return;
+    }
+
     if (!SI->isFileRow(SI->selectedFile))
     {
         return;
@@ -646,6 +685,31 @@ static void functInstrumentImport()
     }
 
     functImportAndReplaceInstrumentConfirm();
+}
+
+static void functImportBeatSlices()
+{
+    SI->playFromPads(INTERFACE_BUTTON_PREVIEW, buttonRelease, -1);
+
+    if (mtProject.instrument[SI->selectedSlot].isActive)
+    {
+        SI->replaceSource = 2;
+        SI->firstLineReplaceInfoPopup =
+          SI->firstLineReplacePopupOptions[cSampleImporter::oneInstrumentInfoPupupFirstLineText];
+        SI->setReplaceInstrumentHandlerFunctions();
+        SI->showInfoPopupReplaceInstrument();
+        return;
+    }
+
+    SI->importBeatSlices();
+}
+
+static void functReplaceWithBeatSlicesConfirm()
+{
+    SI->clearInfoPopupHandlerFunctions();
+    SI->hideInfoPopup();
+
+    SI->importBeatSlices();
 }
 
 static void functImportAndReplaceInstrumentConfirm()
@@ -1063,6 +1127,22 @@ static void functRename()
     SI->showRenameKeyboard();
 }
 
+static void functRenameOrSelect(uint8_t state)
+{
+    if (SI->selectedPlace == 0)
+    {
+        SI->handleSelectButton(state);
+    }
+    else if (state == buttonPress)
+    {
+        functRename();
+    }
+    else if (state == buttonRelease)
+    {
+        SI->selectButtonHeld = false;
+    }
+}
+
 static void functConfirmRename()
 {
     char* const localName = SI->keyboardManager.getName();
@@ -1241,6 +1321,7 @@ static void functShift(uint8_t state)
 
         SI->selectionActive[SI->selectedPlace] = 1;
         SI->showAddOrEnter(true);
+        SI->importColorControl(true);
 
         //		if(SI->currSelectPlace != SI->selectedPlace)
         //		{
@@ -1274,8 +1355,9 @@ static void functShift(uint8_t state)
     }
     else if (state == buttonRelease)
     {
-        SI->selectionActive[SI->selectedPlace] = 0;
+        SI->selectionActive[SI->selectedPlace] = SI->selectedPlace == 0 && SI->fileSelectMode;
         SI->showAddOrEnter(false);
+        SI->importColorControl(false);
     }
 }
 
@@ -1302,6 +1384,7 @@ static void functLeft()
     else if (SI->selectedPlace == 0)
     {
         SI->rewindListToBeggining();
+        SI->endFileSelectMode();
         SI->cancelSelect(listFiles);
         SI->handleMemoryBar();
     }
@@ -1331,6 +1414,7 @@ static void functRight()
 
     if (SI->selectedPlace == 0)
     {
+        SI->endFileSelectMode();
         SI->selectedPlace = 1;
         //        memset(&SI->selectionTab[listFiles][0], 0, SI->maxListLength);
         //        SI->selectionLength[listFiles] = 0;
@@ -1427,6 +1511,8 @@ uint8_t cSampleImporter::changeFileSelection(int16_t value)
     }
 
     value = clamp<int>(value, -5, 5);
+
+    movedWhileSelectHeld = selectButtonHeld;
 
     if (selectionActive[selectedPlace])
     {
@@ -1531,7 +1617,7 @@ void cSampleImporter::refreshActionButtons()
     renameColorControl();
     addNextColorControl();
     previewColorControl();
-    importColorControl();
+    importColorControl(buttons->isButtonPressed(interfaceButtonShift));
     deleteUnusedColorControl();
     updateMemoryButtonLabel();
 }
@@ -1567,6 +1653,7 @@ void cSampleImporter::BrowseOrAdd()
             dirGeneration++;
             memUsageCacheFileIdx = 0xFFFF;
 
+            endFileSelectMode();
             cancelSelect(listFiles);
             setSelect();
             showFilesTree();
@@ -1626,6 +1713,97 @@ void cSampleImporter::importSamples()
     {
         mtPopups.show(0, "Not enough sample memory");
     }
+}
+
+void cSampleImporter::handleSelectButton(uint8_t state)
+{
+    if (state == buttonPress)
+    {
+        selectButtonHeld = true;
+        movedWhileSelectHeld = false;
+
+        if (fileSelectMode)
+        {
+            endFileSelectMode();
+            cancelSelect(listFiles);
+            handleMemoryBar();
+        }
+        else
+        {
+            fileSelectMode = true;
+            selectionActive[listFiles] = 1;
+        }
+        refreshActionButtons();
+    }
+    else if (state == buttonRelease)
+    {
+        if (selectButtonHeld && movedWhileSelectHeld)
+        {
+            endFileSelectMode();
+            refreshActionButtons();
+        }
+        selectButtonHeld = false;
+    }
+}
+
+// The files stay selected until the cursor moves, as after releasing Shift.
+void cSampleImporter::endFileSelectMode()
+{
+    fileSelectMode = false;
+    selectionActive[listFiles] = 0;
+}
+
+bool cSampleImporter::canImportBeatSlices()
+{
+    return selectionLength[listFiles] > 1;
+}
+
+void cSampleImporter::importBeatSlices()
+{
+    addNextFlag = 0;
+    isBeatSliceImport =
+      newFileManager.importBeatSlicesToProject(browserData().currentPath,
+                                               explorerNames,
+                                               static_cast<uint16_t>(getSelectionStart(listFiles)),
+                                               static_cast<uint16_t>(getSelectionEnd(listFiles)),
+                                               selectedSlot);
+
+    if (isBeatSliceImport)
+    {
+        ip->blockAllInputsExcept(interfaceButtonShift);
+    }
+}
+
+void cSampleImporter::showBeatSliceResult()
+{
+    const BeatSliceImport& import = newFileManager.getBeatSliceImport();
+    const char* message = nullptr;
+
+    switch (import.getResult())
+    {
+        case BeatSliceImport::Result::kOk:
+            if (import.getSkippedFilesCount() == 0)
+            {
+                return;
+            }
+            snprintf(beatSliceMessage,
+                     sizeof(beatSliceMessage),
+                     "%d slices, %d files skipped",
+                     import.getSliceCount(),
+                     import.getSkippedFilesCount());
+            break;
+        case BeatSliceImport::Result::kNoUsableFiles: message = "No usable WAV files"; break;
+        case BeatSliceImport::Result::kNotEnoughMemory: message = "Not enough sample memory"; break;
+        case BeatSliceImport::Result::kReadError: message = "Can't read the samples"; break;
+        case BeatSliceImport::Result::kSaveError: message = "Can't save the instrument"; break;
+    }
+
+    if (message != nullptr)
+    {
+        snprintf(beatSliceMessage, sizeof(beatSliceMessage), "%s", message);
+    }
+    beatSliceMessagePending = true;
+    beatSliceMessageDelay = 0;
 }
 
 //==============================================================================================
@@ -2322,6 +2500,10 @@ void cSampleImporter::setReplaceInstrumentHandlerFunctions()
     {
         ip->setButtonObj(interfaceButton7, buttonPress, functReplaceInstrumentConfirm);
     }
+    else if (replaceSource == 2)
+    {
+        ip->setButtonObj(interfaceButton7, buttonPress, functReplaceWithBeatSlicesConfirm);
+    }
     else
     {
         ip->setButtonObj(interfaceButton7, buttonPress, functImportAndReplaceInstrumentConfirm);
@@ -2331,6 +2513,12 @@ void cSampleImporter::setReplaceInstrumentHandlerFunctions()
 }
 void cSampleImporter::clearInfoPopupHandlerFunctions()
 {
+    // Shift may have been released while the popup was blocking the other buttons.
+    if (!buttons->isButtonPressed(interfaceButtonShift))
+    {
+        selectionActive[listFiles] = fileSelectMode;
+    }
+
     ip->clearButton(interfaceButton6);
     ip->clearButton(interfaceButton7);
 

@@ -13,6 +13,9 @@
 	* **2-Channel Stereo USB Audio Output**: Added **`Output (2 out)`** and **`In/Out (2 in, 2 out)`** alongside the 28-channel multitrack modes so Tracker+ and Tracker Mini can stream stereo Master L/R audio in both High-Speed and Full-Speed modes.
 	* **Reordered `Config → USB → Audio` List (Tracker+ & Tracker Mini)**: If you previously saved a 28-channel USB Audio mode on v1.1.x, re-select your preferred mode once after updating.
 	* **Developer USB Debug Logging (`-DUSB_DEBUG_LOG`)**: Added opt-in `make mini-usb-debug` / `make plus-usb-debug` targets that log USB enumeration, control transfers, hardware port registers, and audio/MIDI stats to `/usb_debug.log` (see [`docs/developer_guide.md`](docs/developer_guide.md)).
+* **Beat Slice Instruments from the Sample Loader (All 3 Devices)**
+	* **`Select` button**: With the SD card list active, the greyed-out `Rename` button is now `Select`. Tap it and move through the list to select several files (tap again to clear), or hold it while moving. `Shift` + `Up`/`Down` still works.
+	* **`Shift` + `Import` (`Beat Slice`)**: With two or more files selected, builds one instrument in the current slot: the WAV files are joined in list order, each file gets its own slice (up to 48), and the instrument is set to `Beat Slice`. It is named after the folder. Files that are not usable WAVs are skipped and counted in a message.
 
 ### Changed & Fixed
 

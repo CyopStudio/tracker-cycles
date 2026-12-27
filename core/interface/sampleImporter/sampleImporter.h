@@ -131,6 +131,23 @@ class cSampleImporter : public ModuleBase
     void BrowseOrAdd();
     void importSamples();
 
+    // Select button: a tap switches selecting on until the next tap, and holding it while
+    // moving through the list selects like holding Shift.
+    void handleSelectButton(uint8_t state);
+    void endFileSelectMode();
+    bool fileSelectMode = false;
+    bool selectButtonHeld = false;
+    bool movedWhileSelectHeld = false;
+
+    // Beat Slice: the selected files become one instrument with a slice per file.
+    bool canImportBeatSlices();
+    void importBeatSlices();
+    void showBeatSliceResult();
+    bool isBeatSliceImport = false;
+    bool beatSliceMessagePending = false;
+    elapsedMillis beatSliceMessageDelay;
+    char beatSliceMessage[40];
+
     // pliki wybranym folderze
     static constexpr uint16_t kMaxExplorerEntries = 8192;
     FileBrowser fileBrowser;
@@ -342,7 +359,7 @@ class cSampleImporter : public ModuleBase
     void previewColorControl();
     void renameColorControl();
     void deleteColorControl();
-    void importColorControl();
+    void importColorControl(bool isShiftPressed);
     void deleteUnusedColorControl();
     bool checkIfAnyInstrActive();
 

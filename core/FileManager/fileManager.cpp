@@ -74,6 +74,7 @@ void cFileManager::update()
         case fmBrowseFirmwares: updateBrowseFirmwares(); break;
 
         case fmImportSamplesToWorkspace: sampleImport.update(); break;
+        case fmImportBeatSlices: beatSliceImport.update(); break;
         case fmCopyInstrumentsInWorkspace: instrumentCopy.update(); break;
         case fmPreviewSamplesFromSD: break;
         case fmDeleteInstruments: instrumentDelete.update(); break;
@@ -132,6 +133,7 @@ uint8_t cFileManager::getProgress()
             return 100;
         }
         case fmImportingSamplesToWorkspace: return sampleImport.getProgress() * 100;
+        case fmImportingBeatSlices: return beatSliceImport.getProgress() * 100;
         case fmCopyingInstrumentsInWorkspace: return instrumentCopy.getProgress() * 100;
         case fmExportingProjectSamples:
             actualMemoryTransfered = getTotalSamplesMemoryExported();
@@ -243,6 +245,17 @@ bool cFileManager::importSampleToProject(char* filePath, char* fileName, uint8_t
                                               instrumentSlot,
                                               stereoSampleMode ? FileManagerOperation::kLeftAndRight
                                                                : FileManagerOperation::kLeft);
+}
+
+bool cFileManager::importBeatSlicesToProject(const char* sourceDirPath,
+                                             char* const* sourceFileList,
+                                             uint16_t fileFrom,
+                                             uint16_t fileTo,
+                                             uint8_t instrumentSlot)
+{
+    stopAutosave();
+
+    return beatSliceImport.start(sourceDirPath, sourceFileList, fileFrom, fileTo, instrumentSlot);
 }
 
 bool cFileManager::importModAfterLoadNewProject(char* path, char* name)
