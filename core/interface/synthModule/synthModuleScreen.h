@@ -25,7 +25,7 @@ class SynthModuleScreen : public ModuleBase
     void shortcut(int key, uint8_t state);
 
   private:
-    // The buttons under the synth's screen: the second eight are behind Shift.
+    // The buttons under the synth's screen: two pages, and the last button of each goes to the other.
     enum Field
     {
         kCutoff,
@@ -35,16 +35,16 @@ class SynthModuleScreen : public ModuleBase
         kLevel,
         kPan,
         kLoad,
-        kEdit,
+        kMore,
 
         kVoices,
         kChannel,
         kEngine,
         kPatch,
-        kNotesOff,
+        kEdit,
         kSave,
-        kNothing,
-        kMixer,
+        kNotesOff,
+        kBack,
         kFields
     };
     static constexpr int kButtons = 8;
@@ -100,6 +100,7 @@ class SynthModuleScreen : public ModuleBase
     int slot = 0;           // the synth that is selected
     bool oneSynth = false;  // its own screen rather than the mixer
     int field = kCutoff;
+    std::array<int, 2> pageField = { kCutoff, kVoices }; // the last one on each page
     int mixerField = kLevel; // or kReverb, kDelay
     bool shift = false;
     bool instr = false;

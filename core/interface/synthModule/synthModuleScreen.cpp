@@ -438,7 +438,7 @@ void SynthModuleScreen::refreshSynth(bool all)
 void SynthModuleScreen::refreshButtons(bool all)
 {
     synthModuleDraw::Buttons now;
-    const int page = ((field / kButtons) ^ (shift ? 1 : 0)) * kButtons;
+    const int page = field / kButtons * kButtons;
     for (int i = 0; i < kButtons; i++)
     {
         auto& button = now.buttons[i];
@@ -501,8 +501,8 @@ void SynthModuleScreen::refreshButtons(bool all)
 void SynthModuleScreen::fieldText(int which, synthModuleDraw::Buttons::Button& button) const
 {
     static constexpr const char* kNames[kFields] = {
-        "Cutoff", "Resonance", "Reverb", "Delay", "Level",     "Pan",  "Load", "Edit",
-        "Voices", "Channel",   "Engine", "Patch", "Notes off", "Save", "",     "Mixer",
+        "Cutoff", "Resonance", "Reverb", "Delay", "Level", "Pan",  "Load",      "More",
+        "Voices", "Channel",   "Engine", "Patch", "Edit",  "Save", "Notes off", "More",
     };
     const SynthModule& module = synthModule();
     button.name = kNames[which];
@@ -512,6 +512,8 @@ void SynthModuleScreen::fieldText(int which, synthModuleDraw::Buttons::Button& b
     {
         case kCutoff: text(canChange(which) ? synthView.view.filter.cutoff.text : "-"); break;
         case kResonance: text(canChange(which) ? synthView.view.filter.resonance.text : "-"); break;
+        case kMore: text("1/2"); break;
+        case kBack: text("2/2"); break;
         case kReverb: number(module.reverb(slot)); break;
         case kDelay: number(module.delay(slot)); break;
         case kLevel: number(module.level(slot)); break;
@@ -794,7 +796,7 @@ void SynthModuleScreen::pressScreenButton(int button)
     }
     if (oneSynth)
     {
-        const int which = ((field / kButtons) ^ (shift ? 1 : 0)) * kButtons + button;
+        const int which = field / kButtons * kButtons + button;
         if (canChange(which))
         {
             field = which;
@@ -809,7 +811,10 @@ void SynthModuleScreen::pressScreenButton(int button)
     }
     if (shift)
     {
-        act(button == 0 ? kSave : button == 1 ? kNotesOff : kNothing);
+        if (button <= 1)
+        {
+            act(button == 0 ? kSave : kNotesOff);
+        }
         return;
     }
     stopTest();
@@ -934,7 +939,7 @@ void SynthModuleScreen::change(int by)
         case kPan: module.setPan(slot, module.pan(slot) + by); break;
         case kVoices: module.setVoices(slot, module.voices(slot) + std::clamp(by, -1, 1)); break;
         case kChannel: module.setChannel(slot, module.channel(slot) + std::clamp(by, -1, 1)); break;
-        case kEngine: chooseEngine(std::clamp(by, -1, 1)); break;
+        case kEngine: chooseEngine(-std::clamp(by, -1, 1)); break; // up the list
         case kPatch:
             if (module.state(slot) == SynthModule::SlotState::kReady && module.patchCount(slot) > 0)
             {
@@ -956,7 +961,14 @@ void SynthModuleScreen::act(int which)
         case kEdit: editPatch(); break;
         case kNotesOff: allNotesOff(); break;
         case kSave: save(); break;
-        case kMixer: showMixer(); break;
+        case kMore:
+        case kBack:
+        {
+            pageField[field / kButtons] = field;
+            const int next = pageField[which == kMore ? 1 : 0];
+            showField(canChange(next) ? next : kReverb);
+            break;
+        }
         default: break;
     }
 }

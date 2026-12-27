@@ -108,9 +108,10 @@ A screen button or Left / Right chooses a value, and Up / Down and the value but
 
 | | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| | Cutoff | Resonance | Reverb | Delay | Level | Pan | **Load** | **Edit** |
-| Shift | Voices | Channel | Engine | Patch | **Notes off** | **Save** | | **Mixer** |
+| Page 1 | Cutoff | Resonance | Reverb | Delay | Level | Pan | **Load** | **More** |
+| Page 2 | Voices | Channel | Engine | Patch | **Edit** | **Save** | **Notes off** | **More** |
 
+- **More** shows the other page.
 - **Load** opens the patch browser. It plays the patch under the cursor; Cancel puts the old one
   back.
 - **Edit** opens the patch editor of the Community Edition, with all parameters, Save, Save as and

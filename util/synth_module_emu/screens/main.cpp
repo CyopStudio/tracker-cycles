@@ -355,7 +355,16 @@ int main(int count, char** arguments)
         set(row, 4, "Level", "60");
         set(row, 5, "Pan", "C");
         set(row, 6, "Load");
-        set(row, 7, "Edit");
+        set(row, 7, "More", "1/2");
+        if (synth.showEngines)
+        {
+            const char* const names[] = { "Voices", "Channel", "Engine", "Patch", "Edit", "Save", "Notes off", "More" };
+            const char* const values[] = { "1", "16", dumps[s].engine, "12", "", "", "", "2/2" };
+            for (int i = 0; i < 8; i++)
+            {
+                set(row, i, names[i], values[i], i == 2);
+            }
+        }
         screen.draw(buttons, &row);
     }
 }
