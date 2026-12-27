@@ -84,6 +84,17 @@ endif
 
 # Build rules
 
+# Tracker Cycles, Original Tracker: flash is the tightest budget, so the stock
+# screens that only do work on a key press are built for size (the code view,
+# the waveform screens and everything on the audio path stay at -O2).
+SIZE_OPT_DIRS = interface/fileBrowser interface/fileManager interface/infoViewer interface/projectEditor \
+	interface/configEditor interface/masterParams interface/instrumentEditor
+ifneq ($(PLATFORM),IMX)
+ifndef DEBUG
+$(foreach d,$(SIZE_OPT_DIRS),$(OBJ_DIR)/$(d)/%.o) $(OBJ_DIR)/source/ThemeManager.o: COMPILER_OPTIONS += -Os
+endif
+endif
+
 $(OBJ_DIR)/%.o: %.cpp
 	$(TOOLCHAIN)c++ $(DEFINES) $(INCLUDES) $(CPP_OPTIONS) $(COMPILER_OPTIONS) -o "$@" "$<"
 

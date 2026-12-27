@@ -127,6 +127,9 @@ what's new). Main points:
 - `externalRamScratchBuff` is shared by offset: SD preview 0-320 KB, file
   manager from 328 KB, Sample Loader 320-768 KB, viewer from 386 KB, file
   browser the top 24 KB, `.ptfx` code and scratch from 0.
+- The stock key-press screens are built at -Os on the Original
+  (SIZE_OPT_DIRS in core/makefile): ~37 KB less flash, which pays for the
+  new modules.
 - The SD card content is sd-card/System; the CI packs it with the effects
   (and, for the Mini, the synths).
 
