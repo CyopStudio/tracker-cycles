@@ -156,7 +156,11 @@ void TrackerImpl::init(Platform* platform)
     mtInterface.begin(platform, nullptr);
 #endif
 
+#ifdef PLATFORM_IMX
     bool stereoSampleMode = true;
+#else
+    bool stereoSampleMode = false;
+#endif
 
 #ifdef FEATURE_SYNTH
     newFileManager.init(platform->getFileSystem(), &synth, stereoSampleMode);

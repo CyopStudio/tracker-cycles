@@ -74,6 +74,7 @@ jobs:
           cp -r sd-card/System build-sd/System
           rm -rf build-sd/System/Synths build-sd/System/info.txt
           cp -r editor-fx-sdk/build/System/Effects/. build-sd/System/Effects/
+          rm -f build-sd/System/Effects/haas.ptfx  # needs stereo samples
           find build-sd -name .gitkeep -delete
           printf "Copy the System/ folder to the root of your Polyend Tracker's microSD card.\n" > build-sd/README.txt
 
@@ -82,6 +83,7 @@ jobs:
         run: |
           make psyn
           rm -rf build-sd-mini && cp -r build-sd build-sd-mini
+          cp editor-fx-sdk/build/System/Effects/haas.ptfx build-sd-mini/System/Effects/
           cp -r sd-card/System/Synths build-sd-mini/System/Synths
           cp build/System/Synths/*.psyn build-sd-mini/System/Synths/
           cp synth/prebuilt/LICENSE-PROPRIETARY.txt build-sd-mini/System/Synths/
