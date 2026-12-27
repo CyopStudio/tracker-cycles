@@ -65,6 +65,8 @@ class SynthModuleScreen : public ModuleBase
     void instrButton(uint8_t state);
     void shiftButton(uint8_t state);
     void noteButton(uint8_t state);
+    void holdButton(bool& held, uint8_t state);
+    void changeVoices(int slot, int by);
     void fxButton(int which, uint8_t state);
     void arrow(int x, int y);
     void change(int by);
@@ -102,7 +104,9 @@ class SynthModuleScreen : public ModuleBase
     bool shift = false;
     bool instr = false;
     bool instrUsed = false; // together with a screen button
-    bool note = false;       // held
+    bool note = false; // held, as the next two
+    bool mute = false;
+    bool solo = false;
     int fxHeld = -1;         // kReverb or kDelay
     bool fxBack = false;     // letting go of it returns to the field before
     int fxBefore = kLevel;

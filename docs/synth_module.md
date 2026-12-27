@@ -134,9 +134,14 @@ measurement.
 | Shift + Fn2 | save the settings |
 | Shift + Fn3 | Master: reverb, delay, limiter and EQ |
 | Shift + Fn4 | Config |
-| Note | hold: plays the synth's last note. With a screen button: that synth. With the arrows and the value buttons: another note, by semitones or octaves |
+| Note | hold: plays the synth's last note. With a screen button: that synth. With Up / Down: more or fewer voices. With Left / Right and the value buttons: another note, by semitones or octaves |
+| Delete | hold, with a screen button: mutes that synth, or unmutes it |
+| Insert | hold, with a screen button: solos that synth, or not any more. Several can be soloed; a muted one stays silent |
 | Instr | with a screen button: opens that synth. Alone, from a synth: the mixer |
 | FX1, FX2 | reverb send, delay send: of all synths in the mixer, of the open one on its screen |
+
+Mute and solo aren't saved with the settings. A muted synth goes on playing unheard, so it still takes
+CPU time, and it comes back in the middle of its notes.
 
 The Fn keys also work in the patch editor, the patch browser, Config and Master. They no longer
 follow the function key settings in Config.

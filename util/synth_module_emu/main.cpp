@@ -637,6 +637,33 @@ void testLoudness()
     }
 }
 
+void testMute()
+{
+    auto peakOf = [](int s)
+    {
+        play(6); // the gain has settled
+        module.takePeak(s);
+        send(s, Message::kNoteOn, 48, 127);
+        play(60);
+        send(s, Message::kNoteOff, 48);
+        return module.takePeak(s);
+    };
+    module.setMuted(0, true);
+    expect(!module.audible(0) && peakOf(0) == 0 && peakOf(2) > 0.05f, "mute");
+    module.setMuted(0, false);
+    expect(peakOf(0) > 0.05f, "unmute");
+    module.setSoloed(2, true);
+    module.setSoloed(2, true); // twice is once
+    expect(peakOf(0) == 0 && peakOf(2) > 0.05f, "solo");
+    module.setSoloed(3, true);
+    module.setMuted(2, true);
+    expect(peakOf(0) == 0 && peakOf(2) == 0 && peakOf(3) > 0.05f, "two solos, one muted");
+    module.setMuted(2, false);
+    module.setSoloed(2, false);
+    module.setSoloed(3, false);
+    expect(peakOf(0) > 0.05f && peakOf(2) > 0.05f, "no solo");
+}
+
 // What the screen shows.
 void testView()
 {
@@ -827,6 +854,10 @@ int main()
     if (strchr(TESTS, '7') != nullptr)
     {
         testLoudness();
+    }
+    if (strchr(TESTS, '8') != nullptr)
+    {
+        testMute();
     }
     if (strchr(TESTS, '6') != nullptr)
     {

@@ -295,6 +295,8 @@ int main(int count, char** arguments)
             strcpy(strip.engine, dumps[s].engine);
             strcpy(strip.patch, dumps[s].patch);
             strip.edited = s == 3;
+            strip.muted = sends && s == 4;
+            strip.audible = !strip.muted;
             strip.level = dumps[s].level - 5 * (s * 3 % 8);
             strip.meter = s % 3 == 2 ? 0 : dumps[s].meter;
             strip.note = 36 + 7 * s;

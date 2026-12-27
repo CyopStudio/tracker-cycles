@@ -164,6 +164,8 @@ void SynthModuleScreen::start(uint32_t options)
     instr = buttons->isButtonPressed(interfaceButtonInstr);
     instrUsed = instr;
     note = false;
+    mute = false;
+    solo = false;
     fxHeld = -1;
     setButtons();
     if (options >= 1 && options <= SynthModule::kSlots)
@@ -199,6 +201,10 @@ void SynthModuleScreen::setButtons()
     ip->setButtonObj(interfaceButtonUp, buttonPress, [] { synthModuleScreen.arrow(0, 1); });
     ip->setButtonObj(interfaceButtonDown, buttonPress, [] { synthModuleScreen.arrow(0, -1); });
     ip->setButtonObj(interfaceButtonNote, [](uint8_t state) { synthModuleScreen.noteButton(state); });
+    ip->setButtonObj(interfaceButtonDelete,
+                     [](uint8_t state) { synthModuleScreen.holdButton(synthModuleScreen.mute, state); });
+    ip->setButtonObj(interfaceButtonInsert,
+                     [](uint8_t state) { synthModuleScreen.holdButton(synthModuleScreen.solo, state); });
     ip->setButtonObj(interfaceButtonFx1,
                      [](uint8_t state) { synthModuleScreen.fxButton(kReverb, state); });
     ip->setButtonObj(interfaceButtonFx2,
@@ -330,6 +336,9 @@ void SynthModuleScreen::refreshMixer(bool all)
         snprintf(now.engine, sizeof(now.engine), "%s", module.name(s));
         snprintf(now.patch, sizeof(now.patch), "%s", module.patchName(s).c_str());
         now.edited = module.edited(s);
+        now.muted = module.muted(s);
+        now.soloed = module.soloed(s);
+        now.audible = module.audible(s);
         now.bar = mixerField == kReverb  ? synthModuleDraw::Bar::kReverb
                   : mixerField == kDelay ? synthModuleDraw::Bar::kDelay
                                          : synthModuleDraw::Bar::kLevel;
@@ -381,6 +390,8 @@ void SynthModuleScreen::refreshSynth(bool all)
         view.hasWave = true;
         changed[kWave] = true;
     }
+    set(view.muted, module.muted(slot), kWave);
+    set(view.soloed, module.soloed(slot), kWave);
     set(view.note, module.noteCount(slot) > 0 ? module.lastNote(slot) : -1, kWave);
     set(view.noteOn, module.noteHeld(slot) || (notesSeen[slot] > 0 && refreshMs - noteMs[slot] < kNoteLightMs), kWave);
     set(view.reverb, module.reverb(slot), kSendLevels);
@@ -437,11 +448,21 @@ void SynthModuleScreen::refreshButtons(bool all)
             snprintf(button.value, sizeof(button.value), "open");
             button.selected = i == slot;
         }
+        else if (mute || solo)
+        {
+            button.selected = mute ? synthModule().muted(i) : synthModule().soloed(i);
+            button.name = synthModule().name(i);
+            snprintf(button.value,
+                     sizeof(button.value),
+                     "%s",
+                     mute ? (button.selected ? "unmute" : "mute") : (button.selected ? "unsolo" : "solo"));
+        }
         else if (note)
         {
+            const int voices = synthModule().voices(i);
             button.name = synthModule().name(i);
-            snprintf(button.value, sizeof(button.value), "play");
-            button.selected = i == testing;
+            snprintf(button.value, sizeof(button.value), voices == 1 ? "%d voice" : "%d voices", voices);
+            button.selected = i == (testing >= 0 ? testing : slot);
         }
         else if (oneSynth)
         {
@@ -605,6 +626,16 @@ void SynthModuleScreen::shiftButton(uint8_t state)
     }
 }
 
+// Delete and Insert repeat their press while they are held.
+void SynthModuleScreen::holdButton(bool& held, uint8_t state)
+{
+    if (state == buttonPress || state == buttonRelease)
+    {
+        held = state == buttonPress;
+        refreshButtons(false);
+    }
+}
+
 void SynthModuleScreen::noteButton(uint8_t state)
 {
     if (state == buttonPress)
@@ -729,7 +760,15 @@ void SynthModuleScreen::shortcut(int key, uint8_t state)
 
 void SynthModuleScreen::screenButton(int button, uint8_t state)
 {
-    if (state == buttonPress && note && !instr)
+    if (state == buttonPress && !instr && (mute || solo))
+    {
+        SynthModule& module = synthModule();
+        mute ? module.setMuted(button, !module.muted(button))
+             : module.setSoloed(button, !module.soloed(button));
+        oneSynth ? refreshSynth(false) : refreshMixer(false);
+        refreshButtons(false);
+    }
+    else if (state == buttonPress && note && !instr)
     {
         playTest(button);
         refreshButtons(false);
@@ -783,7 +822,14 @@ void SynthModuleScreen::arrow(int x, int y)
 {
     if (note)
     {
-        change(x + y);
+        if (y != 0)
+        {
+            changeVoices(testing >= 0 ? testing : slot, y);
+        }
+        else
+        {
+            change(x);
+        }
         return;
     }
     if (y != 0)
@@ -829,6 +875,21 @@ bool SynthModuleScreen::canChange(int which) const
         case kPatch: return true;
         default: return false;
     }
+}
+
+void SynthModuleScreen::changeVoices(int which, int by)
+{
+    const bool playing = testing == which;
+    stopTest();
+    synthModule().setVoices(which, synthModule().voices(which) + by);
+    unsaved = true;
+    if (playing)
+    {
+        playTest(which); // the change cut it off
+    }
+    oneSynth ? refreshSynth(false) : refreshMixer(false);
+    refreshButtons(false);
+    showTitle();
 }
 
 void SynthModuleScreen::change(int by)

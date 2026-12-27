@@ -484,6 +484,15 @@ void SynthModule::setDelay(int i, int level)
     slots[i].delay = std::clamp(level, 0, kMaxLevel);
 }
 
+void SynthModule::setSoloed(int i, bool soloed)
+{
+    if (slots[i].soloed != soloed)
+    {
+        slots[i].soloed = soloed;
+        soloCount = soloCount + (soloed ? 1 : -1);
+    }
+}
+
 void SynthModule::setParam(int i, int param, float position)
 {
     auto& slot = slots[i];
@@ -1071,7 +1080,7 @@ void SynthModule::renderSlot(int i)
     static StereoBlock aux;
 
     auto& slot = slots[i];
-    const float level = levelToGain(slot.level);
+    const float level = audible(i) ? levelToGain(slot.level) : 0.0f;
     const float pan = static_cast<float>(slot.pan) / kMaxPan;
     const std::array<float, 2> target = { level * std::min(1.0f, 1.0f - pan),
                                           level * std::min(1.0f, 1.0f + pan) };

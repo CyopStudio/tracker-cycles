@@ -124,6 +124,19 @@ void levelBar(int x, int y, int w, int h, float level, float now, uint32_t color
     box(x, y + h - sounding, w, sounding, now > 0.7f ? colors.warning : colors.meter);
 }
 
+// `right` is where it ends.
+void mark(int right, int y, bool muted, bool soloed)
+{
+    if (muted)
+    {
+        text(right, y, kSmall, colors.accent, "MUTE", 0, OPT_RIGHTX);
+    }
+    else if (soloed)
+    {
+        text(right, y, kSmall, colors.warning, "SOLO", 0, OPT_RIGHTX);
+    }
+}
+
 void seconds(char (&string)[8], float s)
 {
     if (s < 0.995f)
@@ -198,13 +211,14 @@ void strip(const void* view)
     const auto& s = *static_cast<const Strip*>(view);
     const int x = s.index * kColumn;
     const int middle = x + kColumn / 2 - 1;
-    const uint32_t name = s.playable ? colors.text : colors.dim;
+    const uint32_t name = s.playable && s.audible ? colors.text : colors.dim;
 
     box(x + 1, kTop, kColumn - 3, kBottom - kTop, colors.panel);
 
     char string[24];
     snprintf(string, sizeof(string), "%d", s.index + 1);
     text(x + 7, kTop + 6, kSmall, colors.dim, string);
+    mark(x + kColumn - 10, kTop + 6, s.muted, s.soloed);
     text(middle, kTop + 20, kBold17, name, s.engine, 0, OPT_CENTERX);
     if (s.status != nullptr)
     {
@@ -224,7 +238,7 @@ void strip(const void* view)
     constexpr int kBarTop = kTop + 112;
     constexpr int kBarHeight = 190;
     const int value = s.bar == Bar::kLevel ? s.level : s.bar == Bar::kReverb ? s.reverb : s.delay;
-    const uint32_t color = !s.playable ? colors.dim : s.bar == Bar::kLevel ? colors.text : colors.wave;
+    const uint32_t color = !s.playable || !s.audible ? colors.dim : s.bar == Bar::kLevel ? colors.text : colors.wave;
     levelBar(middle - 18, kBarTop, 24, kBarHeight, value / 100.0f, 0, color);
     levelBar(middle + 10, kBarTop, 8, kBarHeight, 0, s.meter, colors.meter);
     snprintf(string, sizeof(string), "%d", value);
@@ -312,6 +326,8 @@ void wave(const void* view)
          note[0] != '\0' ? note : "---",
          0,
          OPT_RIGHTX);
+
+    mark(kWidth / 2 + 20, kTop + 7, s.muted, s.soloed);
 
     constexpr float kMiddle = kTop + 26 + (kHeight - 26) / 2.0f;
     constexpr float kSwing = (kHeight - 26) / 2.0f - 8;

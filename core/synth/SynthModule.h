@@ -74,6 +74,12 @@ class SynthModule
     [[nodiscard]] int pan(int slot) const { return slots[slot].pan; }
     [[nodiscard]] int reverb(int slot) const { return slots[slot].reverb; }
     [[nodiscard]] int delay(int slot) const { return slots[slot].delay; }
+    [[nodiscard]] bool muted(int slot) const { return slots[slot].muted; }
+    [[nodiscard]] bool soloed(int slot) const { return slots[slot].soloed; }
+    [[nodiscard]] bool audible(int slot) const
+    {
+        return !slots[slot].muted && (soloCount == 0 || slots[slot].soloed);
+    }
     // The name of the patch that is loaded or about to be. It needn't be in the list.
     [[nodiscard]] std::string patchName(int slot) const;
     // The sound is no longer what its patch file says.
@@ -112,6 +118,10 @@ class SynthModule
     void setPan(int slot, int pan);
     void setReverb(int slot, int level);
     void setDelay(int slot, int level);
+    // For playing: not in the settings. A synth is silent when it is muted, or when only others are
+    // soloed. It goes on playing unheard, so that it comes back in the middle of its notes.
+    void setMuted(int slot, bool muted) { slots[slot].muted = muted; }
+    void setSoloed(int slot, bool soloed);
     void selectPatch(int slot, int patch);
     // 0..1 along the range that the patch editor shows.
     void setParam(int slot, int param, float position);
@@ -238,6 +248,8 @@ class SynthModule
         volatile int pan = 0;
         volatile int reverb = 0;
         volatile int delay = 0;
+        volatile bool muted = false;
+        volatile bool soloed = false;
         volatile uint32_t noteCount = 0;
         volatile uint8_t lastNote = 60;
         volatile bool notesHeld = false;
@@ -309,6 +321,7 @@ class SynthModule
     volatile uint32_t limitUs = 2600; // a block (2902 us), less some room for the rest of the audio
     int sendTail = 0;                 // blocks until the sends are known to be silent
 
+    volatile int soloCount = 0;
     volatile bool running = false;
     volatile uint32_t overloadCount = 0;
     uint32_t blockCounter = 0;

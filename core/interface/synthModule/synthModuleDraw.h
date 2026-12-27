@@ -28,6 +28,9 @@ struct Strip
     char engine[12] = {};
     char patch[40] = {};
     bool edited = false;
+    bool muted = false;
+    bool soloed = false;
+    bool audible = true;
     Bar bar = Bar::kLevel;
     int level = 0;
     float meter = 0; // 0..1, the peak
@@ -61,6 +64,8 @@ struct Synth
     SynthModuleView view;
     std::array<int8_t, SynthModule::kScopePoints> wave{};
     bool hasWave = false;
+    bool muted = false;
+    bool soloed = false;
     int note = -1;
     bool noteOn = false;
     int reverb = 0;
