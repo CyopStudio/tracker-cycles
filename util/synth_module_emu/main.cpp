@@ -605,13 +605,13 @@ void testLoudness()
 {
     for (int s = 0; s < SynthModule::kSlots; s++)
     {
+        module.takePeak(s);
         send(s, Message::kNoteOn, 48, 127);
-        const Level level = play(200);
+        play(200);
         send(s, Message::kNoteOff, 48);
-        module.silenceSlot(s); // some have long releases
-        play(100);
-        printf("%-4s alone at %d: %.3f\n", module.name(s), module.level(s), level.peak());
-        expect(level.peak() <= 0.38f, "louder than its level", s);
+        const float peak = module.takePeak(s);
+        printf("%-4s at %d: %.3f\n", module.name(s), module.level(s), peak);
+        expect(peak <= 0.361f, "louder than its level", s);
     }
     for (int s = 0; s < SynthModule::kSlots; s++)
     {
