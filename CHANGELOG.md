@@ -6,6 +6,10 @@ Notable changes to **Tracker Cycles**, TidalCycles-style live coding for the Ori
 
 ## [1.1.0]
 
+### Type on a Bluetooth keyboard (TrackerHead)
+
+With a TrackerHead box on the MIDI in jack, a PC keyboard drives the Tidal editor: arrows, `[` `<` `{` `(` `*` `/` and the other symbols, Ctrl+Enter to evaluate, `1`-`8` for the slots, Ctrl+C / V / Z / S, and plain typing for comments and names. The keys are in [`docs/tidal_typing.md`](docs/tidal_typing.md). It uses CC 20-22 on MIDI channel 16, which no longer reach "CC in" from the jack.
+
 ### Block templates
 
 Ready-made blocks from a text file: `/Tidal/Templates.txt` on the SD card for every project, and a project folder's own `Templates.txt` (a template with the same name and kind replaces the shared one). Each template is a `--` name line followed by its block; `{3}` is instrument slot 3 (on an m block: MIDI identity 3) and becomes its name when the template is used. Lines starting with `--` above the name are comments. An example is in [`tidal/proto/Templates.txt`](tidal/proto/Templates.txt).

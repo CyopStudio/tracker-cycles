@@ -26,7 +26,3 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
   hung at 100%, RC3+ power off). The Mini now sets such code aside (Workspace/crash.tidal)
   and boots empty; the cause isn't found yet (docs/tidal_mini.md, "Boot
   diagnostics").
-
-### Type on a Bluetooth keyboard (TrackerHead)
-
-With a TrackerHead box on the MIDI in jack, a PC keyboard drives the Tidal editor: arrows, `[` `<` `{` `(` `*` `/` and the other symbols, Ctrl+Enter to evaluate, `1`-`8` for the slots, Ctrl+C / V / Z / S, and plain typing for comments and names. The keys are in [`docs/tidal_typing.md`](docs/tidal_typing.md). It uses CC 20-22 on MIDI channel 16, which no longer reach "CC in" from the jack.
