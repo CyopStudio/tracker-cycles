@@ -1,0 +1,65 @@
+-- Dreadbox Nymphes (6-voice poly)
+-- Source: the midi.guide dataset (github.com/pencilresearch/midi,
+-- Dreadbox/Nymphes.csv); check against the Nymphes manual's CC List.
+-- The modulation-source depth CCs (31-63, 86-89) are left out.
+name    nymphes
+type    poly
+channel 6
+
+-- oscillator
+cc osclevel    9
+cc sublevel   10
+cc noise      11
+cc pw         12
+cc lfopitch   13
+cc egpitch    14
+cc detune     15
+cc chord      16
+cc wave       70
+
+-- amp
+cc amplevel    7
+cc attack     73
+cc ampdecay   84
+cc ampsustain 85
+cc release    72
+
+-- filter
+cc cutoff     74
+cc tracking    4
+cc hcutoff    81
+cc resonance  71
+cc fattack    79
+cc fdecay     80
+cc fsustain   82
+cc frelease   83
+cc fegdepth    3
+cc lfocutoff   8
+
+-- reverb
+cc size       75
+cc rvbdecay   76
+cc rvbfilter  77
+cc room       78
+
+-- LFOs (type 0 BPM, 1 low, 2 high, 3 track; sync 0 / 1)
+cc lfo1rate   18
+cc lfo1wave   19
+cc lfo1delay  20
+cc lfo1fade   21
+cc lfo1type   22
+cc lfo1sync   23
+cc lfo2rate   24
+cc lfo2wave   25
+cc lfo2delay  26
+cc lfo2fade   27
+cc lfo2type   28
+cc lfo2sync   29
+
+-- general (modsource 0 LFO2, 1 mod wheel, 2 velocity, 3 aftertouch;
+-- playmode 0 poly, 1 uni-A, 2 uni-B, 3 tri, 4 duo, 5 mono)
+cc modsource  30
+cc modwheel    1
+cc glide       5
+cc playmode   17
+cc legatomode 68

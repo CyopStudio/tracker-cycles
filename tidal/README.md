@@ -171,7 +171,9 @@ The prototype starts in cursor mode; `--mode tree` starts in tree mode
 | Screen 8 | | OK | Enter / F8 |
 | Pattern (held) + pad N | mute / unmute dN (keeps its timing, Tidal's `mute`); several pads in one hold are fine | OK | hold Space + digit |
 | Shift + Pattern + pad N | solo dN (everything else muted); again = unmute all | | |
-| Pattern + Screen 8 | unmute all (Pattern alone does nothing) | | hold Space + F8 |
+| Pattern + pad 12 (top right, lit while a slot is muted) | unmute all (Pattern alone does nothing) | | `hw:pattern+pad12` |
+| Pattern held: Screen 1-8 | the pages (soft keys show their names; `[name]` = the page shown, `*` = something of it plays): switch to it; after the last page `+ page` adds one; more than 7 pages: Screen 1 / 8 scroll. The code view shows the pages as tabs (green: playing) | | `hw:pattern+s2` |
+| Pattern + Shift+Config / Shift+Delete | rename the page (keyboard screen) / delete the page (only with no blocks; later pages move up) | | `hw:pattern+shift+config` |
 | Shift + Pattern alone | hush | | `h` |
 | Delete while Pattern is held | cancel (releasing Pattern then does nothing) | | |
 | Insert | copy step / element, or add a `# control`; at a block's top: arm a new block (the next slot pad N gives the empty placeholder for dN above the current block, as Delete leaves; Note / Instrument / Screen 1-8 start it, Up / Down leave it) | | `i` |
@@ -183,9 +185,12 @@ The prototype starts in cursor mode; `--mode tree` starts in tree mode
 | Note | jump to the block's `n` / `note` pattern, first step (adds `# n "0"` if there is none): pads then enter notes | | `n` |
 | Shift + Note | chord menu on the note at the cursor (in a gap: the step before it): `e'maj`, `e'min`, `'maj7`, `'dom7`, `'min7`, `'dim`, `'dim7`, `'aug`, `'sus2`, `'sus4`, `'six`, `'five`, root as a note name (Tidal: c5 = 0); on a chord also "single note"; not on a range's end. Adds `# voices 3` to a sample block without `voices` | | |
 | Pads held together | a chord: a pad entered while another entry pad is still held turns the step before the gap into a stack, `"[0,4,7]"` / `"[bd,sd]"` (up to 8); the first chord on a sample block without `voices` adds `# voices 3` (MIDI blocks play chords anyway). Not on a range or group the entry just ended | | Ctrl+click pads, then a plain click on the last |
-| Instrument | jump to the block's `s` / `sound` pattern, first step (adds `# s "bd"` if there is none): pads then pick instruments; not on MIDI blocks. On a sample name in an `s` pattern: the sample menu (pick another) | | `s` |
+| Instrument | jump to the block's `s` / `sound` pattern, first step (adds `# s "bd"` if there is none): pads then pick instruments (MIDI blocks: the MIDI identities: /Tidal/Midi + the project's Midi folder; a drum machine's block: its first `drum` pattern, pads = its sounds). On a sample name in an `s` / `drum` pattern: the sample menu (pick another; in a `drum` pattern also "+ drum voice (stack)": `drum "bd"` becomes `stack [drum "bd",` / `drum "sn"]`, one voice per line, or the stack gets one more) | | `s` |
+| Shift + Instrument | the block's next `s` / `sound` / `drum` pattern (a stack's voices in turn, then the `s` pattern, then round); on an empty slot: the block templates (Templates.txt, `--templates FILE`) | | |
 | FX1 | functions menu: time, structure, randomness, layering, sample cutting (`fast`, `every`, `jux`, `chop` …) applied with `$` | | `f` |
 | FX2 | effects menu (sound controls): `# cutoff`, `# room`, `# delay`, `# crush`, `# shape`, `# pan`, `# gain`, envelopes; from inside `"..."` on the enclosing pattern; from inside a control, straight after it (as Screen 2) | | `c` |
+| Shift + FX1 | the lets that fit at the cursor (a let's name in place of a value, or `# name` after the control there / at the block's end) | | `hw:shift+fx1` |
+| Shift + FX2 | the lets page and back: the code view lists only the `let`s (no setcps line), edited with the same keys; Insert on a let's top: a new let below it (named `let0`, `let1` …); on an empty let `""` / `[ ]` / `< >` / `{ }` / Note / Instrument start a bare mini-notation let that pads fill in (usable by `n`, `note` and `s` alike); Play checks the let and re-evaluates every playing block that uses it; Delete on a let's top only when nothing uses it; a slot pad goes back to the code | | `hw:shift+fx2` |
 | Play | evaluate current block (RC14: Play and Pattern swapped) | OK | `e` |
 | Shift + Play | silence the current dN (`dN silence`; the code stays, Play plays it again) | | |
 | Shift + Master | device: the status view (cps, audio load, voices, stack, each block's state; also written to `/tidal_status.txt`) | | |
@@ -194,11 +199,11 @@ The prototype starts in cursor mode; `--mode tree` starts in tree mode
 | Pads in a numeric pattern | enter a number: −12 top left, 0 at the start of the 2nd row, 34, then `~` (rest) bottom right (for `n`/`note`: semitones, a keyboard from c4). Replaces the value, group (`<1 2>`, `0 .. 7`) or quoted pattern at the cursor, then moves to the gap after it, so the next pads insert there (no Delete needed to end entry; Delete in the gap removes the step before). On the quotes this writes a pattern from scratch: pads `0 3 5 7` → `"0 3 5 7"`. On an empty slot, Note / Instrument start a block (`n "0"` / `s "<first instrument>"`) and the pads enter into it. A range fills low, then high. The current value's pad is framed | | click |
 | Pads in an `s` / `sound` pattern | instrument mode: pad N = instrument slot N (48, like the Tracker's instruments; names on the pads). Same entry as numbers (replace, then the gap after it); no rest pad, so pad 48 is slot 48. Default slots are Dirt-Samples folders; `--instruments FILE` (one name per line, blank = empty slot) replaces them | | click |
 | Pads in a Bool pattern (`acc`, `slid`, `time`, `struct` ...) | pad 1 = `0`, pad 2 = `1` (`f` / `t` where the pattern writes t / f), pad 48 = `~` (rest); the other pads do nothing. Same entry as numbers (replace, then the gap after it). Mini note entry: Screen 1 / 2 / 8 | | click |
-| Pads elsewhere, or Shift + pad | 1–8 (top row) select d1..d8, 13–20 (2nd row) d9..d16: dN's playing block, else its first; the same pad twice in a row: a new dN block below (an empty placeholder; Replace / Note / Instrument start it, Up / Down leave it); dN's other blocks: Shift+↑ ↓ | | `1`..`8`, Shift+`1`..`8` |
+| Pads elsewhere, or Shift + pad | 1–8 (top row) select d1..d8, 13–20 (2nd row) m1..m8: dN's playing block, else its first; the same pad twice in a row: a new dN block below (an empty placeholder; Replace / Note / Instrument start it, Up / Down leave it); dN's other blocks: Shift+↑ ↓ | | `1`..`8`, Shift+`1`..`8` |
 | | next / previous slot pad | | Tab / Shift+Tab |
 | File | save | | Ctrl+S |
 | Shift + Song | `setcps` (the Tracker's tempo is on its Song screen; Master stays for the master settings): the cursor goes to its first number (the BPM in `setcps (120/60/4)`; a file without one gets `setcps (138/60/4)`, Tidal's default 0.575); jog changes it, Replace offers tempo numbers, Pattern sends it (the setcps bar turns green; amber = edited, not sent), Undo works; Shift+Song again or a slot pad goes back. Left / Right walk its numbers (120, 60, 4), Up = the setcps line (jog there = the BPM, Replace = whole tempos `130/60/4` ...), Down from the line = the first block, Up from the first block's top = the setcps line, Shift+Insert = the line | | Shift+`l` |
-| Shift + Config | edit the comment line above the block on the keyboard screen (the Tracker's naming keyboard: pads are its 42 keys, arrows move the lit key, Screen 1 / Insert type it, Delete = Backspace, jog moves the text cursor, Screen 2 clears, Screen 7 cancels, Screen 8 OK; empty removes the line; only the last comment line is edited) | | `p`; then typing, Enter = OK, Esc = Cancel |
+| Shift + Config | edit the comment line above the block on the keyboard screen (the Tracker's naming keyboard: pads are its 42 keys, arrows move the lit key, Screen 1 / Insert type it, Delete = Backspace, jog moves the text cursor, Screen 2 clears, Screen 7 cancels, Screen 8 OK; empty removes the line; only the last comment line is edited); on the lets page: rename the let (and every use of it) | | `p`; then typing, Enter = OK, Esc = Cancel |
 | Config | tracker mode on/off (Params is kept free for the instrument parameters) | | `t` |
 | (none) | quit | | Ctrl+Q |
 
@@ -252,10 +257,11 @@ error).
   uses, docs/tidal_control_mapping.md section 5): no host-only functions
   (`chop`, `striate`), no `orbit` / `unit`, sample controls (`s`, `pan`,
   filters, `crush`, `speed`, ...) only on d1..d8, MIDI controls
-  (`midichan`, `ccn`, `ccv`, `midibend`) only on d9..d16. Menus leave
+  (`midichan`, `ccn`, `ccv`, `midibend`) only on m1..m8. Menus leave
   out anything that would break that (an edit that would is refused);
   a block that already breaks it (loaded from a file) stays editable and
-  evaluate reports the first problem. MIDI slots d9..d16 are sent as
+  evaluate reports the first problem. MIDI slots m1..m8 (Tidal's
+  d9..d16; files may use either, the editor writes mN) are sent as
   `dN $ (…) |< s "midi" |< midichan N-9` (a `# midichan` in the code
   wins); that routing is never stored. Not yet emulated: the device's
   voices per channel (Polyphony in CLAUDE.md).

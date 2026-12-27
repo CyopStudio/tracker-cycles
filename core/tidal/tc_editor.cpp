@@ -12,8 +12,12 @@
 #include "../../tidal/editor/editor_nav.cpp"
 #include "../../tidal/editor/editor_jog.cpp"
 #include "../../tidal/editor/editor_keyboard.cpp"
+#include "../../tidal/editor/editor_lets.cpp"
+#include "../../tidal/editor/editor_pages.cpp"
 #include "../../tidal/editor/cursor.cpp"
 #include "../../tidal/editor/controls.cpp"
 #include "../../tidal/editor/mini.cpp"
 #include "../../tidal/editor/layout.cpp"
+#include "../../tidal/editor/templates.cpp"
+#include "../../tidal/editor/typing.cpp"
 #endif

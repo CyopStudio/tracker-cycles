@@ -102,11 +102,11 @@ menus never offer them): `vowel`, `coarse`, `squiz`, `accelerate`,
 `unit "c"` (loopAt), `waveloss`, `phaserrate`, `leslie`, `djf`,
 `octave`, synth-only params, ...
 
-## 4. MIDI tracks (d9-d16)
+## 4. MIDI tracks (m1-m8, Tidal's d9-d16)
 
 | Tidal | MIDI | Conversion |
 | :--- | :--- | :--- |
-| slot | channel | d9 = channel 1 ... d16 = 8; `midichan` (0-15) overrides |
+| slot | channel | m1 (d9) = channel 1 ... m8 (d16) = 8; `midichan` (0-15) overrides |
 | `note` / `n` | note number | 60 + note (Tidal's MIDI convention: note 0 = middle C, 60) |
 | `velocity` / `amp` / `gain` | velocity | 100 x the amplitude ratio (amp / 0.4 x min(gain, 2)^4 x velocity), clamped to 0-127; none given = 100 |
 | `legato` / `sustain` | noteOff | as above; default: noteOff at the end of the event (legato 1) |

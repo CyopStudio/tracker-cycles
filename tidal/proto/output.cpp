@@ -61,11 +61,21 @@ bool BackendOutput::evaluate(const Program& p, int slot, Label& msg) {
         msg = err.c_str();
         return false;
     }
+    // the lets first (GHCi needs them defined; one line each)
+    for (int i = 0; i < p.allBlockCount(); i++) {
+        const uint16_t b = p.allBlockAt(i);
+        if (!p.isLet(b) || !p.at(b).first) continue;
+        char buf[2048];
+        Renderer r(buf, sizeof buf);
+        buf[0] = 0;
+        r.blockNode(p, b);
+        send(buf);
+    }
     send(text);
     // remember its steps for highlighting (the old statement's events keep
     // sounding until the switch, so a few are kept)
     Evaluated ev{stmtHash(text), {}};
-    atomOrder(p, p.at(p.block[slot]).first, ev.atoms);
+    atomOrder(p, p.at(p.block[slot]).first, ev.atoms, true);  // n1 / n2: as the engine's split copy
     auto& list = evaluated_[slot];
     list.push_back(std::move(ev));
     if (list.size() > 4) list.erase(list.begin());
@@ -102,6 +112,39 @@ bool BackendOutput::save(const Program& p, Label& msg) {
     out << buf;
     msg = ("saved " + path).c_str();
     return true;
+}
+
+bool BackendOutput::readFile(int id, const char*& text, int& len, Label& msg) {
+    msg = "";
+    auto it = files_.find(id);
+    if (it == files_.end()) return false;
+    text = it->second.c_str();
+    len = (int)it->second.size();
+    return true;
+}
+
+bool BackendOutput::writeFile(int id, const Program* p, const char* text, int len, Label& msg) {
+    if (p) {
+        static char buf[65536];
+        Renderer r(buf, sizeof buf);
+        buf[0] = 0;
+        const int n = r.file(*p, id == kLetsFile ? Renderer::FilePart::Lets : Renderer::FilePart::Code);
+        if (r.overflow()) {
+            msg = "file too long";
+            return false;
+        }
+        files_[id] = std::string(buf, n);
+    } else {
+        files_[id] = std::string(text, len);
+    }
+    return true;
+}
+
+// the slot's last statement: its steps are the reloaded block's now
+void BackendOutput::relink(const Program& p, int slot) {
+    if (slot < 0 || slot >= kSlots || evaluated_[slot].empty() || !p.block[slot]) return;
+    evaluated_[slot].back().atoms.clear();
+    atomOrder(p, p.at(p.block[slot]).first, evaluated_[slot].back().atoms, true);
 }
 
 int BackendOutput::litSteps(Lit* out, int cap) {

@@ -116,6 +116,7 @@ void Renderer::node(const Program& p, uint16_t idx, int needPrec, int side) {
             break;
         case Kind::Fn: puts(lib((int)n.a).name); break;
         case Kind::Hole: puts("??"); break;
+        case Kind::Var: puts(p.str((int)n.a)); break;
         case Kind::App: {
             bool dollar = n.flags & kDollar;
             uint16_t c = n.first;
@@ -198,7 +199,10 @@ void Renderer::node(const Program& p, uint16_t idx, int needPrec, int side) {
             put('[');
             int i = 0;
             for (uint16_t c = n.first; c; c = p.at(c).next, i++) {
-                if (i) puts(", ");
+                if (i) {
+                    put(',');
+                    sep(p.at(c).flags & kBreak);  // kBreak: the element on its own line
+                }
                 node(p, c, 0, 0);
             }
             put(']');
@@ -368,10 +372,20 @@ int Renderer::blockNode(const Program& p, uint16_t b) {
     begin(b);
     char buf[40];
     const Node& bn = p.at(b);
+    if (p.isLet(b)) {  // let name = expr
+        puts("let ");
+        puts(p.letName(b));
+        if (bn.first) {
+            puts(" = ");
+            node(p, bn.first, 0, 0);
+        }
+        end(b);
+        return n_;
+    }
     switch (blockLaunch(bn)) {
         case Launch::JumpMod: snprintf(buf, sizeof buf, "jumpMod %d %u", slot + 1, (unsigned)bn.b); break;
         case Launch::JumpIn: snprintf(buf, sizeof buf, "jumpIn %d %u", slot + 1, (unsigned)bn.b); break;
-        default: snprintf(buf, sizeof buf, "d%d", slot + 1); break;
+        default: snprintf(buf, sizeof buf, "%c%d", slotPrefix(slot), slotNumber(slot)); break;
     }
     puts(buf);
     uint16_t e = p.at(b).first;
@@ -393,22 +407,23 @@ int Renderer::cps(const Program& p) {
     return n_;
 }
 
-int Renderer::file(const Program& p) {
+int Renderer::file(const Program& p, FilePart part) {
     breaks_ = true;  // the file keeps its line breaks
     bool any = false;
-    if (p.cpsExpr) {
+    if (p.cpsExpr && part != FilePart::Lets) {
         cps(p);
         put('\n');
         any = true;
     }
-    for (int i = 0; i < p.blockCount(); i++) {  // file order
-        if (!p.at(p.blockAt(i)).first) continue;  // a block being started (no code yet): not valid Tidal
+    for (int i = 0; i < p.allBlockCount(); i++) {  // file order: the lets, then the code
+        if (!p.at(p.allBlockAt(i)).first) continue;  // a block being started (no code yet): not valid Tidal
+        if (part != FilePart::All && p.isLet(p.allBlockAt(i)) != (part == FilePart::Lets)) continue;
         if (any) put('\n');
-        if (p.blockComment(i)[0]) {
-            puts(p.blockComment(i));
+        if (p.allBlockComment(i)[0]) {
+            puts(p.allBlockComment(i));
             put('\n');
         }
-        blockNode(p, p.blockAt(i));
+        blockNode(p, p.allBlockAt(i));
         put('\n');
         any = true;
     }

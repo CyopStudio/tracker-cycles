@@ -25,13 +25,16 @@ static const struct { const char* name; Action a; } kActions[] = {
     {"struct4", Action::Struct4}, {"struct5", Action::Struct5},   {"struct6", Action::Struct6},
     {"struct7", Action::Struct7}, {"struct8", Action::Struct8},
     {"modifiers", Action::MenuModifiers}, {"fx", Action::MenuFx},
-    {"jumpn", Action::JumpNotes}, {"jumps", Action::JumpSamples},
+    {"jumpn", Action::JumpNotes}, {"jumps", Action::JumpSamples}, {"nextsounds", Action::NextSounds},
     {"playcancel", Action::PlayCancel},
     {"cps", Action::JumpCps},     {"selleft", Action::SelLeft}, {"selright", Action::SelRight},     {"comment", Action::EditComment},
     {"kbdtype", Action::KbdType}, {"kbdok", Action::KbdOk},       {"kbdcancel", Action::KbdCancel},
     {"kbdclear", Action::KbdClear}, {"cursormode", Action::ToggleCursorMode},
     {"backspace", Action::Backspace}, {"qshape", Action::QuickShape},
-    {"repeat", Action::StepRepeat}, {"weight", Action::StepWeight}, {"unmuteall", Action::UnmuteAll},
+    {"repeat", Action::StepRepeat}, {"weight", Action::StepWeight}, {"unmuteall", Action::UnmuteAll}, {"templates", Action::MenuTemplates},
+    {"lets", Action::LetsPage}, {"letmenu", Action::MenuLets},
+    {"pagenew", Action::PageNew}, {"pagerename", Action::PageRename}, {"pagedelete", Action::PageDelete},
+    {"pageprev", Action::PagePrev}, {"pagenext", Action::PageNext},
     {"fastmark", Action::StepFast}, {"slowmark", Action::StepSlow}, {"stack", Action::StepStack},
     {"topattern", Action::ToPattern}, {"shift7", Action::Shift7},
 };
@@ -71,6 +74,56 @@ const char* ed::controlDefault(const char* name) {
     return "1";
 }
 
+bool Editor::controlArg(const char* name, Text& out) const {
+    const bool midi = midiSlot();
+    if (midi && (!strcmp(name, "s") || !strcmp(name, "sound"))) {
+        if (!midiNames_[0][0]) return false;
+        out = Text("\"") + midiNames_[0] + "\"";
+        return true;
+    }
+    if (!strcmp(name, "n1") || !strcmp(name, "n2")) {  // a two-channel device's halves (only on its blocks)
+        const Identity* bi = midi ? blockIdentity() : nullptr;
+        if (!bi || bi->nchan < 2) return false;
+        out = name[1] == '1' ? "\"0 3 5\"" : "\"0 7\"";
+        return true;
+    }
+    if (!strcmp(name, "drum")) {  // a drum machine's first sound (only on its blocks)
+        const Identity* bi = midi ? blockIdentity() : nullptr;
+        if (!bi || bi->type != IdentType::Drum || !bi->ndrums) return false;
+        out = Text("\"") + bi->drums[0].name + "\"";
+        return true;
+    }
+    // a device parameter: the middle of its range (the block's device, else
+    // the first that has it)
+    const IdentParam* p = nullptr;
+    if (midi && ids_) {
+        const Identity* bi = blockIdentity();
+        p = bi ? bi->param(name) : nullptr;
+        for (int i = 0; !p && i < ids_->count(); i++) p = ids_->at(i).param(name);
+    }
+    if (p) {
+        const float mid = (p->lo + p->hi) / 2;
+        const long whole = (long)(mid < 0 ? mid - 0.5f : mid + 0.5f);
+        const bool intRange = p->lo == (float)(long)p->lo && p->hi == (float)(long)p->hi && fabsf(p->hi - p->lo) >= 2;
+        if (intRange || mid == (float)whole) out = tnum(whole);  // 0..127 -> 64
+        else {  // two decimals, without printf's %f
+            const long c = (long)(mid * 100 + (mid < 0 ? -0.5f : 0.5f));
+            const long a = c < 0 ? -c : c;
+            out.printf("%s%ld.%02ld", c < 0 ? "-" : "", a / 100, a % 100);
+        }
+        return true;
+    }
+    out = controlDefault(name);
+    return true;
+}
+
+bool Editor::controlFits(int libId) const {
+    if (!libIsDeviceParam(libId)) return true;
+    if (!midiSlot()) return libId < libStaticCount();  // a table control keeps its sample meaning
+    const Identity* bi = blockIdentity();  // no device named: its parameters do nothing
+    return bi && bi->param(lib(libId).name);
+}
+
 static const char* const kDefaultInstruments[kInstrumentSlots] = {
     "bd",    "sd",    "hh",    "cp",    "ho",     "cr",     "lt",    "mt",    "ht",    "drum",
     "sn",    "tink",  "808bd", "808sd", "808hc",  "808oh",  "808cy", "808lt", "808mt", "808ht",
@@ -81,10 +134,12 @@ static const char* const kDefaultInstruments[kInstrumentSlots] = {
 Editor::Editor(Program& prog, Checkpoint& cp, uint8_t* undoArena, int undoBytes)
     : prog_(&prog), cp_(&cp), undoArena_(undoArena), undoCap_(undoBytes) {
     for (auto& s : state_) s = SlotState::Empty;
+    resetPages();
     memset(tokSpans_, 0, sizeof tokSpans_);  // kept zero from here on (cursor.cpp clears what it used)
     // 48 instrument slots, one per pad (the Tracker has 48 sample
     // instruments). Default: Dirt-Samples folders, so SuperDirt plays them.
     for (int i = 0; i < kInstrumentSlots; i++) setInstrument(i, kDefaultInstruments[i]);
+    memset(midiNames_, 0, sizeof midiNames_);
     info("ready");
 }
 
@@ -93,11 +148,17 @@ void Editor::setInstrument(int i, const char* name) {
     snprintf(samples_[i], sizeof samples_[i], "%s", name ? name : "");
 }
 
+void Editor::setMidiIdentity(int i, const char* name) {
+    if (i < 0 || i >= kInstrumentSlots) return;
+    snprintf(midiNames_[i], sizeof midiNames_[i], "%s", name ? name : "");
+}
+
 // ---------------------------------------------------------------------------
 // files
 
 bool Editor::loadText(const char* text, int len, Label& err) {
     abortEdit();
+    for (auto& mc : menuCache_) mc.key = mc.used = 0, mc.count = 0;  // controls may differ (device parameters)
     Error e;
     if (!parseFile(*prog_, text, len, e)) {
         int line, col;
@@ -112,8 +173,21 @@ bool Editor::loadText(const char* text, int len, Label& err) {
         prog_->clear();
         return false;
     }
+    resetPages();  // one page (loadProject reads the others' names)
+    afterLoad();
+    info("loaded");
+    return true;
+}
+
+// a program was loaded (a file, a project, a page): the editor's state for it
+void Editor::afterLoad() {
     undoHead_ = undoBytes_ = undoCount_ = 0;
     changes_++;
+    lit_.clear();  // node ids of the code before
+    litSeen_.clear();
+    prog_->block[kLetSlot] = 0;  // the lets page opens on the first let
+    codeSlot_ = 0;
+    state_[kLetSlot] = SlotState::Empty;
     for (int s = 0; s < kSlots; s++) state_[s] = prog_->block[s] ? SlotState::Edited : SlotState::Empty;
     slot_ = 0;
     for (int s = 0; s < kSlots; s++)
@@ -121,9 +195,8 @@ bool Editor::loadText(const char* text, int len, Label& err) {
             slot_ = s;
             break;
         }
+    cps_ = false;
     enterSlot(slot_);
-    info("loaded");
-    return true;
 }
 
 int Editor::fileText(char* buf, int cap) const {
@@ -231,6 +304,7 @@ bool Editor::recheck(Program& p, Text& err) const {
         err = e.msg;
         return false;
     }
+    if (letsPage()) return checkLetUsers(p, p.block[slot_], err);  // the blocks using the let still fit
     // Tracker mode: refuse edits (and so menu items) that bring in something
     // the device can't play; a block that already has such a thing (loaded
     // from a file) stays editable, evaluate() reports it.
@@ -299,7 +373,7 @@ static int voicesNeeded(const Program& p, uint16_t n) {
 // pattern (part of the same undo step). A voices the user lowered stays,
 // unless an edit adds more layering.
 void Editor::raiseVoices() {
-    if (cps_ || slot_ >= kSampleSlots) return;
+    if (cps_ || midiSlot() || letsPage()) return;  // a let: its users' blocks decide
     const uint16_t b = prog_->block[slot_];
     const uint16_t root = b ? prog_->at(b).first : 0;
     if (!root) return;
@@ -327,7 +401,7 @@ bool Editor::beginEdit() {
         voicesBefore_ = b && !cps_ ? voicesNeeded(*prog_, prog_->at(b).first) : 1;
     }
     Error e;
-    trackerBefore_ = !trackerMode_ || cps_ || trackerCheck(*prog_, slot_, e);
+    trackerBefore_ = !trackerMode_ || cps_ || letsPage() || trackerCheck(*prog_, slot_, e);
     const uint16_t roots[2] = {prog_->block[slot_], prog_->cpsExpr};
     if (!prog_->beginCheckpoint(*cp_, roots, 2)) {
         error("block too large to edit");
@@ -596,7 +670,7 @@ Label Editor::cursorInfo() const {
         return m.printf("gap %d of %d: pads / Screen 3-6 insert, Delete removes the step before", gapPos_, count), m;
     }
     if (!cursor_)
-        return "empty: Instrument, Note, Screen 1-8 or FX start a block; Up / Down leave";
+        return "empty: Instrument, Note, Screen 1-8 or FX start a block, Shift+Instrument a template; Up / Down leave";
     if (headGap_) return "the block's $: Insert / Screen 1 add a $ function in front of the pattern, Delete the token after";
     if (preSym_) {
         const Node& sn = prog_->at(cursor_);
@@ -615,7 +689,7 @@ Label Editor::cursorInfo() const {
             }
         Label s, of;
         if (count > 1) of.printf(" %d of %d", k, count);
-        return s.printf("d%d block%s%s (Up / Down: blocks, Right: into it, Insert + pad: new block above)", slot_ + 1,
+        return s.printf("%s block%s%s (Up / Down: blocks, Right: into it, Insert + pad: new block above)", slotName(slot_).c_str(),
                         of.c_str(), cursor_ == playing_[slot_] ? " (playing)" : ""),
                s;
     }
@@ -694,7 +768,8 @@ void Editor::actOne(Action a) {
             case Action::Save: case Action::Copy: case Action::Paste: case Action::JumpCps:
             case Action::ToggleTrackerMode: case Action::PlayCancel: case Action::UnmuteAll: case Action::Confirm: case Action::Cancel:
             case Action::NextSlot: case Action::PrevSlot: case Action::Home: case Action::BlockUp:
-            case Action::BlockDown:
+            case Action::BlockDown: case Action::LetsPage: case Action::PageNew: case Action::PageRename:
+            case Action::PageDelete: case Action::PagePrev: case Action::PageNext:
                 break;
             default: return error("on setcps: jog / Replace change it, Play sends it; Shift+Song or a slot pad goes back");
         }
@@ -702,6 +777,9 @@ void Editor::actOne(Action a) {
     // an empty slot: the keys that would wrap or add something start a block
     // (the starter patterns); Note / Instrument make one themselves
     if (!menuOpen_ && !cps_ && emptyRowIndex() >= 0) {
+        // an empty let: [ ] < > { } start a bare "..." (editor_lets.cpp)
+        if (letsPage() && (a == Action::Struct3 || a == Action::Struct4 || a == Action::Struct5))
+            return openStruct((int)a - (int)Action::Struct1);
         switch (a) {
             case Action::Struct1: case Action::Struct2: case Action::Struct3: case Action::Struct4:
             case Action::Struct5: case Action::Struct6: case Action::Struct7: case Action::Struct8:
@@ -841,6 +919,8 @@ void Editor::actOne(Action a) {
             break;
         case Action::JumpNotes: jumpControl(true); break;
         case Action::JumpSamples: jumpControl(false); break;
+        case Action::NextSounds: nextSoundPattern(); break;
+        case Action::MenuTemplates: openTemplates(); break;
         case Action::MenuFx: openWrap(WrapMode::Fx); break;
         case Action::Quick1: quick(0); break;
         case Action::Quick2: quick(1); break;
@@ -857,7 +937,14 @@ void Editor::actOne(Action a) {
             if (!popUndo(tag, st, stLen)) {
                 error("nothing to undo");
             } else {
-                if (tag == 'M') {  // a comment
+                if (tag == 'R') {  // a let renamed: the name back
+                    uint16_t b;
+                    int from, to;
+                    memcpy(&b, st, sizeof b);
+                    memcpy(&from, st + 2, sizeof from);
+                    memcpy(&to, st + 6, sizeof to);
+                    renameLet(b, to, from);
+                } else if (tag == 'M') {  // a comment
                     int idx;
                     memcpy(&idx, st, sizeof idx);
                     if (idx >= 0 && idx < prog_->blockCount())
@@ -879,30 +966,47 @@ void Editor::actOne(Action a) {
             break;
         case Action::Evaluate: evaluate(); break;
         case Action::JumpCps: jumpCps(); break;
-        case Action::EditComment: openCommentKeyboard(); break;
+        case Action::EditComment: letsPage() ? openRenameKeyboard() : openCommentKeyboard(); break;
         case Action::SilenceSlot:
             if (playing_[slot_] || state_[slot_] == SlotState::Playing) {
                 if (out_) out_->silence(slot_);
-                playing_[slot_] = 0;
+                forgetPlaying(slot_);
                 if (state_[slot_] == SlotState::Playing) state_[slot_] = SlotState::Edited;
-                info("d" + tnum(slot_ + 1) + " silenced (Play plays it again)");
+                info(slotName(slot_) + " silenced (Play plays it again)");
             } else {
-                info("d" + tnum(slot_ + 1) + " isn't playing");
+                info(slotName(slot_) + " isn't playing");
             }
             break;
         case Action::Hush:
             if (out_) out_->hush();
-            for (int s = 0; s < kSlots; s++)
+            for (int s = 0; s < kSlots; s++) {
                 if (state_[s] == SlotState::Playing) state_[s] = SlotState::Edited;
+                forgetPlaying(s);  // nothing plays, on any page
+            }
             info("hush");
             break;
-        case Action::NextSlot: enterSlot((slot_ + 1) % kSlots); info(cursorInfo()); break;
-        case Action::PrevSlot: enterSlot((slot_ + kSlots - 1) % kSlots); info(cursorInfo()); break;
+        case Action::NextSlot:
+        case Action::PrevSlot:
+            if (letsPage()) {  // the lets have no slots: the next / previous let
+                blockStep(a == Action::NextSlot ? 1 : -1);
+                break;
+            }
+            enterSlot((slot_ + (a == Action::NextSlot ? 1 : kSlots - 1)) % kSlots);
+            info(cursorInfo());
+            break;
+        case Action::LetsPage: toggleLets(); break;
+        case Action::PageNew: newPage(); break;
+        case Action::PageRename: openPageKeyboard(); break;
+        case Action::PageDelete: deletePage(); break;
+        case Action::PagePrev: pressPageKey(kPageKeyPrev); break;
+        case Action::PageNext: pressPageKey(kPageKeyNext); break;
+        case Action::MenuLets: openLets(); break;
         case Action::Save: {
             Label msg;
             bool holes = false;
             for (int i = 1; i < prog_->nodeEnd() && !holes; i++) holes = prog_->at((uint16_t)i).kind == Kind::Hole;
             if (!out_) error("nowhere to save");
+            else if (!writePages(msg)) error(msg);  // pages: this one, the lets and the names first
             else if (!out_->save(*prog_, msg)) error(msg);
             else if (holes) error(msg + ", but it has ?? holes: Tidal can't run those blocks");
             else info(msg);
@@ -926,6 +1030,12 @@ void Editor::doInsert() {
     }
     if (!cursor_) return;
     if (prog_->at(cursor_).kind == Kind::Block) {
+        if (letsPage()) {  // the lets page: a new let below this one (the empty placeholder)
+            if (prog_->allBlockCount() >= kMaxBlocks) return error("too many blocks (max " + tnum(kMaxBlocks) + ")");
+            emptyPos_ = prog_->blockIndex(cursor_) + 1;
+            cursor_ = 0;
+            return info("new let: Note / Instrument / Screen 1-8 start it, Up / Down leave it");
+        }
         newBlockArmed_ = true;
         info("slot pad: a new block for that dN above this one");
         return;
@@ -963,8 +1073,8 @@ void Editor::playDown(bool shift) {
     playHeld_ = true;
     playShift_ = shift;
     playUsed_ = false;
-    info(shift ? "Shift+Pattern: pad = solo, Screen 8 = unmute all, release = hush, Delete = cancel"
-               : "Pattern: pad = mute / unmute, Screen 8 = unmute all");
+    info(shift ? "Shift+Pattern: pad = solo, pad 12 = unmute all, Screen keys = pages, release = hush, Delete = cancel"
+               : "Pattern: pad = mute / unmute, pad 12 = unmute all, Screen keys = pages");
 }
 
 void Editor::playUp() {
@@ -975,8 +1085,12 @@ void Editor::playUp() {
         act(Action::Hush);
         return;
     }
-    // Pattern alone does nothing (RC17 notes: unmute all is Pattern + Screen 8)
-    info("Pattern: hold it and press a pad to mute, Screen 8 to unmute all");
+    // Pattern alone: from the lets page back to the code (1.1 notes); else nothing
+    if (letsPage()) {
+        act(Action::LetsPage);
+        return;
+    }
+    info("Pattern: hold it and press a pad to mute, pad 12 to unmute all, a Screen key for a page");
 }
 
 void Editor::unmuteAll() {
@@ -992,7 +1106,7 @@ void Editor::mutePad(int slot) {
     padAgain_ = -1;
     if (!playHeld_ || slot < 0 || slot >= kSlots) return;
     playUsed_ = true;
-    const Text d = "d" + tnum(slot + 1);
+    const Text d = slotName(slot);
     if (!playShift_) {
         setMuted(slot, !muted_[slot]);
         info(d + (muted_[slot] ? " muted" : " unmuted"));
@@ -1022,6 +1136,7 @@ static Text cpsText(const Program& p) {
 }
 
 void Editor::evaluate() {
+    if (letsPage()) return evaluateLet();
     if (cps_) {
         if (!prog_->cpsExpr) return error("no setcps");
         Error e;
@@ -1052,8 +1167,9 @@ void Editor::evaluate() {
     if (out_ && !out_->evaluate(*prog_, slot_, msg)) return flash(b, false), error(msg);
     state_[slot_] = SlotState::Playing;
     playing_[slot_] = b;
+    playPage_[slot_] = -1;  // this page's block now (not another page's)
     flash(b, true);
-    info("d" + tnum(slot_ + 1) + " evaluated");
+    info(slotName(slot_) + " evaluated");
 }
 
 bool Editor::pollHighlights(double now) {
@@ -1121,6 +1237,11 @@ void Editor::jumpCps() {
     menuOpen_ = false;
     gapSeq_ = 0;
     pending_ = 0;
+    if (letsPage()) {  // setcps is on the code page
+        dropEmptyBlocks();
+        prog_->setLetView(false);
+        slot_ = codeSlot_;
+    }
     if (!prog_->cpsExpr) {
         // Tidal 1.10.3's default tempo is 0.575 cycles / s = 138 BPM at 4
         // beats per cycle, so adding it changes nothing until edited

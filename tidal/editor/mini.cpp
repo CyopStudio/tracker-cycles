@@ -111,7 +111,8 @@ MiniTarget MiniInput::map(const Editor& ed, MiniKey k, bool shift) {
                 return t;
             }
         case MiniKey::Middle:
-            if (overlay(ed) || ed.playHeld()) return pressOf(Control::Screen7, false);  // OK / unmute all
+            if (ed.playHeld() && !overlay(ed)) return pressOf(padCtl(kUnmuteAllPad), false);  // unmute all
+            if (overlay(ed)) return pressOf(Control::Screen7, false);                         // OK
             if (shift) return pressOf(Control::Master, true);                         // the status view
             return pressOf(Control::Note, true);                                      // the chord menu
         case MiniKey::Note:

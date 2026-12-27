@@ -31,9 +31,20 @@ void Editor::openCommentKeyboard() {
     kbdPos_ = (int)last.size();
     kbdSel_ = 0;
     kbdCaps_ = false;
+    kbdRename_ = kbdPage_ = false;
     menuOpen_ = false;
-    kbdTitle_ = "comment above d" + tnum(slot_ + 1);
+    kbdTitle_ = "comment above " + slotName(slot_);
     info("keyboard: pads type, arrows + Screen 1 type the lit key, jog moves the cursor, Screen 8 OK, Screen 7 Cancel");
+}
+
+// A let's name is a Haskell name: a lower-case letter first, then letters
+// and digits (the keyboard has no _ or ')
+bool Editor::kbdKeyOk(int key) const {
+    if (key < 0 || key >= kbd::kKeys) return false;
+    if (!kbdRename_ || key == kbd::kKeyBackspace || key == kbd::kKeyCaps) return true;
+    const char c = kbdCaps_ ? kbd::kBig[key] : kbd::kSmall[key];
+    if (kbdPos_ == 0) return c >= 'a' && c <= 'z';
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
 }
 
 void Editor::kbdKey(int key) {
@@ -47,8 +58,11 @@ void Editor::kbdKey(int key) {
         if (kbdPos_ > 0) kbdText_.erase(--kbdPos_, 1);
         return;
     }
-    if ((int)kbdText_.size() >= kbdMax_) return error("comment full (" + tnum(kbdMax_) + " characters)");
+    if ((int)kbdText_.size() >= kbdMax_)
+        return error(Text(kbdRename_ || kbdPage_ ? "name" : "comment") + " full (" + tnum(kbdMax_) + " characters)");
     const char c = kbdCaps_ ? kbd::kBig[key] : kbd::kSmall[key];
+    if (!kbdKeyOk(key))
+        return error(kbdPos_ == 0 ? "a let name starts with a small letter" : "a let name has only letters and digits");
     kbdText_.insert(kbdPos_++, c);
     messageError_ = false;
 }
@@ -73,10 +87,12 @@ void Editor::kbdAction(Action a) {
         case Action::KbdCancel:
         case Action::Cancel:
             kbdOpen_ = false;
-            return info("comment unchanged");
+            return info(kbdRename_ || kbdPage_ ? "name unchanged" : "comment unchanged");
         case Action::KbdOk:
         case Action::Confirm: {
             kbdOpen_ = false;
+            if (kbdRename_) return renameLetTo(kbdText_);
+            if (kbdPage_) return renamePageTo(kbdText_);
             if (kbdBlock_ < 0 || kbdBlock_ >= prog_->blockCount()) return error("block gone");
             const Text all = prog_->blockComment(kbdBlock_);
             const int nl = all.rfind('\n');
