@@ -124,6 +124,7 @@ Tracker Cycles evaluates real Tidal syntax: function application, `$`, `.`, oper
 /Tidal/<folder>/*.wav        Tidal-style sample folders (optional)
 /tidal_folders.txt           the sample-folder loader's log
 /Firmware/                   firmware files (.ptf)
+/System/                     fonts, themes, hints and Sample Editor effects (from the download)
 ```
 
 * **File → Save / Save As** saves the instruments, samples and code. **Shift + File** saves only the code.
@@ -146,7 +147,7 @@ The [Dirt-Samples](https://github.com/tidalcycles/Dirt-Samples) set used by Supe
 
 ## Sample Editor effects (optional)
 
-Each release also has `PolyendTracker_Cycles_Effects.zip`: add-on effects for the Tracker's **Sample Editor**, inherited from Polyend Tracker CE. They have nothing to do with Tidal; they process or create the samples your instruments play. Unzip the `Effects` folder to the root of the SD card (`/Effects/*.ptfx`). The Sample Editor finds them when you open it and lists them after its built-in effects.
+Add-on effects for the Tracker's **Sample Editor**, inherited from Polyend Tracker CE, come with the SD card content (up to 1.0.1: `PolyendTracker_Cycles_Effects.zip`, for `/Effects`). They have nothing to do with Tidal; they process or create the samples your instruments play. They live in `/System/Effects/*.ptfx`. The Sample Editor lists them after its built-in effects, and an effect from any other folder can be opened with its file browser.
 
 | Plugin | What it does | On the Original Tracker |
 | :--- | :--- | :--- |

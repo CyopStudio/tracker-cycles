@@ -73,6 +73,7 @@ class audioEngine
     void setPreviewVolume(uint8_t value);
     void muteHeadphones();
     void unmuteHeadphones();
+    void resetDelay();
     void setDelayFeedback(uint8_t value);
     void setDelayTime(uint16_t value);
     int getDelayTime();
@@ -204,6 +205,7 @@ class audioEngine
     Sgtl5000* codec;
     Radio* radio;
     Usb* usb;
+    UsbAudio* usbAudio = nullptr;
 
     uint8_t forceDelaySend;
     uint8_t forceReverbSend;
