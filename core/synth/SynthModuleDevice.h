@@ -5,6 +5,7 @@
 #include "PolySynth/Core.h"
 
 #include <array>
+#include <string>
 
 class SynthModule;
 class UartMidi;
@@ -18,7 +19,16 @@ void synthModuleMidiInit(UartMidi* uartMidi, UsbMidi* usbMidi);
 // Main loop.
 void synthModuleStart(); // once the project has loaded; later calls do nothing
 void synthModuleUpdate();
-bool synthModuleSaveSettings();
+
+// A setup is a folder with the settings of all slots, their changed patches, and the reverb, delay
+// and master settings. The module starts with the one that was saved or loaded last.
+inline constexpr const char* kSynthSetupsFolder = "/SynthSetups";
+inline constexpr const char* kSynthSetupFile = "setup.txt";
+// The full path of the folder. Empty when there is none yet.
+const std::string& synthModuleSetup();
+bool synthModuleSaveSetup(const std::string& folder);
+bool synthModuleLoadSetup(const std::string& folder);
+
 // The computer owns the SD card: no loading.
 void synthModuleSuspendCard(bool suspended);
 

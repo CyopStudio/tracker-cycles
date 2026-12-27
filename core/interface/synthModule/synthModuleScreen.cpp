@@ -31,6 +31,7 @@ constexpr uint32_t kNoteLightMs = 150;
 constexpr uint32_t kEngineMs = 700; // from the last turn to loading the engine
 constexpr float kMeterFall = 0.8f;  // each refresh
 constexpr uint32_t kMasterEffects = 1 << 8; // the first page of Master
+constexpr uint8_t kSetupNameLength = 24; // fits the title
 constexpr float kMeterSteps = 95;   // no need to draw smaller changes
 
 enum Picture
@@ -472,7 +473,9 @@ void SynthModuleScreen::refreshButtons(bool all)
         }
         else if (shift)
         {
-            button.name = i == 0 ? "Save" : i == 1 ? "Notes off" : "";
+            static constexpr const char* kSetupNames[] = { "Save", "Notes off", "Save as", "Load" };
+            button.name = i < 4 ? kSetupNames[i] : "";
+            snprintf(button.value, sizeof(button.value), "%s", i == 2 || i == 3 ? "setup" : "");
         }
         else if (mixerField != kLevel)
         {
@@ -571,7 +574,12 @@ void SynthModuleScreen::showTitle()
     }
     else
     {
-        snprintf(value, sizeof(value), "Synth module%s", unsaved ? "*" : "");
+        const std::string& setup = synthModuleSetup();
+        snprintf(value,
+                 sizeof(value),
+                 "%.40s%s",
+                 setup.empty() ? "Synth module" : setup.c_str() + setup.find_last_of('/') + 1,
+                 unsaved ? "*" : "");
     }
     if (strcmp(title, value) != 0)
     {
@@ -811,9 +819,13 @@ void SynthModuleScreen::pressScreenButton(int button)
     }
     if (shift)
     {
-        if (button <= 1)
+        switch (button)
         {
-            act(button == 0 ? kSave : kNotesOff);
+            case 0: act(kSave); break;
+            case 1: act(kNotesOff); break;
+            case 2: saveSetupAs(); break;
+            case 3: openSetup(); break;
+            default: break;
         }
         return;
     }
@@ -999,17 +1011,80 @@ void SynthModuleScreen::applyEngine()
 
 void SynthModuleScreen::save()
 {
+    if (synthModuleSetup().empty())
+    {
+        saveSetupAs();
+        return;
+    }
+    saveSetup(synthModuleSetup());
+}
+
+void SynthModuleScreen::saveSetup(const std::string& folder)
+{
     applyEngine();
-    if (synthModuleSaveSettings())
+    if (synthModuleSaveSetup(folder))
     {
         unsaved = false;
-        mtPopups.show(0, "Settings saved", static_cast<uint8_t>(1));
+        mtPopups.show(0, "Setup saved", static_cast<uint8_t>(1));
     }
     else
     {
         mtPopups.show(0, "Could not save", "Check the SD card", static_cast<uint8_t>(3));
     }
     showTitle();
+}
+
+void SynthModuleScreen::saveSetupAs()
+{
+    applyEngine();
+    stopTest();
+    const std::string& now = synthModuleSetup();
+    GlobalFileBrowserConfig browser;
+    browser.mode = GlobalFileBrowserConfig::Mode::kSaveFolderPackage;
+    browser.packageMarkerFile = kSynthSetupFile;
+    browser.title = "Save Setup As";
+    browser.initialDirectory = kSynthSetupsFolder;
+    browser.defaultFileName = now.empty() ? "Setup 1" : now.substr(now.find_last_of('/') + 1);
+    browser.maxNameLength = kSetupNameLength;
+    browser.contextKey = "synth_module_setups";
+    browser.returnModule = this;
+    browser.returnModuleOptions = oneSynth ? optionsForSynth(slot) : 0;
+    browser.onConfirm = [](const std::string& path) { synthModuleScreen.saveSetup(path); };
+    openGlobalFileBrowser(browser);
+}
+
+void SynthModuleScreen::openSetup()
+{
+    if (!platform->getFileSystem()->exists(kSynthSetupsFolder))
+    {
+        mtPopups.show(0, "No setups saved yet", static_cast<uint8_t>(2));
+        return;
+    }
+    applyEngine();
+    stopTest();
+    const std::string& now = synthModuleSetup();
+    GlobalFileBrowserConfig browser;
+    browser.mode = GlobalFileBrowserConfig::Mode::kLoadFolderPackage;
+    browser.packageMarkerFile = kSynthSetupFile;
+    browser.title = "Load Setup";
+    browser.confirmButtonLabel = "Load";
+    browser.initialDirectory = kSynthSetupsFolder;
+    browser.initialSelectedName = now.empty() ? "" : now.substr(now.find_last_of('/') + 1);
+    browser.contextKey = "synth_module_setups";
+    browser.returnModule = this;
+    browser.onConfirm = [](const std::string& path)
+    {
+        if (synthModuleLoadSetup(path))
+        {
+            synthModuleScreen.unsaved = false;
+        }
+        else
+        {
+            mtPopups.show(0, "Could not load the setup", static_cast<uint8_t>(3));
+        }
+        synthModuleScreen.showTitle();
+    };
+    openGlobalFileBrowser(browser);
 }
 
 void SynthModuleScreen::allNotesOff()

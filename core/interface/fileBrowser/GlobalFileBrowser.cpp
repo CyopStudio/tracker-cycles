@@ -454,6 +454,11 @@ bool cGlobalFileBrowser::isSaveMode() const
            config.mode == GlobalFileBrowserConfig::Mode::kSaveFolderPackage;
 }
 
+bool cGlobalFileBrowser::isProjectPackage() const
+{
+    return config.packageMarkerFile == "project.mt";
+}
+
 bool cGlobalFileBrowser::isPackageMode() const
 {
     return config.mode == GlobalFileBrowserConfig::Mode::kLoadFolderPackage ||
@@ -1117,7 +1122,7 @@ void cGlobalFileBrowser::updateInspectorLabels()
 
     if (package)
     {
-        if (config.packageMarkerFile == "project.mt")
+        if (isProjectPackage())
         {
             polystrncpy(inspectorText[1], "Tracker Project", sizeof(inspectorText[1]));
         }
@@ -2007,7 +2012,9 @@ void cGlobalFileBrowser::confirmKeyboard()
             dialogState = DialogState::kConfirmOverwrite;
             snprintf(confirmInfoText, sizeof(confirmInfoText), "\"%s\"?", enteredName);
             showConfirmPopup(
-              isPackageMode() ? "Do you want overwrite project" : "Do you want overwrite file",
+              !isPackageMode()     ? "Do you want overwrite file"
+              : isProjectPackage() ? "Do you want overwrite project"
+                                   : "Do you want to replace",
               confirmInfoText,
               "Overwrite");
             return;
@@ -2055,7 +2062,7 @@ void cGlobalFileBrowser::handleDeleteRequest()
     snprintf(confirmInfoText, sizeof(confirmInfoText), "\"%s\"?", itemName ? itemName : "");
 
     const char* promptLine =
-      isPkg ? "Do you want to delete project:"
+      isPkg ? (isProjectPackage() ? "Do you want to delete project:" : "Do you want to delete:")
             : (isFolder ? "Do you want to delete folder:" : "Do you want to delete file:");
 
     dialogState = DialogState::kConfirmDelete;

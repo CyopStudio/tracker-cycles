@@ -57,11 +57,22 @@ class SynthModule
 
     // ---- Main loop
 
-    // `settings` is what formatSettings() made, or empty.
+    // A setup: the settings of all slots, and the patches that were changed without saving them.
+    struct Setup
+    {
+        std::string settings; // what formatSettings() made, or empty
+        std::string folder;   // where saveEdits() put the patches: a full path, or empty
+    };
+    // `store` has the patches by engine, `setupStore` takes full paths.
     void start(const Host& host,
                std::shared_ptr<polysynth::Synth> synth,
                std::shared_ptr<polysynth::PatchStore> store,
-               const std::string& settings);
+               std::shared_ptr<polysynth::PatchStore> setupStore,
+               Setup setup);
+    // Everything stops, and update() loads the slots again. Not while a slot is edited.
+    void loadSetup(Setup setup);
+    // Before formatSettings(), for a setup in this folder. The folder has to exist.
+    bool saveEdits(const std::string& folder);
     // Loads engines and patches, one a call. Returns true when something to show has changed.
     bool update();
 
@@ -236,6 +247,7 @@ class SynthModule
         int patch = -1;        // its place in the list; -1 = not from there
         std::string patchTitle; // from the settings, until the engine has loaded
         bool edited = false;
+        bool inSetup = false; // the setup's folder has the patch, with its changes
         uint32_t generation = 0;
         std::string patchNames;      // one after the other
         std::vector<uint16_t> patchNameEnds;
@@ -295,6 +307,8 @@ class SynthModule
     }
     void mapControls(int slot);
     void applyVoices(int slot);
+    void applySetup(Setup setup);
+    [[nodiscard]] std::string setupPatch(int slot) const;
     void readSettings(const std::string& text);
     void hold(int slot);
     void letGo(int slot);
@@ -311,6 +325,8 @@ class SynthModule
     Host host{};
     std::shared_ptr<polysynth::Synth> synth;
     std::shared_ptr<polysynth::PatchStore> store;
+    std::shared_ptr<polysynth::PatchStore> setupStore;
+    std::string setupFolder;
     NoteSource notes;
     std::array<Slot, kSlots> slots;
     Scope scope;

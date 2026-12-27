@@ -181,12 +181,14 @@ int SynthModule::findType(const std::string& name) const
 void SynthModule::start(const Host& host_,
                         std::shared_ptr<polysynth::Synth> synth_,
                         std::shared_ptr<polysynth::PatchStore> store_,
-                        const std::string& settings)
+                        std::shared_ptr<polysynth::PatchStore> setupStore_,
+                        Setup setup)
 {
     static_assert(kBatch == std::tuple_size_v<decltype(mix)>);
     host = host_;
     synth = std::move(synth_);
     store = std::move(store_);
+    setupStore = std::move(setupStore_);
 
     sendMix = new std::array<StereoBlock, 2>{};
 
@@ -196,10 +198,6 @@ void SynthModule::start(const Host& host_,
     for (int i = 0; i < kSlots; i++)
     {
         auto& slot = slots[i];
-        snprintf(slot.engine, sizeof(slot.engine), "%s", kDefaults[i].engine);
-        slot.channel = kDefaults[i].channel;
-        slot.level = kDefaultLevel;
-        slot.patchTitle = kDefaults[i].patch;
         slot.params.fill(kNoParam);
         slot.controls.fill(kUnknown);
         slot.instrument = synth->createInstrument(i);
@@ -207,9 +205,114 @@ void SynthModule::start(const Host& host_,
         slot.instrument->setMidiChannel(i);
         instruments[i] = slot.instrument;
     }
-    readSettings(settings);
+    applySetup(std::move(setup));
     firstId = host.attach(instruments);
     running = true;
+}
+
+// The slots have to be held.
+void SynthModule::applySetup(Setup setup)
+{
+    setupFolder = std::move(setup.folder);
+    for (int i = 0; i < kSlots; i++)
+    {
+        auto& slot = slots[i];
+        snprintf(slot.engine, sizeof(slot.engine), "%s", kDefaults[i].engine);
+        slot.channel = kDefaults[i].channel;
+        slot.voices = 1;
+        slot.level = kDefaultLevel;
+        slot.pan = 0;
+        slot.reverb = 0;
+        slot.delay = 0;
+        slot.patchTitle = kDefaults[i].patch;
+        slot.inSetup = false;
+        slot.edited = false;
+    }
+    readSettings(setup.settings);
+}
+
+void SynthModule::loadSetup(Setup setup)
+{
+    if (!running || editing >= 0)
+    {
+        return;
+    }
+    // The slots give all their memory back first, so that the engines get the same places in the
+    // fast RAM as when the module starts. An instrument can't be without a patch.
+    std::shared_ptr<Patch> none;
+    for (int i = 0; i < kSlots; i++)
+    {
+        auto& slot = slots[i];
+        hold(i);
+        if (slot.instrument->getVoiceCount() > 0)
+        {
+            slot.instrument->setVoiceCount(0);
+        }
+        if (slot.state == SlotState::kReady && none == nullptr)
+        {
+            SynthModuleHeap::Scope heap(Memory::kExternal);
+            none = store->createPatch(slot.typeId);
+        }
+        host.lockAudio();
+        slot.state = SlotState::kLoading;
+        slot.patchRequest = -1;
+        slot.patch = -1;
+        slot.events.clear();
+        slot.notesDeferred = false;
+        slot.sounding.reset();
+        slot.notesHeld = false;
+        slot.controls.fill(kUnknown);
+        slot.muted = false;
+        slot.soloed = false;
+        host.unlockAudio();
+        slot.generation++;
+    }
+    soloCount = 0;
+    if (none != nullptr)
+    {
+        for (auto& slot : slots)
+        {
+            slot.instrument->assignPatch(none);
+            slot.patchData = nullptr;
+        }
+    }
+    SynthModuleHeap::Scope heap(Memory::kExternal);
+    applySetup(std::move(setup));
+    loadedSlots = 0;
+}
+
+std::string SynthModule::setupPatch(int i) const
+{
+    return setupFolder + "/" + std::to_string(i + 1);
+}
+
+bool SynthModule::saveEdits(const std::string& folder)
+{
+    while (running && loadedSlots < kSlots)
+    {
+        update();
+    }
+    update(); // patches that a program change asked for
+    const bool sameFolder = folder == setupFolder;
+    {
+        SynthModuleHeap::Scope heap(Memory::kExternal);
+        setupFolder = folder;
+    }
+    bool saved = true;
+    for (int i = 0; i < kSlots; i++)
+    {
+        auto& slot = slots[i];
+        if (slot.state == SlotState::kReady)
+        {
+            slot.inSetup = slot.edited && setupStore->savePatch(setupPatch(i), *slot.patchData);
+            saved = saved && slot.inSetup == slot.edited;
+        }
+        else if (!sameFolder)
+        {
+            slot.inSetup = false;
+        }
+    }
+    return saved;
 }
 
 bool SynthModule::update()
@@ -261,6 +364,19 @@ void SynthModule::loadSlot(int i)
 
     slot.state = SlotState::kReady;
     const int listed = findPatch(i, slot.patchTitle);
+    // The file may be left over from a setup of the same name that had another engine here.
+    if (slot.inSetup &&
+        setupStore->loadPatchInstrumentType(setupPatch(i)) ==
+          static_cast<polysynth::InstrumentTypeId>(typeId) &&
+        setupStore->loadPatch(setupPatch(i), *slot.patchData, false))
+    {
+        slot.patch = listed;
+        slot.edited = true;
+        letGo(i);
+        return;
+    }
+    slot.inSetup = false;
+    slot.edited = false;
     if (listed >= 0)
     {
         loadPatch(i, listed);
@@ -397,6 +513,7 @@ void SynthModule::loadPatch(int i, int patch)
     {
         slot.patchTitle = name;
         slot.edited = false;
+        slot.inSetup = false;
         slot.generation++;
     }
     host.lockAudio();
@@ -637,6 +754,7 @@ void SynthModule::adoptPatch(int typeId, std::shared_ptr<Patch> patch, const std
     slot.patchTitle = name;
     slot.patch = findPatch(i, name);
     slot.edited = false;
+    slot.inSetup = false;
 }
 
 void SynthModule::patchSaved(const std::string& name)
@@ -650,6 +768,7 @@ void SynthModule::patchSaved(const std::string& name)
     slots[i].patchTitle = name;
     slots[i].patch = findPatch(i, name);
     slots[i].edited = false;
+    slots[i].inSetup = false;
 }
 
 void SynthModule::endEdit(bool edited)
@@ -702,6 +821,7 @@ void SynthModule::setMissingEngine(int i, const char* engine)
     if (slots[i].state == SlotState::kMissing && i < loadedSlots)
     {
         snprintf(slots[i].engine, sizeof(slots[i].engine), "%s", engine);
+        slots[i].inSetup = false;
         loadSlot(i);
     }
 }
@@ -729,7 +849,7 @@ std::string SynthModule::formatSettings() const
         snprintf(line,
                  sizeof(line),
                  "slot %d engine %-5s channel %-2d voices %d level %-3d pan %-3d reverb %-3d delay "
-                 "%-3d patch %s\n",
+                 "%-3d%s patch ",
                  i + 1,
                  slot.engine,
                  slot.channel,
@@ -738,8 +858,8 @@ std::string SynthModule::formatSettings() const
                  slot.pan,
                  slot.reverb,
                  slot.delay,
-                 slot.patchTitle.c_str());
-        text += line;
+                 slot.inSetup ? " edited 1" : "");
+        text += line + slot.patchTitle + '\n';
     }
     return text;
 }
@@ -830,6 +950,10 @@ void SynthModule::readSettings(const std::string& text)
             else if (key == "delay")
             {
                 slot.delay = std::clamp(number, 0, kMaxLevel);
+            }
+            else if (key == "edited")
+            {
+                slot.inSetup = number != 0;
             }
         }
     }

@@ -109,6 +109,11 @@ class Synth
 #ifdef SYNTH_MODULE
     std::shared_ptr<polysynth::Synth> getHost() const { return synth; }
     std::shared_ptr<polysynth::PatchStore> getPatchStore() const { return patchStore; }
+    // Takes full paths too, without the extension.
+    std::shared_ptr<polysynth::PatchStore> getWorkspacePatchStore() const
+    {
+        return patchStoreWorkspace;
+    }
     // Adds instruments behind the stock parts; returns the index of the first one.
     int attachModuleInstruments(std::span<std::shared_ptr<polysynth::Instrument>> added,
                                 std::function<tiny_optional<float>()> getTempo);

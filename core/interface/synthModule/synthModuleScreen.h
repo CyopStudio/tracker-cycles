@@ -8,6 +8,7 @@
 #include "synthModuleDraw.h"
 
 #include <array>
+#include <string>
 
 class SynthModuleScreen : public ModuleBase
 {
@@ -77,6 +78,9 @@ class SynthModuleScreen : public ModuleBase
     void chooseEngine(int by);
     void applyEngine();
     void save();
+    void saveSetup(const std::string& folder);
+    void saveSetupAs();
+    void openSetup();
     void allNotesOff();
     void playTest(int slot, int transpose = 0);
     void stopTest();

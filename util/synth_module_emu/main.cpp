@@ -142,13 +142,16 @@ class HostFiles : public polysynth::FileSystem
         }
         return found;
     }
-    std::optional<FileHandle> open(const std::string& path, OpenOptions) override
+    std::optional<FileHandle> open(const std::string& path, OpenOptions options) override
     {
-        FILE* f = fopen((root + path).c_str(), "rb");
+        FILE* f = fopen((root + path).c_str(), options == OpenOptions::kWrite ? "wb" : "rb");
         return f != nullptr ? std::optional<FileHandle>(f) : std::nullopt;
     }
     void close(FileHandle file) override { fclose(static_cast<FILE*>(file)); }
-    bool write(FileHandle, std::span<const uint8_t>) override { return false; }
+    bool write(FileHandle file, std::span<const uint8_t> data) override
+    {
+        return fwrite(data.data(), 1, data.size(), static_cast<FILE*>(file)) == data.size();
+    }
     int32_t read(FileHandle file, std::span<uint8_t> buf) override
     {
         return static_cast<int32_t>(fread(buf.data(), 1, buf.size(), static_cast<FILE*>(file)));
@@ -170,6 +173,7 @@ size_t poolUsed = 0;
 
 std::shared_ptr<polysynth::Synth> synth;
 std::shared_ptr<polysynth::PatchStore> store;
+std::shared_ptr<polysynth::PatchStore> setupStore;
 
 volatile uint32_t* const sysTick = reinterpret_cast<volatile uint32_t*>(0xE000E010);
 
@@ -758,6 +762,120 @@ void testView()
     module.watch(-1);
 }
 
+float paramValue(int slot, int param)
+{
+    const auto* patch = module.patch(slot);
+    return patch != nullptr ? patch->getParamValue(param).value_or(-1.0f) : -1.0f;
+}
+
+// Whole setups, one after the other while notes play, with the changes to the patches.
+void testSetups()
+{
+    constexpr int kParam = 5;
+    module.setLevel(3, 77);
+    module.setPan(6, -12);
+    module.setChannel(0, 3);
+    module.setVoices(2, 2);
+    module.selectPatch(4, 7);
+    module.setReverb(1, 40);
+    play(4);
+    const float original = paramValue(2, kParam);
+    module.setParam(2, kParam, 0.31f);
+    module.setParam(5, kParam, 0.77f);
+    const std::array<float, 2> values = { paramValue(2, kParam), paramValue(5, kParam) };
+    expect(values[0] != original, "the change changes nothing");
+    expect(module.saveEdits("/A"), "saving the patches");
+    const SynthModule::Setup a = { module.formatSettings(), "/A" };
+    printf("%s", a.settings.c_str());
+
+    // Other engines, one of them often, one that doesn't exist, and patches that aren't there.
+    const SynthModule::Setup b = {
+        "slot 1 engine WTFM channel 1 voices 3 level 50 patch Scanner Darkly\n"
+        "slot 2 engine ACD channel 2 voices 1 level 50 patch Kaini\n"
+        "slot 3 engine ACD channel 3 voices 1 level 50 edited 1 patch Kaini\n"
+        "slot 4 engine OXIDE channel 4 voices 2 level 50 edited 1 patch Init\n"
+        "slot 5 engine NONE channel 5 voices 2 level 50 edited 1 patch Lost\n"
+        "slot 6 engine VAP channel 6 voices 2 level 50 edited 1 patch Bladerunner\n",
+        "/A"
+    };
+    size_t fast = 0;
+    size_t external = 0;
+    unsigned heap = 0;
+    for (int round = 0; round < 8; round++)
+    {
+        for (int s = 0; s < SynthModule::kSlots; s++)
+        {
+            send(s, Message::kNoteOn, 48, 100);
+        }
+        module.setMuted(1, true);
+        module.setSoloed(2, true);
+        play(30);
+        module.loadSetup(b);
+        expect(module.audible(1) && module.audible(3), "still muted");
+        play(3);
+        send(3, Message::kProgram, 2); // waits, or is lost: the slot is loading
+        play(20);
+        expect(module.state(4) == State::kMissing && module.state(3) == State::kReady, "loading");
+        expect(module.patchName(2) == "Kaini" && !module.edited(2) && !module.edited(5),
+               "a patch file of another engine");
+        expect(strcmp(module.name(7), "WTFM") == 0 && module.level(7) == 60, "slots left out");
+        for (int s : { 0, 1, 2, 5, 7 })
+        {
+            module.takePeak(s);
+            send(s, Message::kNoteOn, 48, 100);
+            play(60);
+            expect(module.takePeak(s) > 0.005f, "silent after loading", s);
+        }
+        module.loadSetup(a);
+        play(3); // what was rendered ahead
+        if (round % 2 == 0)
+        {
+            module.loadSetup(a); // it is still loading
+        }
+        const float left = play(20).peak();
+        expect(left < 0.01f, "a note from before is sounding");
+        expect(module.edited(2) && module.edited(5) && !module.edited(0), "edited marks");
+        expect(std::fabs(paramValue(2, kParam) - values[0]) < 1e-3f &&
+                 std::fabs(paramValue(5, kParam) - values[1]) < 1e-3f,
+               "the changes to the patches are lost");
+        expect(module.saveEdits("/A") && module.formatSettings() == a.settings,
+               "a setup doesn't survive loading");
+        for (int s = 0; s < SynthModule::kSlots; s++)
+        {
+            module.takePeak(s);
+            send(s, Message::kNoteOn, 48, 100);
+            play(60);
+            expect(module.takePeak(s) > 0.005f, "silent after loading the first again", s);
+        }
+        module.allNotesOff();
+        play(10);
+        const size_t nowFast = SynthModuleHeap::usedFast();
+        const size_t nowExternal = SynthModuleHeap::usedExternal();
+        printf("round %d: heap %u, internal %u, external %u\n",
+               round,
+               heapInUse(),
+               static_cast<unsigned>(nowFast),
+               static_cast<unsigned>(nowExternal));
+        if (round == 0)
+        {
+            fast = nowFast;
+            external = nowExternal;
+            heap = heapInUse();
+        }
+        // The places in the pieces that got free differ by some bytes each time.
+        expect(nowFast + 512 >= fast && nowExternal <= external + 512 && heapInUse() <= heap + 256,
+               "memory gets lost");
+    }
+
+    // Loading another patch ends it, also for the setup.
+    module.selectPatch(2, 1);
+    play(3);
+    module.saveEdits("/A");
+    module.loadSetup({ module.formatSettings(), "/A" });
+    play(20);
+    expect(module.patchIndex(2) == 1 && !module.edited(2) && module.edited(5), "a patch after an edit");
+}
+
 void testSettings()
 {
     module.setChannel(0, 3);
@@ -772,7 +890,8 @@ void testSettings()
     printf("%s", text.c_str());
 
     static SynthModule second;
-    second.start(host(), synth, store, text + "junk line\nacd volume x\n\r\n");
+    second.start(
+      host(), synth, store, setupStore, { text + "junk line\nacd volume x\n\r\n", "" });
     for (int i = 0; i < SynthModule::kSlots; i++)
     {
         second.update();
@@ -784,7 +903,9 @@ void testSettings()
     third.start(host(),
                 synth,
                 store,
-                "wtfm channel 5 voices 2 level 33 patch Init\nslot 1 engine dirt patch 80bass\n");
+                setupStore,
+                { "wtfm channel 5 voices 2 level 33 patch Init\nslot 1 engine dirt patch 80bass\n",
+                  "" });
     for (int i = 0; i < SynthModule::kSlots; i++)
     {
         third.update();
@@ -820,12 +941,14 @@ int main()
     synth->addFileSystem(Synth::FileSystemId::kSynths, std::make_unique<HostFiles>("sd/Synths"));
     synth->addFileSystem(Synth::FileSystemId::kPatches,
                          std::make_unique<HostFiles>("sd/Synths/Patches/"));
+    synth->addFileSystem(Synth::FileSystemId::kWorkspace, std::make_unique<HostFiles>("sd"));
     synth->addFileSystem(Synth::FileSystemId::kSamples,
                          std::make_unique<HostFiles>("sd/Synths/Samples/"));
     std::shared_ptr<polysynth::SampleStore> samples =
       synth->createSampleStore(Synth::FileSystemId::kSamples);
     synth->initSamplePool(3 * 1024 * 1024, samples);
     store = synth->createPatchStore(Synth::FileSystemId::kPatches, true);
+    setupStore = synth->createPatchStore(Synth::FileSystemId::kWorkspace, false);
 
     static uint8_t fastMemory[2][64 * 1024];
     SynthModuleHeap::initExternal(moduleHeap, sizeof(moduleHeap));
@@ -833,7 +956,7 @@ int main()
     SynthModuleHeap::addFast(fastMemory[1], 32 * 1024);
 
     const unsigned before = heapInUse();
-    module.start(host(), synth, store, "");
+    module.start(host(), synth, store, setupStore, {});
     play(20);
     printf("module: %u bytes of the heap, %u internal, %u external\n",
            heapInUse() - before,
@@ -871,6 +994,10 @@ int main()
     {
         testControls();
         testBend();
+    }
+    if (strchr(TESTS, '9') != nullptr)
+    {
+        testSetups();
     }
     if (strchr(TESTS, '3') != nullptr)
     {

@@ -5,20 +5,27 @@
 
 #include "Platform.h"
 #include "Profiler.h"
+#include "SdPaths.h"
 #include "Synth.h"
 #include "TrackerImpl.h"
 #include "interruptsControl.h"
 #include "mtAudioEngine.h"
+#include "fileManager.h"
+#include "mtMasterEnhancer.h"
 #include "mtStructs.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdlib>
 #include <cstring>
+#include <type_traits>
 
 extern uint16_t* synthModuleReverbBuffer(size_t& bytes);
 
 namespace
 {
 constexpr const char* kSettingsPath = "/SynthModule.txt";
+constexpr const char* kSetupKey = "setup "; // in that file: the folder of the last setup
 constexpr size_t kMaxSettings = 4096;
 
 // Internal RAM that the CPU reads without waiting: what the audio code leaves free of the
@@ -29,6 +36,12 @@ SynthModule module;
 bool started = false;
 volatile bool rendering = false;
 bool cardSuspended = false;
+
+std::string& setupFolder()
+{
+    static auto* folder = new std::string;
+    return *folder;
+}
 
 Platform* platform()
 {
@@ -143,14 +156,16 @@ void updateLimit(uint32_t moduleUs)
 SynthPartSettings savedPart;
 uint8_t savedInstrument = 0;
 
-std::string readSettings()
+// ---- Files
+
+std::string readText(const std::string& path)
 {
     FileSystem* files = platform()->getFileSystem();
-    if (!files->exists(kSettingsPath))
+    if (!files->exists(path.c_str()))
     {
         return {};
     }
-    auto [ok, file] = files->openFile(kSettingsPath, FileSystem::kRead);
+    auto [ok, file] = files->openFile(path.c_str(), FileSystem::kRead);
     if (!ok)
     {
         return {};
@@ -160,6 +175,155 @@ std::string readSettings()
     files->closeFile(file);
     text.resize(std::max<int32_t>(length, 0));
     return text;
+}
+
+bool writeText(const std::string& path, const std::string& text)
+{
+    FileSystem* files = platform()->getFileSystem();
+    auto [ok, file] = files->openFile(path.c_str(), FileSystem::kWriteCreateNew);
+    if (!ok)
+    {
+        return false;
+    }
+    const bool written =
+      files->writeFile(text.data(), text.size(), file) == static_cast<int32_t>(text.size());
+    files->closeFile(file);
+    return written;
+}
+
+std::string setupFile(const std::string& folder)
+{
+    return folder + "/" + kSynthSetupFile;
+}
+
+// The settings follow, for when the folder is gone.
+bool writeStartFile(const std::string& settings)
+{
+    return writeText(kSettingsPath, kSetupKey + setupFolder() + "\n" + settings);
+}
+
+// ---- The reverb, the delay and the master settings, which belong to the project
+
+constexpr const char* kEffectsKey = "fx";
+constexpr float kEffectSteps = 1000; // fractions are written as whole thousandths
+
+template<typename Visitor>
+void eachEffect(Visitor visit)
+{
+    auto& values = mtProject.values;
+    visit("reverb_size", values.reverb.size, REVERB_SIZE_MIN, REVERB_SIZE_MAX);
+    visit("reverb_damp", values.reverb.damp, REVERB_DAMP_MIN, REVERB_DAMP_MAX);
+    visit("reverb_predelay", values.reverb.predelay, REVERB_PREDELAY_MIN, REVERB_PREDELAY_MAX);
+    visit("reverb_diffusion", values.reverb.diffusion, REVERB_DIFFUSION_MIN, REVERB_DIFFUSION_MAX);
+    visit("reverb_level", values.reverbVolume, REVERB_VOLUME_MIN, REVERB_VOLUME_MAX);
+    visit("reverb_mute", values.reverbMute, 0, 1);
+    visit("delay_feedback", values.delayFeedback, DELAY_FEEDBACK_MIN, DELAY_FEEDBACK_MAX);
+    visit("delay_time", values.delayTime, DELAY_TIME_MIN, DELAY_TIME_MAX);
+    visit("delay_mode", values.delayParams, 0, 255);
+    visit("delay_filter", values.delayFilterFrequency, DELAY_FILTER_FREQ_MIN, DELAY_FILTER_FREQ_MAX);
+    visit("delay_level", values.delayVolume, DELAY_VOLUME_MIN, DELAY_VOLUME_MAX);
+    visit("delay_mute", values.delayMute, 0, 1);
+    visit("limiter_attack", values.limiterAttack, LIMITER_ATTACK_MIN, LIMITER_ATTACK_MAX);
+    visit("limiter_release", values.limiterRelease, 0, LIMITER_RELEASE_MAX);
+    visit("limiter_threshold", values.limiterThreshold, LIMITER_THRESHOLD_MIN, LIMITER_THRESHOLD_MAX);
+    visit("saturation", values.saturationType, 0, SaturationType::kSaturationTypeEnd - 1);
+    visit("bass", values.bassBoost, BASS_BOOST_MIN, BASS_BOOST_MAX);
+    visit("stereo", values.stereoBoost, STEREO_BOOST_MIN, STEREO_BOOST_MAX);
+    visit("eq1", values.eqBandAdjustment[0], BAND_ADJUSTMENT_MIN, BAND_ADJUSTMENT_MAX);
+    visit("eq2", values.eqBandAdjustment[1], BAND_ADJUSTMENT_MIN, BAND_ADJUSTMENT_MAX);
+    visit("eq3", values.eqBandAdjustment[2], BAND_ADJUSTMENT_MIN, BAND_ADJUSTMENT_MAX);
+    visit("eq4", values.eqBandAdjustment[3], BAND_ADJUSTMENT_MIN, BAND_ADJUSTMENT_MAX);
+    visit("eq5", values.eqBandAdjustment[4], BAND_ADJUSTMENT_MIN, BAND_ADJUSTMENT_MAX);
+}
+
+// A line for each.
+std::string formatEffects()
+{
+    std::string text;
+    eachEffect(
+      [&text](const char* name, auto& value, auto, auto)
+      {
+          constexpr float kSteps =
+            std::is_floating_point_v<std::remove_reference_t<decltype(value)>> ? kEffectSteps : 1;
+          text += std::string(kEffectsKey) + " " + name + " " +
+                  std::to_string(std::lround(static_cast<float>(value) * kSteps)) + "\n";
+      });
+    return text;
+}
+
+// Leaves alone what the text doesn't mention.
+void applyEffects(const std::string& settings)
+{
+    bool any = false;
+    const std::string text = "\n" + settings;
+    eachEffect(
+      [&](const char* name, auto& value, auto lowest, auto highest)
+      {
+          using Value = std::remove_reference_t<decltype(value)>;
+          constexpr float kSteps = std::is_floating_point_v<Value> ? kEffectSteps : 1;
+          const std::string key = std::string("\n") + kEffectsKey + " " + name + " ";
+          const size_t at = text.find(key);
+          if (at == std::string::npos)
+          {
+              return;
+          }
+          const char* from = text.c_str() + at + key.size();
+          char* rest = nullptr;
+          const float number = static_cast<float>(strtol(from, &rest, 10)) / kSteps;
+          if (rest == from)
+          {
+              return;
+          }
+          value = static_cast<Value>(
+            std::clamp(number, static_cast<float>(lowest), static_cast<float>(highest)));
+          any = true;
+      });
+    if (!any)
+    {
+        return;
+    }
+    // As when a project is opened.
+    const auto& values = mtProject.values;
+    engine.setDelayFeedback(values.delayFeedback);
+    engine.setDelayTime(values.delayTime);
+    engine.setDelayParams(values.delayParams);
+    engine.setDelayFilterFrequency(values.delayFilterFrequency);
+    engine.resetDelay();
+    engine.setSaturationType(static_cast<SaturationType>(values.saturationType));
+    engine.setLimiterAttack(values.limiterAttack);
+    engine.setLimiterRelease(values.limiterRelease);
+    engine.setLimiterThreshold(values.limiterThreshold);
+    engine.setReverbSize(values.reverb.size);
+    engine.setReverbDamp(values.reverb.damp);
+    engine.setReverbPredelay(values.reverb.predelay);
+    engine.setReverbDiffusion(values.reverb.diffusion);
+    masterEnhancer.fiveBandsEq.change(mtProject.values.eqBandAdjustment);
+    masterEnhancer.changeBassBoost(values.bassBoost);
+    masterEnhancer.changeStereoBoost(values.stereoBoost);
+    engine.refreshDelayVolume();
+    engine.refreshReverbVolume();
+    newFileManager.setProjectStructChanged();
+}
+
+// What the module starts with.
+SynthModule::Setup readStartSetup()
+{
+    std::string text = readText(kSettingsPath);
+    if (text.starts_with(kSetupKey))
+    {
+        std::string folder = text.substr(strlen(kSetupKey), text.find('\n') - strlen(kSetupKey));
+        while (!folder.empty() && (folder.back() == '\r' || folder.back() == ' '))
+        {
+            folder.pop_back();
+        }
+        std::string settings = readText(setupFile(folder));
+        if (!folder.empty() && !settings.empty())
+        {
+            setupFolder() = folder;
+            return { .settings = std::move(settings), .folder = std::move(folder) };
+        }
+    }
+    return { .settings = std::move(text), .folder = {} };
 }
 }
 
@@ -233,7 +397,13 @@ void synthModuleStart()
               instruments, [] { return tiny_optional<float>(tempo); });
         },
     };
-    module.start(host, synth.getHost(), synth.getPatchStore(), readSettings());
+    SynthModule::Setup setup = readStartSetup();
+    applyEffects(setup.settings);
+    module.start(host,
+                 synth.getHost(),
+                 synth.getPatchStore(),
+                 synth.getWorkspacePatchStore(),
+                 std::move(setup));
     rendering = true;
 }
 
@@ -245,23 +415,45 @@ void synthModuleUpdate()
     }
 }
 
-bool synthModuleSaveSettings()
+const std::string& synthModuleSetup()
+{
+    return setupFolder();
+}
+
+bool synthModuleSaveSetup(const std::string& folder)
 {
     FileSystem* files = platform()->getFileSystem();
-    if (cardSuspended || !files->isSdCardInserted())
+    if (folder.empty() || cardSuspended || !files->isSdCardInserted() ||
+        !SdPaths::ensureDir(files, folder) || !module.saveEdits(folder))
     {
         return false;
     }
-    const std::string text = module.formatSettings();
-    auto [ok, file] = files->openFile(kSettingsPath, FileSystem::kWriteCreateNew);
-    if (!ok)
+    const std::string text = module.formatSettings() + formatEffects();
+    if (!writeText(setupFile(folder), text))
     {
         return false;
     }
-    const bool written =
-      files->writeFile(text.data(), text.size(), file) == static_cast<int32_t>(text.size());
-    files->closeFile(file);
-    return written;
+    setupFolder() = folder;
+    return writeStartFile(text);
+}
+
+bool synthModuleLoadSetup(const std::string& folder)
+{
+    if (cardSuspended || !platform()->getFileSystem()->isSdCardInserted())
+    {
+        return false;
+    }
+    std::string text = readText(setupFile(folder));
+    if (text.empty())
+    {
+        return false;
+    }
+    synthModuleEndEdit();
+    applyEffects(text);
+    setupFolder() = folder;
+    writeStartFile(text); // if not, the module only starts with another one
+    module.loadSetup({ .settings = std::move(text), .folder = folder });
+    return true;
 }
 
 void synthModuleSuspendCard(bool suspended)

@@ -78,7 +78,7 @@ plays. A patch in yellow has been changed and not saved.
 - Up / Down and the value buttons change its level.
 - The middle button plays the synth's last note.
 - **Instr + a screen button** opens the screen of that synth.
-- **Shift** shows **Save** and **Notes off**.
+- **Shift** shows **Save**, **Notes off**, **Save as** and **Load**, for whole setups (see below).
 - **FX1** shows the reverb sends of all synths in place of the levels, and **FX2** the delay sends.
   Press it again for the levels, or hold it while you change a value and let go.
 
@@ -132,7 +132,7 @@ measurement.
 | Fn3 | load a patch |
 | Fn4 | edit the patch; in the editor, back to the synth |
 | Shift + Fn1 | all notes off |
-| Shift + Fn2 | save the settings |
+| Shift + Fn2 | save the setup |
 | Shift + Fn3 | Master: reverb, delay, limiter and EQ |
 | Shift + Fn4 | Config |
 | Note | hold: plays the synth's last note. With a screen button: that synth. With Up / Down: more or fewer voices. With Left / Right and the value buttons: another note, by semitones or octaves |
@@ -141,22 +141,40 @@ measurement.
 | Instr | with a screen button: opens that synth. Alone, from a synth: the mixer |
 | FX1, FX2 | reverb send, delay send: of all synths in the mixer, of the open one on its screen |
 
-Mute and solo aren't saved with the settings. A muted synth goes on playing unheard, so it still takes
+Mute and solo aren't saved with the setup. A muted synth goes on playing unheard, so it still takes
 CPU time, and it comes back in the middle of its notes.
 
 The Fn keys also work in the patch editor, the patch browser, Config and Master. They no longer
 follow the function key settings in Config.
 
-### Save
+### Setups
 
-**Save** writes the settings of all slots to `/SynthModule.txt` on the SD card: engine, channel,
-voices, level, pan, sends and the name of the patch. A `*` in the mixer's title means that they have
-changed. It doesn't write changes to a patch: save those from the patch editor.
+A setup is everything at once: for each slot the engine, channel, voices, level, pan, sends and
+patch, with the changes to it, and the settings of the reverb, the delay, the limiter and the EQ.
+On the mixer, hold **Shift**:
+
+- **Save as** asks for a name.
+- **Load** shows the setups. The synths stop, and load again one after the other. Changes that
+  weren't saved are lost, without a question.
+- **Save** writes to the setup that is open, and asks for a name when there is none yet. It is also
+  on page 2 of a synth.
+
+The mixer's title is the name of the setup. A `*` means that a synth has changed since; it doesn't
+notice changes in Master. The module starts with the setup that was saved or loaded last.
+
+Changes to a patch stay in the setup, and the patch's own file stays as it was: save it from the
+patch editor to use the new sound elsewhere. What MIDI controls moved counts as a change only if the
+patch was changed by hand as well: then the setup keeps the patch as it sounds at that moment.
+
+On the SD card, a setup is a folder in `/SynthSetups`, with `setup.txt` and the changed patches by
+slot number. Copy, rename or delete the whole folder. `/SynthModule.txt` names the last one, and has
+a copy of its settings for when the folder is gone.
 
 ### Menu
 
 The Menu button also reaches Config, and **Master**, with the settings of the reverb, the delay, the
-limiter and the EQ. They belong to the open project, as in the normal firmware.
+limiter and the EQ. They are part of the setup, and also of the open project, as in the normal firmware: opening
+a project replaces them until a setup is loaded.
 
 ## MIDI
 

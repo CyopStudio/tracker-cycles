@@ -114,6 +114,7 @@ class cGlobalFileBrowser : public ModuleBase
 
     bool isSaveMode() const;
     bool isPackageMode() const;
+    bool isProjectPackage() const;
     bool hasPreviewVolumePane() const;
     bool hasSecondaryListPane() const;
     bool isSelectableItemSelected() const;
