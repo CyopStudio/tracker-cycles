@@ -59,7 +59,7 @@ past measurement.
   `tc_*.cpp` (include tidal/core and tidal/editor sources), tidal_player
   (evaluate, mute, tempo, MIDI clock out), tidal_editor (SDRAM storage,
   pacing, autosave, project hooks), tidal_device (DeviceHost / DeviceVoice:
-  players, governor, MIDI out), tidal_folders (/Tidal/ sample folders),
+  players, governor, MIDI out),
   test images (`-DTIDAL_TICK`, `-DTIDAL_BENCH`, ...: core/tidal/README.md).
 - **core/interface/tidalEditor**: the FT812 view (bitmap-glyph code view,
   menus, info box, soft keys); module slot 2.
@@ -100,8 +100,9 @@ what's new). Main points:
 - Play = evaluate (Shift: silence); Pattern + pad = mute, Shift+Pattern +
   pad = solo, Pattern + Screen 8 = unmute all, Shift+Pattern = hush.
   Song = launch menu, Shift+Song = setcps. File = save, Config = Tracker
-  mode, Shift+Config = comment, Shift+Master = status, Shift+Smp Load =
-  Tidal sample folders.
+  mode, Shift+Config = comment, Shift+Master = status. Sample
+  folders: Sample Loader, Select files, Shift+Import = Beat Slice
+  (core/FileManager/BeatSliceImport.*, a CE-side feature).
 - Screen 1-8: structure ($ # [] <> {} () | operators); Shift+Screen 1-8:
   * / ! @ , "" (? | .. | <CR>) Ctrl+Z (undo). FX1 = functions, FX2 =
   effects, Note / Instrument = the block's n / s pattern.

@@ -104,7 +104,6 @@ MiniTarget MiniInput::map(const Editor& ed, MiniKey k, bool shift) {
         case MiniKey::Fn3: return pressOf(Control::File, shift);
         case MiniKey::Fn4: return pressOf(Control::Config, shift);
         case MiniKey::Menu:
-            if (shift) return pressOf(Control::SmpLoad, true);  // the Tidal folders
             {
                 MiniTarget t;
                 t.kind = MiniTarget::ModuleMenu;

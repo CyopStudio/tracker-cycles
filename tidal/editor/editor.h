@@ -71,20 +71,6 @@ public:
         cap = 0;
         return nullptr;
     }
-    // Tidal sample folders (docs/tidal_sample_folders.md): their names, and
-    // loading one into an instrument (in the background; msg says what
-    // happens or why not).
-    // folders(): list them again and say how many; folderName(i) after it
-    virtual int folders() { return 0; }
-    virtual const char* folderName(int i) {
-        (void)i;
-        return "";
-    }
-    virtual bool loadFolder(const char* name, Label& msg) {
-        (void)name;
-        msg = "sample folders are a Tracker feature";
-        return false;
-    }
 };
 
 constexpr int kInstrumentSlots = 48;
@@ -123,7 +109,6 @@ enum class Action {
     EditComment,                       // Shift+Config: the block's comment on the keyboard screen
     KbdType, KbdOk, KbdCancel, KbdClear,  // keyboard screen (Screen 1 / 8 / 7 / 2)
     SilenceSlot,                       // Shift+Pattern: the current dN stops (its code stays)
-    MenuFolders,                       // Sample Loader: Tidal sample folders (/Tidal/) to load
     BlockUp, BlockDown,                // Shift+Up / Down: the previous / next block (its top)
     LineBreak,                         // Shift+Screen 7 (\n) outside "...": a line break before the argument / operator (toggle)
     QuickGain, QuickRoom, QuickDelay,  // Shift+Screen 1-3 (UI v3): # gain 0.9 / # room 0.3 / # delay 0.3
@@ -594,8 +579,6 @@ private:
     uint32_t menuUse_ = 0;
     uint32_t menuKey_ = 0;
     uint32_t menuKeyNow() const;
-    bool menuFolders_ = false;  // the items are folder names for out_->loadFolder (no edit)
-    void openFolders();
     void applyMenuItem(int i, bool wasOnOp);
     Label message_;
     bool messageError_ = false;

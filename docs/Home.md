@@ -12,7 +12,7 @@
 * **[Functions, syntax and the code tree (`docs/tidal_code_tree.md`)](tidal_code_tree.md)**: the supported language and function list (section 7).
 * **[Control mapping (`docs/tidal_control_mapping.md`)](tidal_control_mapping.md)**: how Tidal controls map onto the Tracker's sound engine.
 * **[Voices (`docs/tidal_voices.md`)](tidal_voices.md)**: polyphony and `# voices`.
-* **[Sample folders (`docs/tidal_sample_folders.md`)](tidal_sample_folders.md)**: `/Tidal/<folder>/` as sliced instruments.
+* **[Sample folders (`docs/tidal_sample_folders.md`)](tidal_sample_folders.md)**: a folder of WAVs as one sliced instrument.
 * Design notes: [scheduler](tidal_scheduler.md), [device editor](tidal_device_editor.md), [UI v2](tidal_ui_v2.md).
 
 ---

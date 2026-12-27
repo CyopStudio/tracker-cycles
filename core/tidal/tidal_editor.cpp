@@ -16,7 +16,6 @@
 #include "fileManager.h"
 #include "mtStructs.h"
 #include "tidal_config.h"
-#include "tidal_folders.h"
 #include "tidal_midi.h"
 #include "tidal_player.h"
 #include "../../tidal/core/engine.h"
@@ -142,15 +141,6 @@ public:
     }
     bool readFile(int id, const char*& text, int& len, tc::Label& msg) override;
     bool writeFile(int id, const tc::Program* p, const char* text, int len, tc::Label& msg) override;
-    // Tidal sample folders (/Tidal/<name>/ -> a sliced instrument, tidal_folders.h)
-    int folders() override { return tidalFolderCount(gPlatform); }
-    const char* folderName(int i) override { return tidalFolderName(i); }
-    bool loadFolder(const char* name, tc::Label& msg) override {
-        char m[96];
-        const bool ok = tidalFolderLoad(gPlatform, name, m, sizeof m);
-        msg = m;
-        return ok;
-    }
     // Steps of the entries the scheduler played, on nowSeconds()' clock.
     int litSteps(Lit* out, int cap) override {
 #if TC_EVENT_SRC
@@ -737,8 +727,13 @@ void tidalProjectSaved() {
 
 void tidalProjectNew() { gNewPending = true; }
 
+// Building a Beat Slice instrument (Sample Loader) runs on this main loop too:
+// a step only while the scheduler is comfortably ahead, so it costs no notes.
+bool tidalLoadingAllowed() { return tidalPlayerAheadSeconds() >= 0.15f; }
+
 bool tidalStorageModeEnter() {
-    if (tidalFoldersBusy()) return false;  // its SD writes can't stop half way
+    // Beat Slice instrument being built: its SD writes can't stop half way
+    if (newFileManager.getCurrentOperation() == fmImportBeatSlices) return false;
     tidalPlayerHush();
     if (gEd && gLoaded && gEd->changes() != gSavedChanges) {  // the autosave, now
         char m[96];
@@ -993,16 +988,6 @@ void tidalEditorUpdate(Platform* platform) {
     }
     if (!gShown || !gLoaded) gTyping.clear();
     else updateTyping();
-    // a sample folder loading in the background: a step, and its messages
-    if (!tidalPlayerCardSuspended()) tidalFoldersUpdate(platform);  // USB storage mode: the card isn't ours
-    {
-        char m[96];
-        bool err = false;
-        if (tidalFoldersMessage(m, sizeof m, err)) {
-            gEd->showMessage(m, err);
-            gDirty = true;
-        }
-    }
     // lazily checked menus fill in: a redraw only when checking made progress
     // (RC3: ">= 0" was always true, so an open menu asked for a full redraw
     // every pass; with patterns playing the display never caught up and

@@ -58,15 +58,19 @@ void tidalProjectOpened();
 void tidalProjectSaved();
 void tidalProjectNew();
 // USB storage mode (core/interface/core/interface.cpp handleFileTransferMode):
-// Enter: false while a sample folder is loading (the mode isn't entered);
+// Enter: false while a Beat Slice instrument is built (the mode isn't entered);
 // else hush, write the editor's code to the working copy, and hold every
 // Tidal card access until Exit. The code stays in the editor meanwhile.
 bool tidalStorageModeEnter();
 void tidalStorageModeExit();
+// File manager: may a step of building a Beat Slice instrument run now?
+// False while Tidal's queries need the main loop.
+bool tidalLoadingAllowed();
 #else
 inline bool tidalTypingMidi(uint8_t, uint8_t, uint8_t) { return false; }
 inline bool tidalStorageModeEnter() { return true; }
 inline void tidalStorageModeExit() {}
+inline bool tidalLoadingAllowed() { return true; }
 inline void tidalEditorUpdate(Platform*) {}
 inline void tidalProjectOpened() {}
 inline void tidalProjectSaved() {}

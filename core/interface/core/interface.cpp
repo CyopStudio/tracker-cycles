@@ -425,7 +425,7 @@ void Interface::handleFileTransferMode(uint8_t state)
     if (state)
     {
         // Tracker Cycles: hush, write the code, hold Tidal's card access (not
-        // while a sample folder is loading: the mode isn't entered then)
+        // while a Beat Slice instrument is built: the mode isn't entered then)
         if (!tidalStorageModeEnter())
         {
             return;

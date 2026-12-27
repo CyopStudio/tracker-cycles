@@ -83,6 +83,9 @@ void testMiniInput(int& pass, int& fail) {
     t = m.press(ed, MiniKey::Menu, false);
     EXPECT(t.kind == MiniTarget::ModuleMenu, "Menu = the module menu");
     m.release(MiniKey::Menu);
+    t = m.press(ed, MiniKey::Menu, true);
+    EXPECT(t.kind == MiniTarget::ModuleMenu, "Shift+Menu = the module menu too");
+    m.release(MiniKey::Menu);
     t = m.press(ed, MiniKey::Middle, false);
     EXPECT(t.ctl == Control::Note && t.shift, "Middle = the chord menu (Shift+Note)");
     m.release(MiniKey::Middle);

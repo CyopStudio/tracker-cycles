@@ -10,7 +10,6 @@ namespace tc {
 MenuList& Editor::menuBuild() {
     menuOpen_ = false;
     menuVoices_ = false;
-    menuFolders_ = false;
     menu_.clear();
     menuNext_ = 0;
     buildOnly_ = true;
@@ -27,10 +26,6 @@ static uint32_t fnvNum(uint32_t h, uint32_t v) {
 }
 
 int Editor::checkMenu(int n) {
-    if (menuFolders_) {  // names, not edits: nothing to check
-        for (MenuItem& it : menu_) it.checked = true;
-        menuNext_ = menu_.size();
-    }
     while (n-- > 0 && menuNext_ < menu_.size()) {
         MenuItem& it = menu_[menuNext_];
         uint16_t nn = 0;
@@ -125,7 +120,7 @@ bool Editor::openMenu(const Label& title) {
     buildOnly_ = false;
     menuNext_ = 0;
     menuTitle_ = title;
-    menuKey_ = lazyMenus_ && !menuFolders_ ? menuKeyNow() : 0;
+    menuKey_ = lazyMenus_ ? menuKeyNow() : 0;
     const MenuCache* hit = nullptr;
     for (int i = 0; i < kMenuCache && menuKey_ && !hit; i++)
         if (menuCache_[i].key == menuKey_) hit = &menuCache_[i];
@@ -173,14 +168,6 @@ bool Editor::openMenu(const Label& title) {
 
 void Editor::applyMenuItem(int i, bool wasOnOp) {
     MenuItem& it = menu_[i];
-    if (menuFolders_) {
-        menuOpen_ = menuFolders_ = false;
-        Label msg;
-        if (!out_) return error("no output");
-        if (out_->loadFolder(it.label.c_str(), msg)) info(msg);
-        else error(msg);
-        return;
-    }
     if (it.label.startsWith("# ")) lastControl_ = it.label.substr(2);
     menuOpen_ = false;
     uint16_t nn = 0;
@@ -200,18 +187,6 @@ void Editor::applyMenuItem(int i, bool wasOnOp) {
     state_[slot_] = SlotState::Edited;
     if (menuVoices_ && !it.label.startsWith("single")) ensureVoices();
     info(menuTitle_ + ": " + it.label);
-}
-
-// Sample Loader: the Tidal folders on the card; OK loads one (the output
-// builds a sliced instrument in the background).
-void Editor::openFolders() {
-    MenuList& items = menuBuild();
-    if (!out_) return error("no output");
-    const int n = out_->folders();
-    if (n <= 0) return error("no sample folders (put them in /Tidal/<name>/ on the card)");
-    for (int i = 0; i < n && items.push_back(MenuItem{}); i++) items.back().label = out_->folderName(i);
-    menuFolders_ = true;
-    openMenu("load a Tidal folder");
 }
 
 void Editor::addReplaceItems(MenuList& items, const Label& label, const Text& code,

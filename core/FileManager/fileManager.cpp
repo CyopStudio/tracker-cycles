@@ -13,6 +13,8 @@
 
 #include "projectEditor/projectEditor.h"
 
+#include "../tidal/tidal_editor.h"
+
 __NOINIT(EXTERNAL_RAM) uint8_t externalRamFileManagerSrcBuff[READ_WRITE_BUFOR_SIZE]; // 32768
 __NOINIT(EXTERNAL_RAM) uint8_t externalRamFileManagerBuffL[READ_WRITE_BUFOR_SIZE];   // 32768
 //__NOINIT(EXTERNAL_RAM) uint8_t externalRamFileManagerBuffR[READ_WRITE_BUFOR_SIZE];   // 32768
@@ -71,7 +73,13 @@ void cFileManager::update()
         case fmBrowseFirmwares: updateBrowseFirmwares(); break;
 
         case fmImportSamplesToWorkspace: sampleImport.update(); break;
-        case fmImportBeatSlices: beatSliceImport.update(); break;
+        case fmImportBeatSlices:
+            // Tracker Cycles: Tidal's queries run on this main loop, they go first
+            if (tidalLoadingAllowed())
+            {
+                beatSliceImport.update();
+            }
+            break;
         case fmCopyInstrumentsInWorkspace: instrumentCopy.update(); break;
         case fmPreviewSamplesFromSD: break;
         case fmDeleteInstruments: instrumentDelete.update(); break;
