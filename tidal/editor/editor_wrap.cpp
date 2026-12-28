@@ -430,7 +430,8 @@ void Editor::openWrap(WrapMode mode) {
                                                      e.cat == Cat::Random || e.cat == Cat::Layer ||
                                                      e.cat == Cat::Sample))
                     continue;
-                add(e.defaults ? Text(e.name) + " " + e.defaults : Text(e.name));
+                const char* defs = libDefaults(id, midiSlot());
+                add(defs ? Text(e.name) + " " + defs : Text(e.name));
             }
             for (const char* s : {"(0.25 <~)", "(0.25 ~>)", "(|+ n 12)", "(|* speed 2)", "(# speed 2)"}) add(s);
         } else if (mode == WrapMode::Ops) {
@@ -512,7 +513,7 @@ void Editor::openWrap(WrapMode mode) {
                                                  e.cat == Cat::Sample))
                 continue;
             Text head = e.name;
-            if (e.defaults) head += Text(" ") + e.defaults;
+            if (const char* defs = libDefaults(id, midiSlot())) head += Text(" ") + defs;
             uint16_t nn;
             EditSpec sp;
             if (tryWrapApp(head, nn, &sp)) items.push_back(MenuItem{head + " $ ...", sp, nn});
@@ -532,7 +533,7 @@ void Editor::openWrap(WrapMode mode) {
             const LibEntry& e = lib(id);
             if (libIsOp(id) || libIsAlias(id) || e.cat == Cat::Control) continue;
             Text head = e.name;
-            if (e.defaults) head += Text(" ") + e.defaults;
+            if (const char* defs = libDefaults(id, midiSlot())) head += Text(" ") + defs;
             uint16_t nn;
             EditSpec sp;
             if (tryWrapApp(head, nn, &sp)) items.push_back(MenuItem{head + " $ ...", sp, nn});

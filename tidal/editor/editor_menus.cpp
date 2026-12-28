@@ -348,7 +348,7 @@ void Editor::openReplace() {
             if (e.cat == Cat::Control) {
                 if (!controlFits(id) || !controlArg(e.name, arg)) continue;
                 code += Text(" ") + arg;
-            } else if (e.defaults) code += Text(" ") + e.defaults;
+            } else if (const char* defs = libDefaults(id, midiSlot())) code += Text(" ") + defs;
             add(code, code, false);
         }
     }
