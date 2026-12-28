@@ -22,6 +22,7 @@
 #include <algorithm>
 
 #include "../core/library.h"
+#include "../core/mapping.h"
 #include "../core/midi_ident.h"
 
 using namespace tc;
@@ -1323,4 +1324,73 @@ void testPages(int& pass, int& fail) {
                controlCommand(e, Control::Screen7, false).key == Editor::kPageKeyNext,
            "scroll keys (%d pages)", e.pageCount());
     release(e, Control::Pattern);
+}
+
+// MIDI blocks offer every function a sample block does: a function whose
+// usual arguments use a sample-only control (off's # crush 4) comes with
+// MIDI ones (libDefaults) instead of being left out.
+void testMidiMenus(int& pass, int& fail) {
+    static Program p;
+    static Checkpoint c;
+    static uint8_t undo[64 * 1024];
+    static Editor e(p, c, undo, (int)sizeof undo);
+    static RecOutput out;
+    e.setOutput(&out);
+    // the function names in the menu `open` gives on slot `s`; steps = moves from the block's top (none: to `rev`)
+    auto functions = [&](int s, const char* body, std::vector<Action> steps, Action open) {
+        const std::string code = std::string(s < kSampleSlots ? "d1 $ " : "m1 $ ") + body + "\n";
+        Label err;
+        EXPECT(e.loadText(code.c_str(), (int)code.size(), err), "load %s: %s", code.c_str(), err.c_str());
+        e.gotoSlot(s);
+        e.act(Action::Home);
+        for (Action a : steps) e.act(a);
+        if (steps.empty()) {  // no steps: token by token to the function `rev`
+            e.act(Action::ToggleCursorMode);
+            const uint32_t rev = (uint32_t)libFind("rev", 3);
+            auto onRev = [&] { return e.cursor() && p.at(e.cursor()).kind == Kind::Fn && p.at(e.cursor()).a == rev; };
+            for (int i = 0; i < 20 && !onRev(); i++) e.act(Action::Right);
+            EXPECT(onRev(), "cursor on rev");
+        }
+        e.act(open);
+        std::vector<std::string> v;
+        for (const std::string& l : labels(e)) {
+            const std::string name = l.substr(0, l.find(' '));
+            const int id = libFind(name.c_str(), (int)name.size());
+            if (id >= 0 && !libIsOp(id) && lib(id).cat != Cat::Control) v.push_back(name);
+        }
+        e.act(Action::Cancel);
+        if (e.cursorMode()) e.act(Action::ToggleCursorMode);
+        std::sort(v.begin(), v.end());
+        return v;
+    };
+    const struct {
+        const char* what;
+        const char* body;
+        std::vector<Action> steps;
+        Action open;
+    } menus[] = {
+        {"FX1", "n \"0 3 7\"", {Action::Right}, Action::MenuModifiers},
+        {"$", "n \"0 3 7\"", {Action::Right}, Action::Struct1},
+        {"functions", "n \"0 3 7\"", {Action::Right}, Action::MenuFunctions},
+        {"wrap", "n \"0 3 7\"", {Action::Right}, Action::Wrap},
+        {"FX1 on a function", "every 2 rev $ n \"0 3 7\"", {}, Action::MenuModifiers},
+        {"replace a function", "every 2 rev $ n \"0 3 7\"", {}, Action::Replace},
+    };
+    for (const auto& m : menus) {
+        const std::vector<std::string> d = functions(0, m.body, m.steps, m.open);
+        const std::vector<std::string> midi = functions(kSampleSlots, m.body, m.steps, m.open);
+        EXPECT(!d.empty(), "%s menu has functions", m.what);
+        for (const std::string& f : d)
+            EXPECT(std::binary_search(midi.begin(), midi.end(), f), "%s menu on m1 lacks %s", m.what, f.c_str());
+        for (const char* f : {"off", "echoWith", "fix", "unfix", "contrast"})
+            EXPECT(std::binary_search(midi.begin(), midi.end(), std::string(f)), "%s menu on m1: %s", m.what, f);
+    }
+    // the MIDI arguments pass Tracker mode, aliases (stutWith) included
+    for (const char* f : {"off", "echoWith", "stutWith", "fix", "unfix", "contrast"}) {
+        const std::string code = std::string("m1 $ ") + f + " " + libDefaults(libFind(f, (int)strlen(f)), true) + " $ n \"0 3\"\n";
+        Label err;
+        Error te;
+        EXPECT(e.loadText(code.c_str(), (int)code.size(), err) && trackerCheck(p, kSampleSlots, te), "%s: %s %s",
+               code.c_str(), err.c_str(), te.msg);
+    }
 }
