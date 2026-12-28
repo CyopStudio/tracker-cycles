@@ -328,6 +328,24 @@ bool libIsAlias(int id) {
         if (!strcmp(lib(id).name, a)) return true;
     return false;
 }
+const char* libDefaults(int id, bool midi) {
+    static const struct {
+        const char* name;
+        const char* defaults;
+    } kMidiDefaults[] = {
+        {"off", "0.25 (|+ n 12)"},
+        {"echoWith", "3 (1/8) (|+ n 12)"},
+        {"stutWith", "3 (1/8) (|+ n 12)"},
+        {"fix", "(|+ n 12) (n 0)"},
+        {"unfix", "(|+ n 12) (n 0)"},
+        {"contrast", "(|+ n 12) (|- n 12) (n 0)"},
+    };
+    const LibEntry& e = lib(id);
+    if (midi && e.defaults)
+        for (const auto& d : kMidiDefaults)
+            if (!strcmp(e.name, d.name)) return d.defaults;
+    return e.defaults;
+}
 const LibEntry& lib(int id) { return id < libStaticCount() ? kLib[id] : gUserLib[id - libStaticCount()]; }
 
 int libFind(const char* name, int len) {

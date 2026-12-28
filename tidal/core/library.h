@@ -40,6 +40,10 @@ void libClearDeviceParams();
 bool libAddDeviceParam(const char* name);  // at most 15 chars; false past the cap
 // a device parameter (an extra control, or a table control a device defines)
 bool libIsDeviceParam(int id);
+// The default arguments a menu inserts on a sample (midi = false) or MIDI
+// block. Tracker mode drops menu items the slot can't play, so defaults that
+// use sample-only controls (crush, speed) need a MIDI version here.
+const char* libDefaults(int id, bool midi);
 inline bool libIsOp(int id) { return lib(id).assoc != Assoc::None; }
 // Another name for a function listed too (somecycles, eoff ...): it works in
 // code, the editor's menus and jog leave it out.
