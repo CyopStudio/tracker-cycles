@@ -66,6 +66,24 @@ void testDraft(int& pass, int& fail) {
         {"", "n \"0 .. 7\" # s \"kick\"", "d1 $ n \"0 .. 7\" # s \"kick\""},
         {"", "s \"kick:3 hat?\" # gain 0.8 # room 0.2 ", "d1 $ s \"kick:3 hat?\" # gain 0.8 # room 0.2"},
         {"", "s \"hat*<2 3> kick!2\" # n \"-1 3\"", "d1 $ s \"hat*<2 3> kick!2\" # n \"-1 3\""},
+        // | and , : a new layer, typed over its ~; the rest of the group moves into it
+        {"", "s \"kick | snare\"", "d1 $ s \"[kick | snare]\""},
+        {"", "s \"kick|snare|hat hat\"", "d1 $ s \"[kick | snare | hat hat]\""},
+        {"", "s \"[kick|snare] hat\"", "d1 $ s \"[kick | snare] hat\""},
+        {"", "s \"[kick | snare]*2 hat\" # gain 0.8 ", "d1 $ s \"[kick | snare]*2 hat\" # gain 0.8"},
+        {"", "s \"[kick|[snare hat]]\"", "d1 $ s \"[kick | [snare hat]]\""},
+        {"", "n \"0, 7\"", "d1 $ n \"[0, 7]\" # voices 2"},
+        {"", "n \"<0 1, 7>\"", "d1 $ n \"<0 1, 7>\" # voices 2"},
+        {"d1 $ s \"kick hat\"", "\x06\x02\x02\x02\x02|", "d1 $ s \"[kick | hat]\""},
+        {"", "s \"[kick, snare | ", "d1 $ s \"[kick, snare]\" # voices 2"},  // not both in one group
+        {"", "s \"| kick\"", "d1 $ s \"kick\""},
+        // a bracket first in the string, and one in another
+        {"", "s \"[kick snare] hat\"", "d1 $ s \"[kick snare] hat\""},
+        {"", "s \"<[kick snare] hat>\"", "d1 $ s \"<[kick snare] hat>\""},
+        // operators after the closing quote
+        {"", "n \"0 3\" |+| n \"12\"", "d1 $ n \"0 3\" |+| n \"12\""},
+        {"", "n \"0 3\" |+ n 12 ", "d1 $ n \"0 3\" |+ n \"12\""},
+        {"", "n \"0 3\" + n 12 ", "d1 $ n \"0 3\" + n \"12\""},
         // functions in front, one after the other
         {"d1 $ s \"kick\"", "\x06" "fas\t4 rev\t", "d1 $ fast 4 $ rev $ s \"kick\""},
         {"d1 $ fast 2 $ s \"kick\"", "\x06\x02slow\t3\n", "d1 $ slow 3 $ s \"kick\""},

@@ -561,6 +561,8 @@ private:
     Str<63> draft_;
     bool draftBad_ = false, draftPicked_ = false;
     bool freshString_ = false;  // a control arrived with its example string: `"` empties it
+    uint16_t freshRest_ = 0;    // a ~ standing in for the step to type next
+    bool pairFresh_ = false;    // the held bracket went around such a ~
     uint16_t pairSeq_ = 0, pairNode_ = 0;  // a bracket's partner is held: the group's sequence, the group
     int pairPos_ = 0, pairN_ = 0, pairKind_ = 0;
     bool pairLeft_ = false;  // the opening bracket is the one held
@@ -589,6 +591,8 @@ private:
     void pairInfo();
     void pairEnd(bool inside);
     bool leaveGroup(int kind);
+    bool onFreshRest() const;
+    void typeLayer(char sep);
     void undoEdit();
 
     Program* prog_;

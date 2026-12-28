@@ -178,12 +178,20 @@ void KeyInput::wheel(int steps, bool shift) {
 
 void KeyInput::text(const char* s) {
     for (; *s; s++) {
+        char c = *s;
+        // A US keyboard under the UK layout has no key for |: what its Shift+`
+        // and Shift+3 give there (not signs in code) stand for | and #.
+        if (c == '\xC2' && s[1]) {
+            const char b = *++s;
+            c = b == '\xAC' || b == '\xA6' ? '|' : b == '\xA3' ? '#' : 0;  // U+00AC, U+00A6, U+00A3
+            if (!c) continue;
+        }
         if (!ed_.keyboardOpen()) {
-            if (typesText()) ed_.typeText(*s), last = std::string("type '") + *s + "'";
+            if (typesText()) ed_.typeText(c), last = std::string("type '") + c + "'";
             continue;
         }
-        if (tc::typeChar(ed_, *s)) last = std::string("type '") + *s + "' -> its pad";
-        else last = std::string("no Tracker key types '") + *s + "'";
+        if (tc::typeChar(ed_, c)) last = std::string("type '") + c + "' -> its pad";
+        else last = std::string("no Tracker key types '") + c + "'";
     }
 }
 

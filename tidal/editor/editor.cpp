@@ -715,6 +715,7 @@ void Editor::act(Action a) {
     dropEmptyBlocks();
     voicesAdded_ = 0;
     freshString_ = false;
+    freshRest_ = 0;
     if (!draftAct(a)) actOne(a);
     noteVoices();
     dropEmptyBlocks();

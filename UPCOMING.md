@@ -17,6 +17,11 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
   gives `fast 4 $`. Typing the whole line (`s "bd*2 sd" # gain 0.8`) works too.
 - `[`, `<` or `{` in a pattern makes a group at once and the cursor holds the
   other bracket: Left / Right take steps in and out.
+- `|` and `,` after a step start a new layer: `s "bd | sd"` becomes
+  `s "[bd | sd]"` (one of them each cycle), `n "0, 7"` a chord. After the
+  closing quote `|+|`, `|+` and `+` are operators.
+- A US keyboard under the UK layout has no `|` key: Shift+\` types it there,
+  and Shift+3 (£) types `#`.
 - **Ctrl+Enter** plays (it takes an open draft first; if that doesn't fit,
   nothing is evaluated). **Ctrl+Space** switches the keys between typing and
   the pads by position; as pads, Space plays as before.

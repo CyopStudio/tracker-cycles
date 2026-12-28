@@ -356,6 +356,7 @@ void Editor::pairStart(int kind, bool closing) {
     pairSeq_ = seq;
     pairKind_ = kind;
     pairLeft_ = closing;
+    pairFresh_ = onFreshRest();  // `s "[`: around the ~ still to be typed over
     const int n = gap ? 0 : 1;
     pairPos_ = pos;
     if (closing && gap) {  // `]` in a gap: around the step before it
@@ -412,7 +413,10 @@ void Editor::pairEnd(bool inside) {
     const int n = pairN_, pos = pairPos_;
     pairSeq_ = 0;
     if (!inside) return toGap(seq, pos + 1);
-    if (n == 0) return;  // on its ~: the next step replaces it
+    if (n == 0 || pairFresh_) {  // on its ~: the next step replaces it
+        freshRest_ = cursor_ = leafValue(node);
+        return;
+    }
     uint16_t in = node;
     while (in && prog_->at(in).kind != Kind::MSeq) in = prog_->at(in).first;
     if (in) toGap(in, prog_->childCount(in));
@@ -423,7 +427,7 @@ bool Editor::leaveGroup(int kind) {
     static const Kind kKinds[] = {Kind::MSub, Kind::MAlt, Kind::MPoly};
     const Program& p = *prog_;
     uint16_t n = gapSeq_ ? gapSeq_ : cursor_;
-    while (n && p.at(n).kind != kKinds[kind]) {
+    while (n && p.at(n).kind != kKinds[kind] && !(kind == 0 && p.at(n).kind == Kind::MChoice)) {
         if (p.at(n).kind == Kind::Mini) return false;
         n = p.parentOf(n);
     }
@@ -437,6 +441,68 @@ bool Editor::leaveGroup(int kind) {
     if (stepPlace(seq, pos)) return toGap(seq, pos + 1), true;
     cursor_ = cursor, gapSeq_ = gap, gapPos_ = gapAt;
     return false;
+}
+
+// ---- layers ----------------------------------------------------------------
+
+// On a ~ that only holds the place of the step to type next.
+bool Editor::onFreshRest() const {
+    return freshRest_ && cursor_ == freshRest_ && !gapSeq_ && prog_->at(cursor_).kind == Kind::MRest;
+}
+
+// `,` (layers) or `|` (one of them, at random, each cycle) typed after a step:
+// what follows it in its group goes to the new layer, or a ~ to type over.
+// Right inside the quotes the whole string becomes the group.
+void Editor::typeLayer(char sep) {
+    const Kind want = sep == '|' ? Kind::MChoice : Kind::MSub;
+    const Label mark = Label() + sep;
+    uint16_t seq;
+    int pos;
+    if (onFreshRest() || !stepPlace(seq, pos)) return error(mark + " goes after a step");
+    const Program& p = *prog_;
+    const uint16_t grp = p.parentOf(seq);
+    const Kind gk = grp ? p.at(grp).kind : Kind::None;
+    const bool whole = gk == Kind::Mini;
+    if (p.at(seq).flags & kDots) return error(mark + " doesn't go with the . groups");
+    if (!whole) {
+        const bool one = p.childCount(grp) == 1;  // [a b]: not , or | yet
+        if (gk != Kind::MSub && gk != Kind::MChoice && gk != Kind::MAlt && gk != Kind::MPoly) return error(mark + " doesn't fit here");
+        if (sep == '|' && (gk == Kind::MAlt || gk == Kind::MPoly)) return error("| goes in [ ], not here");
+        if ((gk == Kind::MSub || gk == Kind::MChoice) && gk != want && !one) return error("can't mix , and | in one group");
+    }
+    if (!beginEdit()) return;
+    Program& q = *prog_;
+    const uint16_t lay = q.alloc(Kind::MSeq);
+    const uint16_t last = q.child(seq, pos);
+    uint16_t rest = q.at(last).next;
+    const bool split = rest != 0;
+    if (!split) rest = q.alloc(Kind::MRest);
+    if (!lay || !rest) return abortEdit(), error("out of nodes");
+    q.at(last).next = 0;
+    q.at(lay).first = rest;
+    if (whole) {
+        const uint16_t root = q.alloc(Kind::MSeq), g = q.alloc(want);
+        if (!root || !g) return abortEdit(), error("out of nodes");
+        q.at(grp).first = root;
+        q.at(root).first = g;
+        q.at(g).first = seq;
+        q.at(seq).next = lay;
+    } else {
+        if (gk == Kind::MSub) q.at(grp).kind = want;
+        if (gk == Kind::MPoly && (q.at(grp).flags & kHasSteps)) {  // drop the %n: the first layer sets the steps
+            uint16_t before = q.at(grp).first;
+            while (q.at(q.at(before).next).next) before = q.at(before).next;
+            q.freeTree(q.at(before).next);
+            q.at(before).next = 0;
+            q.at(grp).flags &= (uint16_t)~kHasSteps;
+        }
+        q.at(lay).next = q.at(seq).next;
+        q.at(seq).next = lay;
+    }
+    if (!endEdit(rest)) return;
+    if (split) toGap(lay, 0);
+    else freshRest_ = rest;
+    info(sep == '|' ? "| one of these at random, each cycle" : ", played together");
 }
 
 // ---- keys ------------------------------------------------------------------
@@ -466,7 +532,7 @@ bool Editor::clearString() {
     if (!m) return false;
     uint16_t nn;
     if (!doSpec(spec(EditKind::Replace, m, "\"~\""), nn)) return false;
-    cursor_ = leafValue(nn);
+    freshRest_ = cursor_ = leafValue(nn);
     state_[slot_] = SlotState::Edited;
     return true;
 }
@@ -491,6 +557,13 @@ void Editor::typeKey(char c) {
     freshString_ = false;
     if (draft_.full()) return error("too long");
     if (fresh && c == '"' && draftKind_ == Draft::None && clearString()) return info("type the steps, \" ends the string");
+    // typing over an example of several steps (n "0 .. 3") replaces all of it
+    if (fresh && draftKind_ == Draft::None && (draftAlnum(c) || c == '-' || c == '.' || c == '~')) {
+        uint16_t m = cursor_;
+        while (m && prog_->at(m).kind != Kind::Mini) m = prog_->parentOf(m);
+        const uint16_t step = m ? prog_->at(prog_->at(m).first).first : 0;
+        if (step && (prog_->at(step).next || prog_->at(step).first)) clearString();
+    }
     if (cps_) {  // the tempo: numbers only
         if (draftKind_ == Draft::None && !((c >= '0' && c <= '9') || c == '.')) return error("on setcps: type a number");
         if (c == ' ') return (void)draftTake(false);
@@ -499,8 +572,10 @@ void Editor::typeKey(char c) {
     // on a string's quote: into it, at that end
     if (!gapSeq_ && cursor_ && !headGap_ && !preSym_ && prog_->at(cursor_).kind == Kind::Mini && draftKind_ == Draft::None) {
         const uint16_t seq = prog_->at(cursor_).first;
+        buildTokens();
+        // after the closing quote an operator goes on outside: "bd" |+| n 1
+        if ((c == '|' || c == '+' || c == '%') && tokAt_ > tokSpans_[cursor_].start) return draftStart(Draft::Op, c);
         if (seq && prog_->at(seq).kind == Kind::MSeq && c != ' ' && c != '#' && c != '"') {
-            buildTokens();
             toGap(seq, tokAt_ > tokSpans_[cursor_].start ? prog_->childCount(seq) : 0);
         }
     }
@@ -548,7 +623,7 @@ void Editor::typeMini(char c) {
     int pos;
     switch (c) {
         case ' ':
-            if (!gapSeq_ && stepPlace(seq, pos)) toGap(seq, pos + 1);
+            if (!gapSeq_ && !onFreshRest() && stepPlace(seq, pos)) toGap(seq, pos + 1);
             return info(cursorInfo());
         case '*': case '/': case '!': case '@': case '?': case '(':
             if (!stepPlace(seq, pos)) return error("no step before this");
@@ -559,8 +634,7 @@ void Editor::typeMini(char c) {
             if (leaveGroup(k)) return info(cursorInfo());
             return pairStart(k, true);
         }
-        case ',': return actOne(Action::StepStack);
-        case '|': return actOne(Action::Struct7);
+        case ',': case '|': return typeLayer(c);
         case '"': case '#': {  // out of the string
             uint16_t m = gapSeq_ ? gapSeq_ : cursor_;
             while (m && prog_->at(m).kind != Kind::Mini) m = prog_->parentOf(m);

@@ -10,3 +10,6 @@ Home Right text:fas Tab text:4%20 print
 Home Right text:zzz ctrl+Return msg Escape msg
 # Ctrl+Enter plays
 ctrl+Return
+# | in a string and |+| behind one; a US keyboard under the UK layout (¬ is |, £ is #)
+Tab text:s%20"[bd|sd]%20hh"%20|+|%20n%20"1"%20 print
+Tab text:s%20"bd¬sd"%20£%20gain%200.8%20 print
