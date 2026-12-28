@@ -74,6 +74,11 @@ bool KeyInput::runTarget(const Target& t, bool passShift, bool repeat, const std
                 last = via + " -> Shift+Pattern (alone) -> hush";
                 return true;
             }
+            if (t.app == "pads") {
+                typing = !typing;
+                last = via + (typing ? " -> keys type code" : " -> keys are pads");
+                return true;
+            }
             if (t.app == "nextslot" || t.app == "prevslot") {
                 ed_.act(t.app == "nextslot" ? Action::NextSlot : Action::PrevSlot);
                 last = via + " -> " + (t.app == "nextslot" ? "next slot" : "previous slot");
@@ -89,7 +94,28 @@ bool KeyInput::runTarget(const Target& t, bool passShift, bool repeat, const std
     return false;
 }
 
+// The keys that make a character (USB HID usages, as SDL's scancodes)
+static bool charKey(int sc) {
+    return (sc >= 4 && sc <= 39) || (sc >= 44 && sc <= 56) || sc == 100 || (sc >= 84 && sc <= 87) || (sc >= 89 && sc <= 99);
+}
+
+bool KeyInput::typesText() const { return ed_.keyboardOpen() || (typing && !ed_.menuOpen() && !ed_.playHeld()); }
+
 void KeyInput::keyDown(int sc, uint8_t mods, bool repeat, uint32_t ms) {
+    if (typing && typesText() && !ed_.keyboardOpen() && !(mods & (kModCtrl | kModAlt))) {
+        if (charKey(sc)) return;  // its character comes as text
+        const bool held = ed_.draftOpen() || ed_.pairHeld();
+        const Action a = sc == 40 || sc == 88 ? Action::Confirm : sc == 41 ? Action::Cancel : Action::Left;
+        if (held && a != Action::Left) {
+            ed_.act(a);
+            last = a == Action::Confirm ? "key Enter -> take what was typed" : "key Esc -> drop what was typed";
+            return;
+        }
+        if (sc == 43 && !(mods & kModShift) && ed_.draftTab()) {
+            last = "key Tab -> take the suggestion";
+            return;
+        }
+    }
     if (const Binding* h = km_.holdFor(sc)) {
         if (repeat) return;
         for (const auto& k : holds_)
@@ -152,6 +178,10 @@ void KeyInput::wheel(int steps, bool shift) {
 
 void KeyInput::text(const char* s) {
     for (; *s; s++) {
+        if (!ed_.keyboardOpen()) {
+            if (typesText()) ed_.typeText(*s), last = std::string("type '") + *s + "'";
+            continue;
+        }
         if (tc::typeChar(ed_, *s)) last = std::string("type '") + *s + "' -> its pad";
         else last = std::string("no Tracker key types '") + *s + "'";
     }

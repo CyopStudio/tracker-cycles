@@ -33,6 +33,10 @@ public:
     // Pads pressed within this many ms of the first pad of a chord join it
     // (0 = overlapping keys never make a chord).
     int chordMs = 40;
+    // Letters, digits and symbols type code (tidal/editor/editor_draft.cpp);
+    // off (`app pads`): they are the pads by position.
+    bool typing = true;
+    bool typesText() const;  // characters are wanted as text now
     // Desktop commands (quit, hush, settings, type, ...); return false if
     // not handled. hush / nextslot / prevslot are handled here.
     std::function<bool(const std::string& app)> onApp;

@@ -125,7 +125,7 @@ bool Editor::writePages(Label& msg) {
 }
 
 void Editor::gotoPage(int i) {
-    if (i < 0 || i >= pages_ || menuOpen_ || kbdOpen_) return;
+    if (i < 0 || i >= pages_ || menuOpen_ || kbdOpen_ || !draftSettled()) return;
     if (i == page_) return info(Text("page ") + pageNames_[i]);
     if (!out_ || !out_->pageFiles()) return error("pages need the project's files");
     abortEdit();

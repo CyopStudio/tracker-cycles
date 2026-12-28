@@ -1,0 +1,12 @@
+# Free typing: a draft at the cursor, suggestions, brackets.
+# s Tab on an empty slot, a step over the example, a group with a suffix
+Tab Tab Tab text:s Tab print
+text:sd%20[hh%20hh]*2 Return print
+# a control after the string, its value typed over the example
+text:"%20#%20gain Tab text:0.8 Return print
+# a function in front: Home, Right = the block's $
+Home Right text:fas Tab text:4%20 print
+# a word that doesn't fit stays, and Play waits; Esc drops it
+Home Right text:zzz ctrl+Return msg Escape msg
+# Ctrl+Enter plays
+ctrl+Return

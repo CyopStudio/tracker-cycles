@@ -181,6 +181,7 @@ bool Editor::loadText(const char* text, int len, Label& err) {
 
 // a program was loaded (a file, a project, a page): the editor's state for it
 void Editor::afterLoad() {
+    draftClose();
     undoHead_ = undoBytes_ = undoCount_ = 0;
     changes_++;
     lit_.clear();  // node ids of the code before
@@ -713,7 +714,8 @@ void Editor::act(Action a) {
     padAgain_ = -1;  // a slot pad twice in a row only
     dropEmptyBlocks();
     voicesAdded_ = 0;
-    actOne(a);
+    freshString_ = false;
+    if (!draftAct(a)) actOne(a);
     noteVoices();
     dropEmptyBlocks();
     cursorSettle();

@@ -421,6 +421,14 @@ are in WSL.
 The code stays portable: SDL2 + C++17, and no POSIX in app code except the
 GHCi process wrapper, which gets a Windows version.
 
+## Free typing (1.2)
+
+Built, and the default since 1.2: the character keys type code
+(tidal/editor/editor_draft.cpp, shared with the Tracker), Ctrl+Space turns
+them into the pads by position (the layout above). While typing, Space is a
+space, Ctrl+Enter plays, and Tab takes the suggestion when there is a draft
+(else the next slot). This replaces the "Enter value field" in M4.
+
 ## Milestones
 
 | # | What | Done when |

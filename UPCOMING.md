@@ -6,6 +6,21 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+### Free typing (1.2, desktop app first)
+
+- In the desktop app the letters, digits and symbols type code. What you type
+  is a draft at the cursor; the code only changes when it fits, so it is valid
+  at every moment. **Tab** takes the suggestion (Up / Down pick another),
+  **Space** or **Enter** takes the text as typed, **Esc** drops it. One that
+  doesn't fit turns red and says why.
+- A function or control arrives with its usual value selected: `fas` Tab `4`
+  gives `fast 4 $`. Typing the whole line (`s "bd*2 sd" # gain 0.8`) works too.
+- `[`, `<` or `{` in a pattern makes a group at once and the cursor holds the
+  other bracket: Left / Right take steps in and out.
+- **Ctrl+Enter** plays (it takes an open draft first; if that doesn't fit,
+  nothing is evaluated). **Ctrl+Space** switches the keys between typing and
+  the pads by position; as pads, Space plays as before.
+
 ### Beat Slice instruments from the Sample Loader
 
 - With the SD card list active, **Select** replaces the greyed-out Rename:

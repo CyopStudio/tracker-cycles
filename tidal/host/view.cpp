@@ -4,6 +4,8 @@
 
 #include <string.h>
 
+#include <algorithm>
+
 #include <string>
 #include <vector>
 
@@ -76,6 +78,10 @@ void drawEditor(const Editor& ed, Framebuffer& fb) {
     }
     static const uint32_t kStyle[] = {col::text, col::fn,    col::num, col::word, col::quote,
                                       col::hole, col::ok,    col::edited, col::err, 0x5A7FD0};
+    // the draft (free typing): shown in the line at the cursor, what follows moves along
+    const std::string draft = ed.draftOpen() ? std::string(ed.draftText()) : std::string();
+    const int draftCols = (int)draft.size() + 1;
+    int draftX = -1, draftY = 0;
     for (int li = 0; li < scr.n; li++) {
         const CodeLine& L = scr.line[li];
         const int yy = areaTop + L.y;
@@ -91,6 +97,10 @@ void drawEditor(const Editor& ed, Framebuffer& fb) {
                 char ch[2] = {L.cell[i].ch, 0};
                 fb.text(cx + i * adv, yy, ch, 0xFFFFFF);
             }
+            if (sel && !draft.empty()) {  // typing on an empty slot: over the hint
+                draftX = cx + (sel + 1) * adv, draftY = yy;
+                fb.rect(draftX, yy - 1, cw - (sel + 1) * adv, lineH, col::bg);
+            }
             continue;
         }
         if (L.bar == LineBar::Playing) fb.rect(cx - 4, yy, 2, lineH, col::ok);
@@ -98,9 +108,21 @@ void drawEditor(const Editor& ed, Framebuffer& fb) {
             fb.rect(cx - 4, yy, 2, lineH, L.bar == LineBar::CpsSent ? col::ok : col::edited);
         const bool code = L.kind == LineKind::Code;
         if (code && (yy < areaTop - lineH || yy > areaBottom)) continue;
+        int shift = 0;
         for (int i = 0; i < L.n; i++) {
             const CodeCell& c = L.cell[i];
-            const int px = cx + L.col[i] * adv;
+            const bool here = !draft.empty() && draftX < 0 && (c.flags & (kCellGap | kCellSel));
+            const bool behind = here && ed.draftBehind();
+            const int own = shift;
+            if (behind && (i + 1 == L.n || !(L.cell[i + 1].flags & kCellSel))) {
+                draftX = cx + (L.col[i] + 2) * adv, draftY = yy;
+                shift = draftCols * adv;
+            } else if (here && !behind) {
+                draftX = cx + L.col[i] * adv, draftY = yy;
+                shift = draftCols * adv;
+            }
+            const int px = cx + L.col[i] * adv + (behind ? own : shift);
+            if (px + adv > cx + cw) continue;
             const bool sel = c.flags & kCellSel, lit = c.flags & kCellLit;
             if (c.flags & kCellPlayTab) fb.rect(px, yy - 1, adv, lineH, sel ? 0x2FA84A : 0x1F7A35);
             else if (sel) fb.rect(px, yy - 1, adv, lineH, scr.tokenMode ? (lit ? col::litTok : col::cursorTok) : lit ? col::litSel : col::cursor);
@@ -109,6 +131,29 @@ void drawEditor(const Editor& ed, Framebuffer& fb) {
             if (c.flags & kCellGap) fb.rect(px - 2, yy - 1, 3, lineH, col::accent);  // gap cursor
             char ch[2] = {c.ch, 0};
             fb.text(px, yy, ch, sel ? 0xFFFFFF : (code && L.dim) ? col::dim : kStyle[(int)c.style]);
+        }
+    }
+
+    if (draftX >= 0) {
+        const uint32_t dc = ed.draftBad() ? col::err : 0xD9A8FF;
+        fb.rect(draftX, draftY - 1, (int)draft.size() * adv + 2, lineH, 0x38264A);
+        fb.text(draftX, draftY, draft.c_str(), dc);
+        fb.rect(draftX + (int)draft.size() * adv, draftY - 1, 2, lineH, dc);  // the text cursor
+        const int all = ed.draftOffers(), n = std::min(all, 6), rh = lineH + 2;  // six at a time
+        const int top = std::max(0, std::min(ed.menuSel() - 2, all - n));
+        int w = 0;
+        for (int i = 0; i < n; i++) w = std::max(w, ed.menu()[top + i].label.size());
+        if (n > 0) {  // the suggestions, under the draft (over it when there's no room)
+            const int bw = w * adv + 12, bx = std::max(0, std::min(draftX, kW - bw - 4));
+            int by = draftY + lineH + 3;
+            if (by + n * rh + 6 > areaBottom) by = std::max(0, draftY - n * rh - 9);
+            fb.rect(bx, by, bw, n * rh + 6, 0x101216);
+            fb.frame(bx, by, bw, n * rh + 6, dc);
+            for (int i = 0; i < n; i++) {
+                const bool sel = top + i == ed.menuSel();
+                if (sel) fb.rect(bx + 2, by + 2 + i * rh, bw - 4, rh, col::cursorTok);
+                fb.text(bx + 6, by + 4 + i * rh, ed.menu()[top + i].label.c_str(), sel ? 0xFFFFFF : col::text);
+            }
         }
     }
 

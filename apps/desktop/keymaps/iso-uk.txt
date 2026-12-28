@@ -96,7 +96,7 @@ PageUp = jog+
 PageDown = jog-
 
 # ---- Play, Pattern -------------------------------------------------------
-Space = play
+Space = play              # with the keys as pads; typing: Ctrl+Enter
 ctrl Return = play
 ctrl Keypad Enter = play
 hold Left Alt = pattern
@@ -124,3 +124,4 @@ Tab = app nextslot
 shift Tab = app prevslot
 ctrl , = app settings
 ctrl Q = app quit
+ctrl Space = app pads      # the character keys: type code <-> pads by position

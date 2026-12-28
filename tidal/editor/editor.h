@@ -187,6 +187,19 @@ public:
     void setOutput(EditorOutput* o) { out_ = o; }
 
     void act(Action a);
+    // Free typing (1.2, editor_draft.cpp): a typed character goes into a
+    // draft at the cursor, the code only changes when the draft fits. While
+    // a draft is open act() gives it its keys (Confirm, Cancel, Delete, Up /
+    // Down); any other key takes it first. False: not a place to type.
+    bool typeText(char c);
+    bool draftTab();  // Tab: the selected suggestion (false: no draft)
+    bool draftOpen() const { return draftKind_ != Draft::None; }
+    const char* draftText() const { return draft_.c_str(); }
+    // it goes behind what the cursor is on (an operator, a step's `*2`), not over it
+    bool draftBehind() const { return !gapSeq_ && !headGap_ && !preSym_ && (draftKind_ == Draft::Op || draftKind_ == Draft::Suffix); }
+    bool draftBad() const { return draftBad_; }  // it didn't fit
+    int draftOffers() const { return draftOpen() ? menu_.size() : 0; }  // the suggestions: menu(), menuSel()
+    char pairHeld() const;  // the bracket the cursor holds (0: none)
     void selectMenu(int i);   // jump to a menu entry (scripted use)
     // Menus are built by trial: every item is applied, type-checked and
     // rolled back. Lazy (the device): openMenu() shows the menu at once and
@@ -540,6 +553,43 @@ private:
                    EditSpec* spec = nullptr);
     Text renderNode(const Program& p, uint16_t n) const;
     bool isTransparent(const Program& p, uint16_t n) const;
+
+    // ---- free typing (editor_draft.cpp) ----
+    enum class Draft : uint8_t { None, Step, Suffix, Expr, Op };
+    static constexpr int kDraftOffers = 12;
+    Draft draftKind_ = Draft::None;
+    Str<63> draft_;
+    bool draftBad_ = false, draftPicked_ = false;
+    bool freshString_ = false;  // a control arrived with its example string: `"` empties it
+    uint16_t pairSeq_ = 0, pairNode_ = 0;  // a bracket's partner is held: the group's sequence, the group
+    int pairPos_ = 0, pairN_ = 0, pairKind_ = 0;
+    bool pairLeft_ = false;  // the opening bracket is the one held
+    bool inMini() const;
+    bool stepPlace(uint16_t& seq, int& pos) const;
+    void toGap(uint16_t seq, int pos);
+    uint16_t leafValue(uint16_t n) const;
+    bool draftSpec(const Text& code, bool head, EditSpec& s);
+    void draftOffer(const Text& code, bool head);
+    void draftSuggest();
+    bool draftApply(const EditSpec& given);
+    bool draftTake(bool suggestion);
+    bool draftSettled();  // before a key from outside act(): the draft taken; false: it doesn't fit
+    void draftClose();
+    void draftInfo();
+    void draftAdd(char c);
+    void draftStart(Draft k, char c);
+    bool draftAct(Action a);
+    void typeKey(char c);
+    void typeMini(char c);
+    void typeExpr(char c);
+    bool clearString();
+    bool pairSet(int n);
+    void pairStart(int kind, bool closing);
+    void pairMove(int dir);
+    void pairInfo();
+    void pairEnd(bool inside);
+    bool leaveGroup(int kind);
+    void undoEdit();
 
     Program* prog_;
     Checkpoint* cp_;  // the open edit's checkpoint

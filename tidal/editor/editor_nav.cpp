@@ -9,6 +9,7 @@ TC_COLD_BEGIN
 namespace tc {
 
 void Editor::gotoSlot(int s) {
+    if (!draftSettled()) return;
     gotoSlotTree(s);
     if (!cursorMode_) return;
     const bool plain = message_ == cursorInfo();  // the message describes the cursor: follow it
