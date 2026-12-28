@@ -6,14 +6,6 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
-### Fixed: functions missing from the menus on MIDI blocks
-
-- `off`, `echoWith`, `fix`, `unfix` and `contrast` are in the function menus of
-  MIDI blocks (m1-m8) again. Their ready-made arguments used `crush` or
-  `speed`, which only sample tracks play, so the menus left them out. MIDI
-  blocks now get arguments that work there, such as `off 0.25 (|+ n 12)`.
-  Sample blocks are unchanged.
-
 ### Tracker Mini (feature/mini, device testing: RC1-RC5)
 
 - The Tidal editor firmware now builds for the Tracker Mini (`make mini`).
