@@ -7,7 +7,7 @@ Tracker Cycles turns the Original Polyend Tracker into a standalone live-coding 
 It is a fork of [Polyend Tracker Community Edition (CE)](https://github.com/polyend/tracker-ce). The step sequencer, pattern editor and song mode have been replaced by a Tidal pattern engine and a structured code editor. The sample engine, instruments, sample loader and editor, mixer, effects and MIDI are the Tracker's own.
 
 * **Hardware:** Original Polyend Tracker (MK66) only. Tracker+ and Tracker Mini are not supported.
-* **Version:** 1.0.1. See [`CHANGELOG.md`](CHANGELOG.md).
+* **Version:** 1.1.0. See [`CHANGELOG.md`](CHANGELOG.md).
 * Tracker Cycles is inspired by [TidalCycles](https://tidalcycles.org). It is an independent implementation and is not affiliated with the TidalCycles project or with Polyend.
 
 ---
@@ -25,7 +25,7 @@ Back up your SD card before flashing. Tracker Cycles has no patterns or songs: i
 1. Download `PolyendTracker_Cycles_<version>.ptf` from [Releases](../../releases).
 2. Copy it to the `/Firmware/` folder on the Tracker's microSD card.
 3. On the Tracker: **Config → Firmware → Firmware update**, select the file and confirm.
-4. After the reboot, **Config → Firmware** shows `tracker-cycles 1.0.1`.
+4. After the reboot, **Config → Firmware** shows `tracker-cycles 1.1.0`.
 
 ### Recovery
 
@@ -76,7 +76,6 @@ The screen shows your code: a `setcps` line and blocks `d1` to `d16`.
 | Copy / Shift + Copy | copy / paste (at a block's top: duplicate the block) |
 | Delete / Shift + Delete | delete the token (inside `"..."`: a step becomes `~`; on a function, `$` or `#`: unwrap) / the token to the left (tree mode: unwrap) |
 | Insert / Shift + Insert | on a function's name: a `$` function in front; elsewhere a `#` control behind; inside `"..."`: a copy of the step / the block's top |
-| Shift + Sample Loader | load a Tidal sample folder (below) |
 | Shift + Config | edit the block's comment |
 | Shift + File | save the code to the project |
 | Shift + Master | status (tempo, audio load, voices, errors) |
@@ -121,9 +120,8 @@ Tracker Cycles evaluates real Tidal syntax: function application, `$`, `.`, oper
 /Projects/<Name>/            a Tracker project (instruments, samples, settings)
 /Projects/<Name>/<Name>.tidal   the project's code
 /Workspace/project.tidal     the working copy (saved ~2 s after every edit)
-/Tidal/<folder>/*.wav        Tidal-style sample folders (optional)
-/tidal_folders.txt           the sample-folder loader's log
 /Firmware/                   firmware files (.ptf)
+/System/                     fonts, themes, hints and Sample Editor effects (from the download)
 ```
 
 * **File → Save / Save As** saves the instruments, samples and code. **Shift + File** saves only the code.
@@ -132,11 +130,16 @@ Tracker Cycles evaluates real Tidal syntax: function application, `$`, `.`, oper
 
 ### Sample folders
 
-Copy Tidal-style sample folders to `/Tidal/` on the card, for example `/Tidal/bd/`, `/Tidal/hh/` with WAV files inside. **Shift + Sample Loader** lists them, and OK loads one into a free instrument slot:
+Copy your sample folders anywhere on the card, for example `/Samples/bd/` and `/Samples/hh/` with WAV files inside. The Sample Loader builds one instrument from the files you select:
 
-* The files are sorted by name and joined into one sliced instrument, so `s "bd:3"` (or `s "bd" # n 3`) plays the fourth file, as in SuperDirt. At most 48 files per folder are used.
-* WAV files of any common format (8–32 bit PCM or 32-bit float, mono or stereo, 8 kHz and up) are converted to the Tracker's mono 16-bit 44.1 kHz. Refused files and the reasons are listed in `/tidal_folders.txt`.
-* Loading takes about a quarter of a second for a drum folder and a few seconds for large ones. The screen may pause while a folder loads, so load folders before a performance rather than during one.
+1. Open the **Sample Loader**, open the folder in the list on the left, and choose the instrument slot on the right.
+2. Back on the left, press **Select** on each file you want. Small numbers show the order; **Unselect** on a marked file removes it and the later numbers move up. Holding **Shift** while moving selects a run of files, and **Clear selection** clears them all.
+   Marked files stay marked when you open another folder, so you can pick from several. A `*` shows the folders with marked files inside.
+3. With two or more files selected, **Import** becomes **Beat Slice**. Press it.
+
+* The files are joined in the order of their numbers into one Beat Slice instrument named after the folder of the first file, so `s "bd:3"` (or `s "bd" # n 3`) plays the fourth file, as in SuperDirt. Up to 48 files.
+* WAV files of any common format (8–32 bit PCM or 32-bit float, mono or stereo, 8 kHz and up) are converted to 16-bit 44.1 kHz. Files that can't be used are skipped, and a message says how many.
+* Large folders take a few seconds, so build instruments before a performance rather than during one.
 * Sample memory is about 7.5 MB (around 89 seconds of mono audio), shared with the project's other instruments.
 * Sample names come from file names (lower case, other characters become `_`, at most 15 characters). A name needs at least one letter: `808 5.wav` won't work in a pattern, `808 kick 5.wav` does.
 
@@ -146,7 +149,7 @@ The [Dirt-Samples](https://github.com/tidalcycles/Dirt-Samples) set used by Supe
 
 ## Sample Editor effects (optional)
 
-Each release also has `PolyendTracker_Cycles_Effects.zip`: add-on effects for the Tracker's **Sample Editor**, inherited from Polyend Tracker CE. They have nothing to do with Tidal; they process or create the samples your instruments play. Unzip the `Effects` folder to the root of the SD card (`/Effects/*.ptfx`). The Sample Editor finds them when you open it and lists them after its built-in effects.
+Add-on effects for the Tracker's **Sample Editor**, inherited from Polyend Tracker CE, come with the SD card content (up to 1.0.1: `PolyendTracker_Cycles_Effects.zip`, for `/Effects`). They have nothing to do with Tidal; they process or create the samples your instruments play. They live in `/System/Effects/*.ptfx`. The Sample Editor lists them after its built-in effects, and an effect from any other folder can be opened with its file browser.
 
 | Plugin | What it does | On the Original Tracker |
 | :--- | :--- | :--- |
@@ -168,7 +171,7 @@ Writing your own: [`docs/modular_effects_system.md`](docs/modular_effects_system
 Requirements: GNU Arm Embedded Toolchain 10.3-2021.10 (`arm-none-eabi-gcc`), `make` and `python3`. See [`CLAUDE.md`](CLAUDE.md) for the developer notes.
 
 ```bash
-make original              # -> build/PolyendTracker_Cycles_1.0.1.ptf
+make original              # -> build/PolyendTracker_Cycles_1.1.0.ptf
 make -C tidal test         # host tests: engine, editor, golden cases from Tidal
 make -C tidal smoke        # editor sessions in the desktop prototype
 tidal/run_proto.sh         # the desktop prototype (needs GHC + Tidal + SuperDirt for sound)

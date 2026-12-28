@@ -44,7 +44,11 @@ int tidalPlayerCap();                  // the load-driven polyphony cap now
 namespace tc {
 class Program;
 struct LitRecord;
+class IdentitySet;
 }
+// The project's MIDI identities for the mapper (`s` on MIDI slots); kept
+// by pointer: reload them on the main loop only (where the mapper runs).
+void tidalPlayerSetIdentities(const tc::IdentitySet* ids);
 bool tidalPlayerReadFile(const char*& text, int& len, char* msg, int msgLen);  // /project.tidal
 bool tidalPlayerReadText(const char* path, const char*& text, int& len, char* msg, int msgLen);  // any file
 bool tidalPlayerWriteFile(const char* text, int len, char* msg, int msgLen);

@@ -42,6 +42,7 @@ struct ControlDef {
     char tag;          // value type: s string, f double, n note, i int, b bool (0 / 1 in Ctl::f)
 };
 int controlCount();
+int controlStaticCount();  // the built-in ones; then the device parameters (library.h)
 const ControlDef& controlDef(int key);
 int controlKey(const char* name);  // -1 if unknown
 

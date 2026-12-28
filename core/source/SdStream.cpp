@@ -4,6 +4,7 @@
 #include "interruptsControl.h"
 #include "log.h"
 #include "string.h"
+#include "util_string.h"
 #include "wavHeaderReader.h"
 #include <algorithm>
 #include <cstring>
@@ -59,6 +60,11 @@ bool SdStream::startStream(const char* path,
         return false;
     }
     switchBuffer();
+
+    if (isFileOpened && isAnyEmptyBuffer() && fileSystem->getFileAvailable(wavfile) > 0)
+    {
+        fillBuffer(false);
+    }
 
     isActive = true;
 
@@ -158,12 +164,7 @@ bool SdStream::handleFileDecapsulation(const char* path,
                                        uint32_t* endPosition,
                                        uint8_t* fileType)
 {
-    uint32_t pathLength = strlen(path);
-
-    if (((path[pathLength - 1] == 'V') || (path[pathLength - 1] == 'v')) &&
-        ((path[pathLength - 2] == 'A') || (path[pathLength - 2] == 'a')) &&
-        ((path[pathLength - 3] == 'W') || (path[pathLength - 3] == 'w')) &&
-        (path[pathLength - 4] == '.'))
+    if (hasFileExtension(path, "wav"))
     {
         if (!readHeader(header, wavfile))
         {
@@ -198,10 +199,7 @@ bool SdStream::handleFileDecapsulation(const char* path,
             return true;
         }
     }
-    else if (((path[pathLength - 1] == 'i') || (path[pathLength - 1] == 'I')) &&
-             ((path[pathLength - 2] == 't') || (path[pathLength - 2] == 'T')) &&
-             ((path[pathLength - 3] == 'p') || (path[pathLength - 3] == 'P')) &&
-             (path[pathLength - 4] == '.'))
+    else if (hasFileExtension(path, "pti"))
     {
         uint32_t fileSize = fileSystem->getFileSize(wavfile);
         strInstrumentFile instrFile;
@@ -300,7 +298,16 @@ void SdStream::fillBuffer(bool align)
         return;
     }
 
-    assert(isAnyEmptyBuffer());
+    DISABLE_AUDIO_INTERRUPTS();
+    if (!isAnyEmptyBuffer())
+    {
+        ENABLE_AUDIO_INTERRUPTS();
+        return;
+    }
+    int bufferIdx = getFirstEmptyBufferIdx();
+    uint8_t* origAddr = writeBuffers[bufferIdx].address;
+    ENABLE_AUDIO_INTERRUPTS();
+
     uint32_t remainDataInFile = 0;
     uint32_t filePos = 0;
 
@@ -310,19 +317,19 @@ void SdStream::fillBuffer(bool align)
         filePos = fileSystem->getFileSize(wavfile) - remainDataInFile;
     }
 
-    int bufferIdx = getFirstEmptyBufferIdx();
+    uint8_t* targetAddr = origAddr;
+    int32_t storedSize = 0;
     bool readFailed = false;
 
     if (isSourceInterleaved)
     {
-        writeBuffers[bufferIdx].storedDataSize = fileSystem->readFile(
-          writeBuffers[bufferIdx].address, bufferSize - filePos % bufferSize, wavfile);
-        readFailed = writeBuffers[bufferIdx].storedDataSize < 0;
+        storedSize = fileSystem->readFile(targetAddr, bufferSize - filePos % bufferSize, wavfile);
+        readFailed = storedSize < 0;
     }
     else
     {
         int halfBufferSize = bufferSize / 2;
-        uint8_t* leftAddress = writeBuffers[bufferIdx].address;
+        uint8_t* leftAddress = targetAddr;
         uint8_t* rightAddress = leftAddress + halfBufferSize;
 
         fileSystem->seekFileCur(dataLength * sizeof(int16_t), wavfile);
@@ -345,33 +352,44 @@ void SdStream::fillBuffer(bool align)
 
             if (!readFailed)
             {
-                writeBuffers[bufferIdx].storedDataSize =
-                  rightChannelStoredData + leftChannelStoredData;
+                storedSize = rightChannelStoredData + leftChannelStoredData;
 
-                assert(writeBuffers[bufferIdx].storedDataSize == rightChannelStoredData * 2);
+                assert(storedSize == rightChannelStoredData * 2);
 
-                makeBufferInterleaved(writeBuffers[bufferIdx].address,
-                                      writeBuffers[bufferIdx].storedDataSize / 4);
+                makeBufferInterleaved(targetAddr, storedSize / 4);
             }
         }
         else
         {
-            writeBuffers[bufferIdx].storedDataSize = 0;
+            storedSize = 0;
         }
     }
 
     if (readFailed)
     {
-        writeBuffers[bufferIdx].storedDataSize = 0;
+        storedSize = 0;
     }
 
-    if (readFailed || (writeBuffers[bufferIdx].storedDataSize < bufferSize && !align))
+    if (readFailed || (storedSize < bufferSize && !align))
     {
         fileSystem->closeFile(wavfile, false);
         isFileOpened = false;
     }
 
-    writeBuffers[bufferIdx].isFilled = true;
+    // Re-locate the buffer slot by address because switchBuffer() in the audio
+    // interrupt may have rotated writeBuffers[] while readFile() was running.
+    DISABLE_AUDIO_INTERRUPTS();
+    for (int idx = 0; idx < kWriteBuffers; idx++)
+    {
+        if (writeBuffers[idx].address == origAddr)
+        {
+            writeBuffers[idx].address = targetAddr;
+            writeBuffers[idx].storedDataSize = storedSize;
+            writeBuffers[idx].isFilled = true;
+            break;
+        }
+    }
+    ENABLE_AUDIO_INTERRUPTS();
 }
 
 void SdStream::switchBuffer()
@@ -383,7 +401,7 @@ void SdStream::switchBuffer()
     Buffer temp = readBuffer;
     readBuffer = writeBuffers[kNextReadBufferIdx];
 
-    memmove(&writeBuffers[0], &writeBuffers[1], sizeof(Buffer) * kWriteBuffers - 1);
+    memmove(&writeBuffers[0], &writeBuffers[1], sizeof(Buffer) * (kWriteBuffers - 1));
     writeBuffers[kWriteBuffers - 1] = temp;
 
     ENABLE_AUDIO_INTERRUPTS();

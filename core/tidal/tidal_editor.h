@@ -4,6 +4,7 @@
 // editor (tidal/editor) with its storage in SDRAM, playing through the
 // Tidal player (tidal_player.h). The screen is interface/tidalEditor.
 #pragma once
+#include <stdint.h>
 
 class Platform;
 
@@ -19,6 +20,11 @@ struct CodeGeometry;
 void tidalEditorUpdate(Platform* platform);
 // Jog detents from the wheel (collected, applied once per main-loop pass).
 void tidalEditorJog(int detents, bool shift);
+// A PC keyboard through a TrackerHead box (tidal/editor/typing.h, docs/tidal_typing.md).
+// From the MIDI input (audio interrupt): true if the message was typing.
+bool tidalTypingMidi(uint8_t channel, uint8_t cc, uint8_t value);
+// The editor is on the screen: keys typed while it isn't are dropped.
+void tidalEditorSetShown(bool shown);
 tc::Editor* tidalEditorModel();  // null until created
 // Something changed that the screen should show (consumes the flag).
 bool tidalEditorTakeDirty();
@@ -52,14 +58,19 @@ void tidalProjectOpened();
 void tidalProjectSaved();
 void tidalProjectNew();
 // USB storage mode (core/interface/core/interface.cpp handleFileTransferMode):
-// Enter: false while a sample folder is loading (the mode isn't entered);
+// Enter: false while a Beat Slice instrument is built (the mode isn't entered);
 // else hush, write the editor's code to the working copy, and hold every
 // Tidal card access until Exit. The code stays in the editor meanwhile.
 bool tidalStorageModeEnter();
 void tidalStorageModeExit();
+// File manager: may a step of building a Beat Slice instrument run now?
+// False while Tidal's queries need the main loop.
+bool tidalLoadingAllowed();
 #else
+inline bool tidalTypingMidi(uint8_t, uint8_t, uint8_t) { return false; }
 inline bool tidalStorageModeEnter() { return true; }
 inline void tidalStorageModeExit() {}
+inline bool tidalLoadingAllowed() { return true; }
 inline void tidalEditorUpdate(Platform*) {}
 inline void tidalProjectOpened() {}
 inline void tidalProjectSaved() {}

@@ -10,7 +10,6 @@ void setDisplayTheme();
 void setDisplayFont();
 void refreshThemeAndFontMenuOptions();
 void setPadsBrightness();
-void setLineInOutType();
 
 void setPadBoardValues();
 void setAntialiasingEnable();
@@ -18,17 +17,12 @@ void setLimiterMode();
 void setSendsMode();
 void setHeadroomMode();
 void setSnapToZeroMode();
+void applyProjectMaxTracks();
 
 void setMetronomValues();
 void setSlaveClockCompValue();
 
-void openCreditsAction();
-
 void startFileTransferMode();
-
-void openManual1Action();
-void openManual2Action();
-void openManual3Action();
 
 void setFunctionKey1();
 void setFunctionKey2();
@@ -42,5 +36,8 @@ void setFunctionKey8();
 void resetConfigShowPopup();
 void usbStorageEnter();
 void usbAudioChange();
+#ifdef PLATFORM_IMX
+void usbSpeedChange();
+#endif
 
 #endif /* INTERFACE_CONFIGEDITOR_CONFIGMENUACTIONS_H_ */

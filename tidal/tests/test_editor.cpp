@@ -9,12 +9,20 @@
 #include <string.h>
 
 #include <string>
+#include <map>
 #include <vector>
 
 #include "controls.h"
 #include "editor.h"
 #include "layout.h"
+#include "templates.h"
+#include "keyboard.h"
 #include "library.h"
+
+#include <algorithm>
+
+#include "../core/library.h"
+#include "../core/midi_ident.h"
 
 using namespace tc;
 
@@ -159,6 +167,21 @@ void testEditorModel(int& pass, int& fail) {
     for (auto& c : out1.calls) calls += c + ";";
     EXPECT(calls == "cps;eval 1;mute 2;hush;", "output calls: %s", calls.c_str());
 
+    // Pattern held + pad 12 (top right) = unmute all, lit while a slot is muted
+    out1.calls.clear();
+    eager.playDown(false);
+    eager.mutePad(2);
+    EXPECT(eager.muted(1) && eager.muted(2), "d2 and d3 muted");
+    EXPECT(padLight(eager, kUnmuteAllPad, false) == PadLight::Back, "unmute-all pad lit while slots are muted");
+    EXPECT(press(eager, padCtl(kUnmuteAllPad), false), "Pattern + pad 12 acts");
+    release(eager, padCtl(kUnmuteAllPad));
+    EXPECT(padLight(eager, kUnmuteAllPad, false) == PadLight::Dim, "unmute-all pad dim with nothing muted");
+    eager.playUp();
+    EXPECT(!eager.muted(1) && !eager.muted(2), "pad 12 unmuted d2 and d3");
+    calls.clear();
+    for (auto& c : out1.calls) calls += c + ";";
+    EXPECT(calls == "mute 3;unmuteAll;", "unmute-all calls: %s", calls.c_str());
+
     // highlights: a slot's new onset ends its earlier steps; steps with the
     // same onset (a chord) stay lit together
     {
@@ -208,6 +231,152 @@ void testEditorModel(int& pass, int& fail) {
         }
     }
 
+    // MIDI identities: Instrument on an empty MIDI slot starts n "0" # s "<first
+    // identity>", the pads in its s pattern are the identities (not instruments)
+    {
+        static Program p5;
+        static Checkpoint c5;
+        static uint8_t u5[16 * 1024];
+        static Editor e5(p5, c5, u5, (int)sizeof u5);
+        Label er;
+        EXPECT(e5.loadText("", 0, er), "load: %s", er.c_str());
+        e5.gotoSlot(9);
+        e5.act(Action::JumpSamples);
+        EXPECT(e5.messageIsError() && strstr(e5.message().c_str(), "no MIDI identities") && !e5.prog().block[9],
+               "no identities: %s", e5.message().c_str());
+        e5.setMidiIdentity(0, "td3");
+        e5.setMidiIdentity(1, "mono");
+        e5.act(Action::JumpSamples);
+        EXPECT(fileOf(e5) == "m2 $ n \"0\" # s \"td3\"\n", "MIDI Instrument: %s", fileOf(e5).c_str());
+        EXPECT(e5.padInstruments() && !strcmp(e5.padSound(1), "mono") && e5.cursorInstrument() == 0,
+               "pads are identities (cursor on pad %d)", e5.cursorInstrument());
+        e5.enterInstrument(1);
+        EXPECT(fileOf(e5) == "m2 $ n \"0\" # s \"mono\"\n", "pad 2 = mono: %s", fileOf(e5).c_str());
+        e5.enterInstrument(5);
+        EXPECT(e5.messageIsError() && strstr(e5.message().c_str(), "no MIDI identity on pad 6"), "empty pad: %s",
+               e5.message().c_str());
+        e5.gotoSlot(0);  // a sample block keeps the instruments
+        e5.act(Action::JumpSamples);
+        EXPECT(!strcmp(e5.padSound(0), e5.instrument(0)), "sample block: pads are instruments");
+
+        // named parameters: FX2 on a MIDI block offers its device's (middle of
+        // the range as the default); other devices' names aren't offered
+        static IdentitySet ids;
+        ids.clear();
+        IdentError ie;
+        const char* tz = "name tanzbar\ntype drum\nchannel 8\ncc bddecay 64\ncc pitch 20 -1 1\ncc cutoff 21\n";
+        const char* ms = "name mono\nchannel 3 4\ncc wave2 81 chan b\n";
+        EXPECT(ids.load(tz, (int)strlen(tz), ie) && ids.load(ms, (int)strlen(ms), ie), "identities: %s", ie.msg);
+        ids.registerParams();
+        e5.setIdentities(&ids);
+        e5.setMidiIdentity(0, "tanzbar");
+        e5.setMidiIdentity(1, "mono");
+        const char* code = "m1 $ n \"0\" # s \"tanzbar\"\nd1 $ s \"bd\"\n";
+        EXPECT(e5.loadText(code, (int)strlen(code), er), "load: %s", er.c_str());
+        e5.gotoSlot(8);
+        e5.act(Action::MenuFx);
+        const std::vector<std::string> fx = labels(e5);
+        auto has = [&](const char* l) { return std::find(fx.begin(), fx.end(), l) != fx.end(); };
+        EXPECT(e5.menuOpen() && has("# bddecay 64") && has("# pitch 0") && has("# cutoff 64") && !has("# wave2 64") &&
+                   !has("# room 0.3"),
+               "MIDI FX2: %zu items, first %s", fx.size(), fx.empty() ? "-" : fx[0].c_str());
+        e5.act(Action::Cancel);
+        e5.gotoSlot(0);
+        e5.act(Action::MenuFx);
+        const std::vector<std::string> sfx = labels(e5);
+        EXPECT(std::find(sfx.begin(), sfx.end(), "# bddecay 64") == sfx.end() &&
+                   std::find(sfx.begin(), sfx.end(), "# room 0.3") != sfx.end(),
+               "sample FX2: the sample effects, no device parameters");
+        e5.act(Action::Cancel);
+
+        // drum machines: Instrument starts / jumps to the drum pattern, the
+        // pads there are its sounds; Instrument again: the s pattern
+        const char* dbi = "name dbi\ntype drum\nchannel 10\ndrum bd 36\ndrum sn 38\ndrum ch 42\n";
+        EXPECT(ids.load(dbi, (int)strlen(dbi), ie), "dbi: %s", ie.msg);
+        e5.setMidiIdentity(0, "dbi");
+        e5.setMidiIdentity(1, "tanzbar");
+        e5.gotoSlot(10);
+        e5.act(Action::JumpSamples);
+        EXPECT(fileOf(e5).find("m3 $ drum \"bd\" # s \"dbi\"") != std::string::npos, "drum block started: %s",
+               fileOf(e5).c_str());
+        EXPECT(e5.padInstruments() && !strcmp(e5.padSound(2), "ch") && e5.cursorInstrument() == 0,
+               "pads are the drum sounds (pad 3: %s)", e5.padSound(2));
+        e5.enterInstrument(1);  // sn replaces bd
+        e5.enterInstrument(2);  // ch after it
+        EXPECT(fileOf(e5).find("m3 $ drum \"sn ch\" # s \"dbi\"") != std::string::npos, "pads: %s",
+               fileOf(e5).c_str());
+        e5.enterInstrument(5);
+        EXPECT(e5.messageIsError() && strstr(e5.message().c_str(), "no drum sound on pad 6"), "%s", e5.message().c_str());
+        e5.act(Action::NextSounds);  // Shift+Instrument: the next pattern, here the device
+        EXPECT(!strcmp(e5.padSound(1), "tanzbar") && e5.cursorInstrument() == 0, "Shift+Instrument: s pattern");
+        e5.act(Action::NextSounds);  // and round to the drums
+        EXPECT(!strcmp(e5.padSound(0), "bd") && e5.cursorInstrument() == 1, "Shift+Instrument again: drums, on sn");
+        e5.act(Action::MenuSamples);  // Instrument on a drum name: the sounds menu, with "+ drum voice"
+        auto pickLabel = [&](const char* l) {
+            for (int i = 0; i < (int)e5.menu().size(); i++)
+                if (!strcmp(e5.menu()[i].label.c_str(), l)) {
+                    e5.selectMenu(i);
+                    e5.act(Action::Confirm);
+                    return true;
+                }
+            return false;
+        };
+        EXPECT(e5.menuOpen() && pickLabel(kDrumVoiceLabel), "+ drum voice offered");
+        EXPECT(fileOf(e5).find("m3 $ stack [drum \"sn ch\",\n    drum \"ch\"] # s \"dbi\"") != std::string::npos,
+               "a stack of two voices, one per line: %s", fileOf(e5).c_str());
+        EXPECT(e5.cursorInstrument() == 2, "cursor on the new voice (%d)", e5.cursorInstrument());
+        e5.enterInstrument(0);  // the new voice plays bd
+        e5.cursorToSoundPattern(1);
+        e5.act(Action::MenuSamples);
+        EXPECT(e5.menuOpen() && pickLabel(kDrumVoiceLabel), "+ drum voice again");
+        EXPECT(fileOf(e5).find("m3 $ stack [drum \"sn ch\",\n    drum \"bd\",\n    drum \"sn\"] # s \"dbi\"") !=
+                   std::string::npos,
+               "a third voice: %s", fileOf(e5).c_str());
+        const std::string f0 = fileOf(e5);
+        e5.act(Action::NextSounds);  // after the last voice: the device
+        EXPECT(!strcmp(e5.padSound(1), "tanzbar"), "next after the last voice: s pattern");
+        e5.act(Action::NextSounds);
+        EXPECT(e5.cursorInstrument() == 1, "then the first voice (sn)");
+        e5.act(Action::NextSounds);
+        EXPECT(e5.cursorInstrument() == 0, "the second voice (bd)");
+        // two-channel devices: Note on its block goes to n1, again to n2
+        // (adding them); the # menu offers n1 / n2 only there
+        {
+            const char* mono = "m6 $ n1 \"0\" # s \"mono\"\n";
+            Label erm;
+            EXPECT(e5.loadText(mono, (int)strlen(mono), erm), "mono: %s", erm.c_str());
+            e5.gotoSlot(13);
+            e5.act(Action::JumpNotes);
+            EXPECT(fileOf(e5) == mono, "Note on n1 exists: no edit (%s)", fileOf(e5).c_str());
+            e5.act(Action::JumpNotes);
+            EXPECT(fileOf(e5) == "m6 $ n1 \"0\" # s \"mono\" # n2 \"0\"\n", "Note again: n2 added: %s",
+                   fileOf(e5).c_str());
+            e5.act(Action::JumpNotes);
+            e5.act(Action::JumpNotes);
+            EXPECT(fileOf(e5) == "m6 $ n1 \"0\" # s \"mono\" # n2 \"0\"\n", "and round, no more edits");
+            e5.act(Action::MenuControls);
+            const std::vector<std::string> cm = labels(e5);
+            EXPECT(std::find(cm.begin(), cm.end(), "# n2 \"0 7\"") != cm.end(), "# n2 offered on the mono block");
+            e5.act(Action::Cancel);
+            e5.gotoSlot(10);
+            e5.act(Action::MenuControls);
+            const std::vector<std::string> cd = labels(e5);
+            EXPECT(std::find(cd.begin(), cd.end(), "# n2 \"0 7\"") == cd.end(), "no n2 on the drum block");
+            e5.act(Action::Cancel);
+            const std::string back = f0;
+            EXPECT(e5.loadText(back.c_str(), (int)back.size(), erm), "reload");
+        }
+        // the file keeps one voice per line
+        Label er2;
+        const std::string f = fileOf(e5);
+        EXPECT(e5.loadText(f.c_str(), (int)f.size(), er2) && fileOf(e5) == f, "voices per line survive a reload");
+        e5.act(Action::MenuFx);
+        EXPECT(e5.menuOpen(), "fx on a drum block");
+        e5.act(Action::Cancel);
+        libClearDeviceParams();
+        e5.setIdentities(nullptr);
+    }
+
     // a block started on an empty slot and then cancelled / undone leaves no
     // block without code (Editor12: "d12" alone, evaluate -> device hang)
     {
@@ -217,52 +386,20 @@ void testEditorModel(int& pass, int& fail) {
         EXPECT(eager.menuOpen(), "replace menu on an empty slot");
         eager.act(Action::Cancel);
         EXPECT(fileOf(eager) == before && !eager.prog().block[11], "cancel: no empty block left");
-        eager.act(Action::JumpNotes);  // starts d12 $ n "0"
-        EXPECT(fileOf(eager).find("d12 $ n") != std::string::npos, "Note started d12");
+        eager.act(Action::JumpNotes);  // starts m4 $ n "0" (slot 11)
+        EXPECT(fileOf(eager).find("m4 $ n") != std::string::npos, "Note started m4");
         eager.act(Action::Undo);
         EXPECT(fileOf(eager) == before && !eager.prog().block[11], "undo: no empty block left");
         eager.act(Action::Evaluate);
         EXPECT(eager.messageIsError(), "evaluate on the empty slot: %s", eager.message().c_str());
         eager.act(Action::JumpNotes);  // and it starts again
-        EXPECT(fileOf(eager).find("d12 $ n") != std::string::npos, "Note starts d12 again");
+        EXPECT(fileOf(eager).find("m4 $ n") != std::string::npos, "Note starts m4 again");
         eager.act(Action::Undo);
     }
 
-    // Sample Loader: the output's folders as a menu; OK hands the name to
-    // loadFolder (no edit, no type check); one folder loads at once
-    {
-        struct FolderOut : RecOutput {
-            std::vector<std::string> names;
-            std::string loaded;
-            int folders() override { return (int)names.size(); }
-            const char* folderName(int i) override { return names[i].c_str(); }
-            bool loadFolder(const char* name, Label& msg) override {
-                loaded = name;
-                msg = "loading";
-                return true;
-            }
-        } fo;
-        fo.names = {"bd", "hi-hat", "jvbass"};
-        const std::string before = fileOf(eager);
-        eager.setOutput(&fo);
-        EXPECT(!press(eager, Control::SmpLoad, false), "Sample Loader alone: the stock loader (not the editor)");
-        EXPECT(press(eager, Control::SmpLoad, true), "Shift+Sample Loader pressed");
-        EXPECT(eager.menuOpen() && eager.menu().size() == 3, "folder menu: %d items", eager.menu().size());
-        eager.act(Action::WheelUp);
-        eager.act(Action::Confirm);
-        EXPECT(fo.loaded == "hi-hat" && !eager.menuOpen() && fileOf(eager) == before, "loaded '%s'",
-               fo.loaded.c_str());
-        lazy.setOutput(&fo);
-        fo.names = {"bd"};
-        fo.loaded.clear();
-        lazy.act(Action::MenuFolders);  // one folder: no menu (lazy menus too)
-        EXPECT(fo.loaded == "bd" && !lazy.menuOpen(), "single folder loaded at once: '%s'", fo.loaded.c_str());
-        fo.names.clear();
-        eager.act(Action::MenuFolders);
-        EXPECT(eager.messageIsError() && !eager.menuOpen(), "no folders: %s", eager.message().c_str());
-        eager.setOutput(&out1);
-        lazy.setOutput(&out2);
-    }
+    // Sample Loader (with Shift too) opens the stock loader: not the editor's
+    EXPECT(!press(eager, Control::SmpLoad, false), "Sample Loader: the stock loader");
+    EXPECT(!press(eager, Control::SmpLoad, true), "Shift+Sample Loader: the stock loader");
 
     // jog(n): a fast spin folded into one edit (device: one per main-loop pass)
     {
@@ -753,4 +890,437 @@ void testEditorModel(int& pass, int& fail) {
         se.act(Action::BlockDown);  // and down again: no scroll until the bottom
         EXPECT(layout() == 0, "down from the top: the page stays (scroll %d)", (int)scr.scroll);
     }
+}
+
+// Block templates (templates.h): Templates.txt, project overrides, {N}, the
+// Shift+Instrument menu on an empty slot
+void testTemplates(int& pass, int& fail) {
+    static TemplateSet ts;
+    ts.clear();
+    TemplateError te;
+    const char* shared =
+        "-- four on the floor\n"
+        "d1 $ s \"{1}*4\" # gain 0.9\n"
+        "\n"
+        "-- hats\n"
+        "d2 $ s \"{2}*8\"\n"
+        "\n"
+        "-- needs pad 9\n"
+        "d1 $ s \"{9}\"\n"
+        "\n"
+        "-- groove\n"
+        "m1 $ stack [n \"0 ~ 0 ~\",\n"
+        "  n \"~ 3\"] # s \"{1}\"\n";
+    EXPECT(ts.load(shared, (int)strlen(shared), te), "shared templates: %d %s", te.line, te.msg);
+    EXPECT(ts.count() == 4 && ts.midi(3) && !ts.midi(0), "4 templates, the last MIDI");
+    EXPECT(!strcmp(ts.code(0), "s \"{1}*4\" # gain 0.9"), "code after dN $: %s", ts.code(0));
+    {  // `--` lines above the name are comments (a file header)
+        const char* hdr = "-- My templates\n-- for the rig\n\n-- note\n-- kick\nd1 $ s \"{1}\"\n";
+        static TemplateSet t4;
+        t4.clear();
+        EXPECT(t4.load(hdr, (int)strlen(hdr), te) && t4.count() == 1 && !strcmp(t4.name(0), "kick"),
+               "header comments: %d %s", t4.count(), t4.count() ? t4.name(0) : te.msg);
+    }
+    {  // a leading comma (Haskell style) keeps the line break too
+        const char* lead = "-- lead\nm2 $ stack [n \"0\"\n  , n \"3\"]\n";
+        static TemplateSet t3;
+        t3.clear();
+        EXPECT(t3.load(lead, (int)strlen(lead), te) && t3.count() == 1, "leading comma loads");
+    }
+    const char* project = "-- hats\nd9 $ n \"0\" # s \"{1}\"\n-- hats\nd3 $ s \"{2}*16\"\n";
+    EXPECT(ts.load(project, (int)strlen(project), te, true), "project templates: %s", te.msg);
+    EXPECT(ts.count() == 5 && !strcmp(ts.code(1), "s \"{2}*16\"") && ts.fromProject(1),
+           "a project template replaces the shared one of its name and kind (%d)", ts.count());
+    const char* bad = "d1 $ s \"bd\"\n-- x\nd1 s \"bd\"\n-- y\nd17 $ s \"bd\"\n-- ok\nd1 $ s \"sd\"\n";
+    TemplateSet& t2 = *new TemplateSet;
+    t2.clear();
+    EXPECT(!t2.load(bad, (int)strlen(bad), te) && te.line == 1 && t2.count() == 1,
+           "errors: line %d (%s), %d loaded", te.line, te.msg, t2.count());
+    delete &t2;
+
+    static Program p;
+    static Checkpoint c;
+    static uint8_t u[64 * 1024];
+    static Editor e(p, c, u, (int)sizeof u);
+    Label er;
+    EXPECT(e.loadText("", 0, er), "load: %s", er.c_str());
+    e.gotoSlot(0);
+    e.act(Action::MenuTemplates);
+    EXPECT(e.messageIsError() && strstr(e.message().c_str(), "no templates"), "none set: %s", e.message().c_str());
+    e.setTemplates(&ts);
+    e.setInstrument(0, "kick");
+    e.setInstrument(1, "hat");
+    e.setInstrument(8, "");
+    EXPECT(e.onEmptySlot(), "on the empty d1");
+    Control ctl;
+    bool sh;
+    EXPECT(controlFor(e, Action::MenuTemplates, ctl, sh) && ctl == Control::Instr && sh, "Shift+Instrument");
+    e.act(Action::MenuTemplates);
+    std::vector<std::string> l = labels(e);
+    EXPECT(e.menuOpen() && l.size() == 2, "sample templates only, pad 9 left out (%d: %s / %s)", (int)l.size(), l.size() > 2 ? l[2].c_str() : "", e.instrument(8));
+    int k = -1;
+    for (int i = 0; i < (int)l.size(); i++)
+        if (l[i] == "hats") k = i;
+    e.selectMenu(k);
+    e.act(Action::Confirm);
+    EXPECT(fileOf(e) == "d1 $ s \"hat*16\"\n", "hats on d1: %s", fileOf(e).c_str());
+    e.act(Action::Undo);
+    EXPECT(fileOf(e) == "", "undone: %s", fileOf(e).c_str());
+    e.gotoSlot(0);
+    EXPECT(!e.onEmptySlot() || e.prog().block[0] == 0, "d1 empty again");
+
+    e.gotoSlot(8);  // m1: the MIDI one, with identity 1
+    e.act(Action::MenuTemplates);
+    EXPECT(e.messageIsError() && strstr(e.message().c_str(), "MIDI identity 1 is empty"), "no identity: %s",
+           e.message().c_str());
+    e.setMidiIdentity(0, "td3");
+    e.gotoSlot(8);
+    e.act(Action::MenuTemplates);
+    l = labels(e);
+    EXPECT(l.size() == 2, "MIDI templates: %d", (int)l.size());
+    for (int i = 0; i < (int)l.size(); i++)
+        if (l[i] == "groove") k = i;
+    e.selectMenu(k);
+    e.act(Action::Confirm);
+    EXPECT(!e.menuOpen() && fileOf(e) == "m1 $ stack [n \"0 ~ 0 ~\",\n    n \"~ 3\"] # s \"td3\"\n",
+           "MIDI template on m1: %s / %s", fileOf(e).c_str(), e.message().c_str());
+    {  // the parser: a line break before a list's comma keeps the element on its own line
+        static Program p2;
+        static Checkpoint c2;
+        static uint8_t u2[16 * 1024];
+        static Editor e2(p2, c2, u2, (int)sizeof u2);
+        const char* f = "d1 $ stack [s \"bd\"\n  , s \"sn\"]\n";
+        EXPECT(e2.loadText(f, (int)strlen(f), er) && fileOf(e2) == "d1 $ stack [s \"bd\",\n    s \"sn\"]\n",
+               "leading comma: %s", fileOf(e2).c_str());
+    }
+    e.act(Action::Home);
+    EXPECT(controlCommand(e, Control::Instr, true).action == Action::NextSounds, "Shift+Instrument on a block: next voice");
+}
+
+// Lets (docs/tidal_lets.md): the lets page (Shift+FX2), Play re-evaluating
+// the blocks that use a let, renaming, Delete refused while used, a new let,
+// the Shift+FX1 menu
+void testLets(int& pass, int& fail) {
+    static Program p;
+    static Checkpoint c;
+    static uint8_t u[64 * 1024];
+    static Editor e(p, c, u, (int)sizeof u);
+    RecOutput out;
+    e.setOutput(&out);
+    e.setInstrument(0, "kick");
+    Label er;
+    const char* f =
+        "setcps (120/60/4)\n\n"
+        "let pat = \"bd*2 sn\"\n\n"
+        "let fx = room 0.3 # size 0.8\n\n"
+        "d1 $ s pat # fx\n\n"
+        "d2 $ s \"hh*4\"\n";
+    EXPECT(e.loadText(f, (int)strlen(f), er), "load: %s", er.c_str());
+    EXPECT(fileOf(e) == f, "round trip:\n%s", fileOf(e).c_str());
+    e.gotoSlot(0);
+    e.act(Action::Evaluate);
+    e.gotoSlot(1);
+    e.act(Action::Evaluate);
+    out.calls.clear();
+
+    // the lets page
+    Control ctl;
+    bool sh;
+    EXPECT(controlFor(e, Action::LetsPage, ctl, sh) && ctl == Control::Fx2 && sh, "Shift+FX2");
+    EXPECT(controlCommand(e, Control::Fx1, true).action == Action::MenuLets, "Shift+FX1");
+    e.act(Action::LetsPage);
+    EXPECT(e.letsPage() && e.prog().blockCount() == 2 && e.prog().block[kLetSlot] == e.prog().blockAt(0),
+           "lets page: %d lets", e.prog().blockCount());
+    e.act(Action::BlockUp);  // no setcps line above the lets
+    EXPECT(!e.onCps() && e.letsPage(), "no setcps on the lets page");
+    e.act(Action::Evaluate);  // pat: d1 uses it, d2 doesn't
+    EXPECT(out.calls == std::vector<std::string>({"eval 1"}) && !e.messageIsError(), "Play on pat: %s / %s",
+           out.calls.empty() ? "-" : out.calls[0].c_str(), e.message().c_str());
+    e.act(Action::Delete);
+    EXPECT(e.messageIsError() && strstr(e.message().c_str(), "used by d1"), "used: %s", e.message().c_str());
+
+    // rename pat -> beat (Shift+Config)
+    EXPECT(controlCommand(e, Control::Config, true).action == Action::EditComment, "Shift+Config");
+    e.act(Action::EditComment);
+    EXPECT(e.keyboardOpen() && !strcmp(e.kbdText().c_str(), "pat"), "keyboard: %s", e.kbdText().c_str());
+    e.act(Action::KbdClear);
+    for (char ch : std::string("beat")) {
+        int k = 0;
+        while (k < kbd::kKeys && kbd::kSmall[k] != ch) k++;
+        e.kbdKey(k);
+    }
+    e.act(Action::KbdOk);
+    EXPECT(!e.keyboardOpen() && fileOf(e).find("let beat = \"bd*2 sn\"") != std::string::npos &&
+               fileOf(e).find("d1 $ s beat # fx") != std::string::npos,
+           "renamed: %s\n%s", e.message().c_str(), fileOf(e).c_str());
+    e.act(Action::EditComment);  // a name that is taken / a function
+    e.act(Action::KbdClear);
+    for (char ch : std::string("fx")) {
+        int k = 0;
+        while (k < kbd::kKeys && kbd::kSmall[k] != ch) k++;
+        e.kbdKey(k);
+    }
+    e.act(Action::KbdOk);
+    EXPECT(e.messageIsError() && strstr(e.message().c_str(), "already exists"), "taken: %s", e.message().c_str());
+    // only letters and digits, a small letter first (1.1 notes): the rest is greyed out and refused
+    e.act(Action::EditComment);
+    e.act(Action::KbdClear);
+    EXPECT(!e.kbdKeyOk(0) && !e.kbdKeyOk(21) && !e.kbdKeyOk(kbd::kKeySpace) && e.kbdKeyOk(11),
+           "first key: 1 - space refused, q allowed");
+    e.kbdKey(11);  // q
+    EXPECT(e.kbdKeyOk(0) && !e.kbdKeyOk(21) && !e.kbdKeyOk(32), "then digits, not - or @");
+    e.kbdKey(21);  // -
+    EXPECT(e.messageIsError() && !strcmp(e.kbdText().c_str(), "q"), "- refused: %s", e.kbdText().c_str());
+    e.act(Action::KbdCancel);
+    e.act(Action::Undo);
+    EXPECT(fileOf(e) == f, "rename undone:\n%s", fileOf(e).c_str());
+
+    // a new let below fx: Insert on its top, then the Instrument menu
+    e.act(Action::BlockDown);
+    e.act(Action::Home);
+    e.act(Action::Insert);
+    EXPECT(e.emptyRowIndex() == 2, "placeholder below fx (%d): %s", e.emptyRowIndex(), e.message().c_str());
+    e.act(Action::MenuSamples);
+    std::vector<std::string> l = labels(e);
+    int k = -1;
+    for (int i = 0; i < (int)l.size(); i++)
+        if (l[i] == "s \"kick\"") k = i;
+    EXPECT(e.menuOpen() && k >= 0, "samples menu (%d items): %s", (int)l.size(), e.message().c_str());
+    e.selectMenu(k);
+    e.act(Action::Confirm);
+    EXPECT(fileOf(e).find("let let0 = s \"kick\"\n\nd1") != std::string::npos, "let0:\n%s", fileOf(e).c_str());
+
+    // back to the code: d1 again, setcps shown
+    e.act(Action::LetsPage);
+    EXPECT(!e.letsPage() && e.slot() == 1, "back on d2 (%d)", e.slot());
+    e.gotoSlot(0);
+    e.act(Action::Home);
+    e.act(Action::Right);  // the expression
+    e.act(Action::MenuLets);
+    l = labels(e);
+    const bool hasWrap = std::find(l.begin(), l.end(), "# let0") != l.end();
+    const bool noPat = std::find(l.begin(), l.end(), "pat") == l.end();
+    EXPECT(e.menuOpen() && hasWrap && noPat, "lets menu on d1's pattern: %d items", (int)l.size());
+    e.act(Action::Cancel);
+    // a slot pad on the lets page goes back to the code
+    e.act(Action::LetsPage);
+    e.gotoSlot(1);
+    EXPECT(!e.letsPage() && e.slot() == 1 && !e.prog().letView(), "slot pad leaves the lets page");
+    // Pattern pressed and released alone on the lets page goes back too (1.1 notes)
+    e.act(Action::LetsPage);
+    press(e, Control::Pattern, false);
+    release(e, Control::Pattern);
+    EXPECT(!e.letsPage() && !e.prog().letView(), "Pattern leaves the lets page");
+    // the unused let0 can go
+    e.act(Action::LetsPage);
+    e.act(Action::BlockDown);
+    e.act(Action::BlockDown);
+    e.act(Action::Home);
+    e.act(Action::Delete);
+    EXPECT(!e.messageIsError() && fileOf(e).find("let0") == std::string::npos, "let0 deleted: %s",
+           e.message().c_str());
+    // a bare mini-notation let: one string for n and s alike (numbers stay numbers for n)
+    {
+        static Program p2;
+        static Checkpoint c2;
+        static uint8_t u2[16 * 1024];
+        static Editor e2(p2, c2, u2, (int)sizeof u2);
+        RecOutput o2;
+        e2.setOutput(&o2);
+        const char* g = "let nums = \"0 3\"\n\nd1 $ n nums\n\nd2 $ s nums\n";
+        EXPECT(e2.loadText(g, (int)strlen(g), er), "n and s share a let: %s", er.c_str());
+        e2.gotoSlot(0);
+        e2.act(Action::Evaluate);
+        e2.gotoSlot(1);
+        e2.act(Action::Evaluate);
+        EXPECT(o2.calls.size() == 2 && !e2.messageIsError(), "both evaluated: %s", e2.message().c_str());
+        // the lets page: "" on the empty page starts a bare let, pads fill it with numbers
+        e2.act(Action::LetsPage);
+        e2.act(Action::BlockDown);
+        e2.act(Action::Home);
+        e2.act(Action::Insert);  // a new let below nums
+        e2.act(Action::ToPattern);
+        EXPECT(fileOf(e2).find("let let0 = \"~\"") != std::string::npos && e2.bareLetPads() == 1,
+               "bare let0:\n%s\n%s", fileOf(e2).c_str(), e2.message().c_str());
+        e2.enterNumber(5, false);
+        EXPECT(fileOf(e2).find("let let0 = \"5\"") != std::string::npos, "pad entry:\n%s", fileOf(e2).c_str());
+    }
+}
+
+// Pages (docs/tidal_pages.md): + page, switching (the lets stay, what plays
+// is remembered by page), the soft keys while Pattern is held, rename,
+// delete, loading a project's pages
+namespace {
+struct PageOutput : RecOutput {
+    std::map<int, std::string> files;
+    bool pageFiles() const override { return true; }
+    bool readFile(int id, const char*& text, int& len, Label& msg) override {
+        msg = "";
+        auto it = files.find(id);
+        if (it == files.end()) return false;
+        text = it->second.c_str();
+        len = (int)it->second.size();
+        return true;
+    }
+    bool writeFile(int id, const Program* p, const char* text, int len, Label&) override {
+        if (p) {
+            static char buf[65536];
+            Renderer r(buf, sizeof buf);
+            buf[0] = 0;
+            const int n = r.file(*p, id == kLetsFile ? Renderer::FilePart::Lets : Renderer::FilePart::Code);
+            files[id] = std::string(buf, n);
+        } else {
+            files[id] = std::string(text, len);
+        }
+        return true;
+    }
+    int relinks = 0;
+    void relink(const Program&, int) override { relinks++; }
+    char* scratch(int& cap) override {
+        static char buf[65536];
+        cap = (int)sizeof buf;
+        return buf;
+    }
+};
+}  // namespace
+
+void testPages(int& pass, int& fail) {
+    static Program p;
+    static Checkpoint c;
+    static uint8_t u[64 * 1024];
+    static Editor e(p, c, u, (int)sizeof u);
+    PageOutput out;
+    e.setOutput(&out);
+    Label er;
+    const char* f = "let pat = \"bd*2 sn\"\n\nd1 $ s pat\n";
+    EXPECT(e.loadText(f, (int)strlen(f), er), "load: %s", er.c_str());
+    e.gotoSlot(0);
+    e.act(Action::Evaluate);
+    EXPECT(e.pageCount() == 1 && e.pagePlaying(0), "one page, playing");
+
+    // Pattern held: Screen 1 = page1, Screen 2 = + page
+    e.playDown(false);
+    Command k1 = controlCommand(e, Control::Screen0, false), k2 = controlCommand(e, Control::Screen1, false);
+    EXPECT(k1.type == Command::Page && k1.key == 0 && !strcmp(k1.label.c_str(), "[page1] *"), "key 1: %s",
+           k1.label.c_str());
+    EXPECT(k2.type == Command::Page && k2.key == Editor::kPageKeyNew && !strcmp(k2.label.c_str(), "+ page"),
+           "key 2: %s", k2.label.c_str());
+    EXPECT(controlCommand(e, Control::Screen2, false).type == Command::None, "key 3: nothing");
+    press(e, Control::Screen1, false);
+    release(e, Control::Pattern);
+    EXPECT(e.pageCount() == 2 && e.page() == 1 && !strcmp(e.pageName(1), "page2"), "new page: %d %d %s",
+           e.pageCount(), e.page(), e.message().c_str());
+    EXPECT(out.files[0] == "d1 $ s pat\n" && out.files[kLetsFile] == "let pat = \"bd*2 sn\"\n",
+           "page 1 and the lets written: [%s] [%s]", out.files[0].c_str(), out.files[kLetsFile].c_str());
+    EXPECT(out.calls.size() == 1, "the page change sent nothing (%d calls)", (int)out.calls.size());
+    EXPECT(e.playsElsewhere(0) && e.pagePlaying(0) && !e.pagePlaying(1) && e.prog().blockCount() == 0,
+           "page2: empty, d1 plays page1's block");
+
+    // a block on page 2 using the let, played
+    const char* code = "d2 $ s pat # gain 0.8\n";
+    {
+        // type it in through the tree: simplest via a page file and a reload
+        out.files[1] = code;
+        e.playDown(false);
+        press(e, Control::Screen0, false);  // page1 (writes page2's empty code over our file: write it again)
+        release(e, Control::Pattern);
+        out.files[1] = code;
+        e.playDown(false);
+        press(e, Control::Screen1, false);
+        release(e, Control::Pattern);
+    }
+    EXPECT(e.page() == 1 && e.prog().blockCount() == 1 && e.prog().block[1], "page2 has d2: %s",
+           e.message().c_str());
+    e.gotoSlot(1);
+    e.act(Action::Evaluate);
+    EXPECT(out.calls.back() == "eval 2" && e.pagePlaying(1) && e.pagePlaying(0), "both pages play");
+
+    // back to page 1: d1's block is the playing one again
+    const int relinks = out.relinks;
+    e.playDown(false);
+    press(e, Control::Screen0, false);
+    release(e, Control::Pattern);
+    EXPECT(e.page() == 0 && e.playingBlock(0) == e.prog().block[0] && e.playingBlock(0) && out.relinks == relinks + 1,
+           "page1: d1 relinked (%d)", out.relinks - relinks);
+    EXPECT(e.playsElsewhere(1) && !e.playsElsewhere(0), "d2 plays from page2");
+    char buf[4096];
+    e.fileText(buf, sizeof buf);
+    EXPECT(!strcmp(buf, f), "page1 as it was:\n%s", buf);
+
+    // a let renamed on page 1: page 2's file uses the new name too
+    e.act(Action::LetsPage);
+    e.act(Action::EditComment);
+    e.act(Action::KbdClear);
+    for (char ch : std::string("beat")) {
+        int k = 0;
+        while (k < kbd::kKeys && kbd::kSmall[k] != ch) k++;
+        e.kbdKey(k);
+    }
+    e.act(Action::KbdOk);
+    e.act(Action::LetsPage);
+    EXPECT(out.files[1] == "d2 $ s beat # gain 0.8\n", "page2 renamed: %s / %s", out.files[1].c_str(),
+           e.message().c_str());
+    e.act(Action::Undo);  // and back
+    EXPECT(out.files[1] == code, "page2 undone: %s", out.files[1].c_str());
+
+    // rename page1 (Pattern + Shift+Config)
+    e.playDown(false);
+    Command kr = controlCommand(e, Control::Config, true);
+    EXPECT(kr.action == Action::PageRename, "Pattern + Shift+Config");
+    press(e, Control::Config, true);
+    release(e, Control::Pattern);
+    e.act(Action::KbdClear);
+    for (char ch : std::string("drums")) {
+        int k = 0;
+        while (k < kbd::kKeys && kbd::kSmall[k] != ch) k++;
+        e.kbdKey(k);
+    }
+    e.act(Action::KbdOk);
+    EXPECT(!strcmp(e.pageName(0), "drums") && out.files[kPageListFile] == "drums\npage2\n", "renamed: %s / %s",
+           e.message().c_str(), out.files[kPageListFile].c_str());
+
+    // a third page, deleted again; page2 can't go (it has a block)
+    e.playDown(false);
+    press(e, Control::Screen2, false);
+    release(e, Control::Pattern);
+    EXPECT(e.pageCount() == 3 && e.page() == 2, "page3");
+    e.playDown(false);
+    press(e, Control::Delete, true);
+    release(e, Control::Pattern);
+    EXPECT(e.pageCount() == 2 && e.page() == 1 && !e.messageIsError(), "page3 deleted: %s", e.message().c_str());
+    e.playDown(false);
+    press(e, Control::Delete, true);
+    release(e, Control::Pattern);
+    EXPECT(e.pageCount() == 2 && e.messageIsError(), "page2 has code: %s", e.message().c_str());
+
+    // the project again, from its files
+    static Program p2;
+    static Checkpoint c2;
+    static uint8_t u2[16 * 1024];
+    static Editor e2(p2, c2, u2, (int)sizeof u2);
+    e2.setOutput(&out);
+    e.act(Action::Save);  // this page, the lets, the names
+    EXPECT(e2.loadProject(er) && e2.pageCount() == 2 && e2.page() == 0 && !strcmp(e2.pageName(1), "page2"),
+           "project loaded: %s", er.c_str());
+    e2.fileText(buf, sizeof buf);
+    EXPECT(!strcmp(buf, f), "page 1 with the lets:\n%s", buf);
+
+    // hush: nothing plays anywhere
+    e.act(Action::Hush);
+    EXPECT(!e.pagePlaying(0) && !e.pagePlaying(1), "hushed");
+    // more than 7 pages: Screen 1 / 8 scroll
+    for (int i = 0; i < 8; i++) {
+        e.playDown(false);
+        for (int k = 0; k < 8; k++)  // "+ page"
+            if (e.pageKey(k) == Editor::kPageKeyNew) {
+                press(e, (Control)((int)Control::Screen0 + k), false);
+                break;
+            }
+        release(e, Control::Pattern);
+    }
+    e.playDown(false);
+    EXPECT(e.pageCount() >= 8 && controlCommand(e, Control::Screen0, false).key == Editor::kPageKeyPrev &&
+               controlCommand(e, Control::Screen7, false).key == Editor::kPageKeyNext,
+           "scroll keys (%d pages)", e.pageCount());
+    release(e, Control::Pattern);
 }

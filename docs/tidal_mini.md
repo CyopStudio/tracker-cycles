@@ -52,7 +52,6 @@ everything else in controls.cpp is unchanged.
 | Fn3 | File (Shift: save) |
 | Fn4 | Config (Shift: the block's comment) |
 | Menu (hold, pick, release) | the stock module menu (Sample Loader, Params, Master, ...) |
-| Shift+Menu | the Tidal sample folders (Original: Shift+Smp Load) |
 | Middle | OK in menus and the keyboard; elsewhere the chord menu (Original: Shift+Note) |
 | Shift+Middle | the status view (Original: Shift+Master) |
 | **Shift+Note** | **note entry on / off** (the user's choice): Screen 1-8 are 8 pads of a window |
@@ -83,7 +82,7 @@ core/interface/tidalEditor/tidalEditor.cpp is the only place to change.
 
 - Polyphony on IMX: 3 stereo players per track summed into the chain
   (AudioVoice's IMX branch, `kTidalPlayers` / `DeviceVoice::kPlayers`).
-- The prototype has no Mini panel (tidal/proto/panel.cpp draws the
+- The prototype has no Mini panel (tidal/host/panel.cpp draws the
   Original). The Mini layer is covered by host tests only.
 - Pad LEDs: none on the Mini; the editor skips them there.
 - USB storage mode: the Tidal hooks (hush, flush, hold the card) are on
@@ -134,7 +133,7 @@ first draws, to see which step stops it. If it comes back,
 7. Fn2 launch menu, Shift+Fn2 setcps; Shift+Fn3 saves; Fn3 / Fn4 / Menu
    leave and come back with the Fn keys working in the other modules.
 8. +1 / -1 / +10 / -10 change values and move in menus.
-9. Shift+Menu: Tidal sample folders load (mono instruments in the stereo pool).
+9. Sample Loader: mark several files with Select, Import (Beat Slice) builds a Beat Slice instrument.
 10. USB storage mode (Config): playback hushes, the card mounts, the code
     is saved first.
 11. Status view (Shift+Middle): audio load, stack depth.

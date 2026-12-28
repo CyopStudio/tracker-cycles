@@ -1,13 +1,13 @@
 // Tracker Cycles. Copyright (C) 2026 CyopStudio and Tracker Cycles contributors.
 // GPL-3.0-or-later, with an additional permission for Polyend Tracker CE (tidal/LICENSE).
-// core/tidal/wav_parse.h (the sample-folder loader's forgiving WAV walk) on
+// core/source/wavChunkScan.h (the Beat Slice import's forgiving WAV walk) on
 // hand-made headers: the cases the stock reader refuses.
 #include <stdio.h>
 #include <string.h>
 
 #include <vector>
 
-#include "../../core/tidal/wav_parse.h"
+#include "../../core/source/wavChunkScan.h"
 
 namespace {
 int gPass = 0, gFail = 0;
@@ -50,15 +50,15 @@ struct Wav {
             bytes(14);
         }
     }
-    bool parse(wavp::Info& f, char* why) const {
-        return wavp::parse(
+    bool parse(wavChunkScan::Info& f) const {
+        return wavChunkScan::scan(
           (uint32_t)b.size(),
           [&](uint32_t at, uint8_t* buf, uint32_t n) {
               if (at + n > b.size()) return false;
               memcpy(buf, b.data() + at, n);
               return true;
           },
-          f, why, 64);
+          f);
     }
 };
 
@@ -76,17 +76,16 @@ Wav plain(uint32_t riffSize, uint32_t dataLen, int dataBytes) {
 }  // namespace
 
 void testWavParse(int& pass, int& fail) {
-    char why[64];
-    wavp::Info f;
+    wavChunkScan::Info f;
     Wav w = plain(36 + 100, 100, 100);
-    WEXPECT(w.parse(f, why) && f.dataOffset == 44 && f.dataBytes == 100 && f.rate == 44100 && f.align == 2,
-            "plain: %s", why);
+    WEXPECT(w.parse(f) && f.dataOffset == 44 && f.dataBytes == 100 && f.sampleRate == 44100,
+            "plain");
     w = plain(999999, 100, 100);  // RIFF size past the end (the stock reader refuses)
-    WEXPECT(w.parse(f, why) && f.dataBytes == 100, "RIFF size wrong: %s", why);
+    WEXPECT(w.parse(f) && f.dataBytes == 100, "RIFF size wrong");
     w = plain(36 + 100, 5000, 100);  // data size past the end: cut
-    WEXPECT(w.parse(f, why) && f.dataBytes == 100, "data size past the end: %s (%u)", why, f.dataBytes);
+    WEXPECT(w.parse(f) && f.dataBytes == 100, "data size past the end (%u)", f.dataBytes);
     w = plain(36, 0, 64);  // data size 0 (streamed writers)
-    WEXPECT(w.parse(f, why) && f.dataBytes == 64, "data size 0: %s", why);
+    WEXPECT(w.parse(f) && f.dataBytes == 64, "data size 0");
     {  // an odd chunk without its pad byte before fmt
         Wav o;
         o.id("RIFF");
@@ -99,7 +98,7 @@ void testWavParse(int& pass, int& fail) {
         o.id("data");
         o.u32(8);
         o.bytes(8);
-        WEXPECT(o.parse(f, why) && f.channels == 2 && f.rate == 22050 && f.dataBytes == 8, "odd, no pad: %s", why);
+        WEXPECT(o.parse(f) && f.channels == 2 && f.sampleRate == 22050 && f.dataBytes == 8, "odd, no pad");
     }
     {  // the same with its pad byte
         Wav o;
@@ -113,7 +112,7 @@ void testWavParse(int& pass, int& fail) {
         o.id("data");
         o.u32(9);
         o.bytes(9);
-        WEXPECT(o.parse(f, why) && f.bits == 24 && f.dataBytes == 9, "odd, padded: %s", why);
+        WEXPECT(o.parse(f) && f.bitsPerSample == 24 && f.dataBytes == 9, "odd, padded");
     }
     {  // extensible, float sub-format
         Wav o;
@@ -124,15 +123,15 @@ void testWavParse(int& pass, int& fail) {
         o.id("data");
         o.u32(16);
         o.bytes(16);
-        WEXPECT(o.parse(f, why) && f.format == 3 && f.bits == 32 && f.rate == 48000, "extensible: %s (%u)", why,
+        WEXPECT(o.parse(f) && f.format == 3 && f.bitsPerSample == 32 && f.sampleRate == 48000, "extensible (%u)",
                 f.format);
     }
-    {  // refusals say why
+    {  // refused
         Wav o;
         o.id("RIFX");
         o.u32(0);
         o.id("WAVE");
-        WEXPECT(!o.parse(f, why) && strstr(why, "RIFF"), "not RIFF: %s", why);
+        WEXPECT(!o.parse(f), "not RIFF");
         Wav n;
         n.id("RIFF");
         n.u32(0);
@@ -140,7 +139,7 @@ void testWavParse(int& pass, int& fail) {
         n.id("data");
         n.u32(4);
         n.bytes(4);
-        WEXPECT(!n.parse(f, why) && strstr(why, "fmt"), "no fmt: %s", why);
+        WEXPECT(!n.parse(f), "no fmt");
     }
     pass += gPass;
     fail += gFail;

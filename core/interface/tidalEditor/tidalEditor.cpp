@@ -52,6 +52,8 @@ constexpr uint32_t cursorTok = 0x52306E;  // cursor mode's cursor (tree mode: cu
 constexpr uint32_t litTok = 0x6E3A40;
 constexpr uint32_t pairTok = 0x2E2440;  // the partner of the bracket / quote at the cursor
 constexpr uint32_t muted = 0x5A7FD0;
+constexpr uint32_t playTab = 0x1F7A35;     // a playing page's tab
+constexpr uint32_t playTabSel = 0x2FA84A;  // ... the page shown
 }  // namespace col
 // the last four: a block's dN by its slot's state (playing, edited, error, muted)
 const uint32_t kStyle[] = {col::text, col::fn, col::num,    col::word, col::quote,
@@ -194,6 +196,7 @@ class TcCodeView : public TcControl
             auto bgOf = [&](const tc::CodeCell& c) -> uint32_t {
                 // highlights stay on under an open menu (RC4 user ask); the budget keeps the frame safe
                 const bool sel = c.flags & tc::kCellSel, lit = c.flags & tc::kCellLit;
+                if (c.flags & tc::kCellPlayTab) return sel ? col::playTabSel : col::playTab;
                 if (sel && s.tokenMode) return lit ? col::litTok : col::cursorTok;
                 if (!sel && !lit && (c.flags & tc::kCellPair)) return col::pairTok;
                 return sel ? (lit ? col::litSel : col::cursor) : lit ? col::lit : 0;
@@ -400,7 +403,7 @@ class TcMenuView : public TcControl
             if (k == tc::kbd::kKeyBackspace) snprintf(label, sizeof label, "Bksp");
             else if (k == tc::kbd::kKeyCaps) snprintf(label, sizeof label, "Caps");
             else if (k == tc::kbd::kKeySpace) snprintf(label, sizeof label, "Space");
-            API_COLOR(k == ed.kbdSel() ? 0xFFFFFF : col::text);
+            API_COLOR(k == ed.kbdSel() ? 0xFFFFFF : ed.kbdKeyOk(k) ? col::text : col::dim);
             API_CMD_TEXT(gx + c * cellW + w / 2, gy + r * cellH + (cellH - 4) / 2, smallFont().handle,
                          OPT_CENTER, label);
         }
@@ -471,9 +474,9 @@ void handleControl(Control c, bool shift, uint8_t state)
     }
     // keys that leave the editor: Params (the instrument parameters), Perform,
     // Master, the Sample keys, Config and File (Shift+Config = the block's
-    // comment, Shift+File saves, Shift+Sample Loader = the Tidal folders)
+    // comment, Shift+File saves)
     const bool leave = c == Control::Params || c == Control::Perform || c == Control::Master ||
-                       (c >= Control::SmpLoad && c <= Control::SmpRec && !(c == Control::SmpLoad && shift)) ||
+                       (c >= Control::SmpLoad && c <= Control::SmpRec) ||
                        (c == Control::Config && !shift) || (c == Control::File && !shift);
     if (leave) {
         if (state == buttonPress) tidalEditorModule.eventFunct(eventSwitchModule, &tidalEditorModule, &button, 0);
@@ -596,6 +599,7 @@ void functPot(int16_t value)
 void cTidalEditorModule::start(uint32_t)
 {
     moduleRefresh = 1;
+    tidalEditorSetShown(true);
 #ifndef TRACKER_MINI
     for (uint8_t b = 0; b <= (uint8_t)Control::Right; b++) ip->setButtonObj(b, functButton);
     ip->setPadsGlobal(functPads);
@@ -618,6 +622,7 @@ void cTidalEditorModule::start(uint32_t)
 void cTidalEditorModule::stop()
 {
     moduleRefresh = 0;
+    tidalEditorSetShown(false);
 #ifdef TRACKER_MINI
     mtInterface.initSpecialMiniTrackerButtons();  // the stock Fn / +-1 / +-10 keys for the other modules
 #endif
@@ -765,7 +770,7 @@ void cTidalEditorModule::redraw()
     } else if (menuShown_ || forceAll_) {
         display.setControlHide(menu_);
         menuShown_ = false;
-        any = true;  // the frame without it
+        display.forceAppedStage();  // a frame without it (hiding alone draws nothing)
     }
     gShiftShown = shiftHeld();
 #ifndef TRACKER_MINI

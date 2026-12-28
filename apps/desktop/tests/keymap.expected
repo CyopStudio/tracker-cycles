@@ -13,7 +13,7 @@ d2 $ s "hh*8" # gain 0.8 # pan sine
 d3 $ n "0 .. 7" # s "arpy" # speed "<1 2>"
 
 -- MIDI channel 1
-d9 $ n "c'maj e'min" # legato 0.5
+m1 $ n "c'maj e'min" # legato 0.5
 last: key Shift+F1 -> Shift+Screen 1 -> *
 last: key Ctrl+Z -> Shift+Screen 8 -> Ctrl+Z
 setcps (120/60/4)
@@ -27,7 +27,7 @@ d2 $ s "hh*8" # gain 0.8 # pan sine
 d3 $ n "0 .. 7" # s "arpy" # speed "<1 2>"
 
 -- MIDI channel 1
-d9 $ n "c'maj e'min" # legato 0.5
+m1 $ n "c'maj e'min" # legato 0.5
 last: key Home -> Shift+Insert -> Home
 last: key F11 -> FX1 -> functions
 last: key Esc -> Screen 1 -> Cancel

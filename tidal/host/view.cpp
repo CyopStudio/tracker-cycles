@@ -102,7 +102,8 @@ void drawEditor(const Editor& ed, Framebuffer& fb) {
             const CodeCell& c = L.cell[i];
             const int px = cx + L.col[i] * adv;
             const bool sel = c.flags & kCellSel, lit = c.flags & kCellLit;
-            if (sel) fb.rect(px, yy - 1, adv, lineH, scr.tokenMode ? (lit ? col::litTok : col::cursorTok) : lit ? col::litSel : col::cursor);
+            if (c.flags & kCellPlayTab) fb.rect(px, yy - 1, adv, lineH, sel ? 0x2FA84A : 0x1F7A35);
+            else if (sel) fb.rect(px, yy - 1, adv, lineH, scr.tokenMode ? (lit ? col::litTok : col::cursorTok) : lit ? col::litSel : col::cursor);
             else if (c.flags & kCellPair) fb.rect(px, yy - 1, adv, lineH, lit ? col::lit : col::pairTok);
             else if (lit) fb.rect(px, yy - 1, adv, lineH, col::lit);
             if (c.flags & kCellGap) fb.rect(px - 2, yy - 1, 3, lineH, col::accent);  // gap cursor
@@ -182,7 +183,7 @@ void drawEditor(const Editor& ed, Framebuffer& fb) {
             std::string label = k == kbd::kKeyBackspace ? "Bksp" : k == kbd::kKeyCaps ? "Caps"
                               : k == kbd::kKeySpace     ? "Space" : std::string(1, ch);
             const int tw = fb.textWidth(label.c_str(), FontId::Sans12);
-            fb.text(x + (w - tw) / 2, y + (cellH - 4) / 2 - 7, label.c_str(), sel ? 0xFFFFFF : col::text,
+            fb.text(x + (w - tw) / 2, y + (cellH - 4) / 2 - 7, label.c_str(), sel ? 0xFFFFFF : ed.kbdKeyOk(k) ? col::text : col::dim,
                     FontId::Sans12);
         }
     }

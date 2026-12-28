@@ -572,6 +572,10 @@ void Editor::deleteNode() {
     if (!par) {
         // the block itself: clear the slot
         if (cur.at(cursor_).kind == Kind::Block || cursor_ == exprRoot()) {
+            if (letsPage()) {  // a let goes only when nothing uses it
+                const Text why = letInUse(cur.block[slot_]);
+                if (!why.empty()) return error(why);
+            }
             if (!beginEdit()) return;
             Program* p = prog_;
             uint16_t b = p->block[slot_];
@@ -590,7 +594,8 @@ void Editor::deleteNode() {
             if (out_ && wasPlaying) out_->silence(slot_);
             if (!prog_->block[slot_]) state_[slot_] = SlotState::Empty;
             else if (wasPlaying) state_[slot_] = SlotState::Edited;
-            info(prog_->block[slot_] ? "block deleted (Up / Down: the blocks around)" : "slot cleared");
+            if (letsPage()) info("let deleted");
+            else info(prog_->block[slot_] ? "block deleted (Up / Down: the blocks around)" : "slot cleared");
         }
         return;
     }
