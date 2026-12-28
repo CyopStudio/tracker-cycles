@@ -1,6 +1,12 @@
 # Tidal sample folders on the Tracker (design draft v0.1, 2026-11-11)
 
-Status: draft. Decided with the user: a separate `/Tidal/` root on the SD
+**Replaced:** the `/Tidal/` folder loader described here is gone. The Sample
+Loader builds the same kind of instrument from any selected files (Select,
+then Import = Beat Slice; `core/FileManager/BeatSliceImport.*`, see the
+README, "Sample folders"). Sections 1, 2 and 6 still apply; the rest is
+history.
+
+Status then: draft. Decided with the user: a separate `/Tidal/` root on the SD
 card; write this up, then a timing bench (section 7) before any loader.
 
 ## 1. The difference from normal Tidal

@@ -278,7 +278,7 @@ Cancel), so you don't need the mouse.
 
 **Two views.** F2 switches between them.
 
-1. **Panel view.** The mock Tracker front panel (reusing `proto/panel.cpp`)
+1. **Panel view.** The mock Tracker front panel (reusing `host/panel.cpp`)
    with every control labelled with its key(s). Pick a control with the
    arrows, or with a click, then:
    - **Enter (learn)**: "Press a key for Screen 3 …". The next key, with its

@@ -10,6 +10,10 @@ namespace tc {
 
 // Screen 1-8 (v2, docs/tidal_ui_v2.md): structure menus at the cursor.
 void Editor::openStruct(int i) {
+    // an empty let: [ ] < > { } start it as a bare pattern
+    if (i == 2 && startBareLet("\"[~ ~]\"")) return;
+    if (i == 3 && startBareLet("\"<~ ~>\"")) return;
+    if (i == 4 && startBareLet("\"{~ ~}\"")) return;
     switch (i) {
         case 0: return openWrap(WrapMode::Dollar);
         case 1: return openWrap(WrapMode::Controls);
@@ -390,8 +394,9 @@ void Editor::openWrap(WrapMode mode) {
     auto addControls = [&]() {
         for (int id = 0; id < libCount(); id++) {
             const LibEntry& e = lib(id);
-            if (e.cat != Cat::Control) continue;
-            Text rhs = Text(e.name) + " " + controlDefault(e.name);
+            Text arg;
+            if (e.cat != Cat::Control || !controlFits(id) || !controlArg(e.name, arg)) continue;
+            Text rhs = Text(e.name) + " " + arg;
             addOp("#", rhs, true, "# " + rhs);
         }
     };
@@ -401,7 +406,14 @@ void Editor::openWrap(WrapMode mode) {
                                       "hpf",    "hpq",       "bpf",     "room",       "delay", "crush",
                                       "shape",  "distort",   "pan",     "gain",       "amp",   "attack",
                                       "release", "att",      "rel"};
+    // on a MIDI block FX2 also offers the device's parameters (and the
+    // effects that work there: gain / amp; Tracker mode drops the rest)
+    const bool midiFx = midiSlot();
     auto isFx = [&](const char* name) {
+        if (midiFx) {
+            const int id = libFind(name, (int)strlen(name));
+            if (id >= 0 && libIsDeviceParam(id)) return controlFits(id);  // the block's device has it?
+        }
         for (const char* f : kFx)
             if (!strcmp(f, name)) return true;
         return false;
@@ -418,7 +430,8 @@ void Editor::openWrap(WrapMode mode) {
                                                      e.cat == Cat::Random || e.cat == Cat::Layer ||
                                                      e.cat == Cat::Sample))
                     continue;
-                add(e.defaults ? Text(e.name) + " " + e.defaults : Text(e.name));
+                const char* defs = libDefaults(id, midiSlot());
+                add(defs ? Text(e.name) + " " + defs : Text(e.name));
             }
             for (const char* s : {"(0.25 <~)", "(0.25 ~>)", "(|+ n 12)", "(|* speed 2)", "(# speed 2)"}) add(s);
         } else if (mode == WrapMode::Ops) {
@@ -428,8 +441,11 @@ void Editor::openWrap(WrapMode mode) {
         } else {  // # controls (all, or FX2's sound FX)
             for (int id = 0; id < libCount(); id++) {
                 const LibEntry& e = lib(id);
-                if (e.cat != Cat::Control || (mode == WrapMode::Fx && !isFx(e.name))) continue;
-                add(Text("(# ") + e.name + " " + controlDefault(e.name) + ")");
+                Text arg;
+                if (e.cat != Cat::Control || (mode == WrapMode::Fx && !isFx(e.name)) || !controlFits(id) ||
+                    !controlArg(e.name, arg))
+                    continue;
+                add(Text("(# ") + e.name + " " + arg + ")");
             }
         }
         sortMenu(items);
@@ -438,8 +454,9 @@ void Editor::openWrap(WrapMode mode) {
     if (mode == WrapMode::Fx) {
         for (int id = 0; id < libCount(); id++) {
             const LibEntry& e = lib(id);
-            if (e.cat != Cat::Control || !isFx(e.name)) continue;
-            Text rhs = Text(e.name) + " " + controlDefault(e.name);
+            Text arg;
+            if (e.cat != Cat::Control || !isFx(e.name) || !controlArg(e.name, arg)) continue;
+            Text rhs = Text(e.name) + " " + arg;
             addOp("#", rhs, true, "# " + rhs);
         }
         sortMenu(items);
@@ -496,7 +513,7 @@ void Editor::openWrap(WrapMode mode) {
                                                  e.cat == Cat::Sample))
                 continue;
             Text head = e.name;
-            if (e.defaults) head += Text(" ") + e.defaults;
+            if (const char* defs = libDefaults(id, midiSlot())) head += Text(" ") + defs;
             uint16_t nn;
             EditSpec sp;
             if (tryWrapApp(head, nn, &sp)) items.push_back(MenuItem{head + " $ ...", sp, nn});
@@ -516,7 +533,7 @@ void Editor::openWrap(WrapMode mode) {
             const LibEntry& e = lib(id);
             if (libIsOp(id) || libIsAlias(id) || e.cat == Cat::Control) continue;
             Text head = e.name;
-            if (e.defaults) head += Text(" ") + e.defaults;
+            if (const char* defs = libDefaults(id, midiSlot())) head += Text(" ") + defs;
             uint16_t nn;
             EditSpec sp;
             if (tryWrapApp(head, nn, &sp)) items.push_back(MenuItem{head + " $ ...", sp, nn});

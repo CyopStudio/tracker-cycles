@@ -17,8 +17,54 @@
 
 #include <cr_section_macros.h>
 
+extern uint8_t externalRamScratchBuff[];
+
 __NOINIT(EXTERNAL_RAM) strTrackerSpectrum cSampleImporter::spectrum[2];
-__NOINIT(EXTERNAL_RAM) uint8_t cSampleImporter::selectionTab[2][cSampleImporter::maxListLength];
+__NOINIT(EXTERNAL_RAM) uint8_t cSampleImporter::instrumentSelectionTab[kSampleInstrumentsCount];
+__NOINIT(EXTERNAL_RAM) uint16_t cSampleImporter::fileOrder[MAX_SELECT];
+__NOINIT(EXTERNAL_RAM) uint32_t cSampleImporter::fileOrderMemory[MAX_SELECT];
+__NOINIT(EXTERNAL_RAM) bool cSampleImporter::fileOrderIsStereo[MAX_SELECT];
+__NOINIT(EXTERNAL_RAM) char* cSampleImporter::fileOrderNames[MAX_SELECT];
+// Raw aligned storage avoids a static constructor writing to EXTERNAL_RAM (0x70000000)
+// during .init_array before MK66 ExternalSdram::init() runs in setup().
+__NOINIT(EXTERNAL_RAM)
+alignas(FileBrowserData) static uint8_t s_browserDataStorage[sizeof(FileBrowserData)];
+
+FileBrowserData& cSampleImporter::browserData()
+{
+    return *reinterpret_cast<FileBrowserData*>(s_browserDataStorage);
+}
+
+namespace
+{
+// Top 448 KB of externalRamScratchBuff ([320 KB .. 768 KB]), strictly above
+// sdStream's [0 .. 320 KB] audio preview window.
+static constexpr uint32_t kSdStreamReservedBytes = 320 * 1024;
+static constexpr uint32_t kTotalSampleLoaderScratchBytes = 448 * 1024;
+static constexpr uint32_t kSampleLoaderScratchBaseOffset =
+  SHARED_SCRATCH_MEMORY_SIZE - kTotalSampleLoaderScratchBytes;
+
+static constexpr uint32_t kExplorerPtrsBytes =
+  cSampleImporter::kMaxExplorerEntries * sizeof(char*); // 32 KB
+static constexpr uint32_t kFileSelectionBytes =
+  cSampleImporter::kMaxExplorerEntries * sizeof(uint8_t); // 8 KB
+static constexpr uint32_t kFileMemoryUnknown = 0xFFFFFFFF; // not read from the card yet
+
+static constexpr uint32_t kMarkedPathsBytes = 12 * 1024;
+static constexpr uint32_t kFileNamesPoolBytes = kTotalSampleLoaderScratchBytes -
+                                                kExplorerPtrsBytes - kFileSelectionBytes -
+                                                kMarkedPathsBytes; // 396 KB
+
+static_assert(kSampleLoaderScratchBaseOffset >= kSdStreamReservedBytes,
+              "Sample Loader scratch overlaps sdStream audio preview buffer");
+static_assert(kExplorerPtrsBytes == 32 * 1024, "Expected 32 KB pointer table");
+static_assert(kFileSelectionBytes == 8 * 1024, "Expected 8 KB selection bitmap");
+static_assert(kMarkedPathsBytes >= MAX_SELECT * PATCH_SIZE, "Expected room for all marked paths");
+static_assert(kFileNamesPoolBytes == 396 * 1024, "Expected 396 KB packed string pool");
+static_assert(kSampleLoaderScratchBaseOffset + kTotalSampleLoaderScratchBytes <=
+                SHARED_SCRATCH_MEMORY_SIZE,
+              "Sample Loader scratch exceeds SHARED_SCRATCH_MEMORY_SIZE");
+} // namespace
 
 cSampleImporter sampleImporter;
 static cSampleImporter* SI = &sampleImporter;
@@ -33,6 +79,7 @@ static void functPlayAction();
 
 static void functEnter();
 static void functRename();
+static void functRenameOrSelect();
 static void functDeleteUnused();
 static void functShift(uint8_t state);
 
@@ -42,6 +89,8 @@ static void functInstrumentAddNext();
 static void functInstrumentDelete();
 
 static void functInstrumentImport();
+static void functImportBeatSlices();
+static void functReplaceWithBeatSlicesConfirm();
 
 static void functImportAndReplaceInstrumentConfirm();
 
@@ -93,24 +142,7 @@ void cSampleImporter::update()
 {
     uint8_t managerStatus = newFileManager.getStatus();
 
-    if (managerStatus == fmBrowseSamplesEnd)
-    {
-        locationExplorerCount =
-          newFileManager.getBrowsedFilesList(&explorerNames, &currentFolderMemoryFileUsage);
-
-        showFilesTree();
-        handleMemoryBar();
-
-        cancelSelect(listFiles);
-        setSelect();
-
-        refreshActionButtons();
-
-        ip->unblockAllInputs();
-
-        newFileManager.clearStatus();
-    }
-    else if (managerStatus == fmDrawingSampleWaveformEnd)
+    if (managerStatus == fmDrawingSampleWaveformEnd)
     {
         refreshSpectrum = 1;
         refreshPoints = 1;
@@ -130,6 +162,16 @@ void cSampleImporter::update()
     }
     else if (managerStatus == fmImportSamplesEnd)
     {
+        if (filesMarked || isBeatSliceImport)
+        {
+            cancelSelect(listFiles);
+        }
+        if (isBeatSliceImport)
+        {
+            isBeatSliceImport = false;
+            showBeatSliceResult();
+        }
+
         if (addNextFlag)
         {
             addNextFlag = 0;
@@ -189,6 +231,23 @@ void cSampleImporter::update()
         ip->unblockAllInputs();
 
         newFileManager.clearStatus();
+
+        if (isBeatSliceImport)
+        {
+            isBeatSliceImport = false;
+            listInstrumentSlots();
+            refreshInstrumentsList();
+            handleMemoryBar();
+            showDefaultScreen();
+            showBeatSliceResult();
+        }
+    }
+
+    // The progress popup shares its text with this one, so it has to be gone first.
+    if (beatSliceMessagePending && beatSliceMessageDelay > 100)
+    {
+        beatSliceMessagePending = false;
+        mtPopups.show(0, beatSliceMessage);
     }
 
     if (refreshProgressCalc && refreshPlayProgressValue > 10)
@@ -241,6 +300,85 @@ void cSampleImporter::update()
     }
 }
 
+void cSampleImporter::bindExplorerScratch()
+{
+    uint8_t* cursor = externalRamScratchBuff + kSampleLoaderScratchBaseOffset;
+    explorerNames = reinterpret_cast<char**>(cursor);
+    cursor += kExplorerPtrsBytes;
+    fileSelectionTab = cursor;
+    cursor += kFileSelectionBytes;
+    fileOrderPaths = reinterpret_cast<char (*)[PATCH_SIZE]>(cursor);
+    cursor += kMarkedPathsBytes;
+    char* namesPool = reinterpret_cast<char*>(cursor);
+
+    FileBrowserData& bd = browserData();
+
+    if (!browserInitialized)
+    {
+        memset(&bd, 0, sizeof(bd));
+        bd.currentPath[0] = '\0';
+        browserInitialized = true;
+    }
+
+    bd.mode = kSamplesBrowser;
+    bd.selectionEnabled = false;
+    bd.selectionList = nullptr;
+    bd.maxFileNameLen = kMaxFileNameLen;
+    bd.maxBrowserListLen = kMaxExplorerEntries;
+    bd.fileNamesBuffer = namesPool;
+    bd.fileNamesBufferSize = static_cast<int>(kFileNamesPoolBytes);
+    bd.defaultPath = "";
+    bd.customExtension = "wav;pti";
+    bd.packageMarkerFile = nullptr;
+    bd.browserList = explorerNames;
+
+    memset(fileSelectionTab, 0, kFileSelectionBytes);
+}
+
+void cSampleImporter::refreshExplorerList(bool preserveCursor)
+{
+    FileSystem* fs = newFileManager.getFileSystem();
+    if (fs == nullptr)
+    {
+        locationExplorerCount = 0;
+        selectedFile = 0;
+        return;
+    }
+
+    FileBrowserData& bd = browserData();
+
+    if (bd.currentPath[0] != '\0' && !fs->exists(bd.currentPath))
+    {
+        bd.currentPath[0] = '\0';
+        selectedFile = 0;
+        preserveCursor = false;
+    }
+
+    uint16_t prevSelected = selectedFile;
+    bd.browserListPosition = preserveCursor ? prevSelected : 0;
+    fileBrowser.start(fs, &bd);
+
+    locationExplorerCount = static_cast<uint16_t>(bd.browserListLength);
+    if (locationExplorerCount == 0)
+    {
+        selectedFile = 0;
+    }
+    else if (preserveCursor)
+    {
+        selectedFile =
+          static_cast<uint16_t>(clamp<int>(prevSelected, 0, locationExplorerCount - 1));
+    }
+    else
+    {
+        selectedFile =
+          static_cast<uint16_t>(clamp<int>(bd.browserListPosition, 0, locationExplorerCount - 1));
+    }
+    bd.browserListPosition = selectedFile;
+
+    dirGeneration++;
+    memUsageCacheFileIdx = 0xFFFF;
+}
+
 void cSampleImporter::start(uint32_t options)
 {
     moduleRefresh = 1;
@@ -269,26 +407,13 @@ void cSampleImporter::start(uint32_t options)
         mtProject.values.lastUsedInstrument = selectedSlot;
     }
 
-    // przeladuj pierwszy raz xxx trzeba to popawic
-    if (locationExplorerCount == 0 || interfaceGlobals.refreshFileExplorer)
-    {
-        interfaceGlobals.refreshFileExplorer = false;
+    interfaceGlobals.refreshFileExplorer = false;
+    bindExplorerScratch();
+    refreshExplorerList(true);
 
-        if (newFileManager.browseSdCard(nullptr))
-        {
-            SI->ip->blockAllInputs();
-        }
-    }
-    else
-    {
-        showFilesTree();
-        handleMemoryBar();
-
-        cancelSelect(listFiles);
-        setSelect();
-
-        // refreshActionButtons();
-    }
+    setSelect();
+    showFilesTree();
+    handleMemoryBar();
 
     listInstrumentSlots();
     showInstrumentsList();
@@ -312,6 +437,8 @@ void cSampleImporter::start(uint32_t options)
     showDefaultScreen();
     setDefaultScreenFunct();
 
+    beatSliceMessagePending = false;
+    cancelSelect(listFiles);
     cancelSelect(listInstruments);
 
     updateSelection();
@@ -325,6 +452,15 @@ void cSampleImporter::stop()
     mtPopups.hideInfoPopup();
 
     stopPlayingAll();
+
+    explorerList.numberedRowsCount = 0;
+    fileOrderPaths = nullptr;
+    filesMarked = false;
+    selectionLength[listFiles] = 0;
+    explorerNames = nullptr;
+    fileSelectionTab = nullptr;
+    explorerList.data = nullptr;
+    explorerList.selectTab = nullptr;
 
     moduleRefresh = 0;
 }
@@ -359,7 +495,7 @@ void cSampleImporter::setDefaultScreenFunct()
     ip->setButtonObj(interfaceButton1, buttonPress, functInstrumentAddNext); // 3
     commonPreviewButton = interfaceButton2;
     ip->setButtonObj(commonPreviewButton, functPreviewFile);      // 4
-    ip->setButtonObj(interfaceButton3, buttonPress, functRename); // 2
+    ip->setButtonObj(interfaceButton3, buttonPress, functRenameOrSelect); // 2
     ip->setButtonObj(interfaceButton4, buttonPress, functInstrumentImport);
     ip->setButtonObj(interfaceButton5, buttonPress, functDeleteUnused);
     ip->setButtonObj(interfaceButton6, functSelectPreviewVolume);
@@ -380,20 +516,16 @@ void cSampleImporter::setDefaultScreenFunct()
 
 static void instrumentAdd(bool addNext)
 {
-    if (SI->explorerNames == nullptr)
-    {
-        return;
-    }
-    if (*SI->explorerNames[SI->selectedFile] == '/')
+    if (!SI->hasFilesToImport())
     {
         return;
     }
 
     SI->playFromPads(INTERFACE_BUTTON_PREVIEW, buttonRelease, -1);
 
-    uint8_t replaceStart = SI->getSelectionStart(listInstruments);
-    uint8_t replaceEnd =
-      replaceStart + (SI->getSelectionEnd(listFiles) - SI->getSelectionStart(listFiles));
+    uint16_t filesCount = SI->selectionLength[listFiles] > 0 ? SI->selectionLength[listFiles] : 1;
+    uint16_t replaceStart = static_cast<uint16_t>(SI->getSelectionStart(listInstruments));
+    uint16_t replaceEnd = replaceStart + filesCount - 1;
 
     if (replaceEnd >= kSampleInstrumentsCount)
     {
@@ -427,7 +559,7 @@ static void instrumentAdd(bool addNext)
     }
     else
     {
-        if (SI->explorerNames != nullptr && *SI->explorerNames[SI->selectedFile] != '/')
+        if (SI->hasFilesToImport())
         {
             SI->sampleType = mtSampleTypeWaveFile;
             SI->addNextFlag = addNext;
@@ -529,26 +661,23 @@ void cSampleImporter::processPoints()
 
 static void functInstrumentImport()
 {
-    if (SI->explorerNames == nullptr)
+    if (SI->canImportBeatSlices())
+    {
+        functImportBeatSlices();
+        return;
+    }
+
+    if (SI->getImportFileName() == nullptr || hasFileExtension(SI->getImportFileName(), "pti"))
     {
         return;
     }
-    if (*SI->explorerNames[SI->selectedFile] == '/')
-    {
-        return;
-    }
-    if (SI->getSelectionEnd(listFiles) - SI->getSelectionStart(listFiles) > 0)
+    // The import screen works with the file under the cursor.
+    if (SI->filesMarked && !SI->openFolderOfFirstMark())
     {
         return;
     }
 
     SI->playFromPads(INTERFACE_BUTTON_PREVIEW, buttonRelease, -1);
-
-    char* fileName = SI->explorerNames[SI->selectedFile];
-    if (hasFileExtension(fileName, "pti"))
-    {
-        return;
-    }
 
     uint8_t instrToReplace = SI->selectedSlot;
 
@@ -564,6 +693,31 @@ static void functInstrumentImport()
     }
 
     functImportAndReplaceInstrumentConfirm();
+}
+
+static void functImportBeatSlices()
+{
+    SI->playFromPads(INTERFACE_BUTTON_PREVIEW, buttonRelease, -1);
+
+    if (mtProject.instrument[SI->selectedSlot].isActive)
+    {
+        SI->replaceSource = 2;
+        SI->firstLineReplaceInfoPopup =
+          SI->firstLineReplacePopupOptions[cSampleImporter::oneInstrumentInfoPupupFirstLineText];
+        SI->setReplaceInstrumentHandlerFunctions();
+        SI->showInfoPopupReplaceInstrument();
+        return;
+    }
+
+    SI->importBeatSlices();
+}
+
+static void functReplaceWithBeatSlicesConfirm()
+{
+    SI->clearInfoPopupHandlerFunctions();
+    SI->hideInfoPopup();
+
+    SI->importBeatSlices();
 }
 
 static void functImportAndReplaceInstrumentConfirm()
@@ -582,8 +736,14 @@ static void functImportAndReplaceInstrumentConfirm()
     SI->upperData.push_back(SI->spectrum[1].upperData);
 #endif
 
-    bool result = newFileManager.drawSampleWaveform(
-      SI->getSelectionStart(listFiles), SI->lowerData, SI->upperData);
+    char filePath[PATCH_SIZE];
+    if (!SI->buildEntryPath(
+          static_cast<uint16_t>(SI->getSelectionStart(listFiles)), filePath, sizeof(filePath)))
+    {
+        return;
+    }
+
+    bool result = newFileManager.drawSampleWaveform(filePath, SI->lowerData, SI->upperData);
 
     if (result)
     {
@@ -691,14 +851,21 @@ static void functImportStreamApply()
 
 void cSampleImporter::importPartOfSample()
 {
-    uint8_t selStart = getSelectionStart(listFiles);
+    uint16_t selStart = static_cast<uint16_t>(getSelectionStart(listFiles));
 
     FileManagerOperation::SampleLoadMode loadMode =
       importForceStream ? FileManagerOperation::SampleLoadMode::kStream
                         : static_cast<FileManagerOperation::SampleLoadMode>(sampleLoadMode);
 
-    bool result = newFileManager.importSamplesToProject(
-      selStart, selStart, selectedSlot, importStartPoint, importEndPoint, importIsLoFi == 1, loadMode);
+    bool result = newFileManager.importSamplesToProject(browserData().currentPath,
+                                                        explorerNames,
+                                                        selStart,
+                                                        selStart,
+                                                        selectedSlot,
+                                                        importStartPoint,
+                                                        importEndPoint,
+                                                        importIsLoFi == 1,
+                                                        loadMode);
 
     if (result)
     {
@@ -859,20 +1026,38 @@ void cSampleImporter::calcImportFreeMem()
 
 bool cSampleImporter::calcImportIsEnoughMemoryNormal()
 {
+    constexpr uint32_t kSafetyMarginBytes = 10000;
+    if (importMemoryFree <= kSafetyMarginBytes)
+    {
+        return false;
+    }
+
     float sampleStartPoint = ((float)importSampleSamplesCount / MAX_16BIT) * importStartPoint;
     float sampleEndPoint = ((float)importSampleSamplesCount / MAX_16BIT) * importEndPoint;
+    bool isStereo = (lowerData.size() >= 2 &&
+                     newFileManager.getSampleMode() == FileManagerOperation::kLeftAndRight);
+    uint32_t bytesPerFrame = isStereo ? 4u : 2u;
 
-    return ((sampleEndPoint - sampleStartPoint) * 2) <
-           (importMemoryFree - 10000); // 10000B mniej dla bezpieczenstwa
+    return ((sampleEndPoint - sampleStartPoint) * bytesPerFrame) <
+           (float)(importMemoryFree - kSafetyMarginBytes); // 10000B mniej dla bezpieczenstwa
 }
 
 bool cSampleImporter::calcImportIsEnoughMemoryLoFi()
 {
+    constexpr uint32_t kSafetyMarginBytes = 10000;
+    if (importMemoryFree <= kSafetyMarginBytes)
+    {
+        return false;
+    }
+
     float sampleStartPoint = ((float)importSampleSamplesCount / MAX_16BIT) * importStartPoint;
     float sampleEndPoint = ((float)importSampleSamplesCount / MAX_16BIT) * importEndPoint;
+    bool isStereo = (lowerData.size() >= 2 &&
+                     newFileManager.getSampleMode() == FileManagerOperation::kLeftAndRight);
+    uint32_t bytesPerSourceFrame = isStereo ? 2u : 1u;
 
-    return (sampleEndPoint - sampleStartPoint) <
-           (importMemoryFree - 10000); // 10000B mniej dla bezpieczenstwa
+    return ((sampleEndPoint - sampleStartPoint) * bytesPerSourceFrame) <
+           (float)(importMemoryFree - kSafetyMarginBytes); // 10000B mniej dla bezpieczenstwa
 }
 
 bool cSampleImporter::calcImportIsEnoughMemoryStream()
@@ -884,10 +1069,10 @@ bool cSampleImporter::calcImportIsEnoughMemoryStream()
     {
         return false;
     }
-    uint32_t preCacheBytes =
-      kStreamPreCacheFrames *
-      ((newFileManager.getSampleMode() == FileManagerOperation::kLeftAndRight) ? 4 : 2);
-    return (preCacheBytes + 10000) < importMemoryFree;
+    bool isStereo = (lowerData.size() >= 2 &&
+                     newFileManager.getSampleMode() == FileManagerOperation::kLeftAndRight);
+    uint32_t preCacheBytes = kStreamPreCacheFrames * (isStereo ? 4u : 2u);
+    return (preCacheBytes + 10000u) < importMemoryFree;
 }
 //==============================================================================================================
 //==============================================================================================================
@@ -950,6 +1135,18 @@ static void functRename()
     SI->showRenameKeyboard();
 }
 
+static void functRenameOrSelect()
+{
+    if (SI->selectedPlace == 0)
+    {
+        SI->toggleFileMark();
+    }
+    else
+    {
+        functRename();
+    }
+}
+
 static void functConfirmRename()
 {
     char* const localName = SI->keyboardManager.getName();
@@ -988,7 +1185,7 @@ static void functConfirmRename()
             // SI->displayDelete(SI->selectedPlace);
 
             //	fileManager.setInstrumentChangeFlag(mtProject.values.lastUsedInstrument);
-            newFileManager.setInstrumentStructChanged(mtProject.values.lastUsedInstrument);
+            newFileManager.setInstrumentStructChanged(SI->selectedSlot);
 
             SI->keyboardManager.deactivateKeyboard();
         }
@@ -1015,6 +1212,12 @@ static void functCancelRename()
 
 static void functDeleteUnused()
 {
+    if (SI->selectionLength[listFiles] > 0)
+    {
+        SI->clearFileSelection();
+        return;
+    }
+
     if (SI->selectedPlace != 1)
     {
         return;
@@ -1183,13 +1386,16 @@ static void functLeft()
         SI->resetInstrSel();
 
         // clear instrument list selection
-        memset(&SI->selectionTab[listInstruments][0], 0, SI->maxListLength);
+        memset(SI->instrumentSelectionTab, 0, sizeof(SI->instrumentSelectionTab));
         SI->selectionLength[listInstruments] = 0;
     }
     else if (SI->selectedPlace == 0)
     {
         SI->rewindListToBeggining();
-        SI->cancelSelect(listFiles);
+        if (!SI->filesMarked)
+        {
+            SI->cancelSelect(listFiles);
+        }
         SI->handleMemoryBar();
     }
     else if (SI->selectedPlace == 2)
@@ -1295,26 +1501,57 @@ static void functSwitchModule(uint8_t button)
 
 uint8_t cSampleImporter::changeFileSelection(int16_t value)
 {
+    // An empty list has no entry to move to; the clamp below would wrap around.
+    if (locationExplorerCount == 0 || fileSelectionTab == nullptr)
+    {
+        return 1;
+    }
+
     value = clamp<int>(value, -5, 5);
 
-    if (selectionActive[selectedPlace])
+    if (filesMarked)
     {
-        if (selectionTab[listFiles][selectedFile] != 1 && checkIfValidSelection(selectedFile))
+        const uint16_t target =
+          static_cast<uint16_t>(clamp<int>(selectedFile + value, 0, locationExplorerCount - 1));
+
+        if (selectionActive[selectedPlace])
         {
-            selectionTab[listFiles][selectedFile] = 1;
+            // Shift marks the files the cursor passes.
+            const int direction = target < selectedFile ? -1 : 1;
+            bool isRoom = markFile(selectedFile);
+            while (isRoom && selectedFile != target)
+            {
+                selectedFile += direction;
+                isRoom = markFile(selectedFile);
+            }
+            updateFileOrder();
+            showAddOrEnter(true);
+        }
+        selectedFile = target;
+        renameColorControl();
+    }
+    else if (selectionActive[selectedPlace])
+    {
+        if (fileSelectionTab[selectedFile] != 1 && checkIfValidSelection(selectedFile))
+        {
+            fileSelectionTab[selectedFile] = 1;
             selectionLength[listFiles]++;
         }
         selectedFile = handleSelecting(selectedFile, locationExplorerCount, value, 1);
+        setFileOrderFromList();
         updateSelection();
         showAddOrEnter(buttons->isButtonPressed(interfaceButtonShift));
     }
     else
     {
-        selectedFile = clamp(selectedFile + value, 0, locationExplorerCount - 1);
-        memset(&selectionTab[listFiles][0], 0, SI->maxListLength);
+        selectedFile =
+          static_cast<uint16_t>(clamp<int>(selectedFile + value, 0, locationExplorerCount - 1));
+        memset(fileSelectionTab, 0, locationExplorerCount);
         SI->selectionLength[listFiles] = 0;
+        updateFileOrder();
     }
 
+    browserData().browserListPosition = selectedFile;
     display.setControlValue(explorerListControl, selectedFile);
     display.refreshControl(explorerListControl);
 
@@ -1334,17 +1571,19 @@ uint8_t cSampleImporter::changeInstrumentSelection(int16_t value)
 
     if (selectionActive[selectedPlace])
     {
-        if (selectionTab[listInstruments][selectedSlot] != 1)
+        if (instrumentSelectionTab[selectedSlot] != 1)
         {
-            selectionTab[listInstruments][selectedSlot] = 1;
+            instrumentSelectionTab[selectedSlot] = 1;
             selectionLength[listInstruments]++;
         }
-        selectedSlot = handleSelecting(selectedSlot, 48, value, 0);
+        selectedSlot = static_cast<uint8_t>(
+          handleSelecting(selectedSlot, kSampleInstrumentsCount, value, 0));
     }
     else
     {
-        selectedSlot = clamp(selectedSlot + value, 0, kSampleInstrumentsCount - 1);
-        memset(&selectionTab[listInstruments][0], 0, SI->maxListLength);
+        selectedSlot =
+          static_cast<uint8_t>(clamp<int>(selectedSlot + value, 0, kSampleInstrumentsCount - 1));
+        memset(instrumentSelectionTab, 0, sizeof(instrumentSelectionTab));
         selectionLength[listInstruments] = 0;
     }
 
@@ -1403,22 +1642,50 @@ void cSampleImporter::refreshActionButtons()
 
 void cSampleImporter::BrowseOrAdd()
 {
-    if (SI->explorerNames == nullptr)
-        return;
-
-    if (*explorerNames[selectedFile] == '/')
+    if (isFolderRow(selectedFile))
     {
         if (selectedPlace == 0)
         {
             SI->playFromPads(INTERFACE_BUTTON_PREVIEW, buttonRelease, -1);
 
-            if (newFileManager.browseSdCard(&selectedFile))
+            const char* rowName = explorerRowName(selectedFile);
+            if (rowName != nullptr && strcmp(rowName, "/..") != 0)
             {
-                SI->ip->blockAllInputsExcept(interfaceButtonShift);
+                size_t curLen = strlen(browserData().currentPath);
+                size_t addLen = strlen(rowName); // includes leading '/'
+                if (curLen + addLen >= kMaxFilePathLen)
+                {
+                    return;
+                }
             }
+
+            browserData().browserListPosition = selectedFile;
+            fileBrowser.browse();
+
+            locationExplorerCount = static_cast<uint16_t>(browserData().browserListLength);
+            selectedFile = (locationExplorerCount > 0)
+                             ? static_cast<uint16_t>(clamp<int>(
+                                 browserData().browserListPosition, 0, locationExplorerCount - 1))
+                             : 0;
+            browserData().browserListPosition = selectedFile;
+            dirGeneration++;
+            memUsageCacheFileIdx = 0xFFFF;
+
+            if (filesMarked)
+            {
+                showMarksOfOpenFolder();
+            }
+            else
+            {
+                cancelSelect(listFiles);
+            }
+            setSelect();
+            showFilesTree();
+            handleMemoryBar();
+            refreshActionButtons();
         }
     }
-    else
+    else if (isFileRow(selectedFile))
     {
         if (SI->buttons->isButtonPressed(interfaceButtonShift) &&
             SI->selectionLength[listFiles] == 0)
@@ -1446,18 +1713,19 @@ void cSampleImporter::importSamples()
 {
     if (!fullMemoryFlag)
     {
-        uint8_t selStart = getSelectionStart(listFiles);
-        uint8_t selEnd = getSelectionEnd(listFiles);
+        const uint16_t filesCount = collectFilesToImport();
 
         bool result = newFileManager.importSamplesToProject(
-          selStart,
-          selEnd,
+          getImportDirectory(),
+          fileOrderNames,
+          0,
+          filesCount - 1,
           selectedSlot,
           0,
           MAX_16BIT,
           false,
           static_cast<FileManagerOperation::SampleLoadMode>(sampleLoadMode));
-        addNextOffset = (selEnd - selStart) + 1;
+        addNextOffset = static_cast<uint8_t>(filesCount);
 
         if (result)
         {
@@ -1468,6 +1736,306 @@ void cSampleImporter::importSamples()
     {
         mtPopups.show(0, "Not enough sample memory");
     }
+}
+
+// Marks the file under the cursor, or removes its mark. The files after it move up in the order.
+void cSampleImporter::toggleFileMark()
+{
+    if (fileSelectionTab == nullptr || !isFileRow(selectedFile))
+    {
+        return;
+    }
+
+    const int order = getFileOrder(selectedFile);
+
+    // Files selected with Shift are kept as marks.
+    if (!filesMarked)
+    {
+        for (int i = 0; i < selectionLength[listFiles]; i++)
+        {
+            buildEntryPath(fileOrder[i], fileOrderPaths[i], PATCH_SIZE);
+        }
+        filesMarked = true;
+    }
+
+    if (order < 0)
+    {
+        markFile(selectedFile);
+    }
+    else
+    {
+        fileSelectionTab[selectedFile] = 0;
+        selectionLength[listFiles]--;
+        for (int i = order; i < selectionLength[listFiles]; i++)
+        {
+            fileOrder[i] = fileOrder[i + 1];
+            memcpy(fileOrderPaths[i], fileOrderPaths[i + 1], PATCH_SIZE);
+            fileOrderMemory[i] = fileOrderMemory[i + 1];
+            fileOrderIsStereo[i] = fileOrderIsStereo[i + 1];
+        }
+        filesMarked = selectionLength[listFiles] > 0;
+    }
+
+    updateFileOrder();
+    updateSelection();
+    refreshActionButtons();
+    refreshGuiAfterDelay();
+}
+
+// Returns false when there is no room for another file. Folders are passed over.
+bool cSampleImporter::markFile(uint16_t row)
+{
+    if (!isFileRow(row) || getFileOrder(row) >= 0)
+    {
+        return true;
+    }
+    if (strlen(browserData().currentPath) + strlen(explorerRowName(row)) + 2 >= PATCH_SIZE)
+    {
+        mtPopups.show(0, "The file path is too long");
+        return false;
+    }
+    if (selectionLength[listFiles] >= MAX_SELECT)
+    {
+        mtPopups.show(0, "Up to 48 files can be selected");
+        return false;
+    }
+
+    const uint8_t order = selectionLength[listFiles]++;
+    fileOrder[order] = row;
+    buildEntryPath(row, fileOrderPaths[order], PATCH_SIZE);
+    fileOrderMemory[order] = kFileMemoryUnknown;
+    fileSelectionTab[row] = 1;
+    return true;
+}
+
+int cSampleImporter::getFileOrder(uint16_t row) const
+{
+    for (int i = 0; i < selectionLength[listFiles]; i++)
+    {
+        if (fileOrder[i] == row)
+        {
+            return i;
+        }
+    }
+    return -1;
+}
+
+void cSampleImporter::setFileOrderFromList()
+{
+    const uint16_t end = static_cast<uint16_t>(getSelectionEnd(listFiles));
+    uint8_t count = 0;
+
+    for (uint16_t row = getSelectionStart(listFiles); row <= end && count < MAX_SELECT; row++)
+    {
+        if (fileSelectionTab[row] == 1)
+        {
+            fileOrder[count] = row;
+            fileOrderMemory[count] = kFileMemoryUnknown;
+            count++;
+        }
+    }
+    selectionLength[listFiles] = count;
+    updateFileOrder();
+}
+
+void cSampleImporter::updateFileOrder()
+{
+    explorerList.numberedRows = fileOrder;
+    explorerList.numberedRowsCount = selectionLength[listFiles];
+}
+
+// Returns the number of names in fileOrderNames.
+uint16_t cSampleImporter::collectFilesToImport()
+{
+    if (selectionLength[listFiles] == 0)
+    {
+        fileOrderNames[0] = explorerNames[selectedFile];
+        return 1;
+    }
+
+    for (uint8_t i = 0; i < selectionLength[listFiles]; i++)
+    {
+        fileOrderNames[i] = filesMarked ? fileOrderPaths[i] : explorerNames[fileOrder[i]];
+    }
+    return selectionLength[listFiles];
+}
+
+const char* cSampleImporter::getImportDirectory() const
+{
+    return filesMarked ? "" : browserData().currentPath;
+}
+
+bool cSampleImporter::hasFilesToImport() const
+{
+    return filesMarked || isFileRow(selectedFile);
+}
+
+const char* cSampleImporter::getImportFileName() const
+{
+    if (filesMarked)
+    {
+        return fileOrderPaths[0];
+    }
+    return isFileRow(selectedFile) ? explorerRowName(selectedFile) : nullptr;
+}
+
+// Is a marked file somewhere inside this folder? For "/..": somewhere outside the open folder.
+bool cSampleImporter::hasMarksInside(uint16_t folderRow) const
+{
+    const char* const openPath = browserData().currentPath;
+    const size_t openLen = strlen(openPath);
+    const char* const folderName = explorerRowName(folderRow) + 1;
+    const size_t folderLen = strlen(folderName);
+    const bool isParent = strcmp(folderName, "..") == 0;
+
+    for (int i = 0; i < selectionLength[listFiles]; i++)
+    {
+        const char* path = fileOrderPaths[i];
+        const bool isInOpenFolder =
+          openLen == 0 || (strncmp(path, openPath, openLen) == 0 && path[openLen] == '/');
+
+        if (isParent)
+        {
+            if (!isInOpenFolder)
+            {
+                return true;
+            }
+        }
+        else if (isInOpenFolder)
+        {
+            path += openLen > 0 ? openLen + 1 : 0;
+            if (strncmp(path, folderName, folderLen) == 0 && path[folderLen] == '/')
+            {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// Finds the marked files in the list after another folder was opened.
+void cSampleImporter::showMarksOfOpenFolder()
+{
+    // Names of the marked files that are in the open folder; the list can be long.
+    const char* names[MAX_SELECT];
+    const char* const openPath = browserData().currentPath;
+    const size_t openLen = strlen(openPath);
+
+    memset(fileSelectionTab, 0, kFileSelectionBytes);
+    for (int i = 0; i < selectionLength[listFiles]; i++)
+    {
+        const char* const path = fileOrderPaths[i];
+        const char* const slash = strrchr(path, '/');
+        const size_t folderLen = slash != nullptr ? slash - path : 0;
+
+        const bool isInOpenFolder = folderLen == openLen && strncmp(path, openPath, openLen) == 0;
+        names[i] = !isInOpenFolder ? nullptr : (slash != nullptr ? slash + 1 : path);
+        fileOrder[i] = kNoRow;
+    }
+
+    for (uint16_t row = 0; row < locationExplorerCount; row++)
+    {
+        if (isFolderRow(row))
+        {
+            fileSelectionTab[row] = hasMarksInside(row) ? kListRowStarred : 0;
+            continue;
+        }
+
+        const char* const name = explorerRowName(row);
+        for (int i = 0; i < selectionLength[listFiles]; i++)
+        {
+            if (names[i] != nullptr && strcmp(names[i], name) == 0)
+            {
+                fileOrder[i] = row;
+                fileSelectionTab[row] = 1;
+                break;
+            }
+        }
+    }
+
+    updateFileOrder();
+    updateSelection();
+}
+
+// Moves the cursor to the first marked file.
+bool cSampleImporter::openFolderOfFirstMark()
+{
+    if (fileOrder[0] == kNoRow)
+    {
+        char* const openPath = browserData().currentPath;
+        snprintf(openPath, sizeof(browserData().currentPath), "%s", fileOrderPaths[0]);
+        char* const slash = strrchr(openPath, '/');
+        openPath[slash != nullptr ? slash - openPath : 0] = '\0';
+
+        refreshExplorerList(false);
+        showMarksOfOpenFolder();
+        if (fileOrder[0] == kNoRow)
+        {
+            showFilesTree();
+            return false;
+        }
+    }
+
+    selectedFile = fileOrder[0];
+    browserData().browserListPosition = selectedFile;
+    showFilesTree();
+    return true;
+}
+
+void cSampleImporter::clearFileSelection()
+{
+    cancelSelect(listFiles);
+    handleMemoryBar();
+    refreshActionButtons();
+}
+
+bool cSampleImporter::canImportBeatSlices() const
+{
+    return selectionLength[listFiles] > 1;
+}
+
+void cSampleImporter::importBeatSlices()
+{
+    addNextFlag = 0;
+    isBeatSliceImport = newFileManager.importBeatSlicesToProject(
+      getImportDirectory(), fileOrderNames, 0, collectFilesToImport() - 1, selectedSlot);
+
+    if (isBeatSliceImport)
+    {
+        ip->blockAllInputsExcept(interfaceButtonShift);
+    }
+}
+
+void cSampleImporter::showBeatSliceResult()
+{
+    const BeatSliceImport& import = newFileManager.getBeatSliceImport();
+    const char* message = nullptr;
+
+    switch (import.getResult())
+    {
+        case BeatSliceImport::Result::kOk:
+            if (import.getSkippedFilesCount() == 0)
+            {
+                return;
+            }
+            snprintf(beatSliceMessage,
+                     sizeof(beatSliceMessage),
+                     "%d slices, %d files skipped",
+                     import.getSliceCount(),
+                     import.getSkippedFilesCount());
+            break;
+        case BeatSliceImport::Result::kNoUsableFiles: message = "No usable WAV files"; break;
+        case BeatSliceImport::Result::kNotEnoughMemory: message = "Not enough sample memory"; break;
+        case BeatSliceImport::Result::kReadError: message = "Can't read the samples"; break;
+        case BeatSliceImport::Result::kSaveError: message = "Can't save the instrument"; break;
+    }
+
+    if (message != nullptr)
+    {
+        snprintf(beatSliceMessage, sizeof(beatSliceMessage), "%s", message);
+    }
+    beatSliceMessagePending = true;
+    beatSliceMessageDelay = 0;
 }
 
 //==============================================================================================
@@ -1523,7 +2091,7 @@ std::optional<uint8_t> cSampleImporter::getFirstEmptyInstrumentSlot()
 void cSampleImporter::handleMemoryBar()
 {
 
-    if (checkIfValidSelection(selectedFile))
+    if (checkIfValidSelection(selectedFile) || filesMarked)
     {
         calculateFileMemUsage();
     }
@@ -1543,31 +2111,27 @@ void cSampleImporter::calculateFileMemUsage()
     uint32_t tempInstrumentMemorySize = 0;
     uint8_t tempSelectionLength;
 
-    auto estimateFileRamUsage = [this](uint32_t rawBytes) -> uint32_t {
-        uint32_t minStreamableBytes = kStreamPreCacheFrames * sizeof(int16_t);
-        uint32_t maxPreCacheBytes =
-          kStreamPreCacheFrames *
-          ((newFileManager.getSampleMode() == FileManagerOperation::kLeftAndRight) ? 4 : 2);
-        if (sampleLoadMode == enSampleLoadMode::kStream && rawBytes > minStreamableBytes)
+    auto estimateFileRamUsage = [this](uint32_t rawBytes, bool isStereo) -> uint32_t {
+        uint32_t preCacheBytes = kStreamPreCacheFrames * (isStereo ? 4u : 2u);
+        if (sampleLoadMode == enSampleLoadMode::kStream && rawBytes > preCacheBytes)
         {
-            return std::min<uint32_t>(rawBytes, maxPreCacheBytes);
+            return preCacheBytes;
         }
         if (sampleLoadMode == enSampleLoadMode::kAuto && rawBytes >= kStreamThresholdBytes &&
-            rawBytes > minStreamableBytes)
+            rawBytes > preCacheBytes)
         {
-            return std::min<uint32_t>(rawBytes, maxPreCacheBytes);
+            return preCacheBytes;
         }
         return rawBytes;
     };
 
-    if (selectionLength[listFiles] && selectedPlace == 0)
+    if (selectionLength[listFiles] && (selectedPlace == 0 || filesMarked))
     {
-        uint8_t selectionStart = getSelectionStart(listFiles);
-
-        if (selectedSlot + selectionLength[listFiles] > 48)
+        if (selectedSlot + selectionLength[listFiles] > kSampleInstrumentsCount)
         {
             tempSelectionLength =
-              selectionLength[listFiles] - (selectedSlot + selectionLength[listFiles] - 48);
+              selectionLength[listFiles] -
+              (selectedSlot + selectionLength[listFiles] - kSampleInstrumentsCount);
         }
         else
         {
@@ -1575,9 +2139,16 @@ void cSampleImporter::calculateFileMemUsage()
         }
 
         // get file selection size
-        for (int i = selectionStart; i < (selectionStart + tempSelectionLength); i++)
+        for (uint16_t i = 0; i < tempSelectionLength; i++)
         {
-            tempSelectMemorySize += estimateFileRamUsage(currentFolderMemoryFileUsage[i]);
+            if (fileOrderMemory[i] == kFileMemoryUnknown)
+            {
+                fileOrderMemory[i] =
+                  filesMarked ? newFileManager.getSampleFileMemoryUsage(fileOrderPaths[i],
+                                                                        &fileOrderIsStereo[i])
+                              : getEntryMemoryUsage(fileOrder[i], &fileOrderIsStereo[i]);
+            }
+            tempSelectMemorySize += estimateFileRamUsage(fileOrderMemory[i], fileOrderIsStereo[i]);
         }
 
         // get size when pasted on current isntrument slot
@@ -1593,7 +2164,9 @@ void cSampleImporter::calculateFileMemUsage()
     }
     else
     {
-        currentSelectMemorySize = estimateFileRamUsage(currentFolderMemoryFileUsage[selectedFile]);
+        bool entryStereo = false;
+        uint32_t rawBytes = getEntryMemoryUsage(selectedFile, &entryStereo);
+        currentSelectMemorySize = estimateFileRamUsage(rawBytes, entryStereo);
 
         if (mtProject.instrument[selectedSlot].isActive)
         {
@@ -1674,7 +2247,13 @@ void cSampleImporter::playSelectedSdFile(uint16_t from, uint16_t to)
 
     stopPlayingAll();
 
-    if (newFileManager.previevSamplefromSD(selectedFile, from, to))
+    char filePath[PATCH_SIZE];
+    if (!buildEntryPath(selectedFile, filePath, sizeof(filePath)))
+    {
+        return;
+    }
+
+    if (newFileManager.previevSamplefromSD(filePath, from, to))
     {
         //		ip->blockAllInputsExcept(interfaceButton4);
         //		ip->unblockPads();
@@ -1774,18 +2353,35 @@ void cSampleImporter::updateSelection()
     display.refreshControl(instrumentListControl);
 }
 
-uint8_t cSampleImporter::handleSelecting(uint8_t selectStart,
-                                         uint8_t selectMax,
-                                         int16_t value,
-                                         uint8_t fileCheck)
+uint8_t* cSampleImporter::getSelectionTab(uint8_t whichSelect)
+{
+    return (whichSelect == listFiles) ? fileSelectionTab : instrumentSelectionTab;
+}
+
+uint16_t cSampleImporter::getSelectionLimit(uint8_t whichSelect) const
+{
+    return (whichSelect == listFiles) ? locationExplorerCount
+                                      : static_cast<uint16_t>(kSampleInstrumentsCount);
+}
+
+uint16_t cSampleImporter::handleSelecting(uint16_t selectStart,
+                                          uint16_t selectMax,
+                                          int16_t value,
+                                          uint8_t fileCheck)
 {
     if (selectedPlace > 1)
     {
         return selectStart;
     }
 
+    uint8_t* tab = getSelectionTab(selectedPlace);
+    if (tab == nullptr)
+    {
+        return selectStart;
+    }
+
     int8_t sign = 1;
-    int16_t position;
+    int32_t position;
 
     if (value < 0)
     {
@@ -1801,20 +2397,20 @@ uint8_t cSampleImporter::handleSelecting(uint8_t selectStart,
         {
             position += (1 * sign);
 
-            if (!fileCheck || checkIfValidSelection(position))
+            if (!fileCheck || checkIfValidSelection(static_cast<uint16_t>(position)))
             {
-                if (selectionTab[selectedPlace][position] == 1)
+                if (tab[position] == 1)
                 {
                     uint8_t flag = 1;
                     if (sign < 0)
                     {
-                        selectionTab[selectedPlace][position + 1] = 0;
+                        tab[position + 1] = 0;
                     }
                     else if (sign > 0)
                     {
-                        if (selectionTab[selectedPlace][position - 1] == 1)
+                        if (tab[position - 1] == 1)
                         {
-                            selectionTab[selectedPlace][position - 1] = 0;
+                            tab[position - 1] = 0;
                         }
                         else
                         {
@@ -1832,7 +2428,7 @@ uint8_t cSampleImporter::handleSelecting(uint8_t selectStart,
                     if (selectionLength[selectedPlace] < MAX_SELECT)
                     {
                         selectionLength[selectedPlace]++;
-                        selectionTab[selectedPlace][position] = 1;
+                        tab[position] = 1;
                     }
                     else
                     {
@@ -1851,7 +2447,7 @@ uint8_t cSampleImporter::handleSelecting(uint8_t selectStart,
         }
     }
 
-    return position;
+    return static_cast<uint16_t>(position);
 }
 
 bool cSampleImporter::checkIfAnyInstrActive()
@@ -1873,66 +2469,154 @@ bool cSampleImporter::checkIfAnyInstrActive()
 
 void cSampleImporter::cancelSelect(uint8_t placeToCancel)
 {
-    memset(&SI->selectionTab[placeToCancel][0], 0, maxListLength);
+    if (placeToCancel == listFiles)
+    {
+        if (fileSelectionTab != nullptr)
+        {
+            memset(fileSelectionTab, 0, kFileSelectionBytes);
+        }
+        filesMarked = false;
+    }
+    else
+    {
+        memset(instrumentSelectionTab, 0, sizeof(instrumentSelectionTab));
+    }
     selectionLength[placeToCancel] = 0;
 
+    updateFileOrder();
     updateSelection();
 }
 
 int16_t cSampleImporter::getSelectionStart(uint8_t whichSelect)
 {
-    int16_t selStart = SI->maxListLength;
+    const uint8_t* tab = getSelectionTab(whichSelect);
+    const uint16_t limit = getSelectionLimit(whichSelect);
 
-    for (size_t i = 0; i < SI->maxListLength; i++)
+    if (tab != nullptr)
     {
-        if (selectionTab[whichSelect][i] == 1)
+        for (uint16_t i = 0; i < limit; i++)
         {
-            selStart = i;
-            return selStart;
+            if (tab[i] == 1)
+            {
+                return static_cast<int16_t>(i);
+            }
         }
     }
 
     if (whichSelect == listFiles)
     {
-        return selectedFile;
+        return static_cast<int16_t>(selectedFile);
     }
     else
     {
-        return selectedSlot;
+        return static_cast<int16_t>(selectedSlot);
     }
 }
 
 int16_t cSampleImporter::getSelectionEnd(uint8_t whichSelect)
 {
-    int16_t selEnd = 0;
+    const uint8_t* tab = getSelectionTab(whichSelect);
+    const uint16_t limit = getSelectionLimit(whichSelect);
 
-    for (int i = SI->maxListLength - 1; i >= 0; i--)
+    if (tab != nullptr && limit > 0)
     {
-        if (selectionTab[whichSelect][i] == 1)
+        for (int32_t i = static_cast<int32_t>(limit) - 1; i >= 0; i--)
         {
-            selEnd = i;
-            return selEnd;
+            if (tab[i] == 1)
+            {
+                return static_cast<int16_t>(i);
+            }
         }
     }
 
     if (whichSelect == listFiles)
     {
-        return selectedFile;
+        return static_cast<int16_t>(selectedFile);
     }
     else
     {
-        return selectedSlot;
+        return static_cast<int16_t>(selectedSlot);
     }
 }
 
-bool cSampleImporter::checkIfValidSelection(uint8_t positionToCheck)
+bool cSampleImporter::checkIfValidSelection(uint16_t positionToCheck)
 {
-    if (explorerNames != nullptr && !(*explorerNames[positionToCheck] == '/'))
+    return isFileRow(positionToCheck);
+}
+
+bool cSampleImporter::buildEntryPath(uint16_t row, char* out, size_t outSize) const
+{
+    const char* name = explorerRowName(row);
+    if (name == nullptr || name[0] == '\0' || name[0] == '/')
     {
-        return true;
+        return false;
     }
 
-    return false;
+    if (browserData().currentPath[0] == '\0')
+    {
+        snprintf(out, outSize, "%s", name);
+    }
+    else
+    {
+        snprintf(out, outSize, "%s/%s", browserData().currentPath, name);
+    }
+    return true;
+}
+
+uint32_t cSampleImporter::getEntryMemoryUsage(uint16_t row, bool* outIsStereo)
+{
+    if (memUsageCacheDirGen == dirGeneration && memUsageCacheFileIdx == row)
+    {
+        if (outIsStereo != nullptr)
+        {
+            *outIsStereo = memUsageCacheIsStereo;
+        }
+        return memUsageCacheRawBytes;
+    }
+
+    char filePath[PATCH_SIZE];
+    if (!buildEntryPath(row, filePath, sizeof(filePath)))
+    {
+        if (outIsStereo != nullptr)
+        {
+            *outIsStereo = false;
+        }
+        return 0;
+    }
+
+    bool isStereo = false;
+    uint32_t rawBytes = newFileManager.getSampleFileMemoryUsage(filePath, &isStereo);
+    memUsageCacheDirGen = dirGeneration;
+    memUsageCacheFileIdx = row;
+    memUsageCacheRawBytes = rawBytes;
+    memUsageCacheIsStereo = isStereo;
+    if (outIsStereo != nullptr)
+    {
+        *outIsStereo = isStereo;
+    }
+    return rawBytes;
+}
+
+const char* cSampleImporter::explorerRowName(uint16_t row) const
+{
+    if (explorerNames == nullptr || row >= locationExplorerCount)
+    {
+        return nullptr;
+    }
+
+    return explorerNames[row];
+}
+
+bool cSampleImporter::isFolderRow(uint16_t row) const
+{
+    const char* name = explorerRowName(row);
+    return name != nullptr && *name == '/';
+}
+
+bool cSampleImporter::isFileRow(uint16_t row) const
+{
+    const char* name = explorerRowName(row);
+    return name != nullptr && *name != '/';
 }
 
 char* cSampleImporter::parseNewName(uint8_t num)
@@ -2052,6 +2736,10 @@ void cSampleImporter::setReplaceInstrumentHandlerFunctions()
     if (replaceSource == 0)
     {
         ip->setButtonObj(interfaceButton7, buttonPress, functReplaceInstrumentConfirm);
+    }
+    else if (replaceSource == 2)
+    {
+        ip->setButtonObj(interfaceButton7, buttonPress, functReplaceWithBeatSlicesConfirm);
     }
     else
     {
@@ -2320,7 +3008,7 @@ static void functDeleteInstrumentDeny()
 
 static void functReplaceInstrumentConfirm()
 {
-    if (SI->explorerNames != nullptr && *SI->explorerNames[SI->selectedFile] != '/')
+    if (SI->hasFilesToImport())
     {
         SI->sampleType = mtSampleTypeWaveFile;
         SI->addNextFlag = SI->addNextOperationWantReplaceInstrument ? 1 : 0;

@@ -651,6 +651,7 @@ void Editor::stepStack() {
 // Shift+Screen 6 `""` (RC19 notes): a plain number (`n 0`, `fast 2`) as a
 // pattern, `n "0"`, so steps can be added; the cursor on its step.
 void Editor::toPattern() {
+    if (startBareLet("\"~\"")) return;  // the lets page: an empty let as a bare pattern
     if (!cursor_ || cps_) return error("\"\": on a number");
     const Kind k = prog_->at(cursor_).kind;
     if (isMiniKind(k) || k == Kind::Mini || gapSeq_) return error("\"\": already a pattern");

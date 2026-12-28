@@ -6,7 +6,7 @@
 //
 //   Fn1 = Pattern (mute modifier; Shift: solo / hush)   Fn2 = Song (Shift: setcps)
 //   Fn3 = File (Shift: save)                            Fn4 = Config (Shift: comment)
-//   Menu = the stock module menu (the device handles it; Shift+Menu = Tidal folders)
+//   Menu = the stock module menu (the device handles it)
 //   Middle = OK in menus and the keyboard, else the chord menu (Shift: status)
 //   +1 / -1 / +10 / -10 = the jog wheel (the stock firmware already sends them as pot steps)
 //   Shift+Note = note entry on / off: Screen 1-8 are 8 pads of a window

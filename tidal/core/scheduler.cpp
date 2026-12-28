@@ -2,6 +2,7 @@
 // GPL-3.0-or-later, with an additional permission for Polyend Tracker CE (tidal/LICENSE).
 // Scheduler, see scheduler.h and docs/tidal_scheduler.md.
 #include "scheduler.h"
+#include "split.h"
 
 #include <string.h>
 
@@ -188,7 +189,13 @@ bool Scheduler::evaluate(const Program& edit, int i, Error& err, uint16_t* liveR
     uint32_t k = b ? edit.at(b).b : 0;
     uint16_t copy = 0;
     if (root) {
-        copy = live_->copyTree(edit, root);
+        copy = live_->copyExpanded(edit, root);  // lets: their expressions in place
+        // a two-channel device's n1 / n2: two halves with their own rhythm
+        if (copy) {
+            const uint16_t split = splitTwoChannel(*live_, copy);
+            if (!split) live_->freeTree(copy);
+            copy = split;
+        }
         if (!copy) {
             err.set(-1, "live program full (too many nodes or strings)");
             return false;

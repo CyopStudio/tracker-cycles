@@ -138,13 +138,30 @@ Command controlCommand(const Editor& ed, Control c, bool shift) {
                 Command k;
                 k.type = Command::Mute;
                 k.slot = row * tc::kSampleSlots + col;
-                k.label.printf("mute d%d", k.slot + 1);
+                k.label.printf("mute %c%d", tc::slotPrefix(k.slot), tc::slotNumber(k.slot));
                 return k;
             }
+            if (i == kUnmuteAllPad) return act(Action::UnmuteAll, "unmute all");
             return {};
         }
-        if (c == Control::Delete) return act(Action::PlayCancel, "cancel");  // Pattern held
-        if (c == Control::Screen7) return act(Action::UnmuteAll, "unmute all");
+        if (c == Control::Delete) {  // Pattern held
+            if (shift) return act(Action::PageDelete, "delete page");
+            return act(Action::PlayCancel, "cancel");
+        }
+        if (c == Control::Config && shift) return act(Action::PageRename, "rename page");
+        // the soft keys: the pages (Screen 1 / 8 scroll past 8), "+ page" after the last
+        if (c >= Control::Screen0 && c <= Control::Screen7) {
+            Command k;
+            k.key = ed.pageKey((int)c - (int)Control::Screen0);
+            if (k.key == Editor::kPageKeyNone) return k;
+            k.type = Command::Page;
+            if (k.key == Editor::kPageKeyNew) k.label = "+ page";
+            else if (k.key == Editor::kPageKeyPrev) k.label = "<";
+            else if (k.key == Editor::kPageKeyNext) k.label = ">";
+            else  // [the page shown], * = something of it plays
+                k.label.printf(k.key == ed.page() ? "[%s]%s" : "%s%s", ed.pageName(k.key), ed.pagePlaying(k.key) ? " *" : "");
+            return k;
+        }
         return {};
     }
     if (isPad(c)) {
@@ -154,7 +171,7 @@ Command controlCommand(const Editor& ed, Control c, bool shift) {
             Command k;
             k.type = Command::Instrument;
             k.instrument = i;
-            k.label = ed.instrument(i);
+            k.label = ed.padSound(i);
             return k;
         }
         if (!shift && ed.padBool()) {
@@ -181,7 +198,7 @@ Command controlCommand(const Editor& ed, Control c, bool shift) {
             Command k;
             k.type = Command::Slot;
             k.slot = row * tc::kSampleSlots + col;
-            k.label.printf("d%d", k.slot + 1);
+            k.label.printf("%c%d", tc::slotPrefix(k.slot), tc::slotNumber(k.slot));
             return k;
         }
         return {};
@@ -236,22 +253,23 @@ Command controlCommand(const Editor& ed, Control c, bool shift) {
         case Control::Copy: return shift ? act(Action::Paste, "Paste") : act(Action::Copy, "Copy");
         case Control::Note: return shift ? act(Action::MenuChords, "chord") : act(Action::JumpNotes, "n pattern");
         case Control::Instr:  // on a sample name: pick another (Mini RC3 notes); else to the s pattern
+            if (shift && ed.onEmptySlot()) return act(Action::MenuTemplates, "templates");  // Templates.txt
+            if (shift) return act(Action::NextSounds, "next voice");  // the next s / drum pattern (stack voices)
             if (ed.cursorOnSample()) return act(Action::MenuSamples, "samples");
             return act(Action::JumpSamples, "s pattern");
-        case Control::Fx1: return act(Action::MenuModifiers, "functions");
-        case Control::Fx2: return act(Action::MenuFx, "effects");
+        // Shift+FX1: the lets that fit here; Shift+FX2: the lets page <-> the code
+        case Control::Fx1: return shift ? act(Action::MenuLets, "lets") : act(Action::MenuModifiers, "functions");
+        case Control::Fx2:
+            if (shift) return act(Action::LetsPage, ed.letsPage() ? "code" : "lets page");
+            return act(Action::MenuFx, "effects");
         case Control::Play:
-            if (shift && !ed.onCps()) return act(Action::SilenceSlot, "Silence dN");
+            if (shift && !ed.onCps() && !ed.letsPage()) return act(Action::SilenceSlot, "Silence dN");
             return act(Action::Evaluate, ed.onCps() ? "Send tempo" : "Evaluate");
         // Params stays free (the instrument parameters); comments are on
         // Shift+Config
         // Song: launch menu; Shift+Song: setcps (the Tracker's tempo is on
         // its Song screen); Master stays for the master settings
-        // Sample Loader opens the stock loader (the device leaves the editor);
-        // Shift+Sample Loader: the Tidal sample folders
-        case Control::SmpLoad:
-            if (shift) return act(Action::MenuFolders, "Tidal folders");
-            return {};
+        // Sample Loader opens the stock loader (the device leaves the editor)
         case Control::Song:
             if (shift) return act(Action::JumpCps, ed.onCps() ? "back" : "setcps");
             return act(Action::MenuLaunch, "launch");
@@ -286,7 +304,9 @@ Command controlCommand(const Editor& ed, Control c, bool shift) {
         case Control::Screen6: return act(Action::Shift7, ed.shift7Label().c_str());
         case Control::Screen7: return act(Action::Undo, "Ctrl+Z");
         case Control::File: return act(Action::Save, "Save");
-        case Control::Config: return shift ? act(Action::EditComment, "comment") : act(Action::ToggleTrackerMode, "Trk mode");
+        case Control::Config:
+            if (shift) return act(Action::EditComment, ed.letsPage() ? "rename let" : "comment");
+            return act(Action::ToggleTrackerMode, "Trk mode");
         default: return {};
     }
 }
@@ -328,6 +348,7 @@ bool press(Editor& ed, Control c, bool shift) {
             ed.entryPadDown(padIndex(c));
             return true;
         case Command::Mute: ed.mutePad(k.slot); return true;
+        case Command::Page: ed.pressPageKey(k.key); return true;
         case Command::Key: ed.kbdKey(k.key); return true;
         default: return false;
     }
@@ -359,6 +380,11 @@ PadLight padLight(const Editor& ed, int pad, bool shift) {
             if (ed.cursorInstrument() == k.instrument) return PadLight::Front;
             return k.label.empty() ? PadLight::Off : PadLight::Dim;
         case Command::Key: return k.key == ed.kbdSel() ? PadLight::Front : PadLight::Dim;
+        case Command::Act:
+            if (k.action != Action::UnmuteAll) return PadLight::Off;
+            for (int s = 0; s < kSlots; ++s)
+                if (ed.muted(s)) return PadLight::Back;
+            return PadLight::Dim;
         default: return PadLight::Off;
     }
 }

@@ -1,0 +1,4 @@
+hw:shift+pad15 hw:instr msg hw:pad1
+hw:instr hw:instr menulist pick:+%20drum%20voice%20(stack) ok msg hw:pad2
+hw:shift+instr msg hw:shift+instr msg hw:shift+instr msg
+print

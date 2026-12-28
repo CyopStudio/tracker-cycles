@@ -111,6 +111,7 @@ void cList::setData(void* data)
     if (data == nullptr)
         return;
     list = (strList*)data;
+    listAnimationStep = 0;
 
     if (list->start < 0)
     {
@@ -153,6 +154,51 @@ void cList::setData(void* data)
           (list->length > list->linesCount
              ? (listPosition > list->linesCount - 2 ? listPosition - (list->linesCount - 2) : 0)
              : 0);
+    }
+}
+
+// Numbers and stars. They are drawn over the end of a long text, so they have a background of
+// their own. firstRowY is the vertical centre of the first row.
+void cList::drawRowMarks(uint16_t firstRow, uint16_t rowsCount, int16_t right, int16_t firstRowY)
+{
+    constexpr int16_t kRowHeight = 27;
+    constexpr int16_t kBoxWidth = 20;
+    constexpr int16_t kBoxHalfHeight = 8;
+    constexpr int16_t kStarOffsetY = 1; // the glyph sits in the upper half of its cell
+
+    const strFont* markFont = &fonts[controlStyleFont5 / controlStyleFont1 - 1];
+    const int16_t centerX = right - kBoxWidth / 2;
+
+    auto drawBox = [&](int16_t y)
+    {
+        API_COLOR(colors[5] != colors[4] ? colors[5] : display.getTheme().red);
+        API_LINE_WIDTH(16);
+        API_BEGIN(RECTS);
+        API_VERTEX2F(right - kBoxWidth, y - kBoxHalfHeight);
+        API_VERTEX2F(right, y + kBoxHalfHeight);
+        API_END();
+        API_COLOR(colors[3]);
+    };
+
+    for (uint8_t i = 0; list->numberedRows != nullptr && i < list->numberedRowsCount; i++)
+    {
+        const uint16_t row = list->numberedRows[i];
+        if (row >= firstRow && row < firstRow + rowsCount)
+        {
+            const int16_t y = firstRowY + (row - firstRow) * kRowHeight;
+            drawBox(y);
+            API_CMD_NUMBER(centerX, y, markFont->handle, OPT_CENTER, i + 1);
+        }
+    }
+
+    for (uint16_t i = 0; list->selectTab != nullptr && i < rowsCount; i++)
+    {
+        if (firstRow + i < list->length && list->selectTab[firstRow + i] == kListRowStarred)
+        {
+            const int16_t y = firstRowY + i * kRowHeight;
+            drawBox(y);
+            API_CMD_TEXT(centerX, y + kStarOffsetY, markFont->handle, OPT_CENTER, "*");
+        }
     }
 }
 
@@ -374,6 +420,8 @@ void cList::update()
             //			}
         }
 
+        drawRowMarks(textListPos, lines, posX + w_bar - 3, y_pos);
+
         API_RESTORE_CONTEXT();
     }
     else
@@ -543,6 +591,8 @@ void cList::update()
                     //						}
                     //					}
                 }
+
+                drawRowMarks(textListPos, lines, posX + w_bar - 3, y_pos);
             }
             else if (dir == -1) // tekst porusza sie w dol (wartosci w gore)
             {
@@ -591,6 +641,9 @@ void cList::update()
                     //						}
                     //					}
                 }
+
+                drawRowMarks(
+                  textListPos > 0 ? textListPos - 1 : 0, lines + 1, posX + w_bar - 3, y_pos);
             }
         }
         else
@@ -636,6 +689,8 @@ void cList::update()
                     }
                 }
             }
+
+            drawRowMarks(textListPos, lines, posX + w_bar - 3, y_pos);
         }
 
         API_RESTORE_CONTEXT();
@@ -645,6 +700,10 @@ void cList::update()
     if (list->length > list->linesCount)
     {
         int16_t y_length = ((height - 14) * list->linesCount) / list->length;
+        if (y_length < 2)
+        {
+            y_length = 2;
+        }
         y_pos = posY + 6 + (list->start * ((height - 14) - y_length)) / list->length;
 
         // API_BLEND_FUNC(SRC_ALPHA , ZERO);

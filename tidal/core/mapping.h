@@ -13,6 +13,8 @@
 
 namespace tc {
 
+class IdentitySet;  // midi_ident.h
+
 // Per-note overrides carried in Entry::modId / modVal.
 enum class TMod : uint8_t {
     None = 0,
@@ -40,6 +42,11 @@ enum class TMod : uint8_t {
     DelayFb,    // global delay feedback 0..99 %
     Program,    // MIDI: program change 0..127 (sent before the note)
     Touch,      // MIDI: channel aftertouch 0..127
+    // MIDI identities' named parameters (docs/tidal_midi_identities.md);
+    // several per entry, after the ones above
+    ChanB,      // the identity's second channel 0..15 (before any ParamCcB)
+    ParamCc,    // number << 8 | value, on the entry's channel
+    ParamCcB,   // number << 8 | value, on ChanB
     Count
 };
 
@@ -79,12 +86,18 @@ public:
 
 // Counters per slot, for the UI (the editor shows them as slot warnings).
 struct MapWarnings {
-    uint32_t unknownName;   // events skipped: no instrument for `s`
+    uint32_t unknownName;   // events skipped: no instrument for `s` (MIDI slots: no identity)
     uint32_t noSound;       // events skipped: no `s` (sample slots)
     uint32_t droppedMods;   // more than kMaxMods overrides: lowest priority dropped
     uint32_t filterClash;   // more than one of cutoff / hcutoff / bandf
-    char lastUnknown[24];   // the last unknown `s` name
+    char lastUnknown[24];   // the last unknown `s` (or `drum`) name
+    uint32_t unknownDrum;   // events skipped: a `drum` name the block's device doesn't have (or no drum device)
+    uint32_t noSecondChannel;  // events skipped: n2 on a device without a second channel
 };
+
+// Most device-parameter CCs one note carries (they share kMaxMods with the
+// other overrides; past it they're dropped and counted in droppedMods).
+constexpr int kMaxParamCcs = 8;
 
 // ---- Tracker mode (design section 5) ------------------------------------------
 // Can the device play library entry `libId` (a function or control) in
@@ -108,6 +121,11 @@ public:
     void init(const TrackerHost* host, float sampleRate);
     // Call when the project's instruments change (load, rename, ...).
     void instrumentsChanged();
+    // The project's MIDI identities (docs/tidal_midi_identities.md): `s` on
+    // a MIDI slot names one and sets its channel (`midichan` still wins).
+    // nullptr = none (an `s` on a MIDI slot then skips the event). `s "midi"`
+    // (SuperDirt's MIDI target) means no identity: the slot's channel.
+    void setIdentities(const IdentitySet* ids) { ids_ = ids; }
     bool map(const Program& p, int slot, const Event& e, float samplesPerCycle, float lenSamples,
              Entry& out) override;
     const MapWarnings& warnings(int slot) const { return warn_[slot]; }
@@ -125,6 +143,7 @@ private:
     static constexpr int kCache = 64;
 
     const TrackerHost* host_ = nullptr;
+    const IdentitySet* ids_ = nullptr;
     float fs_ = 44100.0f;
     CacheSlot cache_[kCache] = {};
     MapWarnings warn_[kSlots] = {};
@@ -136,7 +155,7 @@ private:
         kCrush_ = -1, kRoom_ = -1, kDelay_ = -1, kBegin_ = -1, kEnd_ = -1, kAttack_ = -1, kRelease_ = -1,
         kLegato_ = -1, kSustain_ = -1, kMidichan_ = -1, kCcn_ = -1, kCcv_ = -1, kBend_ = -1, kVoices_ = -1,
         kSize_ = -1, kDelayTime_ = -1, kDelayFb_ = -1, kDjf_ = -1, kProg_ = -1, kTouch_ = -1,
-        kOct_ = -1, kAcc_ = -1, kSlid_ = -1, kTime_ = -1;
+        kOct_ = -1, kAcc_ = -1, kSlid_ = -1, kTime_ = -1, kDrum_ = -1, kN1_ = -1, kN2_ = -1;
 };
 
 }  // namespace tc

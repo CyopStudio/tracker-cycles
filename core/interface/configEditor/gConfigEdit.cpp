@@ -1,8 +1,14 @@
 #include "Platform.h"
 #include "Profiler.h"
+#include "SdPaths.h"
+#include "SdTextFile.h"
+#include "TrackerImpl.h"
 #include "configEditor.h"
+#include "cr_section_macros.h"
 #include "mtGridEditor.h"
 #include "mtPadsBacklight.h"
+
+__NOINIT(EXTERNAL_RAM) static char s_configHintBuf[640];
 
 static const uint16_t framesPlacesConfig[4][4] = {
     { (800 / 8) * 0 + 1, 31, 800 / 4 - 3, 391 },
@@ -164,7 +170,7 @@ void cConfigEditor::initDisplayControls()
     prop2.y = 30;
     prop2.w = 780;
     prop2.h = 450;
-    prop2.data = nullptr; //&textBoxData;
+    prop2.data = nullptr;
     creditsTextBox = display.createControl<cTextBox>(&prop2);
 
     prop2.style = controlStyleFont5;
@@ -475,14 +481,28 @@ void cConfigEditor::hideConfigItemLabel()
 
 void cConfigEditor::showConfigItemDesctription(const char* text)
 {
-    if (text == nullptr)
+    bool loaded = false;
+    if (text != nullptr && text[0] != '\0')
+    {
+        auto* tracker = TrackerImpl::getInstance();
+        auto* platform = (tracker != nullptr) ? tracker->getPlatform() : nullptr;
+        FileSystem* fs = (platform != nullptr) ? platform->getFileSystem() : nullptr;
+        if (fs != nullptr && fs->isSdCardInserted())
+        {
+            std::string path = SdPaths::textDir(fs) + "/config_hints.txt";
+            loaded = SdTextFile::readSection(
+              fs, path.c_str(), text, s_configHintBuf, sizeof(s_configHintBuf));
+        }
+    }
+
+    if (!loaded || s_configHintBuf[0] == '\0')
     {
         display.setControlHide(descriptionTextBox);
     }
     else
     {
         display.setControlShow(descriptionTextBox);
-        display.setControlText(descriptionTextBox, text);
+        display.setControlText(descriptionTextBox, s_configHintBuf);
     }
 
     display.refreshControl(descriptionTextBox);
@@ -622,44 +642,47 @@ void cConfigEditor::showResetConfigPopout()
 
 //==============================================================================
 // credits
-void cConfigEditor::showCreditsControls()
+void cConfigEditor::showInlineInfoPanel()
 {
-    titleBar->show();
-    titleBar->setTitle("Info");
+    inlineInfoShown = 1;
+    selectedPlace = 0;
 
-    display.setControlHide(blankSpaceCover[0]);
-    display.setControlHide(blankSpaceCover[1]);
+    hideSubmenu();
 
-    for (uint8_t i = 0; i < 7; i++)
-    {
-        display.setControlHide(label[i]);
-    }
-
-    display.setControlShow(label[7]);
-    display.setControlText(label[7], "Close");
+    display.setControlHide(label[6]);
+    display.setControlHide(label[7]);
+    display.refreshControl(label[6]);
     display.refreshControl(label[7]);
 
-    display.setControlHide(frameControl);
+    display.setControlValue(bgLabel, 0b00000100);
+    display.refreshControl(bgLabel);
 
-    display.setControlHide(bgLabel);
+    display.setControlPosition(blankSpaceCover[1], (800 / 8) * 2 + 1, 29);
+    display.setControlSize(blankSpaceCover[1], 800 / 2 - 3, 394);
+    display.setControlShow(blankSpaceCover[1]);
+    display.refreshControl(blankSpaceCover[1]);
 
+    display.setControlPosition(creditsTextBox, (800 / 8) * 2 + 12, 34);
+    display.setControlSize(creditsTextBox, 800 / 2 - 24, 384);
     display.setControlShow(creditsTextBox);
     display.setControlText(creditsTextBox, creditsText);
     display.refreshControl(creditsTextBox);
-
-    display.synchronizeRefresh();
 }
 
-void cConfigEditor::hideCreditsControls()
+void cConfigEditor::hideInlineInfoPanel()
 {
+    if (inlineInfoShown)
+    {
+        inlineInfoShown = 0;
+        display.setControlValue(bgLabel, 0b11000100);
+        display.refreshControl(bgLabel);
+    }
+
     display.setControlHide(creditsTextBox);
+    display.refreshControl(creditsTextBox);
 
-    display.setControlShow(bgLabel);
-    display.setControlValue(bgLabel, 255); // 68
-    display.refreshControl(bgLabel);
-
-    display.setControlText(label[7], "");
-    display.refreshControl(label[7]);
+    display.setControlHide(blankSpaceCover[1]);
+    display.refreshControl(blankSpaceCover[1]);
 }
 
 #ifdef GRID_EDITOR_ENABLED

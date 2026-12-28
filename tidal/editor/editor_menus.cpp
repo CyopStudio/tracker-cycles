@@ -3,13 +3,13 @@
 // Menus: building the items, lazy checking and the per-context cache, opening /
 // applying, and the value / function / operator / launch menus.
 #include "editor_impl.h"
+#include "templates.h"
 
 namespace tc {
 
 MenuList& Editor::menuBuild() {
     menuOpen_ = false;
     menuVoices_ = false;
-    menuFolders_ = false;
     menu_.clear();
     menuNext_ = 0;
     buildOnly_ = true;
@@ -26,10 +26,6 @@ static uint32_t fnvNum(uint32_t h, uint32_t v) {
 }
 
 int Editor::checkMenu(int n) {
-    if (menuFolders_) {  // names, not edits: nothing to check
-        for (MenuItem& it : menu_) it.checked = true;
-        menuNext_ = menu_.size();
-    }
     while (n-- > 0 && menuNext_ < menu_.size()) {
         MenuItem& it = menu_[menuNext_];
         uint16_t nn = 0;
@@ -93,7 +89,7 @@ int Editor::checkMenu(int n) {
 uint32_t Editor::menuKeyNow() const {
     const Program& p = *prog_;
     uint32_t h = fnvStr(2166136261u, menuTitle_.c_str());
-    h = fnvNum(h, (uint32_t)onOp_ | (uint32_t)cps_ << 1 | (uint32_t)(slot_ >= kSampleSlots) << 2 |
+    h = fnvNum(h, (uint32_t)onOp_ | (uint32_t)cps_ << 1 | (uint32_t)(midiSlot()) << 2 |
                       (uint32_t)trackerMode_ << 3 | (uint32_t)(gapSeq_ != 0) << 4);
     const uint16_t t = gapSeq_ ? gapSeq_ : cursor_;
     if (t) {
@@ -124,7 +120,7 @@ bool Editor::openMenu(const Label& title) {
     buildOnly_ = false;
     menuNext_ = 0;
     menuTitle_ = title;
-    menuKey_ = lazyMenus_ && !menuFolders_ ? menuKeyNow() : 0;
+    menuKey_ = lazyMenus_ ? menuKeyNow() : 0;
     const MenuCache* hit = nullptr;
     for (int i = 0; i < kMenuCache && menuKey_ && !hit; i++)
         if (menuCache_[i].key == menuKey_) hit = &menuCache_[i];
@@ -172,19 +168,17 @@ bool Editor::openMenu(const Label& title) {
 
 void Editor::applyMenuItem(int i, bool wasOnOp) {
     MenuItem& it = menu_[i];
-    if (menuFolders_) {
-        menuOpen_ = menuFolders_ = false;
-        Label msg;
-        if (!out_) return error("no output");
-        if (out_->loadFolder(it.label.c_str(), msg)) info(msg);
-        else error(msg);
-        return;
-    }
     if (it.label.startsWith("# ")) lastControl_ = it.label.substr(2);
     menuOpen_ = false;
     uint16_t nn = 0;
     if (!doSpec(it.spec, nn)) return error("can't apply " + it.label);
     cursor_ = it.checked && it.cursor ? it.cursor : nn;
+    if (it.label == kDrumVoiceLabel) {  // onto the new voice's first step
+        menuOpen_ = false;
+        cursorToSoundPattern(-1);
+        state_[slot_] = SlotState::Edited;
+        return info("drum voice added: pads pick its sound (Shift+Instrument: the next voice)");
+    }
     // a wrap (# gain 1, fast 2 $ ...): onto the first value of what was
     // added, so the jog edits it at once (UI v3 B2)
     if (const uint16_t v = addedValue(it.spec, nn)) cursor_ = v;
@@ -193,18 +187,6 @@ void Editor::applyMenuItem(int i, bool wasOnOp) {
     state_[slot_] = SlotState::Edited;
     if (menuVoices_ && !it.label.startsWith("single")) ensureVoices();
     info(menuTitle_ + ": " + it.label);
-}
-
-// Sample Loader: the Tidal folders on the card; OK loads one (the output
-// builds a sliced instrument in the background).
-void Editor::openFolders() {
-    MenuList& items = menuBuild();
-    if (!out_) return error("no output");
-    const int n = out_->folders();
-    if (n <= 0) return error("no sample folders (put them in /Tidal/<name>/ on the card)");
-    for (int i = 0; i < n && items.push_back(MenuItem{}); i++) items.back().label = out_->folderName(i);
-    menuFolders_ = true;
-    openMenu("load a Tidal folder");
 }
 
 void Editor::addReplaceItems(MenuList& items, const Label& label, const Text& code,
@@ -245,16 +227,53 @@ void Editor::openSamples() {
     MenuList& items = menuBuild();
     bool mini = isMiniKind(prog_->at(cursor_).kind);
     for (int si = 0; si < kInstrumentSlots; si++) {
-        const Text s = samples_[si];
+        const Text s = sounds()[si];
         if (s.empty()) continue;
         if (mini) {
             addReplaceItems(items, s, s, true);
-            for (int i = 1; i <= 3; i++) addReplaceItems(items, s + ":" + tnum(i), s + ":" + tnum(i), true);
+            if (!midiSlot())  // sample index variants (a MIDI identity has none)
+                for (int i = 1; i <= 3; i++) addReplaceItems(items, s + ":" + tnum(i), s + ":" + tnum(i), true);
         } else {
             addReplaceItems(items, "s \"" + s + "\"", "s \"" + s + "\"", false);
         }
     }
+    EditSpec voice;  // a drum pattern: one more voice (a stack of them)
+    if (mini && drumVoiceSpec(voice) && items.push_back(MenuItem{})) {
+        items.back().label = kDrumVoiceLabel;
+        items.back().spec = voice;
+    }
     openMenu("samples");
+}
+
+// Shift+Instrument on an empty slot: the block templates of the slot's kind
+// (Templates.txt), {N} filled with instrument N's name (MIDI: identity N).
+// A template naming an empty slot is left out.
+void Editor::openTemplates() {
+    if (!tpl_ || !tpl_->count()) return error("no templates: put a Templates.txt in /Tidal/ or the project folder");
+    const bool midi = midiSlot();
+    int kind = 0, missing = 0, firstMissing = 0;
+    for (int i = 0; i < tpl_->count(); i++) kind += tpl_->midi(i) == midi;
+    if (!kind) return error(midi ? "no MIDI templates (mN $ ...) in Templates.txt" : "no sample templates (dN $ ...) in Templates.txt");
+    ensureBlock();
+    if (!cursor_) return;
+    MenuList& items = menuBuild();
+    for (int i = 0; i < tpl_->count(); i++) {
+        if (tpl_->midi(i) != midi) continue;
+        Text code;
+        if (!expandTemplate(tpl_->code(i), midi ? midiNames_ : samples_, code, missing)) {
+            if (!firstMissing) firstMissing = missing ? missing : -1;
+            continue;
+        }
+        addReplaceItems(items, tpl_->name(i), code, false);
+    }
+    if (items.empty() && firstMissing) {
+        Label m;
+        if (firstMissing > 0) m.printf("templates: %s %d is empty", midi ? "MIDI identity" : "instrument", firstMissing);
+        else m = "templates: a template is too long";
+        openMenu("templates");  // closes at once (nothing fits); the message says why
+        return error(m);
+    }
+    openMenu("templates");
 }
 
 void Editor::openOps() {
@@ -293,7 +312,7 @@ void Editor::openReplace() {
     if (!cursor_) return;
     const Node& n = prog_->at(cursor_);
     if (n.kind == Kind::Block || cursor_ == exprRoot()) {
-        bool midi = slot_ >= kSampleSlots;
+        bool midi = midiSlot();
         if (midi) {
             add("note pattern", "n \"c e g\"", false);
             add("arpeggio", "n (arp \"up\" \"<c'maj e'min>\")", false);
@@ -310,8 +329,9 @@ void Editor::openReplace() {
     if (isMiniKind(n.kind)) {
         Text t = renderNode(*prog_, cursor_);
         add("rest ~", "~", true);
+        const char(*names)[16] = sounds();
         for (int si = 0; si < kInstrumentSlots; si++)
-            if (samples_[si][0]) add(samples_[si], samples_[si], true);
+            if (names[si][0]) add(names[si], names[si], true);
         for (const char* v : {"0", "1", "2", "3", "0.5", "c", "e", "g", "t", "f"}) add(v, v, true);
         add("group [x x]", "[" + t + " " + t + "]", true);
         add("alternate <x x>", "<" + t + " " + t + ">", true);
@@ -324,9 +344,11 @@ void Editor::openReplace() {
         for (int id = 0; id < libCount(); id++) {
             const LibEntry& e = lib(id);
             if (libIsOp(id)) continue;
-            Text code = e.name;
-            if (e.cat == Cat::Control) code += Text(" ") + controlDefault(e.name);
-            else if (e.defaults) code += Text(" ") + e.defaults;
+            Text code = e.name, arg;
+            if (e.cat == Cat::Control) {
+                if (!controlFits(id) || !controlArg(e.name, arg)) continue;
+                code += Text(" ") + arg;
+            } else if (const char* defs = libDefaults(id, midiSlot())) code += Text(" ") + defs;
             add(code, code, false);
         }
     }
@@ -389,7 +411,7 @@ void Editor::openLaunch() {
         uint32_t k;
         const char* fmt;  // %d = the slot
     } opts[] = {
-        {Launch::Now, 0, "d%d $  (now)"},
+        {Launch::Now, 0, "%c%d $  (now)"},
         {Launch::JumpMod, 2, "jumpMod %d 2  (every 2 cycles)"},
         {Launch::JumpMod, 4, "jumpMod %d 4  (every 4 cycles)"},
         {Launch::JumpMod, 8, "jumpMod %d 8  (every 8 cycles)"},
@@ -409,7 +431,8 @@ void Editor::openLaunch() {
         it.spec.launch = (int)o.l;
         it.spec.cycles = o.k;
         it.cursor = cursor_;
-        it.label.printf(o.fmt, slot_ + 1);
+        if (o.l == Launch::Now) it.label.printf(o.fmt, slotPrefix(slot_), slotNumber(slot_));
+        else it.label.printf(o.fmt, slot_ + 1);  // jumpMod / jumpIn take Tidal's slot number (m1 = 9)
         if (o.l == blockLaunch(cur) && (o.l == Launch::Now || o.k == cur.b)) sel = items.size() - 1;
     }
     openMenu("launch");

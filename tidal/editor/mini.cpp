@@ -104,14 +104,14 @@ MiniTarget MiniInput::map(const Editor& ed, MiniKey k, bool shift) {
         case MiniKey::Fn3: return pressOf(Control::File, shift);
         case MiniKey::Fn4: return pressOf(Control::Config, shift);
         case MiniKey::Menu:
-            if (shift) return pressOf(Control::SmpLoad, true);  // the Tidal folders
             {
                 MiniTarget t;
                 t.kind = MiniTarget::ModuleMenu;
                 return t;
             }
         case MiniKey::Middle:
-            if (overlay(ed) || ed.playHeld()) return pressOf(Control::Screen7, false);  // OK / unmute all
+            if (ed.playHeld() && !overlay(ed)) return pressOf(padCtl(kUnmuteAllPad), false);  // unmute all
+            if (overlay(ed)) return pressOf(Control::Screen7, false);                         // OK
             if (shift) return pressOf(Control::Master, true);                         // the status view
             return pressOf(Control::Note, true);                                      // the chord menu
         case MiniKey::Note:

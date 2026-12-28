@@ -1,0 +1,18 @@
+msg: = nymphes  (gap: more pads insert more)
+menu effects: [# amp 0.4] [# ampdecay 64] [# amplevel 64] [# ampsustain 64] [# attack 64] [# chord 64] [# cutoff 64] [# detune 64] [# egpitch 64] [# fattack 64] [# fdecay 64] [# fegdepth 64] [# frelease 64] [# fsustain 64] [# gain 1] [# glide 64] [# hcutoff 64] [# legatomode 64] [# lfo1delay 64] [# lfo1fade 64] [# lfo1rate 64] [# lfo1sync 64] [# lfo1type 64] [# lfo1wave 64] [# lfo2delay 64] [# lfo2fade 64] [# lfo2rate 64] [# lfo2sync 64] [# lfo2type 64] [# lfo2wave 64] [# lfocutoff 64] [# lfopitch 64] [# modsource 64] [# modwheel 64] [# noise 64] [# osclevel 64] [# playmode 64] [# pw 64] [# release 64] [# resonance 64] [# room 64] [# rvbdecay 64] [# rvbfilter 64] [# size 64] [# sublevel 64] [# tracking 64] [# wave 64]
+msg: effects: # cutoff 64
+menu effects: [# amp 0.4] [# att 0.01] [# attack 0.01] [# bandf 1000] [# bpf 1000] [# crush 4] [# cutoff 1000] [# delay 0.3] [# distort 0.3] [# gain 1] [# hpf 200] [# hpq 0.2] [# hresonance 0.2] [# lpf 1000] [# lpq 0.2] [# pan sine] [# rel 0.2] [# release 0.2] [# resonance 0.2] [# room 0.3] [# shape 0.3]
+setcps (120/60/4)
+
+-- kick and snare
+d1 $ every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1
+
+-- hats
+d2 $ s "hh*8" # gain 0.8 # pan sine
+
+d3 $ n "0 .. 7" # s "arpy" # speed "<1 2>"
+
+-- MIDI channel 1
+m1 $ n "c'maj e'min" # legato 0.5
+
+m2 $ n "0" # s "nymphes" # cutoff 64 # lfo1rate 64

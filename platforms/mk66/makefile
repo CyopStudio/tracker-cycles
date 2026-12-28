@@ -60,6 +60,15 @@ endif
 CPP_OPTIONS=-std=gnu++17 -felide-constructors -includecstdint -fno-rtti -fno-exceptions 
 CC_OPTIONS=
 
+# Tracker Cycles: flash kept free for the TrackerHead receiver (channel 16 typing
+# CCs, encoders). The link fails if the firmware reaches into it. Test images
+# (CUSTOM_DEFINES set) have no reserve. Override: make original TC_FLASH_RESERVE=0
+ifeq ($(strip $(CUSTOM_DEFINES)),)
+TC_FLASH_RESERVE ?= 16384
+else
+TC_FLASH_RESERVE ?= 0
+endif
+
 # Build rules
 
 $(OBJ_DIR)/%.o: %.cpp
@@ -72,7 +81,7 @@ $(OBJ_DIR)/%.o: %.S
 	$(TOOLCHAIN)gcc -c -x assembler-with-cpp $(DEFINES) $(INCLUDES) -g -o "$@" "$<"
  
 $(TARGET): $(OBJS)
-	$(TOOLCHAIN)c++ -L ./3rdparty/teensy_core -L ./3rdparty/Audio -L ${TRACKER_DIR}/build-MK66-$(PRODUCT) -Xlinker --defsym=__rtc_localtime=0 -Xlinker -print-memory-usage -Xlinker --gc-sections -mcpu=cortex-m4 -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -T mk66fx1m0.ld -o "$(BUILD_DIR)/$(TARGET).axf" $(OBJS) $(LIBS) 
+	$(TOOLCHAIN)c++ -L ./3rdparty/teensy_core -L ./3rdparty/Audio -L ${TRACKER_DIR}/build-MK66-$(PRODUCT) -Xlinker --defsym=__rtc_localtime=0 -Xlinker --defsym=__tc_flash_reserve=$(TC_FLASH_RESERVE) -Xlinker -print-memory-usage -Xlinker --gc-sections -mcpu=cortex-m4 -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -T mk66fx1m0.ld -o "$(BUILD_DIR)/$(TARGET).axf" $(OBJS) $(LIBS) 
 	$(MAKE) --no-print-directory post-build
 	
 # Main rules

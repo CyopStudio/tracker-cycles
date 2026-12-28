@@ -359,7 +359,7 @@ void Interface::commonThingsUpdate()
                 case fmImportingMod: text_index = 21; break;
                 case fmExportingMod: text_index = 22; break;
                 case fmReloadingSamples: text_index = 23; break;
-                case fmBrowsingGames: text_index = 24; break;
+                case fmImportingBeatSlices: text_index = 25; break;
                 default: text_index = 0; break;
             }
 
@@ -410,6 +410,7 @@ void Interface::processFileManagerPopupProgress(uint8_t status)
         case fmBrowsingSamples: break;
         case fmBrowsingFirmwares: break;
         case fmImportingSamplesToWorkspace: progress = newFileManager.getProgress(); break;
+        case fmImportingBeatSlices: progress = newFileManager.getProgress(); break;
         case fmCopyingInstrumentsInWorkspace: break;
         case fmDeleteingInstruments: break;
         case fmPreviewSampleFromSd: break;

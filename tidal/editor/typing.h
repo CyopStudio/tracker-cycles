@@ -1,0 +1,64 @@
+// Tracker Cycles. Copyright (C) 2026 CyopStudio and Tracker Cycles contributors.
+// GPL-3.0-or-later, with an additional permission for Polyend Tracker CE (tidal/LICENSE).
+// A PC keyboard typing into the editor through a TrackerHead box
+// (docs/tidal_typing.md): MIDI channel 16, CC 20 = a character (ASCII),
+// CC 21 = an arrow / function key, CC 22 = the modifiers held. Every key
+// becomes the Tracker control that does the job, as in the prototype window.
+#pragma once
+#include <stdint.h>
+
+#include "controls.h"
+
+namespace tc {
+
+// The CC mapping is TrackerHead's (firmware-plan.md there): change both or neither.
+constexpr uint8_t kTypingChannel = 16;  // 1-16
+constexpr uint8_t kTypingCcChar = 20, kTypingCcNav = 21, kTypingCcMods = 22;
+constexpr uint8_t kModCtrl = 1, kModAlt = 2, kModMeta = 4;
+enum TypingNav : uint8_t {
+    kNavUp = 1, kNavDown, kNavLeft, kNavRight, kNavHome, kNavEnd, kNavPageUp, kNavPageDown,
+    kNavF1 = 16,  // .. F12 = 27
+};
+
+struct TypedKey {
+    uint8_t cc = 0;     // kTypingCcChar or kTypingCcNav
+    uint8_t value = 0;
+    uint8_t mods = 0;   // the modifiers held when it was pressed
+};
+
+// Between the MIDI input (the audio interrupt: receive()) and the main loop
+// (peek() / pop()): one writer, one reader, no locks. The modifiers are
+// stored with each key, so keys lost to a full queue can't leave Ctrl stuck.
+class TypingQueue {
+   public:
+    static constexpr uint32_t kSize = 32;  // a power of two
+    // A control change from the MIDI input; true if it was a typing message.
+    bool receive(uint8_t channel, uint8_t cc, uint8_t value);
+    bool peek(TypedKey& k) const;
+    void pop();
+    void clear();  // reader side
+
+   private:
+    TypedKey keys_[kSize];
+    uint8_t mods_ = 0;  // writer only
+    volatile uint32_t head_ = 0, tail_ = 0;  // written, read
+};
+
+// What a key does right now.
+struct TypedAction {
+    enum Type : uint8_t {
+        None,
+        Press,  // ctl (+ shift), pressed and released
+        Mute,   // Pattern held + the pad `ctl`
+        Hush,   // Shift + Pattern alone
+        Char,   // keyboard screen: types ch
+    } type = None;
+    Control ctl = Control::Count;
+    bool shift = false;
+    char ch = 0;
+};
+TypedAction typedAction(const Editor& ed, const TypedKey& k);
+// Runs it; false if the key does nothing here.
+bool runTyped(Editor& ed, const TypedAction& a);
+
+}  // namespace tc

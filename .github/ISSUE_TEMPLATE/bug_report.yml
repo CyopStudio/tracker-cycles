@@ -42,4 +42,4 @@ body:
     id: context
     attributes:
       label: Additional Context / Project or Sample Files
-      description: Paste the block's code (the `.tidal` file), and attach a minimal project, the `/tidal_status.txt` / `/tidal_folders.txt` logs, or a photo / video if helpful.
+      description: Paste the block's code (the `.tidal` file), and attach a minimal project, the `/tidal_status.txt` log, or a photo / video if helpful.
