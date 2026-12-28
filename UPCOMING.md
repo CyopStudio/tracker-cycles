@@ -21,7 +21,8 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
   `s "[bd | sd]"` (one of them each cycle), `n "0, 7"` a chord. After the
   closing quote `|+|`, `|+` and `+` are operators.
 - A US keyboard under the UK layout has no `|` key: Shift+\` types it there,
-  and Shift+3 (£) types `#`.
+  and Shift+3 (£) types `#`. Ctrl+\ types `|` on any layout, and `\` types
+  `~`, for small keyboards without a `` ` ~ `` key.
 - **Ctrl+Enter** plays (it takes an open draft first; if that doesn't fit,
   nothing is evaluated). **Ctrl+Space** switches the keys between typing and
   the pads by position; as pads, Space plays as before.

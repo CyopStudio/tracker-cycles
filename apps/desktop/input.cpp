@@ -79,6 +79,11 @@ bool KeyInput::runTarget(const Target& t, bool passShift, bool repeat, const std
                 last = via + (typing ? " -> keys type code" : " -> keys are pads");
                 return true;
             }
+            if (t.app == "bar") {
+                if (!typesText()) return false;
+                text("|");
+                return true;
+            }
             if (t.app == "nextslot" || t.app == "prevslot") {
                 ed_.act(t.app == "nextslot" ? Action::NextSlot : Action::PrevSlot);
                 last = via + " -> " + (t.app == "nextslot" ? "next slot" : "previous slot");
@@ -187,6 +192,7 @@ void KeyInput::text(const char* s) {
             if (!c) continue;
         }
         if (!ed_.keyboardOpen()) {
+            if (c == '\\') c = '~';  // no sign in code; small US keyboards have no ` ~ key
             if (typesText()) ed_.typeText(c), last = std::string("type '") + c + "'";
             continue;
         }

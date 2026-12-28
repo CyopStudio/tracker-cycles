@@ -12,8 +12,8 @@
 #   shift CONTROL    the control with Shift
 #   action NAME      the Tracker control that does NAME here, if any (ok,
 #                    cancel, ...: action names from tidal/editor/editor.cpp)
-#   app NAME         a desktop-only command (quit, hush, nextslot,
-#                    prevslot, type, settings)
+#   app NAME         a desktop-only command (quit, bar, hush, nextslot,
+#                    pads, prevslot, type, settings)
 # Alternatives (|) are tried left to right; the first that applies wins.
 # Shift passes through: "F3 = s3" also makes Shift+F3 = Shift+Screen 3.
 # "hold" keys press the control while held (Alt = the Pattern button).
@@ -124,4 +124,6 @@ Tab = app nextslot
 shift Tab = app prevslot
 ctrl , = app settings
 ctrl Q = app quit
+ctrl \ = app bar           # types | (a US keyboard under the UK layout has no key for it)
+ctrl # = app bar
 ctrl Space = app pads      # the character keys: type code <-> pads by position
