@@ -189,11 +189,19 @@ bool entryOf(const char* list, int i, Text& code, Label& note) {
 float numberOf(const Text& t) {
     const char* s = t.c_str();
     const bool in = *s == '(';
-    char* e;
-    float v = strtof(s + in, &e);
-    if (e == s + in) return -1;
-    if (in && *e == '/') v /= strtof(e + 1, &e);
-    return *e == (in ? ')' : 0) ? v : -1;
+    s += in;
+    auto read = [&] {  // (strtof would add 7 KB of flash)
+        if (*s < '0' || *s > '9') return -1.f;
+        float v = 0, unit = 0;
+        for (; (*s >= '0' && *s <= '9') || (*s == '.' && unit == 0); s++) {
+            if (*s == '.') unit = 1;
+            else v = v * 10 + (float)(*s - '0'), unit *= 10;
+        }
+        return unit > 0 ? v / unit : v;
+    };
+    float v = read();
+    if (in && *s == '/') s++, v /= read();
+    return *s == (in ? ')' : 0) ? v : -1;
 }
 
 // (fast 2) and (fast 3), (# crush 4) and (# room 0.5): the same kind of change
