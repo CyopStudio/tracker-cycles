@@ -116,13 +116,13 @@ void drawEditor(const Editor& ed, Framebuffer& fb, bool shift) {
             else if (lit) fb.rect(px, yy - 1, adv, lineH, col::lit);
             if (c.flags & kCellGap) fb.rect(px - 3, yy - 1, 3, lineH, col::accent);  // gap cursor
             char ch[2] = {c.ch, 0};
-            fb.text(px, yy, ch, c.flags & kCellHold ? col::bg : sel ? 0xFFFFFF : (code && L.dim) ? col::dim : kStyle[(int)c.style]);
+            fb.text(px, yy, ch, c.flags & kCellHold ? col::bg : sel ? 0xFFFFFF : (c.flags & kCellField) || (code && L.dim) ? col::dim : kStyle[(int)c.style]);
         }
     }
 
     int from;
     if (const int all = offerX >= 0 ? ed.typeOffers(from) : 0) {  // the suggestions, under the word (over it when there's no room)
-        const int n = std::min(all, 6), rh = lineH + 2;  // six at a time
+        const int n = std::min(all, 8), rh = lineH + 2;  // eight at a time
         const int top = std::max(0, std::min(ed.menuSel() - 2, all - n));
         int w = 0;
         for (int i = 0; i < n; i++) w = std::max(w, ed.menu()[top + i].label.size());

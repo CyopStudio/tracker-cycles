@@ -24,7 +24,7 @@ TEST_OBJ  := $(TEST_SRC:%.cpp=$(BUILD)/%.o)
 FW_LIBS   := ../core/libs
 FONT_SRC  := $(FW_LIBS)/fonts/RobotoMono-Regular_14_L4.cpp \
              $(FW_LIBS)/fonts/RobotoMono-Bold_17_L4.cpp \
-             $(FW_LIBS)/NewDisplay/CompressionRLE.cpp
+             $(FW_LIBS)/NewDisplay/CompressionRLE.cpp $(FW_LIBS)/NewDisplay/Inflate.cpp
 FONT_OBJ  := $(patsubst $(FW_LIBS)/%.cpp,$(BUILD)/fw/%.o,$(FONT_SRC)) \
              $(BUILD)/proto/fonts/LiberationSans-Regular_12_L4.o
 PROTO_SRC := $(filter-out proto/sdl_window.cpp,$(wildcard proto/*.cpp))
@@ -131,7 +131,7 @@ ARM_FLAGS := -std=gnu++17 -O2 -mcpu=cortex-m4 -mfpu=fpv4-sp-d16 -mfloat-abi=hard
 arm:
 	@mkdir -p $(BUILD)/arm
 	@for f in $(CORE_SRC); do $(ARM_CXX) $(ARM_FLAGS) -c -o $(BUILD)/arm/$$(basename $$f .cpp).o $$f || exit 1; done
-	@for f in $(EDITOR_SRC); do $(ARM_CXX) $(ARM_FLAGS) -Icore -Ieditor -c -o $(BUILD)/arm/$$(basename $$f .cpp).o $$f || exit 1; done
+	@for f in $(EDITOR_SRC); do $(ARM_CXX) $(ARM_FLAGS) -DTC_FREE_TYPING=1 -Icore -Ieditor -c -o $(BUILD)/arm/$$(basename $$f .cpp).o $$f || exit 1; done
 	arm-none-eabi-size -t $(BUILD)/arm/*.o
 
 clean:

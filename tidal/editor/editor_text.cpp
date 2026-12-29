@@ -19,12 +19,8 @@
 TC_COLD_BEGIN
 namespace tc {
 
-static bool chAlnum(char c) {
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
-}
 static bool chDigit(char c) { return c >= '0' && c <= '9'; }
 static bool chLetter(char c) { return chAlnum(c) && !chDigit(c); }
-static bool chSpace(char c) { return c == ' ' || c == '\n'; }
 static bool chOp(char c) { return c && strchr("#|+-*/<>~%$.=&^!?@:", c); }
 static bool chSuffix(char c) { return c && strchr("*/!@?%:", c); }  // after a step in "..."
 static char chLow(char c) { return c >= 'A' && c <= 'Z' ? (char)(c - 'A' + 'a') : c; }
@@ -125,7 +121,11 @@ void Editor::textLoad() {
 // The text cursor where the tree's cursor is. changed: after an edit, the
 // value it is on is selected (typing replaces it).
 void Editor::textFromCursor(bool changed) {
+    uint32_t was = 2166136261u, now = was;
+    for (int i = 0; i < textN_; i++) was = (was ^ (uint8_t)text_[i]) * 16777619u;
     textLoad();
+    for (int i = 0; i < textN_; i++) now = (now ^ (uint8_t)text_[i]) * 16777619u;
+    if (now != was) fieldN_ = 0, curOn_ = false;  // other text (another block): its placeholders are gone
     textStop();
     caret_ = anchor_ = 0;
     if (!textN_) return;
@@ -136,13 +136,17 @@ void Editor::textFromCursor(bool changed) {
         a = sp.start, b = sp.end;
         item = cursor_ && !prog_->at(cursor_).first;
     } else {
-        const int c = tokenIndex(), pre = textPre_.size();
+        const int pre = textPre_.size();
+        int c = tokenIndex();
+        const bool sect = changed && c >= 0 && isSection(prog_->at(cursor_).kind);
+        for (int i = 0; sect && i < tokN_; i++)  // (|+ n 12): its operator, not the bracket
+            if (toks_[i].node == cursor_ && toks_[i].end > toks_[i].start && chOp(text_[std::max(0, toks_[i].start - pre)])) c = i;
         if (selSeq_ && selFirst()) {
             a = tokSpans_[selFirst()].start - pre, b = tokSpans_[selLast()].end - pre;
             item = true;
         } else if (c >= 0) {
             a = toks_[c].start - pre, b = toks_[c].end - pre;
-            item = toks_[c].kind == kTokSym || (toks_[c].kind == kTokNode && !prog_->at(toks_[c].node).first);
+            item = sect || toks_[c].kind == kTokSym || (toks_[c].kind == kTokNode && !prog_->at(toks_[c].node).first);
         }
     }
     a = std::max(0, std::min(a, textN_));
@@ -220,7 +224,11 @@ void Editor::textSync() {
 }
 
 void Editor::setTextMode(bool on) {
+#if TC_FREE_TYPING
     textMode_ = on;
+#else
+    (void)on;
+#endif
     textClose();
     if (on) textFromCursor(false);
 }
@@ -235,13 +243,14 @@ void Editor::textStop() {
 }
 
 void Editor::offersClose() {
-    offers_ = picked_ = false;
+    offers_ = picked_ = fieldPop_ = run_.on = false;
     if (!menuOpen_) menu_.clear();
 }
 
 // Forget what was typed since the last valid version.
 void Editor::textClose() {
     textStop();
+    fieldN_ = 0, curOn_ = false;
     textOpen_ = textNew_ = textBad_ = false;
     textOk_ = true;
     textKey_ = 0;
@@ -259,6 +268,7 @@ bool Editor::textPut(int at, const char* s) {
     memmove(text_ + at + k, text_ + at, (size_t)(textN_ - at + 1));
     memcpy(text_ + at, s, (size_t)k);
     textN_ += k;
+    fieldsShift(at, k);
     if (caret_ >= at) caret_ += k;
     anchor_ = caret_;
     textTouched();
@@ -269,6 +279,7 @@ void Editor::textCut(int a, int b) {
     if (b <= a) return;
     memmove(text_ + a, text_ + b, (size_t)(textN_ - b + 1));
     textN_ -= b - a;
+    fieldsShift(a, a - b);
     if (caret_ >= b) caret_ -= b - a;
     else if (caret_ > a) caret_ = a;
     anchor_ = caret_;
@@ -368,7 +379,7 @@ bool Editor::textTry(const char* t, int n, bool keep) {
     bool str = false;
     for (int i = 0; i < n; i++) {  // no ?? holes (the parser takes them)
         str ^= textFill_[i] == '"';
-        if (!str && textFill_[i] == '?') return textErr_ = "? goes after a step in \"...\"", false;
+        if (!str && !holesOk_ && textFill_[i] == '?') return textErr_ = "? goes after a step in \"...\"", false;
     }
     const uint16_t blk = cps_ ? 0 : prog_->block[slot_];
     if (!cps_ && !blk) return false;
@@ -411,7 +422,7 @@ void Editor::textChanged() {
     suggest();
     if (textOk_ && !wordOpen_ && !opOpen_ && textTry(text_, textN_, true)) textNew_ = false;
     if (hold_) return holdInfo();
-    if (offers_) return info(Label("Tab: ") + menu_[menuSel_].label + (menu_.size() > 1 ? "   (Up / Down: others)" : ""));
+    if (offers_) return offersInfo();
     info(textOk_ ? Label("ok") : Label("typing: ") + textErr_);
 }
 
@@ -436,8 +447,16 @@ bool Editor::textSettle(bool voices) {
         textFromCursor(false);
         return true;
     }
+    if (textNew_) fieldClose();
+    curOn_ = false;
     if (textNew_ && !textTry(text_, textN_, true)) {
         textStop();
+        for (int i = 0; i < fieldN_; i++)
+            if (text_[fields_[i].a] == '_') {  // a placeholder with nothing in it: there
+                fieldGo(i);
+                textBad_ = true;
+                return false;
+            }
         textBad_ = true;
         error(textErr_ + "  (Esc goes back)");
         return false;
@@ -453,13 +472,16 @@ bool Editor::textSettle(bool voices) {
     }
     const int c = caret_, a = anchor_, n = textN_;
     memcpy(textAlt_, text_, (size_t)n + 1);
+    const int fields = fieldN_;
     textClose();
+    fieldN_ = fields;
     gapSeq_ = 0;
     headGap_ = preSym_ = onOp_ = false;
     cursor_ = cps_ ? prog_->cpsExpr : prog_->at(blk).first;
     textLoad();
     caret_ = textMap(textAlt_, c);
     anchor_ = a == c ? caret_ : textMap(textAlt_, a);
+    fieldsMap(textAlt_, n, false);
     return true;
 }
 
@@ -797,8 +819,9 @@ bool Editor::typeText(char c) {
 
 void Editor::typeKey(char c) {
     if (picked_ && offers_ && c == ' ') {  // one picked with Up / Down: Space takes it too
+        const bool field = fieldPop_;
         offerTake(menuSel_);
-        if (anchor_ != caret_) return;
+        if (field || anchor_ != caret_) return;
     }
     if (hold_) {
         const char z = text_[holdClose_], o = text_[holdOpen_];
@@ -989,6 +1012,12 @@ void Editor::typeCode(char c, bool word, bool op, bool sp) {
     };
     if (c == ' ') {
         wordOpen_ = opOpen_ = false;
+        for (int i = 0; i < fieldN_; i++)
+            if (chSpace(next) && fields_[i].a == nextAt && !fieldNeedsMore()) {  // the next placeholder
+                if (curOn_) return (void)fieldNext();
+                textChanged();
+                return fieldGo(i);
+            }
         if (sp && next == ' ') {
             caret_ = ++anchor_;
             autoSp_ = false;
@@ -1080,7 +1109,11 @@ void Editor::typeCode(char c, bool word, bool op, bool sp) {
 // An item (or a selection) goes, with a space beside it.
 void Editor::textErase(int a, int b) {
     if (b == a + 1) {
-        if (text_[a] == '"') {  // a quote stays: step over it
+        if (text_[a] == '"') {  // a quote stays: step over it; "" goes
+            const int dir = inString(a) ? -1 : 1;
+            int z = a + dir;
+            while (z >= 0 && z < textN_ && chSpace(text_[z])) z += dir;
+            if (z >= 0 && z < textN_ && text_[z] == '"') return textErase(std::min(a, z), std::max(a, z) + 1);
             caret_ = anchor_ = caret_ > a ? a : b;
             return info("select the string (Shift+arrows) to delete it");
         }
@@ -1184,6 +1217,42 @@ bool Editor::offer(int a, int b, const Text& code, bool trial) {
     return menu_.push_back(it);
 }
 
+// The same for a function's form with ?? for `args` arguments; the label has
+// their types.
+bool Editor::offerFn(int a, int b, const char* form, int id, int args) {
+    holesOk_ = true;
+    const bool ok = offer(a, b, form, true);
+    holesOk_ = false;
+    if (!ok) return false;
+    MenuItem& it = menu_.back();
+    if (!args) return true;
+    it.spec.launch = id + 1;
+    const int at = it.label.find(" ??");
+    it.label.resize(at);
+    if (it.label[0] == '(') it.label = Label(Text(it.label.c_str() + 1).c_str());
+    it.label += "  ";
+    for (int i = 0; i < args; i++) it.label = it.label + (i ? ", " : "") + fieldTypeName(id, i);
+    return true;
+}
+
+// A function chosen in a menu of the tree's (Screen 1, FX1): around the
+// pattern s.target, its ?? as placeholders.
+void Editor::textWrapFn(const EditSpec& s) {
+    if (!buildTokens()) return;
+    const Program& p = *prog_;
+    const int pre = textPre_.size(), a = tokSpans_[s.target].start - pre, b = tokSpans_[s.target].end - pre;
+    if (a < 0 || b > textN_ || b <= a) return error("can't put it here");
+    const bool whole = s.target == p.at(p.block[slot_]).first, dollar = whole || (a > 1 && text_[a - 2] == '$' && b == textN_) || (a && text_[a - 1] == '(' && text_[b] == ')');
+    const Text code = (dollar ? "" : "(") + s.code + " $ ";
+    textStop();
+    if (!dollar && !textPut(b, ")")) return;
+    if (!textPut(a, code.c_str())) return;
+    fieldsFill(a, a + code.size(), s.launch - 1);
+    textStop();
+    textChanged();
+    if (fieldN_) fieldGo(0);
+}
+
 // The control whose "..." the text cursor is in: its name, or "".
 Label Editor::stringOwner() const {
     int i = caret_;
@@ -1199,12 +1268,22 @@ Label Editor::stringOwner() const {
 
 // Names that start with the word at the text cursor [a, b) and fit there
 // (an empty word: everything that fits), up to `most`.
-void Editor::offerNames(int a, int b, int most) {
+void Editor::offerNames(int a, int b, int most, bool pin) {
+    offerStart(a, b, most, pin);
+    while (offerStep()) {}
+}
+
+// The same, one name per offerStep(): on the device a name is up to six
+// trials of a few ms each, so the main loop runs them in between
+// (offerMore()). What is in "..." is there at once.
+void Editor::offerStart(int a, int b, int most, bool pin) {
+    run_.on = run_.menu = false;
+    run_.pin = pin;
     const int n = caret_ - a;
-    const char* w = text_ + a;
-    const bool pad = n == 0 && a < textN_ && !chSpace(text_[a]) && !strchr(")],", text_[a]);
-    const Text lead = a && !(inString(a) ? opensItem(text_[a - 1]) : opensCode(text_[a - 1])) ? " " : "";
     if (inString(a)) {
+        const char* w = text_ + a;
+        const bool pad = n == 0 && a < textN_ && !chSpace(text_[a]) && !strchr(")],", text_[a]);
+        const Text lead = a && !opensItem(text_[a - 1]) ? " " : "";
         const Label ctl = stringOwner();
         const Text tail = pad && !strchr("\"]>}|*/!@?%", text_[a]) ? " " : "";
         auto name = [&](const char* s) {
@@ -1225,50 +1304,196 @@ void Editor::offerNames(int a, int b, int most) {
         offer(a, a, lead + "~" + tail, true);
         return;
     }
-    const Text tail = pad ? " " : "";
-    int pa, pb;
-    const bool chain = itemBefore(a, pa, pb) && !chOp(text_[pa]) && !closerOf(text_[pa]);  // after a value or a pattern
-    auto forms = [&](const Text& name, const Text& arg, bool control) {
-        const Text full = arg.empty() ? name : name + " " + arg;
-        if (n && offer(a, b, name, true)) return;  // the word alone: what follows are its arguments
-        if (!n && arg.empty() && offer(a, b, lead + name + tail, true)) return;
-        if (!arg.empty() && offer(a, b, lead + full + tail, true)) return;
-        if (control) {
-            if (chain) offer(a, b, lead + "# " + full + tail, true);
-            return;
-        }
-        if (offer(a, b, lead + "(" + full + ")" + tail, true)) return;
-        if (chain && offer(a, b, lead + "$ " + full + tail, true)) return;  // fast 4 rev: fast 4 $ rev
-        offer(a, b, lead + full + " $ ", true);
+    run_.a = (int16_t)a, run_.b = (int16_t)b, run_.n = (int16_t)n, run_.most = (int16_t)most;
+    run_.len = (int16_t)(n ? n : 1);  // short names first
+    run_.id = 0;
+    run_.level = 0;
+    run_.last = -1;
+    run_.sigN = 0;
+    run_.ver = textVer_;
+    run_.on = true;
+}
+
+// How well a name fits the filter of the menu being searched: 0 first, -1 not.
+static int labelMatch(const char* l, const char* f);
+static int nameLevel(const char* name, const Str<24>& f) {
+    if (f.empty()) return 0;
+    const int m = labelMatch(name, f.c_str());
+    return m >= 3 ? 0 : m ? 1 : -1;
+}
+
+// The library's name or the project's let after `last` in the alphabet (ids
+// from libCount(): lets), at this level of the filter.
+int Editor::offerNext(int last) const {
+    auto nameOf = [&](int i) -> const char* {
+        if (i < libCount()) return libIsOp(i) || libIsAlias(i) ? nullptr : lib(i).name;
+        const uint16_t l = prog_->allBlockAt(i - libCount());
+        return prog_->isLet(l) && prog_->at(l).first ? prog_->letName(l) : nullptr;
     };
-    for (int len = n ? n : 1; len <= 24 && menu_.size() < most; len++) {  // short names first
-        for (int id = 0; id < libCount() && menu_.size() < most; id++) {
-            const LibEntry& e = lib(id);
-            if (libIsOp(id) || libIsAlias(id) || (int)strlen(e.name) != len) continue;
-            if (n && !nameMatch(e.name, w, n)) continue;
-            Text arg;
-            const bool control = e.cat == Cat::Control;
-            if (control) {
-                if (!controlFits(id) || !controlArg(e.name, arg)) continue;
-                if (!midiSlot() && (!strcmp(e.name, "s") || !strcmp(e.name, "sound")) && samples_[0][0])
-                    arg = Text("\"") + samples_[0] + "\"";
-            } else if (const char* d = libDefaults(id, midiSlot())) {
-                arg = d;
-            }
-            const int was = menu_.size();
-            forms(e.name, arg, control);
-            // the word as it stands isn't news
-            if (menu_.size() > was && n && b - a == len && menu_.back().spec.code.size() == len && !strncmp(menu_.back().spec.code.c_str(), w, (size_t)len))
-                menu_.pop_back();
+    const int all = libCount() + (letsPage() ? 0 : prog_->allBlockCount());
+    const char* after = last >= 0 && last < all ? nameOf(last) : nullptr;
+    int best = -1;
+    for (int i = 0; i < all; i++) {
+        const char* s = nameOf(i);
+        if (!s || nameLevel(s, run_.filter) != run_.level) continue;
+        if (after) {
+            const int c = menuKeyCmp(s, after);
+            if (c < 0 || (c == 0 && i <= last)) continue;
         }
-        for (int i = 0; i < prog_->allBlockCount() && !letsPage() && menu_.size() < most; i++) {  // the project's lets
-            const uint16_t l = prog_->allBlockAt(i);
+        if (best < 0 || menuKeyCmp(s, nameOf(best)) < 0) best = i;
+    }
+    return best;
+}
+
+bool Editor::offerStep() {
+    if (run_.on && (run_.ver != textVer_ || menu_.size() >= run_.most || (run_.menu && (!menuOpen_ || !menuText_)))) run_.on = false;
+    if (!run_.on) return false;
+    if (run_.menu) {  // the device's menu: in its order
+        const int next = offerNext(run_.last);
+        if (next < 0) {
+            run_.last = -1;
+            if (run_.level++ == 0 && !run_.filter.empty() && menu_.empty()) return true;  // then a match inside a word
+            return run_.on = false;
+        }
+        run_.last = (int16_t)next;
+        next < libCount() ? offerLib(next) : offerLet(prog_->letName(prog_->allBlockAt(next - libCount())));
+        return true;
+    }
+    const int lets = letsPage() ? 0 : prog_->allBlockCount();  // the project's
+    for (; run_.len <= 24; run_.len++, run_.id = 0)
+        while (run_.id < libCount() + lets) {
+            const int id = run_.id++;
+            const char* w = text_ + run_.a;
+            if (id < libCount()) {
+                const LibEntry& e = lib(id);
+                if (libIsOp(id) || libIsAlias(id) || (int)strlen(e.name) != run_.len) continue;
+                if (run_.n && !nameMatch(e.name, w, run_.n)) continue;
+                offerLib(id);
+                return true;
+            }
+            const uint16_t l = prog_->allBlockAt(id - libCount());
             if (!prog_->isLet(l) || !prog_->at(l).first) continue;
             const char* name = prog_->letName(l);
-            if ((int)strlen(name) == len && (n == 0 || nameMatch(name, w, n) == 1)) forms(name, "", false);
+            if ((int)strlen(name) != run_.len || (run_.n && nameMatch(name, w, run_.n) != 1)) continue;
+            offerLet(name);
+            return true;
         }
-    }
+    return run_.on = false;
 }
+
+// The ways to write a name at [run_.a, run_.b), the first that fits. What
+// fits depends on the types alone, so the names after one of the same
+// signature only try its form (or are skipped: none fitted). A control can
+// also be refused for itself (not on the Tracker): that says nothing about
+// the others.
+static constexpr int kLetKind = 255;  // (not remembered)
+template <class F>
+bool Editor::offerForms(const char* sig, int kind, int count, bool control, F&& form) {
+    int at = 0;
+    while (at < run_.sigN && !(run_.sig[at].kind == kind && !strcmp(run_.sig[at].sig, sig))) at++;
+    if (at < run_.sigN) return run_.sig[at].form >= 0 && form(run_.sig[at].form);
+    int got = -1;
+    for (int f = 0; f < count && got < 0; f++)
+        if (form(f)) got = f;
+    if ((got >= 0 || !control) && at < kSigs && kind != kLetKind) run_.sig[run_.sigN++] = {sig, (uint8_t)kind, (int8_t)got};
+    return got >= 0;
+}
+
+bool Editor::offerPlace(Text& lead, Text& tail) const {
+    const int a = run_.a;
+    const int b = std::max(a, (int)run_.b);  // (what is replaced ends there)
+    const bool pad = run_.n == 0 && b < textN_ && !chSpace(text_[b]) && !strchr(")],", text_[b]);
+    lead = a && !opensCode(text_[a - 1]) ? " " : "";
+    tail = pad ? " " : "";
+    int pa, pb;
+    return itemBefore(a, pa, pb) && !chOp(text_[pa]) && !closerOf(text_[pa]);  // after a value or a pattern
+}
+
+void Editor::offerName(const char* sig, int kind, const Text& name, const Text& arg, bool control) {
+    const int a = run_.a, b = run_.b, n = run_.n;
+    Text lead, tail;
+    const bool chain = offerPlace(lead, tail);
+    const Text full = arg.empty() ? name : name + " " + arg;
+    offerForms(sig, kind, 6, control, [&](int f) {
+        switch (f) {
+            case 0: return n && offer(a, b, name, true);  // the word alone: what follows are its arguments
+            case 1: return !n && arg.empty() && offer(a, b, lead + name + tail, true);
+            case 2: return !arg.empty() && offer(a, b, lead + full + tail, true);
+            case 3: return control ? chain && offer(a, b, lead + "# " + full + tail, true) : offer(a, b, lead + "(" + full + ")" + tail, true);
+            case 4: return !control && chain && offer(a, b, lead + "$ " + full + tail, true);  // fast 4 rev: fast 4 $ rev
+            default: return !control && offer(a, b, lead + full + " $ ", true);
+        }
+    });
+}
+
+void Editor::offerLet(const char* name) { offerName(name, kLetKind, name, "", false); }
+
+void Editor::offerLib(int id) {
+    const LibEntry& e = lib(id);
+    const int a = run_.a, b = run_.b, n = run_.n, was = menu_.size();
+    if (run_.menu && id == run_.exact) return;  // there already
+    if (run_.pin)  // these too, first
+        for (const int16_t f : fits_)
+            if (f == id) return;
+    const int kind = (int)e.cat * 8 + (int)e.device;
+    if (e.cat == Cat::Control) {
+        Text arg;
+        if (!controlFits(id) || !controlArg(e.name, arg)) return;
+        if (!midiSlot() && (!strcmp(e.name, "s") || !strcmp(e.name, "sound")) && samples_[0][0])
+            arg = Text("\"") + samples_[0] + "\"";
+        offerName(e.sig, kind, e.name, arg, true);
+    } else if (const int args = fnArgs(id); args <= 0) {
+        offerName(e.sig, kind, e.name, "", false);
+    } else {
+        // with arguments: tried with ?? for them, as many as leave room for
+        // the pattern behind it, else all (a value: range 1 5 sine)
+        Text lead, tail;
+        const bool chain = offerPlace(lead, tail);
+        Text all = e.name, most1 = all;
+        for (int i = 0; i < args; i++) {
+            all += " ??";
+            if (i < args - 1) most1 += " ??";
+        }
+        offerForms(e.sig, kind, 7, false, [&](int f) {
+            switch (f) {
+                case 0: return n && offer(a, b, e.name, true);
+                case 1: return offerFn(a, b, (lead + most1 + tail).c_str(), id, args - 1);
+                case 2: return args > 1 && offerFn(a, b, (lead + "(" + most1 + ")" + tail).c_str(), id, args - 1);
+                case 3: return chain && offerFn(a, b, (lead + "$ " + most1 + tail).c_str(), id, args - 1);
+                case 4: return offerFn(a, b, (lead + most1 + " $ ").c_str(), id, args - 1);
+                case 5: return tail.empty() && offerFn(a, b, (lead + all).c_str(), id, args);
+                default: return offerFn(a, b, (lead + "(" + all + ")" + tail).c_str(), id, args);
+            }
+        });
+    }
+    // the word as it stands isn't news
+    const int len = (int)strlen(e.name);
+    if (menu_.size() > was && n && b - a == len && menu_.back().spec.code.size() == len && !strncmp(menu_.back().spec.code.c_str(), text_ + a, (size_t)len))
+        menu_.pop_back();
+}
+
+// Up to n more names (the device's main loop, with setLazyMenus()); false:
+// there is nothing left to search.
+bool Editor::offerMore(int n) {
+    if (!run_.on) return false;
+    const Label err = textErr_;
+    const bool none = menu_.empty();
+    while (n-- > 0 && offerStep()) {}
+    textErr_ = err;
+    if (!run_.menu && none && !menu_.empty()) {
+        offers_ = true;
+        menuSel_ = 0;
+        offersInfo();
+    }
+    if (run_.menu && menuOpen_ && menuText_) {
+        menuNext_ = menu_.size();
+        if (!menu_.empty()) run_.good = run_.filter;
+        else if (!run_.on) menuNothing();
+    }
+    return run_.on;
+}
+
+void Editor::offersInfo() { info(Label("Tab: ") + menu_[menuSel_].label + (menu_.size() > 1 ? "   (Up / Down: others)" : "")); }
 
 void Editor::suggest() {
     offersClose();
@@ -1278,9 +1503,11 @@ void Editor::suggest() {
     if (a == caret_ || !chLetter(text_[a])) return;
     const Label err = textErr_;
     menuSel_ = 0;
-    offerNames(a, caret_, kOffers);
+    offerStart(a, caret_, kOffers);
+    while (!lazyMenus_ && offerStep()) {}
     textErr_ = err;
     offers_ = !menu_.empty();
+    if (!offers_) menu_.clear();
 }
 
 int Editor::typeOffers(int& from) const {
@@ -1292,14 +1519,39 @@ int Editor::typeOffers(int& from) const {
 
 void Editor::offerTake(int i) {
     const Text code = menu_[i].spec.code;
-    const int a = menu_[i].spec.seq, b = menu_[i].spec.pos;
+    const int a = menu_[i].spec.seq, b = menu_[i].spec.pos, fn = menu_[i].spec.launch - 1;
+    if (fieldPop_) return fieldTake(code, a, b);
     const bool dollar = autoDollar_;
     menuOpen_ = false;
     textStop();
     textCut(a, b);
     if (!textPut(a, code.c_str())) return;
+    if (fn >= 0) {  // a function with arguments: its placeholders
+        if (dollar && !strncmp(text_ + a + code.size(), "$ ", 2) && code.back() == ' ') textCut(a + code.size(), a + code.size() + 2);
+        const int was = fieldN_;
+        fieldsFill(a, a + code.size(), fn);
+        curOn_ = false;
+        textStop();
+        textChanged();
+        for (int f = 0; f < fieldN_ && fieldN_ > was; f++)
+            if (fields_[f].a >= a) return fieldGo(f);
+        return;
+    }
+    if (curOn_ && a >= cur_.a && a <= cur_.b && code.find(" ") < 0) return (void)fieldNext();  // a word over a placeholder: taken
     int va, vb;
     firstValue(code.c_str(), va, vb);
+    if (va > 1 && va < vb && code[va - 1] == ' ') {  // # room 0.3: the value is a placeholder
+        int s = va - 1;
+        while (s > 0 && chAlnum(code[s - 1])) s--;
+        const int id = libFind(code.c_str() + s, va - 1 - s);
+        if (id >= 0 && lib(id).cat == Cat::Control) {
+            fieldAdd(id, 0, a + va, a + vb);
+            curOn_ = false;
+            textChanged();
+            const int f = fieldAt(a + va, a + vb);
+            if (f >= 0) return fieldGo(f);
+        }
+    }
     if (va < vb) {
         anchor_ = a + va, caret_ = a + vb;
         selNew_ = true;
@@ -1320,23 +1572,86 @@ void Editor::offerTake(int i) {
 }
 
 bool Editor::typeTab() {
-    if (!textMode_ || menuOpen_ || !offers_) return false;
+    if (!textMode_ || menuOpen_) return false;
+    while (!offers_ && offerMore(1)) {}  // still searching: up to the first
+    if (!offers_ && (fieldN_ || curOn_)) return fieldNext();
+    if (!offers_) {  // `# cutoff ` Tab, `off ` Tab: the word's arguments
+        if (!textOpen_ || textOk_ || anchor_ != caret_ || !caret_ || inString(caret_) || text_[caret_ - 1] != ' ') return false;
+        const int at = caret_;
+        int e = at;
+        while (e > 0 && text_[e - 1] == ' ') e--;
+        int a = e;
+        while (a > 0 && (chAlnum(text_[a - 1]) || text_[a - 1] == '\'')) a--;
+        if (a == e || !chLetter(text_[a])) return false;
+        const Text word(text_ + a, e - a);
+        const Label err = textErr_;
+        menu_.clear();
+        caret_ = e;
+        offerNames(a, at, 1);
+        caret_ = anchor_ = at;
+        textErr_ = err;
+        if (menu_.empty() || strncmp(menu_[0].spec.code.c_str(), word.c_str(), (size_t)word.size()) || menu_[0].spec.code[word.size()] != ' ') return menu_.clear(), false;
+        menuSel_ = 0;
+    }
     offerTake(menuSel_);
     return true;
 }
 
+// The names the wheel goes through (jogFits()), for the one at a: the first in
+// the menu, in the same order. They keep its arguments.
+void Editor::offerFits(int a, const Str<24>& f) {
+    int b = a;
+    while (b < textN_ && (chAlnum(text_[b]) || text_[b] == '\'')) b++;
+    menuSel_ = 0;
+    for (const int16_t id : fits_) {
+        if (nameLevel(lib(id).name, f) < 0) continue;
+        if (f.empty() && id == (int)prog_->at(cursor_).a) menuSel_ = menu_.size();
+        offer(a, b, lib(id).name, false);
+    }
+}
+
+// Where the function `fn` ends, its name ending at b, with its own arguments:
+// all but the pattern it works on (`every 4 (fast 2)` of `every 4 (fast 2) $ x`,
+// `fast 2` of `fast 2 (s "bd")`); a control's value goes with it.
+int Editor::callEnd(uint16_t fn, int b) {
+    const Program& p = *prog_;
+    const uint16_t app = p.parentOf(fn);
+    if (!app || p.at(app).kind != Kind::App || p.at(app).first != fn || !buildTokens()) return b;
+    const int id = (int)p.at(fn).a, a = b;
+    int k = 0;
+    for (uint16_t x = p.at(fn).next; x; x = p.at(x).next) k++;
+    if (lib(id).cat != Cat::Control && k >= fnArgs(id)) k = fnArgs(id) - 1;
+    for (uint16_t x = p.at(fn).next; x && k > 0; x = p.at(x).next, k--) b = std::max(b, tokSpans_[x].end - textPre_.size());
+    if (b > textN_) return a;
+    while (b < textN_ && text_[b] == ')' && partnerOf(b) >= a) b++;  // (its brackets aren't in the span)
+    return b;
+}
+
 // Ctrl+Space: everything that fits at the text cursor, as a menu (typing
-// filters it). On an item: what could stand there instead.
+// filters it). On an item: what could stand there instead (of a function, with
+// its arguments).
 void Editor::openHere() {
     if (!textReady() || textLong_) return;
     if (!textStart()) return;
     int a = std::min(anchor_, caret_), b = std::max(anchor_, caret_);
+    if (b == a + 1 && text_[a] == '(' && !inString(a) && itemAfter(b, a, b)) anchor_ = a, caret_ = b;  // on a bracket: what it starts with
     if (b > a && !inString(a) && chOp(text_[a]) && text_[a] != '$') {  // on an operator: the others that fit
         int e = a;
         while (e < b && chOp(text_[e])) e++;
         if (e == b) {
             if (!textLeave(false)) return;
-            if (cursor_ && prog_->at(cursor_).kind == Kind::Op && onOperator()) return openOps();
+            if (cursor_ && ((prog_->at(cursor_).kind == Kind::Op && onOperator()) || isSection(prog_->at(cursor_).kind))) return openOps();
+        }
+    }
+    bool pin = false;
+    if (b > a && !inString(a) && chLetter(text_[a])) {  // on a function's name: the wheel's names, then all that works there with its own arguments
+        int e = a;
+        while (e < b && (chAlnum(text_[e]) || text_[e] == '\'')) e++;
+        if (e == b) {
+            if (!textLeave(false)) return;
+            pin = cursor_ && prog_->at(cursor_).kind == Kind::Fn;
+            a = std::min(anchor_, caret_), b = std::max(anchor_, caret_);
+            if (pin) jogFits(false), b = callEnd(cursor_, b);
         }
     }
     if (b == a + 1 && text_[a] == '$' && !inString(a)) a = b = slotAfter(b);  // on a $: what goes behind it
@@ -1347,14 +1662,31 @@ void Editor::openHere() {
     menuBuild();
     buildOnly_ = false;
     caret_ = a;  // no word: all of them
-    offerNames(a, b, kMenuMax);
+    const bool lazy = lazyMenus_ && !inString(a);
+    int pins = 0;
+    if (lazy) {
+        run_.filter.clear();
+        run_.good.clear();
+        run_.pins = pin;
+        menuSearch(a, b);
+    } else {
+        if (pin) offerFits(a, Str<24>());
+        pins = menu_.size();
+        offerNames(a, b, kMenuMax, pin);
+    }
     caret_ = caret;
-    if (menu_.empty()) {
+    if (menu_.empty() && !lazy) {
         if (!textOpen_) dropEmptyBlocks();
         return error(textOpen_ && !textOk_ ? Label("nothing fits: ") + textErr_ : Label("nothing fits here"));
     }
-    if (!inString(a)) sortMenu(menu_);
-    menuTitle_ = b > a ? "instead" : "fits here";
+    if (!inString(a) && !lazy) sortMenu(menu_, pins);
+    const int sel = pin ? menuSel_ : 0;
+    menuOpened(b > a ? "instead" : "fits here");
+    menuSel_ = sel;
+}
+
+void Editor::menuOpened(const char* title) {
+    menuTitle_ = title;
     menuSel_ = 0;
     menuNext_ = menu_.size();
     menuOpen_ = menuText_ = true;
@@ -1368,7 +1700,7 @@ void Editor::openHere() {
 
 // ---- a menu filtered by typing ---------------------------------------------
 
-// 3: the label starts with f (signs aside), 2: a word of it does, 1: f is somewhere in it
+// 4: f is the label's first word, 3: it starts with f (signs aside), 2: a word of it does, 1: f is somewhere in it
 static int labelMatch(const char* l, const char* f) {
     int best = 0;
     for (int i = 0; l[i]; i++) {
@@ -1377,13 +1709,55 @@ static int labelMatch(const char* l, const char* f) {
         if (f[k]) continue;
         int s = 0;
         while (s < i && !chAlnum(l[s])) s++;
-        if (s == i) return 3;
+        if (s == i) return i == 0 && (!l[k] || l[k] == ' ') ? 4 : 3;
         best = std::max(best, !chAlnum(l[i - 1]) ? 2 : 1);
     }
     return best;
 }
 
+// The menu being searched, from the start with run_.filter. It is empty until
+// offerMore() finds the first name; that can take long, so not here.
+void Editor::menuSearch(int a, int b) {
+    const int caret = caret_;
+    const Str<24> f = run_.filter;
+    menu_.clear();
+    menuSel_ = 0;
+    caret_ = a;
+    offerStart(a, b, kMenuMax);
+    run_.exact = -1;
+    if (run_.pins) {
+        const int id = f.empty() ? -1 : libFind(f.c_str(), f.size());
+        bool there = false;
+        for (const int16_t w : fits_) there |= w == id;
+        if (id >= 0 && !there && !libIsOp(id) && !libIsAlias(id)) offerLib(id), run_.exact = (int16_t)id;  // the very name typed: before longer ones
+        offerFits(a, f);
+        run_.pin = true;
+    }
+    caret_ = caret;
+    run_.filter = f;
+    run_.menu = true;
+    menuNext_ = menu_.size();
+}
+
+// Searched to the end and there is nothing.
+void Editor::menuNothing() {
+    if (!run_.filter.empty()) {  // the filter before it
+        const Label f = Label("nothing that fits has ") + run_.filter;
+        menuWord_ = run_.filter = run_.good;
+        menuSearch(run_.a, run_.b);
+        return error(f);
+    }
+    menuOpen_ = menuText_ = false;
+    if (!textOpen_) dropEmptyBlocks();
+    error("nothing fits here");
+}
+
 bool Editor::menuShow(const Str<24>& f) {
+    if (menuText_ && run_.menu) {  // searched a name at a time: only the names with f
+        menuWord_ = run_.filter = f;
+        menuSearch(run_.a, run_.b);
+        return true;
+    }
     if (!menuTotal_) {
         if (menuNext_ < menu_.size()) checkMenu(menu_.size());
         if (!menuOpen_) return false;
@@ -1513,6 +1887,7 @@ bool Editor::textAct(Action a) {
     }
     clipText_ = clipText_ && a != Action::Copy;
     if (!textSettle(a != Action::Undo)) return true;
+    if (a < Action::WheelUp || a > Action::WheelDownFast) fieldN_ = 0;  // Play and the rest take the suggestions left
     switch (a) {  // the keys that change the item at the cursor; others insert in a slot
         case Action::WheelUp: case Action::WheelDown: case Action::WheelUpFast: case Action::WheelDownFast:
         case Action::Replace: case Action::Copy: case Action::StepRepeat: case Action::StepWeight:
@@ -1590,7 +1965,17 @@ void Editor::textAfter(const TextWas& was, Action a) {
         anchor_ = n == c ? caret_ : textMap(textAlt_, n);
         return;
     }
-    if (textKey_ != textKeyNow()) return textFromCursor(changes_ != was.changes);
+    if (textKey_ != textKeyNow()) {
+        const int end = std::max(anchor_, caret_), n = textN_;
+        memcpy(textAlt_, text_, (size_t)n + 1);
+        fieldsShift(std::min(anchor_, caret_), std::min(anchor_, caret_) - end);  // the one that changed is taken ...
+        for (int i = 0; i < fieldN_; i++)  // ... (undone in the numbers: they are of the text before)
+            if (fields_[i].a >= std::min(anchor_, caret_)) fields_[i].a = (int16_t)(fields_[i].a + end - std::min(anchor_, caret_)), fields_[i].b = (int16_t)(fields_[i].b + end - std::min(anchor_, caret_));
+        const int fields = fieldN_;
+        textFromCursor(changes_ != was.changes);
+        fieldN_ = fields;
+        return fieldsMap(textAlt_, n, true);
+    }
     if (messageError_) return;  // nothing done: the cursor stays
     if (!was.menu && (cursor_ != was.cursor || gapSeq_ != was.gap || gapPos_ != was.gapPos)) textFromCursor(false);
 }

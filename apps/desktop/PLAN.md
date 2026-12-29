@@ -362,9 +362,11 @@ tidal/host/          (moved out of proto/: shared by proto and desktop)
   (+ shift). That goes through `press` / `release` in `editor/controls.cpp`,
   exactly as on the Tracker. Only the three extras call `Editor` actions
   directly.
-- **Backend.** The existing GHCi backend (`tidal/host/backend.cpp`) runs GHCi
-  with `boot.ghci`, sends statements and reports errors. The engine backend
-  (OSC straight to SuperDirt) stays as an option.
+- **Backend.** The default is our own engine (`tidal/host/engine_backend.cpp`,
+  OSC straight to SuperDirt): the same patterns and random choices as on the
+  Tracker, highlighting, no Haskell to install. Real Tidal is an option
+  (`--backend tidal`, `tidal/host/backend.cpp`: GHCi with `boot.ghci`) for
+  checking against it.
 - **Limits.** `kMaxNodes` (4096) and `kMaxBlocks` (32) and the other pool
   sizes are constants sized for the MK66. The host build can raise them with
   `-D` overrides (they need `#ifndef` guards in `tree.h`; the device values
@@ -400,7 +402,8 @@ Highlighting is currently engine-backend only. Two options with real Tidal:
   positions. This is exact for everything. To do: check the message format
   in Tidal 1.10.3.
 
-B is preferred. A is the fallback if B gets stuck.
+B is preferred. A is the fallback if B gets stuck. Less pressing now that our
+engine is the default.
 
 ## Platform
 
@@ -428,7 +431,9 @@ Built, and the default since 1.2: the character keys type code
 Ctrl+Shift+Space turns them into the pads by position (the layout above).
 While typing, Space is a space, Ctrl+Enter plays, Tab takes the suggestion
 when there is one (else the next slot), Ctrl+Space lists what fits at the
-cursor and typing filters any open menu. This replaces the "Enter value field" in M4.
+cursor and typing filters any open menu. The numpad is the
+track pad (keymaps/iso-uk.txt), Num makes it type numbers. A function's arguments go in as
+placeholders (tidal/editor/editor_fields.cpp): Tab goes from one to the next. This replaces the "Enter value field" in M4.
 
 ## Milestones
 

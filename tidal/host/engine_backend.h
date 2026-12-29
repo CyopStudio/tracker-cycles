@@ -28,7 +28,12 @@ public:
     struct Impl;
 
 private:
+    void fail(const std::string& why) { failed = why, addLog(why); }
+
     std::unique_ptr<Impl> impl_;
+    // the lets, sent before each block that is evaluated (GHCi keeps them itself)
+    std::string lets_;
+    bool letsOpen_ = false;
 };
 
 }  // namespace proto

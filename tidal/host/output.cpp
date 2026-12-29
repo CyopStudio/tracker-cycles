@@ -72,6 +72,10 @@ bool BackendOutput::evaluate(const Program& p, int slot, Label& msg) {
         send(buf);
     }
     send(text);
+    if (gBackend && !gBackend->failed.empty()) {
+        msg = gBackend->failed.c_str();
+        return false;
+    }
     // remember its steps for highlighting (the old statement's events keep
     // sounding until the switch, so a few are kept)
     Evaluated ev{stmtHash(text), {}};

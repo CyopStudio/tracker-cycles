@@ -13,6 +13,7 @@
 #include "../../tidal/editor/editor_jog.cpp"
 #include "../../tidal/editor/editor_keyboard.cpp"
 #include "../../tidal/editor/editor_lets.cpp"
+#include "../../tidal/editor/editor_fields.cpp"
 #include "../../tidal/editor/editor_text.cpp"
 #include "../../tidal/editor/editor_pages.cpp"
 #include "../../tidal/editor/cursor.cpp"

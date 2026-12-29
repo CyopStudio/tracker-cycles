@@ -52,7 +52,9 @@ past measurement.
   _wrap / _pads / _nav (tree mode) / _jog / _keyboard.cpp, cursor.cpp
   (cursor mode), editor_text.cpp (free typing, 1.2: the block as text
   with a text cursor, the tree is its last valid version; only in text mode,
-  the desktop app; tests/test_text.cpp); shared helpers in editor_impl.h (tc::ed). controls.cpp
+  the desktop app; tests/test_text.cpp), editor_fields.cpp (its placeholders:
+  a function's arguments by type, tried with ?? that never stay in the code). -DTC_FREE_TYPING=0
+  (editor.h) leaves both out (~28 KB of flash); shared helpers in editor_impl.h (tc::ed). controls.cpp
   (`controlCommand()`: every Tracker button -> editor action), layout.cpp
   (code view layout used by both the prototype and the FT812 view).
 - **tidal/proto**: SDL prototype (mock front panel; keys press Tracker

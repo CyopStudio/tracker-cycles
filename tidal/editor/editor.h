@@ -13,6 +13,12 @@
 #include "../core/tree.h"
 #include "../core/render.h"
 
+// Free typing (editor_text.cpp, editor_fields.cpp: ~28 KB of flash).
+// -DTC_FREE_TYPING=0 leaves it out.
+#ifndef TC_FREE_TYPING
+#define TC_FREE_TYPING 1
+#endif
+
 namespace tc {
 class IdentitySet;  // core/midi_ident.h
 struct Identity;
@@ -195,6 +201,9 @@ public:
     void setTextMode(bool on);
     bool textMode() const { return textMode_ && cursorMode_; }
     bool typeText(char c);  // false: not a place to type. In a menu: filters it
+    bool offerMore(int n);  // lazy menus: looks for n more names that fit; false: done
+    bool menuSearching() const { return menuOpen_ && menu_.empty(); }  // nothing to choose yet
+    bool offersPending() const { return run_.on; }
     bool typeTab();         // Tab: the selected suggestion (false: none)
     void openHere();        // Ctrl+Space: a menu of all that fits at the text cursor
     bool menuFilterBack();  // Backspace in a filtered menu (false: no filter)
@@ -221,6 +230,9 @@ public:
         partner = holdLeft_ ? holdClose_ : holdOpen_;
         return true;
     }
+    // the placeholders not taken yet (editor_fields.cpp)
+    int textFields() const { return fieldN_; }
+    void textField(int i, int& a, int& b) const { a = fields_[i].a, b = fields_[i].b; }
     int partnerOf(int at) const;       // of the bracket at this character (-1: none)
     int typeOffers(int& from) const;   // suggestions (menu(), menuSel()), and where they start
     const Str<24>& menuFilterText() const { return menuWord_; }
@@ -552,7 +564,7 @@ private:
     void doUnwrap();
     void evaluate();
     MenuList& menuBuild();  // clears the menu storage for a new menu; items are only collected
-    void sortMenu(MenuList& items);  // alphabetical (function / control menus)
+    void sortMenu(MenuList& items, int from = 0);  // alphabetical (function / control menus)
     MenuItem menuTmp_;
     bool openMenu(const Label& title);  // checks (or starts checking) and opens; false if empty
     bool buildOnly_ = false;            // while building: try* fill the spec without trying it
@@ -579,7 +591,7 @@ private:
     bool isTransparent(const Program& p, uint16_t n) const;
 
     // ---- free typing (editor_text.cpp) ----
-    static constexpr int kTextMax = 2047, kOffers = 12;
+    static constexpr int kTextMax = 2047, kOffers = 16;
     char text_[kTextMax + 1] = {};      // what is shown
     char textAlt_[kTextMax + 1] = {};   // scratch: a trial, the text before
     char textFill_[kTextMax + 1] = {};  // scratch: with the missing steps as ~
@@ -590,7 +602,11 @@ private:
     bool head_ = false;                 // the stop left of the pattern (caret 0)
     int textCol_ = -1;                  // the column Up / Down keep
     int textVoices_ = 1;                // voices the block needed before the typing
+#if TC_FREE_TYPING
     bool textMode_ = false;
+#else
+    static constexpr bool textMode_ = false;  // the compiler drops the code behind it
+#endif
     bool textOpen_ = false;   // typed text that isn't settled yet
     bool textNew_ = false;    // it isn't in the tree yet
     bool textOk_ = true, textBad_ = false, textLong_ = false;
@@ -604,6 +620,43 @@ private:
     bool menuText_ = false;   // the open menu is openHere()'s
     int menuTotal_ = 0;       // items of the filtered menu (0: not filtered yet)
     Str<24> menuWord_;
+    // placeholders (editor_fields.cpp): arguments that still hold a suggestion
+    static constexpr int kFields = 12;
+    static constexpr int kArgName = -1;  // Field::arg: the control's name in `# crush 4` (id: the control)
+    struct Field {
+        int16_t a, b;  // characters of text_
+        int16_t id;    // the function
+        int8_t arg;
+    };
+    Field fields_[kFields] = {};
+    int fieldN_ = 0;
+    Field cur_ = {};         // the placeholder being typed over: what stands there now
+    bool curOn_ = false;
+    bool fieldPop_ = false;  // the suggestions are a field's choices
+    bool holesOk_ = false;   // textTry: ?? may stand for an argument
+    static int fnArgs(int id);
+    static const char* fieldTypeName(int id, int arg);
+    bool fieldChoice(int id, int arg, int at, int i, Text& out, Label& note) const;
+    bool fieldFirst(int id, int arg, Text& out) const;
+    bool controlUsual(int id, const Text& op, Text& out) const;
+    Text fieldOp(int at, bool name) const;
+    static Label fieldLabel(const Text& code, const Label& note);
+    void fieldAdd(int id, int arg, int a, int b);
+    void fieldDrop(int i);
+    void fieldNest(int a, int b);
+    bool fieldNeedsMore() const;
+    void fieldClose();
+    bool fieldFits(int a, int b, const Text& code);
+    void fieldsFill(int a, int b, int id);
+    void fieldsShift(int at, int n);
+    int fieldAt(int a, int b) const;
+    void fieldGo(int i);
+    bool fieldNext();
+    void fieldDone(int b);
+    void fieldTake(const Text& code, int a, int b);
+    void fieldsMap(const char* old, int oldN, bool fromEnd);
+    bool offerFn(int a, int b, const char* form, int id, int args);
+    void textWrapFn(const EditSpec& s);
     bool clipText_ = false;   // clip_ was copied from the text
     struct TextWas {
         uint32_t key, changes;
@@ -651,7 +704,42 @@ private:
     void textDelete(bool back);
     bool offer(int a, int b, const Text& code, bool trial);
     Label stringOwner() const;
-    void offerNames(int a, int b, int most);
+    void offerNames(int a, int b, int most, bool pin = false);
+    void offerFits(int a, const Str<24>& f);
+    // a search for the names that fit, a step at a time
+    static constexpr int kSigs = 40;
+    struct {
+        bool on = false;
+        bool pin = false, pins = false;  // the wheel's names stand first; so in this menu
+        bool menu = false;  // for openHere()'s menu, in its order (else suggestions)
+        int16_t a = 0, b = 0, n = 0, most = 0;  // the word [a, b), n typed characters of it
+        int16_t len = 0, id = 0;   // suggestions: the next name
+        int16_t exact = -1;        // the menu: the name typed, found first
+        int16_t last = -1;         // the menu: the last one, by name
+        uint8_t level = 0;
+        Str<24> filter, good;  // good: the last one with a name that fits
+        uint32_t ver = 0;
+        struct {
+            const char* sig;
+            uint8_t kind;
+            int8_t form;  // the form that fitted, -1 none
+        } sig[kSigs] = {};
+        int sigN = 0;
+    } run_;
+    void offerStart(int a, int b, int most, bool pin = false);
+    bool offerStep();
+    int offerNext(int last) const;
+    template <class F>
+    bool offerForms(const char* sig, int kind, int count, bool control, F&& form);
+    bool offerPlace(Text& lead, Text& tail) const;
+    void offerName(const char* sig, int kind, const Text& name, const Text& arg, bool control);
+    void offerLet(const char* name);
+    void offerLib(int id);
+    void offersInfo();
+    void menuSearch(int a, int b);
+    void menuNothing();
+    int callEnd(uint16_t fn, int b);
+    void menuOpened(const char* title);
     void suggest();
     void offersClose();
     void offerTake(int i);

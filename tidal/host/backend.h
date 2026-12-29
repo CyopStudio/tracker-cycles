@@ -46,6 +46,7 @@ public:
     // engine backend). Appends to `out`.
     virtual void highlights(std::vector<Highlight>& out) { (void)out; }
     std::deque<std::string> log;  // most recent last
+    std::string failed;  // why the last send() didn't play (backends that know at once: the engine)
 protected:
     void addLog(const std::string& line);
 };

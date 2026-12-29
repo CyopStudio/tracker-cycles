@@ -21,7 +21,8 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 - Left once more at the start of a line is on the block's `$`: what is typed
   there goes in front of everything, and `$` lists the functions for it.
 - On an operator (`#`, `|+|` ...) the jog wheel goes through the others that
-  fit and **Ctrl+Space** lists them.
+  fit and **Ctrl+Space** lists them, also in a change like `(|+ n 12)` (the
+  wheel there works on the Tracker too).
 - **Shift+Left / Right** select item by item (with Ctrl+A, Ctrl+C / X / V);
   `[`, `<`, `{`, `(` or `"` on a selection goes around it. **Shift+Up / Down** are
   the jog wheel.
@@ -30,6 +31,24 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
   `fast 4 $`.
 - **Ctrl+Space** lists everything that fits at the cursor. Typing filters
   any open menu, Backspace takes a letter off, Enter picks.
+- **Placeholders**: a function goes in with its arguments filled in and dim,
+  `off 0.25 (# crush 4) $`. Each one opens the choices for its type
+  (Up / Down pick, Shift+Up / Down change it, typing replaces it) and **Tab**
+  takes it and goes to the next. `fast 3` typed over a change gets its
+  brackets. **Play** takes the suggestions that are left.
+- The choices suit the function: `off` has note lengths from a half to a 32nd,
+  dotted and triplets (`(1/12)  8th triplet`), `every` cycles, `euclid`
+  steps, and so on. Each control has its own values (also after typing
+  `# cutoff` Tab).
+- A change is placeholders in turn: first what it does (`|+  control, number`,
+  `#`, `fast  number`, `rev` ...), then the control, then its value.
+- `range` suggests limits that suit the control (`cutoff (range 200 4000 sine)`)
+  and offers the signals for its last argument.
+- The menus name each function's arguments (`off  time, change`) instead of
+  one example, and list a function whenever it fits.
+- Also on the Tracker: `overlay`, `append`, `fastAppend`, `slowAppend`, `sew`,
+  `wedge` and others that need a second pattern are now in the
+  functions menu; they start with your first instrument.
 - `[`, `<` or `{` in a pattern makes a group at once and the cursor holds the
   other bracket (solid orange): Left / Right take steps in and out.
 - `|` and `,` after a step start a new layer: `s "bd | sd"` becomes
@@ -37,6 +56,10 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
   closing quote `|+|`, `|+` and `+` are operators.
 - `--keyboard us` reads the keys as a US keyboard whatever layout the system
   uses (remembered; `--keyboard os` goes back).
+- The **numpad**: 1-8 go to d1-d8 (Ctrl: m1-m8, with Alt held they mute), `+` / `-`
+  are the jog wheel, `/` and `*` the previous / next page, 0 plays and `.`
+  mutes the current block. Ctrl+0 is Insert and Ctrl+. is Delete, for keyboards
+  with those only on the numpad. **Num** switches it to typing numbers and back.
 - The screen buttons' labels show their Shift functions while Shift is held.
 - A US keyboard under the UK layout has no `|` key: Shift+\` types it there,
   and Shift+3 (£) types `#`. Ctrl+\ types `|` on any layout, and `\` types
@@ -83,3 +106,34 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
   hung at 100%, RC3+ power off). The Mini now sets such code aside (Workspace/crash.tidal)
   and boots empty; the cause isn't found yet (docs/tidal_mini.md, "Boot
   diagnostics").
+
+### Free typing on the Tracker's Bluetooth keyboard
+
+- A TrackerHead box's keyboard types code as in the desktop app: text cursor,
+  suggestions under the word, placeholders, Ctrl+Space, filtering menus
+  (docs/tidal_typing.md). Single letters are no commands any more; they moved
+  to Ctrl. Needs TrackerHead firmware with Insert and Shift (2026-12-29) for
+  those two keys; an older box types too.
+- Backspace / Delete on a quote of an empty `""` takes both quotes.
+- Ctrl+Space on a function swaps the whole of it: first the wheel's names, in
+  the wheel's order and on the current one (they keep its arguments), then all
+  else that works there, with arguments of its own as placeholders. The pattern
+  it works on stays. On a `(`: the function in it.
+- The wheel's list of functions takes half the trials.
+- Ctrl+Space's menu opens at once and fills in; finding that nothing fits no
+  longer holds up the player.
+- Suggestions are searched in small steps between the player's work, and names
+  of the same type as one tried before are tried once (a third fewer trials).
+- The desktop app plays with our own engine by default, as the Tracker does,
+  with the steps that sound lit up; real Tidal is `--backend tidal`. Lets work
+  with our engine there, and what it can't play is said on the status line.
+- Desktop: Ctrl+1-8 go to d1-d8, Ctrl+Shift+1-8 to m1-m8, as on the Tracker.
+
+### Flash room on the Original Tracker
+
+- The five built-in fonts are packed tighter (deflate, `util/pack_fonts.py`,
+  unpacked by `core/libs/NewDisplay/Inflate.cpp`): 14 KB instead of 36 KB, the
+  same pixels.
+- The flash reserved for TrackerHead (`TC_FLASH_RESERVE`) goes from 16 KB to
+  4 KB: its typing receiver is in the firmware since 1.1, only the encoders are
+  still to come.

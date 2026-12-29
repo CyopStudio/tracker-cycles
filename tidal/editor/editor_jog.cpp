@@ -12,7 +12,7 @@ void Editor::jog(int n, bool fast) {
     const Action a = dir > 0 ? (fast ? Action::WheelUpFast : Action::WheelUp)
                              : (fast ? Action::WheelDownFast : Action::WheelDown);
     const Kind k = cursor_ && !menuOpen_ && !kbdOpen_ ? prog_->at(cursor_).kind : Kind::None;
-    if (k == Kind::Num || k == Kind::MNum || k == Kind::MNote || k == Kind::Fn || (k == Kind::Op && onOperator())) {
+    if (k == Kind::Num || k == Kind::MNum || k == Kind::MNote || k == Kind::Fn || (k == Kind::Op && onOperator()) || isSection(k)) {
         jogMul_ = count;  // one edit of count steps
         act(a);
         jogMul_ = 1;
@@ -191,7 +191,7 @@ void Editor::wheel(int dir, bool fast) {
         return info(cursorInfo());
     }
     if (prog_->at(cursor_).kind == Kind::Fn) return wheelFn(dir * jogMul_);
-    if (prog_->at(cursor_).kind == Kind::Op) return wheelOp(dir * jogMul_);
+    if (prog_->at(cursor_).kind == Kind::Op || isSection(prog_->at(cursor_).kind)) return wheelOp(dir * jogMul_);
     if (onOperator()) return info("$: Delete unwraps it, Shift+Screen 7 puts a line break before it");
     if (prog_->at(cursor_).kind == Kind::MReplicate && !(prog_->at(cursor_).flags & kBare)) {
         // x!n: the count (RC14, Shift+Screen 6 makes these)
@@ -302,14 +302,25 @@ void Editor::jogFits(bool op) {
     const int cur = (int)prog_->at(cursor_).a;
     const char* sig = lib(cur).sig;
     const int arity = sigArity(sig);
+    FixVec<int16_t, 48> tried;  // functions tried: another of the same signature fits as well, or as little
+    uint64_t triedFit = 0;
     for (int id = 0; id < libCount(); id++) {
         if (op != libIsOp(id) || libIsAlias(id)) continue;
         // a control only swaps with a control, a function with a function
         if ((lib(id).cat == Cat::Control) != (lib(cur).cat == Cat::Control)) continue;
+        if (op && prog_->at(cursor_).kind == Kind::SectionR && !strcmp(lib(id).name, "-")) continue;  // (- 1) is a number
         bool fit = id == cur;
         if (!fit && !strcmp(lib(id).sig, sig)) {
             fit = !trackerMode_ || !trackerLibIssue(id, slot_);
         } else if (!fit && sigArity(lib(id).sig) == arity) {
+            int as = -1;
+            for (int i = 0; i < tried.size() && as < 0; i++)
+                if (!strcmp(lib(tried[i]).sig, lib(id).sig)) as = i;
+            if (as >= 0) {
+                if (!(triedFit >> as & 1) || (trackerMode_ && trackerLibIssue(id, slot_))) continue;
+                if (!fits_.push_back((int16_t)id)) break;
+                continue;
+            }
             gFitTrials++;
             if (op) {
                 EditSpec sp;
@@ -324,6 +335,8 @@ void Editor::jogFits(bool op) {
                 Text err;
                 fit = recheck(*prog_, err);
                 abortEdit();
+                // (one refused for itself says nothing about the others)
+                if ((!trackerMode_ || !trackerLibIssue(id, slot_)) && tried.push_back((int16_t)id) && fit) triedFit |= 1ull << (tried.size() - 1);
             }
         }
         if (fit && !fits_.push_back((int16_t)id)) break;

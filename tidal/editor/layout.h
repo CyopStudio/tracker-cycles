@@ -24,6 +24,7 @@ constexpr uint8_t kCellGap = 4;  // the gap cursor's bar is just before this cel
 constexpr uint8_t kCellPlayTab = 16;  // a playing page's tab (solid green background)
 constexpr uint8_t kCellHold = 32;   // the bracket the cursor holds (free typing): the cursor is this cell
 constexpr uint8_t kCellOffer = 64;  // the suggestions are for the word from here (free typing)
+constexpr uint8_t kCellField = 128;  // a placeholder's suggestion, not taken yet (free typing)
 constexpr uint8_t kCellPair = 8; // the partner of the bracket / quote at the cursor (cursor mode)
 
 struct CodeCell {

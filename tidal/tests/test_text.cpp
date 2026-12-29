@@ -89,6 +89,14 @@ void testText(int& pass, int& fail) {
     };
     static const Case kCases[] = {
         // the plan's table
+        {"d1 $ every 4 (fast 2) $ s \"kick\"", "\x06\x11\x14" "slow\n", "d1 $ slow 2 $ s \"kick\""},  // Ctrl+Space on a function: with its arguments
+        {"d1 $ every 4 (fast 2) $ s \"kick\"", "\x06\x11\x14" "rev\n", "d1 $ rev $ s \"kick\""},
+        {"d1 $ every 4 (fast 2) $ s \"kick\"", "\x06\x11\x11\x11\x14" "rev\n", "d1 $ every 4 rev $ s \"kick\""},  // on its (: what is in it
+        {"d1 $ jux rev $ s \"kick\"", "\x06\x11\x11\x14" "fast\n", "d1 $ jux (fast 2) $ s \"kick\""},
+        {"d1 $ append (s \"kick\") (s \"snare\")", "\x06\x11\x14" "rev\n", "d1 $ rev (s \"snare\")"},  // the pattern it works on stays
+        {"d1 $ every 4 (fast 2) $ s \"kick\"", "\x06\x11\x14" "chunk\n", "d1 $ chunk 4 (fast 2) $ s \"kick\""},  // the wheel's names keep them
+        {"", "s \"\b\b\bn \"0\" ", "d1 $ n \"0\""},  // an empty "" goes
+        {"", "s \"bd\"\b\b\b\bn \"0\" ", "d1 $ n \"0\""},
         {"", "s\t", "d1 $ s \"kick\"", "s \"{kick}\""},
         {"", "s\tsn\t", "d1 $ s \"snare\"", "s \"snare|\""},
         {"", "s\tsn\t [", "d1 $ s \"snare [~]\"", "s \"snare [{]}\""},
@@ -153,11 +161,11 @@ void testText(int& pass, int& fail) {
         {"d1 $ s \"kick\"", "\x06\x01rev ", "d1 $ rev $ s \"kick\""},
         {"d1 $ s \"kick\"", "\x06\x01$rev\n", "d1 $ rev $ s \"kick\"", "rev $ |s \"kick\""},
         {"d1 $ s \"kick\"", "\x06\x01\x02", nullptr, "|s \"kick\""},
-        {"d1 $ s \"kick\"", "\x06\x01\x14rev\n", "d1 $ rev $ s \"kick\""},
+        {"d1 $ s \"kick\"", "\x06\x01\x14" "rev\n", "d1 $ rev $ s \"kick\""},
         // an operator: the jog wheel and Ctrl+Space change it
         {"d1 $ n \"0\" # n 1", "\x07\x10\x10\x10\x12", "d1 $ n \"0\" |+| n 1", "n \"0\" {|+|} n 1"},
         {"d1 $ n \"0\" # n 1", "\x07\x10\x10\x10\x12\x12\x13\x13", "d1 $ n \"0\" # n 1", "n \"0\" {#} n 1"},
-        {"d1 $ n \"0\" # n 1", "\x07\x10\x10\x10\x14|-\n", "d1 $ n \"0\" |-| n 1", "n \"0\" {|-|} n 1"},
+        {"d1 $ n \"0\" # n 1", "\x07\x10\x10\x10\x14|-\n", "d1 $ n \"0\" |- n 1", "n \"0\" {|-} n 1"},
         // a quote before a string goes into it
         {"d1 $ s \"kick\"", "\x06\x02\x02\"", nullptr, "s \"|kick\""},
         // Shift+arrows select; an opening bracket goes around the selection
@@ -183,12 +191,36 @@ void testText(int& pass, int& fail) {
         {"d1 $ n \"0 .. 7 3\"", "\x06\x02\x02\x02[\x02\n", "d1 $ n \"[0 .. 7] 3\""},
         {"d1 $ s \"[kick hat] snare\"", "\x06\x02\x02\x02\x02<", "d1 $ s \"<kick hat> snare\""},
         {"d1 $ s \"[kick hat] snare\"", "\x06\x02\x02\x02\x02\x15", "d1 $ s \"kick hat snare\""},
+        // a change is placeholders in turn: what it does, the control, its value
+        {"d1 $ s \"kick\"", "\x06""off\t\x04\t\t", "d1 $ off 0.1875 (# crush 4) $ s \"kick\"", "off 0.1875 (# {crush} 4) $ s \"kick\""},
+        {"d1 $ s \"kick\"", "\x06""off\t\t\x03\x03\t\x04\t\x04\t", "d1 $ off 0.25 (|+ note 7) $ s \"kick\"", "off 0.25 (|+ note 7) $ |s \"kick\""},
+        {"d1 $ s \"kick\"", "\x06""off\t\t\troom 0.7\t", "d1 $ off 0.25 (# room 0.7) $ s \"kick\"", "off 0.25 (# room 0.7) $ |s \"kick\""},
+        {"d1 $ s \"kick\"", "\x06""off\t\t\t\x16", "d1 $ (off 0.25 (# crush 4) $ s \"kick\") # voices 2"},
+        {"d1 $ s \"kick\"", "\x07 # room \t\x04\t", "d1 $ s \"kick\" # room 0.5", "s \"kick\" # room 0.5|"},
+        {"d1 $ s \"kick\"", "\x07 # cutoff \t\x03\x03\x03\x03\t", nullptr, "s \"kick\" # cutoff (range {200} 4000 sine)"},
+        // the operator of a change: the wheel, its menu
+        {"d1 $ off 0.5 (|+ n 7) $ n \"0\"", "\x06\x11\x11\x11\x11\x12\x12\x13\x13", "d1 $ off 0.5 (|+ n 7) $ n \"0\"", "off 0.5 ({|+} n 7) $ n \"0\""},
+        {"d1 $ off 0.5 (|+ n 7) $ n \"0\"", "\x06\x11\x11\x11\x11\x14|-\n", "d1 $ off 0.5 (|- n 7) $ n \"0\"", "off 0.5 ({|-} n 7) $ n \"0\""},
         // typing filters an open menu; what fits at the cursor
-        {"d1 $ s \"kick\"", "\x06\x14rev\n", "d1 $ rev $ s \"kick\""},
+        {"d1 $ s \"kick\"", "\x06\x14" "rev\n", "d1 $ rev $ s \"kick\""},
         {"d1 $ s \"kick\"", "\x06\x14rexv\n", "d1 $ rev $ s \"kick\""},
         {"d1 $ s \"kick\"", "\x07\x14room\n", "d1 $ s \"kick\" # room 0.3", "s \"kick\" # room {0.3}"},
         {"d1 $ s \"kick\"", "\x06\x11\x11\x14sna\n", "d1 $ s \"snare\""},
-        {"d1 $ s \"kick\"", "\x06\x14rev\x1b", "d1 $ s \"kick\"", "|s \"kick\""},
+        // placeholders: suggestions that Tab takes, typing replaces, Play accepts
+        {"d1 $ s \"kick\"", "\x06""every\t", "d1 $ every 4 rev $ s \"kick\"", "every {4} rev $ s \"kick\""},
+        {"d1 $ s \"kick\"", "\x06""every\t\t", "d1 $ every 4 rev $ s \"kick\"", "every 4 {rev} $ s \"kick\""},
+        {"d1 $ s \"kick\"", "\x06""every\t\t\t", "d1 $ every 4 rev $ s \"kick\"", "every 4 rev $ |s \"kick\""},
+        {"d1 $ s \"kick\"", "\x06""every\t\x16", "d1 $ every 4 rev $ s \"kick\""},
+        {"d1 $ s \"kick\"", "\x06""every\t8 \x04\t", "d1 $ every 8 (fast 2) $ s \"kick\"", "every 8 (fast {2}) $ s \"kick\""},
+        {"d1 $ s \"kick\"", "\x06""every\t8 fast 3\t", "d1 $ every 8 (fast 3) $ s \"kick\"", "every 8 (fast 3) $ |s \"kick\""},
+        {"d1 $ s \"kick\"", "\x06""every\t8 fast 3\x16", "d1 $ every 8 (fast 3) $ s \"kick\""},
+        {"d1 $ s \"kick\"", "\x06""every\t\x12\t\t", "d1 $ every 5 rev $ s \"kick\""},
+        {"m1 $ n \"0\"", "\x06""off\t\t\t\t\t", "m1 $ off 0.25 (|+ n 12) $ n \"0\"", "off 0.25 (|+ n 12) $ |n \"0\""},
+        {"d1 $ s \"kick\"", "\x06""overlay\t\t", "d1 $ overlay (s \"snare\") $ s \"kick\""},
+        {"d1 $ s \"kick\"", "\x06""sew\t\t", nullptr, "sew \"1 0\" {(s \"snare\")} $ s \"kick\""},
+        {"d1 $ s \"kick\" # cutoff 800", "\x07\x01range\t\t\t", "d1 $ s \"kick\" # cutoff (range 200 4000 sine)", "s \"kick\" # cutoff (range 200 4000 {sine})"},
+        {"d1 $ s \"kick\"", "\x06\x14""euclidfull\n", nullptr, "euclidFull {3} 8 (s \"snare\") $ s \"kick\""},
+        {"d1 $ s \"kick\"", "\x06\x14" "rev\x1b", "d1 $ s \"kick\"", "|s \"kick\""},
     };
     for (const Case& t : kCases) {
         Editor ed(gProg, gCp, gUndo, sizeof gUndo);

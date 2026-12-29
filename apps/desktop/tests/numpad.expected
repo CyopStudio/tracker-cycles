@@ -1,0 +1,36 @@
+last: key Keypad 3 -> d3
+text: |n "0 .. 7" # s "arpy" # speed "<1 2>"
+last: key Ctrl+Keypad 1 -> m1
+text: |n "c'maj e'min" # legato 0.5
+last: key Keypad 1 -> d1
+text: |every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1
+last: key Keypad + -> Jog + -> value +
+text: every {5} (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1
+text: every {4} (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1
+> mute 1
+last: key Keypad . -> d1 muted
+> setcps (120/60/4)
+> d1 $ every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1
+last: key Keypad 0 -> Play -> Evaluate
+> unmute 1
+last: key Keypad . -> d1 unmuted
+> mute 1
+last: key Keypad . -> d1 muted
+last: key Keypad 2 -> d2
+text: |s "hh*8" # gain 0.8 # pan sine
+last: key Keypad / -> (only one page)
+last: key Keypad * -> (only one page)
+last: key Numlock -> numpad: numbers
+last: type '5'
+text: s "hh*8" # gain 0.8 # pan sine # gain 0.5|
+last: key Numlock -> numpad: tracks
+text: |every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1
+> mute 2
+last: key Keypad 2 -> d2 muted
+last: key Keypad 2 -> d2 muted
+text: |every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1
+last: key Ctrl+Keypad . -> Delete -> Delete
+text: every |(fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1
+last: key Ctrl+Keypad 0 -> Insert -> Insert
+text: every |(fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1
+last: key Shift+Keypad . -> Delete -> Delete

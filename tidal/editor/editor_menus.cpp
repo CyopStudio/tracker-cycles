@@ -10,6 +10,7 @@ namespace tc {
 MenuList& Editor::menuBuild() {
     menuOpen_ = false;
     menuVoices_ = menuText_ = false;
+    run_.on = run_.menu = offers_ = picked_ = fieldPop_ = false;  // the suggestions were in it
     menuTotal_ = 0;
     menuWord_.clear();
     menu_.clear();
@@ -28,6 +29,7 @@ static uint32_t fnvNum(uint32_t h, uint32_t v) {
 }
 
 int Editor::checkMenu(int n) {
+    if (offers_ || (menuSearching() && run_.on)) return 0;  // not a menu to check: offerMore()
     while (n-- > 0 && menuNext_ < menu_.size()) {
         MenuItem& it = menu_[menuNext_];
         uint16_t nn = 0;
@@ -169,7 +171,12 @@ bool Editor::openMenu(const Label& title) {
 }
 
 void Editor::applyMenuItem(int i, bool wasOnOp) {
-    if (menuText_) return offerTake(i);
+    if (textMode_ && menuText_) return offerTake(i);
+    if (textMode() && menu_[i].spec.kind == EditKind::WrapApp && menu_[i].spec.launch) {
+        const EditSpec s = menu_[i].spec;
+        menuOpen_ = false;
+        return textWrapFn(s);
+    }
     MenuItem& it = menu_[i];
     if (it.label.startsWith("# ")) lastControl_ = it.label.substr(2);
     menuOpen_ = false;
@@ -361,11 +368,12 @@ void Editor::openReplace() {
 // Function / control menus in alphabetical order (user, after RC18), case
 // ignored and a leading "# " / symbol skipped; ties keep the library order.
 // Sorted through an index and moved once each (items are ~700 B).
+namespace ed {
 static const char* sortKey(const char* l) {
     while (*l && !((*l >= 'a' && *l <= 'z') || (*l >= 'A' && *l <= 'Z') || (*l >= '0' && *l <= '9'))) l++;
     return l;
 }
-static int keyCmp(const char* a, const char* b) {
+int menuKeyCmp(const char* a, const char* b) {
     a = sortKey(a);
     b = sortKey(b);
     for (;; a++, b++) {
@@ -375,12 +383,13 @@ static int keyCmp(const char* a, const char* b) {
         if (ca != cb || !ca) return ca - cb;
     }
 }
-void Editor::sortMenu(MenuList& items) {
+}  // namespace ed
+void Editor::sortMenu(MenuList& items, int from) {
     const int n = (int)items.size();
     uint8_t idx[kMenuMax];
     for (int i = 0; i < n; i++) idx[i] = (uint8_t)i;
-    for (int i = 1; i < n; i++)
-        for (int k = i; k > 0 && keyCmp(items[idx[k - 1]].label.c_str(), items[idx[k]].label.c_str()) > 0; k--) {
+    for (int i = from + 1; i < n; i++)
+        for (int k = i; k > from && menuKeyCmp(items[idx[k - 1]].label.c_str(), items[idx[k]].label.c_str()) > 0; k--) {
             const uint8_t t = idx[k];
             idx[k] = idx[k - 1];
             idx[k - 1] = t;

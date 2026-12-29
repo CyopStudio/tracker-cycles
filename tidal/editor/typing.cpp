@@ -147,6 +147,92 @@ TypedAction symbolKey(const Editor& ed, char c) {
     }
 }
 
+// ---- free typing: the desktop app's keys (apps/desktop/keymaps/iso-uk.txt) ----
+
+TypedAction typed(TypedAction::Type t, char ch = 0) {
+    TypedAction a;
+    a.type = t;
+    a.ch = ch;
+    return a;
+}
+
+TypedAction typedAct(Action act) {
+    TypedAction a = typed(TypedAction::Act);
+    a.act = act;
+    return a;
+}
+
+TypedAction typedJump(Editor::TextJump to, bool select) {
+    TypedAction a = typed(TypedAction::Jump);
+    a.jump = to;
+    a.shift = select;
+    return a;
+}
+
+TypedAction textNav(const Editor& ed, uint8_t v, bool ctrl, bool shift) {
+    using J = Editor::TextJump;
+    const bool menu = ed.menuOpen();
+    switch (v) {
+        case kNavUp:
+        case kNavDown:
+            if (shift && !ctrl && !menu) return typedPress(v == kNavUp ? Control::JogUp : Control::JogDown);
+            return typedPress(v == kNavUp ? Control::Up : Control::Down, ctrl && !menu);
+        case kNavLeft:
+        case kNavRight:
+            if (ctrl && !menu) return typedJump(v == kNavLeft ? J::PrevItem : J::NextItem, shift);
+            return typedPress(v == kNavLeft ? Control::Left : Control::Right, shift && !menu);
+        case kNavHome:
+        case kNavEnd: return menu ? TypedAction() : typedJump(v == kNavHome ? J::Home : J::End, shift);
+        case kNavPageUp: return typedPress(Control::JogUp, ctrl || shift);
+        case kNavPageDown: return typedPress(Control::JogDown, ctrl || shift);
+        case kNavInsert: return typedPress(Control::Insert, shift);
+        default: break;
+    }
+    static const Control kF[12] = {Control::Screen0, Control::Screen1, Control::Screen2, Control::Screen3,
+                                   Control::Screen4, Control::Screen5, Control::Screen6, Control::Screen7,
+                                   Control::Note,    Control::Instr,   Control::Fx1,     Control::Fx2};
+    if (v >= kNavF1 && v < kNavF1 + 12) return typedPress(kF[v - kNavF1], ctrl || shift);
+    return {};
+}
+
+TypedAction textKey(const Editor& ed, char c, uint8_t mods) {
+    const bool ctrl = mods & kModCtrl, alt = mods & kModAlt, menu = ed.menuOpen();
+    if (ctrl || alt) {
+        static const char kDigits[] = "12345678!@#$%^&*";  // with Shift the box sends the signs
+        for (int i = 0; i < 16 && !menu; i++)
+            if (c == kDigits[i]) {  // Ctrl: go to d1-d8, Alt: mute them; with Shift m1-m8
+                TypedAction a = typedPress(slotPad(i % 8 + (i >= 8 || (mods & kModShift) || (ctrl && alt) ? kSampleSlots : 0)), true);
+                if (alt) a.type = TypedAction::Mute;
+                return a;
+            }
+        if (alt) return {};
+        if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
+        if (c == '\\' || c == '|') return typed(TypedAction::Bar);
+        if (menu) return {};
+        switch (c) {
+            case ' ': return typed(TypedAction::Here);
+            case 'a': return typedJump(Editor::TextJump::All, true);
+            case 'x': return typed(TypedAction::Cut);
+            case 'l': return typedPress(Control::Song);
+            case 'r': return typedPress(Control::Rec);
+            case 't': return intentOf(ed, Action::ToggleTrackerMode);
+            case '/': return intentOf(ed, Action::EditComment);
+            default: return ctrlKey(ed, c);  // C V Z S Enter . Tab
+        }
+    }
+    switch (c) {
+        case kEnterCh: return !menu && ed.textBusy() ? typedAct(Action::Confirm) : intentOf(ed, Action::Confirm);
+        case kEscCh: return !menu && ed.textBusy() ? typedAct(Action::Cancel) : intentOf(ed, Action::Cancel);
+        case kTabCh:
+            if (menu) return {};
+            return mods & kModShift ? typedAct(Action::PrevSlot) : typed(TypedAction::Tab);
+        case kBackspaceCh: return typed(TypedAction::Back);
+        case kDeleteCh: return typedPress(Control::Delete);
+        case '\\': return typed(TypedAction::Text, '~');  // no sign in code; the box's keyboard has no ` ~ key
+        default: return c >= ' ' && c < 127 ? typed(TypedAction::Text, c) : TypedAction();
+    }
+}
+
 TypedAction charKey(const Editor& ed, char c, uint8_t mods) {
     const bool ctrl = mods & kModCtrl, alt = mods & kModAlt;
     if (mods & kModMeta) return {};
@@ -197,9 +283,24 @@ TypedAction charKey(const Editor& ed, char c, uint8_t mods) {
 
 TypedAction typedAction(const Editor& ed, const TypedKey& k) {
     if (ed.playHeld()) return {};  // Pattern is held on the Tracker: its keys mean something else
+    if (ed.textMode() && !ed.keyboardOpen() && !(k.mods & kModMeta)) {
+        if (k.cc == kTypingCcChar) return textKey(ed, (char)k.value, k.mods);
+        if (k.cc == kTypingCcNav && !(k.mods & kModAlt)) return textNav(ed, k.value, k.mods & kModCtrl, k.mods & kModShift);
+        return {};
+    }
     if (k.cc == kTypingCcChar) return charKey(ed, (char)k.value, k.mods);
     if (k.cc == kTypingCcNav && !(k.mods & (kModAlt | kModMeta))) return navKey(ed, k.value, k.mods & kModCtrl);
     return {};
+}
+
+void typingStart(Editor& ed) {
+#if TC_FREE_TYPING
+    if (ed.textMode() || ed.menuOpen() || ed.keyboardOpen() || ed.playHeld()) return;
+    if (!ed.cursorMode()) ed.setCursorMode(true);
+    ed.setTextMode(true);
+#else
+    (void)ed;
+#endif
 }
 
 bool runTyped(Editor& ed, const TypedAction& a) {
@@ -220,6 +321,21 @@ bool runTyped(Editor& ed, const TypedAction& a) {
             release(ed, Control::Pattern);
             return true;
         case TypedAction::Char: return typeChar(ed, a.ch);
+        case TypedAction::Text: return ed.typeText(a.ch);
+        case TypedAction::Bar: return ed.typeText('|');
+        case TypedAction::Tab:
+            if (!ed.typeTab()) ed.act(Action::NextSlot);
+            return true;
+        case TypedAction::Back: {
+            if (ed.menuOpen()) return ed.menuFilterBack();
+            const bool did = press(ed, Control::Delete, true);
+            release(ed, Control::Delete);
+            return did;
+        }
+        case TypedAction::Here: return ed.openHere(), true;
+        case TypedAction::Cut: return ed.textCutOut();
+        case TypedAction::Jump: return ed.textJump(a.jump, a.shift), true;
+        case TypedAction::Act: return ed.act(a.act), true;
         default: return false;
     }
 }

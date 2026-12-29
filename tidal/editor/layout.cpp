@@ -112,6 +112,11 @@ int typedText(const Editor& ed, bool cps, LayoutScratch& s, int n) {
     } else if (a < n) {
         s.flags[a] |= kCellGap;
     }
+    for (int f = 0; f < ed.textFields(); f++) {
+        int fa, fb;
+        ed.textField(f, fa, fb);
+        for (int i = pre + fa; i < pre + fb && i < n; i++) s.flags[i] |= kCellField;
+    }
     int from;
     if (ed.typeOffers(from) && pre + from < n) s.flags[pre + from] |= kCellOffer;
     return n;
