@@ -23,6 +23,7 @@ public:
     bool alive() const override;
     void send(const std::string& stmt) override;
     void poll() override;
+    void exclusive(const std::function<void()>& f) override;
     void highlights(std::vector<Highlight>& out) override;
 
     struct Impl;
