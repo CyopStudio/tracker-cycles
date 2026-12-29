@@ -138,6 +138,9 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 - The desktop app plays with our own engine by default, as the Tracker does,
   with the steps that sound lit up; real Tidal is `--backend tidal`. Lets work
   with our engine there, and what it can't play is said on the status line.
+- The box's numpad: Num off, tracks as on the PC (1-8 go to d1-d8, 0 plays, `.`
+  mutes, + and - turn the wheel, / and * change page); Num on, numbers. Needs
+  the TrackerHead firmware that sends it.
 - Desktop: Ctrl+1-8 go to d1-d8, Ctrl+Shift+1-8 to m1-m8, as on the Tracker.
 
 ### Flash room on the Original Tracker
