@@ -67,11 +67,31 @@ bool KeyInput::runTarget(const Target& t, bool passShift, bool repeat, const std
             return true;
         }
         case Target::App: {
+            if (typing && textCommand(t.app)) {
+                last = via + " -> " + t.app;
+                return true;
+            }
+            if (t.app == "valueup" || t.app == "valuedown") {  // Shift+Up / Down: the jog wheel (a menu: just Up / Down)
+                if (ed_.menuOpen() || ed_.keyboardOpen()) return false;
+                pressCtl(t.app == "valueup" ? Control::JogUp : Control::JogDown, false, via, ms);
+                return true;
+            }
             if (repeat) return true;
             if (t.app == "hush") {  // = Shift+Pattern pressed and released alone
                 tc::press(ed_, Control::Pattern, true);
                 tc::release(ed_, Control::Pattern);
                 last = via + " -> Shift+Pattern (alone) -> hush";
+                return true;
+            }
+            if (t.app == "pads") {
+                typing = !typing;
+                ed_.setTextMode(typing);
+                last = via + (typing ? " -> keys type code" : " -> keys are pads");
+                return true;
+            }
+            if (t.app == "bar") {
+                if (!typesText()) return false;
+                text("|");
                 return true;
             }
             if (t.app == "nextslot" || t.app == "prevslot") {
@@ -89,7 +109,49 @@ bool KeyInput::runTarget(const Target& t, bool passShift, bool repeat, const std
     return false;
 }
 
+bool KeyInput::textCommand(const std::string& app) {
+    using J = tc::Editor::TextJump;
+    static const struct {
+        const char* app;
+        J to;
+        bool select;
+    } kJumps[] = {
+        {"linestart", J::Home, false},   {"lineend", J::End, false},      {"prevword", J::PrevItem, false},
+        {"nextword", J::NextItem, false}, {"selstart", J::Home, true},     {"selend", J::End, true},
+        {"selprevword", J::PrevItem, true}, {"selnextword", J::NextItem, true}, {"selectall", J::All, true},
+    };
+    if (ed_.menuOpen() || ed_.keyboardOpen() || ed_.playHeld()) return false;
+    for (const auto& j : kJumps)
+        if (app == j.app) return ed_.textJump(j.to, j.select), true;
+    if (app == "here") return ed_.openHere(), true;
+    return app == "cut" && ed_.textCutOut();
+}
+
+// The keys that make a character (USB HID usages, as SDL's scancodes)
+static bool charKey(int sc) {
+    return (sc >= 4 && sc <= 39) || (sc >= 44 && sc <= 56) || sc == 100 || (sc >= 84 && sc <= 87) || (sc >= 89 && sc <= 99);
+}
+
+bool KeyInput::typesText() const { return ed_.keyboardOpen() || (typing && !ed_.playHeld()); }
+
 void KeyInput::keyDown(int sc, uint8_t mods, bool repeat, uint32_t ms) {
+    if (typing && typesText() && !ed_.keyboardOpen() && !(mods & (kModCtrl | kModAlt))) {
+        if (charKey(sc)) return;  // its character comes as text
+        if (ed_.menuOpen()) {
+            if (sc == 42 && ed_.menuFilterBack()) return void(last = "key Bksp -> the menu's filter");
+        }
+        const bool held = !ed_.menuOpen() && ed_.textBusy();
+        const Action a = sc == 40 || sc == 88 ? Action::Confirm : sc == 41 ? Action::Cancel : Action::Left;
+        if (held && a != Action::Left) {
+            ed_.act(a);
+            last = a == Action::Confirm ? "key Enter -> done typing" : "key Esc -> back";
+            return;
+        }
+        if (sc == 43 && !(mods & kModShift) && ed_.typeTab()) {
+            last = "key Tab -> take the suggestion";
+            return;
+        }
+    }
     if (const Binding* h = km_.holdFor(sc)) {
         if (repeat) return;
         for (const auto& k : holds_)
@@ -152,9 +214,39 @@ void KeyInput::wheel(int steps, bool shift) {
 
 void KeyInput::text(const char* s) {
     for (; *s; s++) {
-        if (tc::typeChar(ed_, *s)) last = std::string("type '") + *s + "' -> its pad";
-        else last = std::string("no Tracker key types '") + *s + "'";
+        char c = *s;
+        // A US keyboard under the UK layout has no key for |: what its Shift+`
+        // and Shift+3 give there (not signs in code) stand for | and #.
+        if (c == '\xC2' && s[1]) {
+            const char b = *++s;
+            c = b == '\xAC' || b == '\xA6' ? '|' : b == '\xA3' ? '#' : 0;  // U+00AC, U+00A6, U+00A3
+            if (!c) continue;
+        }
+        if (!ed_.keyboardOpen()) {
+            if (c == '\\') c = '~';  // no sign in code; small US keyboards have no ` ~ key
+            if (typesText()) ed_.typeText(c), last = std::string("type '") + c + "'";
+            continue;
+        }
+        if (tc::typeChar(ed_, c)) last = std::string("type '") + c + "' -> its pad";
+        else last = std::string("no Tracker key types '") + c + "'";
     }
+}
+
+bool KeyInput::usKey(int sc, bool shift, bool caps) {
+    static const char kPlain[] = "1234567890", kShifted[] = "!@#$%^&*()";
+    static const char kSigns[] = "-=[]\\\\;'`,./", kSignsShifted[] = "_+{}||:\"~<>?";  // usages 45-56
+    char c = 0;
+    if (sc >= 4 && sc <= 29) c = (char)((shift != caps ? 'A' : 'a') + sc - 4);
+    else if (sc >= 30 && sc <= 39) c = shift ? kShifted[sc - 30] : kPlain[sc - 30];
+    else if (sc == 44) c = ' ';
+    else if (sc >= 45 && sc <= 56) c = shift ? kSignsShifted[sc - 45] : kSigns[sc - 45];
+    else if (sc == 100) c = shift ? '|' : '\\';
+    else if (sc >= 84 && sc <= 87) c = "/*-+"[sc - 84];
+    else if (sc >= 89 && sc <= 99) c = "1234567890."[sc - 89];
+    if (!c || !typesText()) return false;
+    const char s[2] = {c, 0};
+    text(s);
+    return true;
 }
 
 void KeyInput::releaseAll() {

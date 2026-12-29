@@ -4,6 +4,8 @@
 
 #include <string.h>
 
+#include <algorithm>
+
 #include <string>
 #include <vector>
 
@@ -51,7 +53,7 @@ static int codeAdvance(const Framebuffer& fb) {
 }
 int codeCols(const Framebuffer& fb) { return kCodeW / codeAdvance(fb); }
 
-void drawEditor(const Editor& ed, Framebuffer& fb) {
+void drawEditor(const Editor& ed, Framebuffer& fb, bool shift) {
     fb.clear(col::bg);
 
     // code area: tidal/editor/layout.* (shared with the device's view)
@@ -76,6 +78,7 @@ void drawEditor(const Editor& ed, Framebuffer& fb) {
     }
     static const uint32_t kStyle[] = {col::text, col::fn,    col::num, col::word, col::quote,
                                       col::hole, col::ok,    col::edited, col::err, 0x5A7FD0};
+    int offerX = -1, offerY = 0;  // the word the suggestions are for
     for (int li = 0; li < scr.n; li++) {
         const CodeLine& L = scr.line[li];
         const int yy = areaTop + L.y;
@@ -96,26 +99,49 @@ void drawEditor(const Editor& ed, Framebuffer& fb) {
         if (L.bar == LineBar::Playing) fb.rect(cx - 4, yy, 2, lineH, col::ok);
         if (L.bar == LineBar::CpsSent || L.bar == LineBar::CpsEdited)
             fb.rect(cx - 4, yy, 2, lineH, L.bar == LineBar::CpsSent ? col::ok : col::edited);
+        if (L.bar == LineBar::Typing || L.bar == LineBar::Refused)  // what was typed isn't valid (yet)
+            fb.rect(cx - 4, yy, 2, lineH, L.bar == LineBar::Typing ? col::edited : col::err);
         const bool code = L.kind == LineKind::Code;
         if (code && (yy < areaTop - lineH || yy > areaBottom)) continue;
         for (int i = 0; i < L.n; i++) {
             const CodeCell& c = L.cell[i];
             const int px = cx + L.col[i] * adv;
+            if (c.flags & kCellOffer) offerX = px, offerY = yy;
+            if (px + adv > cx + cw) continue;
             const bool sel = c.flags & kCellSel, lit = c.flags & kCellLit;
             if (c.flags & kCellPlayTab) fb.rect(px, yy - 1, adv, lineH, sel ? 0x2FA84A : 0x1F7A35);
             else if (sel) fb.rect(px, yy - 1, adv, lineH, scr.tokenMode ? (lit ? col::litTok : col::cursorTok) : lit ? col::litSel : col::cursor);
+            else if (c.flags & kCellHold) fb.rect(px - 1, yy - 1, adv + 2, lineH, col::accent);  // the bracket the cursor holds
             else if (c.flags & kCellPair) fb.rect(px, yy - 1, adv, lineH, lit ? col::lit : col::pairTok);
             else if (lit) fb.rect(px, yy - 1, adv, lineH, col::lit);
-            if (c.flags & kCellGap) fb.rect(px - 2, yy - 1, 3, lineH, col::accent);  // gap cursor
+            if (c.flags & kCellGap) fb.rect(px - 3, yy - 1, 3, lineH, col::accent);  // gap cursor
             char ch[2] = {c.ch, 0};
-            fb.text(px, yy, ch, sel ? 0xFFFFFF : (code && L.dim) ? col::dim : kStyle[(int)c.style]);
+            fb.text(px, yy, ch, c.flags & kCellHold ? col::bg : sel ? 0xFFFFFF : (code && L.dim) ? col::dim : kStyle[(int)c.style]);
+        }
+    }
+
+    int from;
+    if (const int all = offerX >= 0 ? ed.typeOffers(from) : 0) {  // the suggestions, under the word (over it when there's no room)
+        const int n = std::min(all, 6), rh = lineH + 2;  // six at a time
+        const int top = std::max(0, std::min(ed.menuSel() - 2, all - n));
+        int w = 0;
+        for (int i = 0; i < n; i++) w = std::max(w, ed.menu()[top + i].label.size());
+        const int bw = w * adv + 12, bx = std::max(0, std::min(offerX - 6, kW - bw - 4));
+        int by = offerY + lineH + 3;
+        if (by + n * rh + 6 > areaBottom) by = std::max(0, offerY - n * rh - 9);
+        fb.rect(bx, by, bw, n * rh + 6, 0x101216);
+        fb.frame(bx, by, bw, n * rh + 6, 0xD9A8FF);
+        for (int i = 0; i < n; i++) {
+            const bool sel = top + i == ed.menuSel();
+            if (sel) fb.rect(bx + 2, by + 2 + i * rh, bw - 4, rh, col::cursorTok);
+            fb.text(bx + 6, by + 4 + i * rh, ed.menu()[top + i].label.c_str(), sel ? 0xFFFFFF : col::text);
         }
     }
 
     // bottom panel: the cursor info and the message (two slim lines), the
     // backend's state on the right
     fb.rect(0, 406, kW, 42, col::current);  // the soft keys' colour (Editor22 notes)
-    fb.text(10, 410, ed.cursorInfo().c_str(), col::dim, FontId::Sans12, 90);
+    fb.text(10, 410, ed.textTyping() ? "typing: Tab takes a suggestion, Ctrl+Space shows all that fits, Esc goes back" : ed.cursorInfo().c_str(), col::dim, FontId::Sans12, 90);
     fb.text(10, 427, ed.message().c_str(), ed.messageIsError() ? col::err : col::text, FontId::Sans12, 110);
     {
         std::string right;
@@ -129,7 +155,7 @@ void drawEditor(const Editor& ed, Framebuffer& fb) {
     // soft-key bar: labels for the 8 screen buttons below the display (slim)
     const int sy = kH - 30;
     for (int i = 0; i < 8; i++) {
-        Command k = controlCommand(ed, (Control)i, false);
+        Command k = controlCommand(ed, (Control)i, shift);
         int x = i * 100;
         if (k.label.empty()) continue;
         fb.rect(x + 4, sy + 3, 92, 24, col::current);
@@ -145,6 +171,7 @@ void drawEditor(const Editor& ed, Framebuffer& fb) {
         fb.frame(mx, my, mw, rows * rh + 34, col::accent);
         std::string title = std::string(ed.menuTitle().c_str()) + "  (" + std::to_string(ed.menuSel() + 1) + "/" +
                             std::to_string(m.size()) + ")";
+        if (!ed.menuFilterText().empty()) title += std::string("   ") + ed.menuFilterText().c_str() + "_";  // typed: the filter
         fb.text(mx + 10, my + 6, title.c_str(), col::accent, FontId::Sans12);
         int first = ed.menuSel() - rows / 2;
         if (first > (int)m.size() - rows) first = (int)m.size() - rows;

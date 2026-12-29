@@ -68,6 +68,55 @@ void paint(const Program& p, uint16_t idx, LayoutScratch& s, int n) {
     for (uint16_t ch = nd.first; ch; ch = p.at(ch).next) paint(p, ch, s, n);
 }
 
+// The current block as the text being edited (free typing, editor_text.cpp):
+// its characters and cursor; typing: also its styles, by what the characters
+// are (there is no tree of it).
+int typedText(const Editor& ed, bool cps, LayoutScratch& s, int n) {
+    const int pre = ed.textPrefix().size(), size = ed.textSize();
+    if (ed.textTyping() || cps) {
+        n = pre + size;
+        memcpy(s.text, ed.textPrefix().c_str(), (size_t)pre);
+        memcpy(s.text + pre, ed.text(), (size_t)size);
+        if (cps) s.text[n++] = ')';
+        bool in = false;
+        for (int i = 0; i < n; i++) s.style[i] = CodeStyle::Text, s.flags[i] = 0;
+        for (int i = pre; i < pre + size;) {
+            const char c = s.text[i];
+            auto word = [&](int k) {
+                const char d = s.text[k];
+                return (d >= 'a' && d <= 'z') || (d >= 'A' && d <= 'Z') || (d >= '0' && d <= '9') || d == '\'' || d == '_';
+            };
+            const bool digit = c >= '0' && c <= '9';
+            if (c == '"') s.style[i++] = CodeStyle::Quote, in = !in;
+            else if (!word(i)) i++;
+            else for (const CodeStyle st = digit ? CodeStyle::Num : in ? CodeStyle::Word : CodeStyle::Fn;
+                      i < pre + size && (word(i) || (digit && s.text[i] == '.' && s.text[i + 1] != '.' && s.text[i + 1] != ' ')); i++)
+                    s.style[i] = st;
+        }
+    }
+    const int a = pre + (ed.textAnchor() < ed.textCaret() ? ed.textAnchor() : ed.textCaret());
+    const int b = pre + (ed.textAnchor() < ed.textCaret() ? ed.textCaret() : ed.textAnchor());
+    if (n < kLayoutText && !cps) s.text[n] = ' ', s.style[n] = CodeStyle::Text, s.flags[n] = 0, n++;  // the cursor behind the end
+    int held, partner;
+    if (ed.textAtHead() && !cps) {  // the block's own $ (a let's =)
+        int d = pre - 1;
+        while (d > 0 && s.text[d] == ' ') d--;
+        s.flags[d] |= kCellSel;
+    } else if (ed.textHeld(held, partner)) {
+        s.flags[pre + held] |= kCellHold;
+        s.flags[pre + partner] |= kCellPair;
+    } else if (b > a) {
+        for (int i = a; i < b && i < n; i++) s.flags[i] |= kCellSel;
+        const int mate = b == a + 1 ? ed.partnerOf(a - pre) : -1;
+        if (mate >= 0) s.flags[pre + mate] |= kCellPair;
+    } else if (a < n) {
+        s.flags[a] |= kCellGap;
+    }
+    int from;
+    if (ed.typeOffers(from) && pre + from < n) s.flags[pre + from] |= kCellOffer;
+    return n;
+}
+
 // One block (or the setcps line) into s: text, styles, flags, rows /
 // columns. Returns the character count; rows = wrapped line count.
 int layoutText(const Editor& ed, uint16_t blk, bool cps, bool cur, bool lit, int slot, double now, int cols,
@@ -118,7 +167,9 @@ int layoutText(const Editor& ed, uint16_t blk, bool cps, bool cur, bool lit, int
         }
     int ta, tb, pa, pb;
     int barAt;
-    if (cur && !cps && ed.cursorBarChar(barAt)) {  // a bar: before the pattern / an operator / `$`
+    if (cur && ed.textShown()) {
+        n = typedText(ed, cps, s, n);
+    } else if (cur && !cps && ed.cursorBarChar(barAt)) {  // a bar: before the pattern / an operator / `$`
         if (barAt < n) s.flags[barAt] |= kCellGap;
     } else if (cur && !cps && ed.cursorTokenChars(ta, tb, pa, pb)) {  // just the bracket / quote / dN
         for (int i = ta; i < tb && i < n; i++) s.flags[i] |= kCellSel;
@@ -267,6 +318,7 @@ void layoutCode(const Editor& ed, double now, const CodeGeometry& gIn, CodeScree
     uint32_t key = 2166136261u;
     auto mix = [&](uint32_t v) { key = (key ^ v) * 16777619u; };
     mix(ed.changes());
+    mix(ed.textShown() ? ed.textVersion() + 1 : 0);
     mix((uint32_t)(empty + 1));
     mix((uint32_t)ed.slot());
     mix((uint32_t)nrows);
@@ -298,15 +350,16 @@ void layoutCode(const Editor& ed, double now, const CodeGeometry& gIn, CodeScree
             if (rw.idx >= 0)
                 for (const char* c = p.blockComment(rw.idx); *c; c++) hh = (hh ^ (uint8_t)*c) * 16777619u;
             h = -1;
-            for (int i = 0; i < s.nKnown && h < 0; i++)
+            const bool typed = isCur(rw) && ed.textShown();  // its height is its text's
+            for (int i = 0; !typed && i < s.nKnown && h < 0; i++)
                 if (s.known[i].blk == root && s.known[i].hash == hh) h = s.known[i].h;
             if (h < 0) {
                 int lines = 1;
-                layoutText(ed, rw.blk, rw.idx == -2, false, false, rw.slot, now, g.cols, s, lines);
+                layoutText(ed, rw.blk, rw.idx == -2, typed, false, rw.slot, now, g.cols, s, lines);
                 const bool hasComment = rw.idx >= 0 && p.blockComment(rw.idx)[0];
                 h = (hasComment ? g.lineH : 0) + lines * g.lineH + g.blockGap;
             }
-            if (fresh.n < kMaxBlocks + 2) fresh.e[fresh.n++] = LayoutScratch::BlockHeight{root, hh, (int16_t)h};
+            if (!typed && fresh.n < kMaxBlocks + 2) fresh.e[fresh.n++] = LayoutScratch::BlockHeight{root, hh, (int16_t)h};
         }
         if (!haveHeights) s.heights[k] = (int16_t)h;
         if (isCur(rw)) {
@@ -369,6 +422,8 @@ void layoutCode(const Editor& ed, double now, const CodeGeometry& gIn, CodeScree
                 const int n = layoutText(ed, rw.blk, cps, cur, !cps && litFor(rw), rw.slot, now, g.cols, s, lines);
                 const bool selected = cps || p.block[rw.slot] == rw.blk;  // dN's selected alternative
                 const LineBar bar = cps ? (ed.cpsSent() ? LineBar::CpsSent : LineBar::CpsEdited)
+                                        : cur && ed.textTyping() && ed.textRefused() ? LineBar::Refused
+                                        : cur && ed.textTyping() && !ed.textValid() ? LineBar::Typing
                                         : (rw.blk == ed.playingBlock(rw.slot) ? LineBar::Playing : LineBar::None);
                 int i = 0;
                 for (int r = 0; r < lines; r++) {
@@ -381,7 +436,7 @@ void layoutCode(const Editor& ed, double now, const CodeGeometry& gIn, CodeScree
                             CodeCell& c = l->cell[l->n];
                             c.ch = s.text[i] == '\n' ? ' ' : s.text[i];
                             c.style = s.style[i];
-                            c.flags = cps ? (uint8_t)(s.flags[i] & kCellSel) : s.flags[i];
+                            c.flags = cps && !(cur && ed.textShown()) ? (uint8_t)(s.flags[i] & kCellSel) : s.flags[i];
                             l->col[l->n] = s.col[i];
                             l->n++;
                         }

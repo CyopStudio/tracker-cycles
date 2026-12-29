@@ -1,4 +1,6 @@
 # The default UK keymap, key by key (apps/desktop/PLAN.md "Keyboard mapping").
+# the character keys as pads
+ctrl+shift+Space
 # F-row: F9 = Note (to d1's n pattern; adds # n "0"), pads enter numbers
 F9 last
 # pads: Q = 0 (second row starts at 0), T = 4, I = 7; - = pad 11 = -2

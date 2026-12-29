@@ -181,6 +181,7 @@ bool Editor::loadText(const char* text, int len, Label& err) {
 
 // a program was loaded (a file, a project, a page): the editor's state for it
 void Editor::afterLoad() {
+    textClose();
     undoHead_ = undoBytes_ = undoCount_ = 0;
     changes_++;
     lit_.clear();  // node ids of the code before
@@ -394,12 +395,14 @@ void Editor::raiseVoices() {
     if (applySpec(sp)) voicesAdded_ = need;
 }
 
+int Editor::blockVoices() const {
+    const uint16_t b = prog_->block[slot_];
+    return b && !cps_ ? voicesNeeded(*prog_, prog_->at(b).first) : 1;
+}
+
 bool Editor::beginEdit() {
     if (prog_->checkpointOpen()) prog_->rollback(*cp_);  // never nest
-    {
-        const uint16_t b = prog_->block[slot_];
-        voicesBefore_ = b && !cps_ ? voicesNeeded(*prog_, prog_->at(b).first) : 1;
-    }
+    voicesBefore_ = blockVoices();
     Error e;
     trackerBefore_ = !trackerMode_ || cps_ || letsPage() || trackerCheck(*prog_, slot_, e);
     const uint16_t roots[2] = {prog_->block[slot_], prog_->cpsExpr};
@@ -713,10 +716,14 @@ void Editor::act(Action a) {
     padAgain_ = -1;  // a slot pad twice in a row only
     dropEmptyBlocks();
     voicesAdded_ = 0;
+    if (textAct(a)) return;
+    if (textMode()) cursorSettle(), messageError_ = false;
+    const TextWas was = textWas();
     actOne(a);
     noteVoices();
     dropEmptyBlocks();
     cursorSettle();
+    textAfter(was, a);
 }
 
 void Editor::actOne(Action a) {

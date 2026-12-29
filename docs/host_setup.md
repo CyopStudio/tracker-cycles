@@ -124,10 +124,24 @@ post window shows the SuperCollider welcome message again.
 
 ### 3.4 Start SuperDirt
 
-Each session, in the IDE:
+Each session, in the IDE (click inside the outer brackets, then Ctrl+Enter):
 
 ```supercollider
-~dirt = SuperDirt(2, s); ~dirt.loadSoundFiles; s.waitForBoot { ~dirt.start(57120, 0 ! 12, NetAddr("0.0.0.0")) };
+(
+s.reboot {
+    s.options.numBuffers = 1024 * 256;   // Dirt-Samples needs more than the default
+    s.options.memSize = 8192 * 32;
+    s.options.numWireBufs = 128;
+    s.options.maxNodes = 1024 * 32;
+    s.waitForBoot {
+        ~dirt.stop;
+        ~dirt = SuperDirt(2, s);
+        ~dirt.loadSoundFiles;            // only once the server is running
+        s.sync;
+        ~dirt.start(57120, 0 ! 12, NetAddr("0.0.0.0"));
+    };
+};
+)
 ```
 
 It listens on UDP port 57120. The `NetAddr("0.0.0.0")` matters: by default

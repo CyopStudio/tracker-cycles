@@ -1,0 +1,30 @@
+# Free typing: the block as text, suggestions, brackets.
+# s Tab on an empty slot, a step over the example, a group with a suffix
+Tab Tab Tab text:s Tab print
+text:sd%20[hh%20hh]*2 Return text print
+# a control after the string, its value typed over the example
+text:"%20#%20gain Tab text text:0.8 Return print
+# a function in front: Home = the start of the pattern
+Home text:fas Tab text:4%20 text print
+# a word that doesn't fit stays, and Play waits; Esc goes back
+Home text:zzz ctrl+Return msg Escape msg Escape text
+# Ctrl+Enter plays
+ctrl+Return
+# arrows go slot, item, slot; typing on an item replaces it
+Home Right text Right text ctrl+Right text ctrl+Right ctrl+Right text ctrl+Right text text:bd text Return print
+# Shift+arrows: select, the jog wheel, the blocks with Ctrl
+shift+Right text shift+Right text ctrl+Left text End ctrl+Left text shift+Up shift+Up last text ctrl+Up text
+# typing filters a menu, Ctrl+Space shows what fits at the cursor
+End ctrl+Space text:roo menulist text:m menulist Return text ctrl+Z text
+F11 text:rev menulist Escape
+# | in a string and |+| behind one; a US keyboard under the UK layout (¬ is |, £ is #)
+Tab Tab text:s%20"[bd|sd]%20hh"%20|+|%20n%20"1"%20 print
+Tab text:s%20"bd¬sd"%20£%20gain%200.8%20 print
+# a small US keyboard: \ is ~, Ctrl+\ is |
+Tab text:s%20"bd%20\%20sd ctrl+\ text:hh" print
+# Left of the pattern: $ lists the functions that go in front
+Home Left text:$rev Return text
+# the jog wheel and Ctrl+Space on an operator
+shift+Tab End ctrl+Left ctrl+Left ctrl+Left shift+Up text ctrl+Space text:-| menulist Escape shift+Down text Tab
+# Up / Down by the rows a long block wraps into
+Home text:every%204%20(fast%202)%20$%20sometimesBy%200.3%20(#%20speed%202)%20$%20 End text Up text:# text Escape Escape Down text

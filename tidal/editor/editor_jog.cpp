@@ -7,7 +7,7 @@
 namespace tc {
 
 void Editor::jog(int n, bool fast) {
-    if (!n) return;
+    if (!n || !textLeave(false)) return;
     const int dir = n > 0 ? 1 : -1, count = n > 0 ? n : -n;
     const Action a = dir > 0 ? (fast ? Action::WheelUpFast : Action::WheelUp)
                              : (fast ? Action::WheelDownFast : Action::WheelDown);

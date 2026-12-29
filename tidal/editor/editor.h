@@ -171,6 +171,7 @@ struct MenuItem {
     EditSpec spec;          // what choosing it does
     uint16_t cursor = 0;    // the cursor afterwards (node ids repeat, see EditSpec)
     bool checked = false;   // tried and type-checked (unchecked items may still go)
+    uint16_t order = 0;     // its place in the unfiltered menu
 };
 using MenuList = FixVec<MenuItem, kMenuMax>;
 
@@ -187,6 +188,42 @@ public:
     void setOutput(EditorOutput* o) { out_ = o; }
 
     void act(Action a);
+    // Free typing (1.2, editor_text.cpp): the current block as text with a
+    // text cursor; the tree is its last valid version, so the code is valid
+    // after every key. Only in text mode (the desktop app; with the keys as
+    // pads, and on the Tracker, the cursor stops on tokens: cursor.cpp).
+    void setTextMode(bool on);
+    bool textMode() const { return textMode_ && cursorMode_; }
+    bool typeText(char c);  // false: not a place to type. In a menu: filters it
+    bool typeTab();         // Tab: the selected suggestion (false: none)
+    void openHere();        // Ctrl+Space: a menu of all that fits at the text cursor
+    bool menuFilterBack();  // Backspace in a filtered menu (false: no filter)
+    bool textCutOut();      // Ctrl+X (false: nothing selected)
+    enum class TextJump : uint8_t { Home, End, PrevItem, NextItem, All };
+    void textJump(TextJump to, bool select);
+    void textSync();        // before drawing: the text follows edits made outside act()
+    bool textBusy() const;  // Enter / Esc belong to what is being typed
+    // for the view: the text shows instead of the block's own rendering
+    bool textShown() const { return textMode() && !textLong_ && (textOpen_ || (textKey_ && textKey_ == textKeyNow())); }
+    bool textTyping() const { return textShown() && textOpen_; }  // it differs from the tree's
+    bool textValid() const { return textOk_; }
+    bool textRefused() const { return textBad_; }  // a key was refused because it isn't valid
+    uint32_t textVersion() const { return textOpen_ ? textVer_ : 0; }
+    const Label& textPrefix() const { return textPre_; }
+    const char* text() const { return text_; }
+    int textSize() const { return textN_; }
+    int textCaret() const { return caret_; }
+    int textAnchor() const { return anchor_; }
+    bool textAtHead() const { return head_; }  // on the block's own $ (what is typed goes in front)
+    bool textHeld(int& held, int& partner) const {  // the bracket the cursor holds
+        if (!hold_) return false;
+        held = holdLeft_ ? holdOpen_ : holdClose_;
+        partner = holdLeft_ ? holdClose_ : holdOpen_;
+        return true;
+    }
+    int partnerOf(int at) const;       // of the bracket at this character (-1: none)
+    int typeOffers(int& from) const;   // suggestions (menu(), menuSel()), and where they start
+    const Str<24>& menuFilterText() const { return menuWord_; }
     void selectMenu(int i);   // jump to a menu entry (scripted use)
     // Menus are built by trial: every item is applied, type-checked and
     // rolled back. Lazy (the device): openMenu() shows the menu at once and
@@ -540,6 +577,92 @@ private:
                    EditSpec* spec = nullptr);
     Text renderNode(const Program& p, uint16_t n) const;
     bool isTransparent(const Program& p, uint16_t n) const;
+
+    // ---- free typing (editor_text.cpp) ----
+    static constexpr int kTextMax = 2047, kOffers = 12;
+    char text_[kTextMax + 1] = {};      // what is shown
+    char textAlt_[kTextMax + 1] = {};   // scratch: a trial, the text before
+    char textFill_[kTextMax + 1] = {};  // scratch: with the missing steps as ~
+    int textN_ = 0, caret_ = 0, anchor_ = 0;  // selected: between caret and anchor
+    Label textPre_;                     // "d1 $ "
+    Label textErr_;                     // why it isn't valid
+    uint32_t textKey_ = 0, textChg_ = 0, textVer_ = 0;  // the code textLoad() read; typed changes
+    bool head_ = false;                 // the stop left of the pattern (caret 0)
+    int textCol_ = -1;                  // the column Up / Down keep
+    int textVoices_ = 1;                // voices the block needed before the typing
+    bool textMode_ = false;
+    bool textOpen_ = false;   // typed text that isn't settled yet
+    bool textNew_ = false;    // it isn't in the tree yet
+    bool textOk_ = true, textBad_ = false, textLong_ = false;
+    bool wordOpen_ = false, opOpen_ = false;  // the item at the cursor is still being typed
+    bool autoSp_ = false, autoDollar_ = false, typedSp_ = false;  // what was added with it
+    bool selShift_ = false;   // selected with Shift (else: the item the arrows are on)
+    bool selNew_ = false;     // the selection is an example value just inserted
+    bool offers_ = false, picked_ = false;
+    bool hold_ = false, holdLeft_ = false;    // a bracket held by the cursor
+    int holdOpen_ = 0, holdClose_ = 0;
+    bool menuText_ = false;   // the open menu is openHere()'s
+    int menuTotal_ = 0;       // items of the filtered menu (0: not filtered yet)
+    Str<24> menuWord_;
+    bool clipText_ = false;   // clip_ was copied from the text
+    struct TextWas {
+        uint32_t key, changes;
+        uint16_t cursor, gap;
+        int gapPos;
+        bool menu;
+    };
+    TextWas textWas() const;
+    uint32_t textKeyNow() const;
+    void textLoad();
+    void textFromCursor(bool changed);
+    void textToCursor(bool gap);
+    void textStop();
+    void textClose();
+    void textStopSpans();
+    bool inString(int at) const;
+    bool textPut(int at, const char* s);
+    void textCut(int a, int b);
+    void textTouched();
+    int textFilled(const char* t, int n, char* out) const;
+    bool textTry(const char* t, int n, bool keep);
+    void textChanged();
+    bool textSettle(bool voices = true);
+    bool textLeave(bool gap = true);  // before a key from outside act(); false: the text isn't valid
+    int textMap(const char* from, int at) const;
+    int slotAfter(int b) const;
+    bool itemAfter(int at, int& a, int& b) const;
+    bool itemBefore(int at, int& a, int& b) const;
+    void textMove(int dir, bool select, bool word);
+    void textRow(int at, int& row, int& col, int& rows);
+    int textPlace(int row, int col);
+    void textLine(int dir);
+    void textCaretInfo();
+    int stepEnd(int i) const;
+    void holdStart(int open, int close, bool left);
+    void holdInfo();
+    void holdMove(int dir);
+    bool textReady();
+    bool textStart();
+    void typeKey(char c);
+    bool typeOver(char c);
+    void typeStep(char c, bool word, bool sp);
+    void typeCode(char c, bool word, bool op, bool sp);
+    void textErase(int a, int b);
+    void textDelete(bool back);
+    bool offer(int a, int b, const Text& code, bool trial);
+    Label stringOwner() const;
+    void offerNames(int a, int b, int most);
+    void suggest();
+    void offersClose();
+    void offerTake(int i);
+    bool menuShow(const Str<24>& f);
+    void menuFilter(char c);
+    bool textAct(Action a);
+    void typePaste();
+    void textDrop();
+    void textDiff();
+    void textAfter(const TextWas& was, Action a);
+    int blockVoices() const;
 
     Program* prog_;
     Checkpoint* cp_;  // the open edit's checkpoint

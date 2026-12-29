@@ -12,6 +12,9 @@
 //     --boot FILE                 GHCi boot script to use as is (default:
 //                                 the built-in one with --superdirt filled in)
 //     --keymap FILE|default       keymap file (default: the built-in iso-uk)
+//     --keyboard us|os            us: characters by a US keyboard's keys, whatever
+//                                 layout Windows / Linux is set to; os: the
+//                                 system's layout (default). Remembered.
 //     --chord-ms N                chord window for pads (default 40, 0 = off)
 //     --no-panel                  window: the screen only, no mock panel
 //     --instruments FILE          instrument slots for the pads (one name a line)
@@ -20,7 +23,7 @@
 //                                 KEY = press + release; down:KEY / up:KEY;
 //                                 +MS = advance the clock (tokens without
 //                                 one happen at the same time); text:ABC = typed
-//                                 text; print (file), msg (status line),
+//                                 text (%20 = space); print (file), msg (status line),
 //                                 last (what the last key did), menulist,
 //                                 shot:FILE.png, wait:MS (real time),
 //                                 log (backend output)
@@ -59,7 +62,13 @@ extern const char* const kBootTemplate;  // tidal/proto/boot.ghci, compiled in
 namespace {
 
 const Keymap* gKeymap = nullptr;
-std::string panelHint(const tc::Editor&, tc::Control c, bool shift) { return gKeymap->hint(c, shift); }
+const KeyInput* gInput = nullptr;
+std::string panelHint(const tc::Editor&, tc::Control c, bool shift) {
+    // while the character keys type code they aren't the pads (nor Space Play)
+    if (gInput && gInput->typing && (tc::isPad(c) || (c == tc::Control::Play && !shift)))
+        return tc::isPad(c) ? "" : "Ctrl+Enter";
+    return gKeymap->hint(c, shift);
+}
 
 bool readFile(const std::string& path, std::string& out) {
     std::ifstream f(path, std::ios::binary);
@@ -129,7 +138,7 @@ std::string prefDir() {
 
 uint8_t modsOf(SDL_Keymod m) {
     uint8_t r = 0;
-    if (m & KMOD_CTRL) r |= kModCtrl;
+    if ((m & KMOD_CTRL) && !(m & KMOD_RALT)) r |= kModCtrl;  // AltGr comes as Ctrl + right Alt on Windows
     if (m & KMOD_LALT) r |= kModAlt;  // right Alt is AltGr on UK / EU layouts
     if (m & KMOD_SHIFT) r |= kModShift;
     return r;
@@ -153,7 +162,9 @@ bool parseKeyToken(std::string t, int& sc, uint8_t& mods) {
 const std::vector<std::string> kLegend = {
     "Button: name / function / key / purple = with Shift",
     "Shift is Shift everywhere (Shift+F3 = Shift+Screen 3)",
-    "Pads: the 4 key rows (key in each pad's corner)",
+    "Type code: Tab takes the suggestion, Ctrl+Enter plays",
+    "Shift+arrows: select / change the value. Ctrl+Space: what fits",
+    "Ctrl+Shift+Space: the 4 key rows are pads",
     "Alt held = Pattern: Alt+pad mutes, Shift+Alt = hush",
     "Tab / Shift+Tab: next / prev slot. Ctrl+Q quits",
 };
@@ -183,6 +194,19 @@ bool runKeys(tc::Editor& ed, KeyInput& in, Framebuffer& screen, const std::strin
             fputs(text, stdout);
         } else if (tok == "msg") {
             printf("msg: %s%s\n", ed.messageIsError() ? "ERROR " : "", ed.message().c_str());
+        } else if (tok == "text") {  // the line being edited: | the cursor, { } what is selected or held
+            int held = -1, mate = -1;
+            const int a = std::min(ed.textAnchor(), ed.textCaret()), b = std::max(ed.textAnchor(), ed.textCaret());
+            ed.textHeld(held, mate);
+            std::string t;
+            for (int i = 0; ed.textShown() && i <= ed.textSize(); i++) {
+                if (i == b && b > a) t += '}';
+                if (held >= 0 ? i == held : i == a && b > a) t += '{';
+                if (held < 0 && a == b && i == a) t += '|';
+                if (i < ed.textSize()) t += ed.text()[i];
+                if (i == held) t += '}';
+            }
+            printf("text: %s\n", t.c_str());
         } else if (tok == "last") {
             printf("last: %s\n", in.last.c_str());
         } else if (tok == "menulist") {
@@ -204,7 +228,9 @@ bool runKeys(tc::Editor& ed, KeyInput& in, Framebuffer& screen, const std::strin
                 usleep(50000);
             }
         } else if (tok.rfind("text:", 0) == 0) {
-            in.text(tok.c_str() + 5);
+            std::string t = tok.substr(5);
+            for (size_t at; (at = t.find("%20")) != std::string::npos;) t.replace(at, 3, " ");
+            in.text(t.c_str());
         } else {
             const bool down = tok.rfind("down:", 0) == 0, up = tok.rfind("up:", 0) == 0;
             const std::string k = down ? tok.substr(5) : up ? tok.substr(3) : tok;
@@ -214,10 +240,12 @@ bool runKeys(tc::Editor& ed, KeyInput& in, Framebuffer& screen, const std::strin
                 fprintf(stderr, "unknown key token '%s'\n", tok.c_str());
                 return false;
             }
-            if (!up) in.keyDown(sc, mods, false, ms);
+            if (!up && !(in.usKeys && !(mods & (kModCtrl | kModAlt)) && in.usKey(sc, mods & kModShift, false)))
+                in.keyDown(sc, mods, false, ms);
             if (!down) in.keyUp(sc, ms);
         }
         if (appBackend()) appBackend()->poll();
+        ed.textSync();
         fprintf(stderr, "%-14s | %s\n", tok.c_str(), in.last.c_str());
     }
     return true;
@@ -244,7 +272,7 @@ int runWindow(tc::Editor& ed, KeyInput& in, Framebuffer& screen, bool withPanel,
         fprintf(stderr, "SDL window: %s\n", SDL_GetError());
         return 1;
     }
-    SDL_StopTextInput();  // only the keyboard screen takes typed text
+    SDL_StopTextInput();  // on while typing, or on the keyboard screen
     bool textOn = false;
     std::unique_ptr<Framebuffer> panel(new Framebuffer(withPanel ? kPanelW : 1, withPanel ? kPanelH : 1));
     PanelState st;
@@ -264,12 +292,15 @@ int runWindow(tc::Editor& ed, KeyInput& in, Framebuffer& screen, bool withPanel,
                 const bool kbd = ed.keyboardOpen();
                 if (e.type == SDL_QUIT) {
                     running = false;
-                } else if (e.type == SDL_TEXTINPUT && kbd) {
-                    in.text(e.text.text);
+                } else if (e.type == SDL_TEXTINPUT && in.typesText()) {
+                    if (!in.usKeys) in.text(e.text.text);
                 } else if (e.type == SDL_KEYDOWN) {
                     const SDL_Keysym& k = e.key.keysym;
                     const bool ctrl = k.mod & KMOD_CTRL;
-                    if (kbd && !ctrl && k.sym < 128 && isprint((int)k.sym)) {
+                    if (in.usKeys && !ctrl && !(k.mod & KMOD_ALT) &&
+                        in.usKey(k.scancode, k.mod & KMOD_SHIFT, k.mod & KMOD_CAPS)) {
+                        // typed
+                    } else if (kbd && !ctrl && k.sym < 128 && isprint((int)k.sym)) {
                         // typed text arrives as SDL_TEXTINPUT
                     } else if (kbd && (k.sym == SDLK_RETURN || k.sym == SDLK_KP_ENTER || k.sym == SDLK_ESCAPE)) {
                         const bool ok = k.sym != SDLK_ESCAPE;  // the keyboard screen's Screen 8 OK / Screen 7 Cancel
@@ -301,8 +332,8 @@ int runWindow(tc::Editor& ed, KeyInput& in, Framebuffer& screen, bool withPanel,
                 dirty = true;
             } while (SDL_PollEvent(&e));
         }
-        if (ed.keyboardOpen() != textOn) {
-            textOn = ed.keyboardOpen();
+        if (in.typesText() != textOn) {
+            textOn = in.typesText();
             if (textOn) SDL_StartTextInput();
             else SDL_StopTextInput();
         }
@@ -319,7 +350,8 @@ int runWindow(tc::Editor& ed, KeyInput& in, Framebuffer& screen, bool withPanel,
         }
         if (ed.pollHighlights(steadySeconds())) dirty = true;
         if (dirty) {
-            drawEditor(ed, screen);
+            ed.textSync();
+            drawEditor(ed, screen, shiftNow);
             const Framebuffer* out = &screen;
             if (withPanel) {
                 drawPanel(ed, screen, *panel, st);
@@ -342,7 +374,7 @@ int runWindow(tc::Editor& ed, KeyInput& in, Framebuffer& screen, bool withPanel,
 
 int main(int argc, char** argv) {
     std::string backendName = "ghci", ghci = "ghci", boot, superdirt, keymapPath = "default", keys, shot, file,
-                instruments;
+                instruments, keyboard;
     bool panel = true;
     int chordMs = 40;
     for (int i = 1; i < argc; i++) {
@@ -359,6 +391,7 @@ int main(int argc, char** argv) {
         else if (a == "--boot") boot = next();
         else if (a == "--superdirt") superdirt = next();
         else if (a == "--keymap") keymapPath = next();
+        else if (a == "--keyboard") keyboard = next();
         else if (a == "--chord-ms") chordMs = atoi(next().c_str());
         else if (a == "--no-panel") panel = false;
         else if (a == "--instruments") instruments = next();
@@ -466,7 +499,20 @@ int main(int argc, char** argv) {
 
     KeyInput input(ed, keymap);
     input.chordMs = chordMs;
+    if (!keyboard.empty() && keyboard != "us" && keyboard != "os") {
+        fprintf(stderr, "--keyboard is us or os\n");
+        return 2;
+    }
+    if (!headless) {  // kept for the next start
+        const std::string f = prefDir() + "keyboard";
+        if (!keyboard.empty()) std::ofstream(f) << keyboard;
+        else readFile(f, keyboard);
+    }
+    input.usKeys = keyboard == "us";
+    gInput = &input;
     std::unique_ptr<Framebuffer> screen(new Framebuffer);
+    ed.setWrapCols(codeCols(*screen));  // Up / Down go by the rows on screen
+    ed.textSync();
     if (!keys.empty() && !runKeys(ed, input, *screen, keys)) return 1;
     if (!shot.empty() && !writeShot(ed, *screen, shot, input)) {
         fprintf(stderr, "can't write %s\n", shot.c_str());

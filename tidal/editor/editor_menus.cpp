@@ -9,7 +9,9 @@ namespace tc {
 
 MenuList& Editor::menuBuild() {
     menuOpen_ = false;
-    menuVoices_ = false;
+    menuVoices_ = menuText_ = false;
+    menuTotal_ = 0;
+    menuWord_.clear();
     menu_.clear();
     menuNext_ = 0;
     buildOnly_ = true;
@@ -167,6 +169,7 @@ bool Editor::openMenu(const Label& title) {
 }
 
 void Editor::applyMenuItem(int i, bool wasOnOp) {
+    if (menuText_) return offerTake(i);
     MenuItem& it = menu_[i];
     if (it.label.startsWith("# ")) lastControl_ = it.label.substr(2);
     menuOpen_ = false;
