@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #include <deque>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -45,6 +46,12 @@ public:
     // Events that sounded since the last call (backends that know; the
     // engine backend). Appends to `out`.
     virtual void highlights(std::vector<Highlight>& out) { (void)out; }
+    // Runs f while nothing else uses the engine (queryPattern's working set is
+    // shared): the engine backend queries on its own thread.
+    virtual void exclusive(const std::function<void()>& f) { f(); }
+    // A project's instruments (lower case): `s` finds them in any case, as on
+    // the Tracker. Set it inside exclusive().
+    std::vector<std::string> instruments;
     std::deque<std::string> log;  // most recent last
     std::string failed;  // why the last send() didn't play (backends that know at once: the engine)
 protected:

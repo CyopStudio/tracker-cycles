@@ -13,6 +13,7 @@
 #include <math.h>
 #include <netdb.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -110,6 +111,8 @@ struct EngineBackend::Impl : Mapper, Voice {
     Msg side[kSlots][kSide];
     uint32_t seq[kSlots] = {0};
 
+    const std::vector<std::string>* names = nullptr;  // Backend::instruments
+
     // output
     int sock = -1;
     sockaddr_storage addr{};
@@ -160,7 +163,13 @@ struct EngineBackend::Impl : Mapper, Voice {
             bool dup = false;
             for (int j = 0; j < na; j++) dup |= !strcmp(args[j].key, key);
             if (dup) continue;
-            if (c.tag == 's') formatCtl(p, c, add(key, 's').s, sizeof args[0].s);
+            if (c.tag == 's') {
+                char* t = add(key, 's').s;
+                formatCtl(p, c, t, sizeof args[0].s);
+                if (names && !strcmp(key, "s"))
+                    for (const auto& k : *names)
+                        if (!strcasecmp(k.c_str(), t)) strcpy(t, k.c_str());
+            }
             else if (c.tag == 'i' || c.tag == 'b') add(key, 'i').i = (int32_t)lroundf(c.f);
             else add(key, 'f').f = c.f;
         }
@@ -299,6 +308,7 @@ struct EngineBackend::Impl : Mapper, Voice {
 
 EngineBackend::EngineBackend(const std::string& host, int port, double latency) : impl_(new Impl) {
     Impl& m = *impl_;
+    m.names = &instruments;
     m.latency = latency;
     m.live.clear();
     m.sched.init(&m.live, m.buf, 1024, &m, m.storage, Scheduler::Hooks{isrLock, isrUnlock});
@@ -396,6 +406,11 @@ void EngineBackend::highlights(std::vector<Highlight>& out) {
     std::lock_guard<std::mutex> g(impl_->hlMu);
     out.insert(out.end(), impl_->hl.begin(), impl_->hl.end());
     impl_->hl.clear();
+}
+
+void EngineBackend::exclusive(const std::function<void()>& f) {
+    std::lock_guard<std::mutex> g(impl_->mainMu);
+    f();
 }
 
 void EngineBackend::poll() {

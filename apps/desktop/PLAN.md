@@ -435,6 +435,44 @@ cursor and typing filters any open menu. The numpad is the
 track pad (keymaps/iso-uk.txt), Num makes it type numbers. A function's arguments go in as
 placeholders (tidal/editor/editor_fields.cpp): Tab goes from one to the next. This replaces the "Enter value field" in M4.
 
+## Tracker projects and instruments (1.2)
+
+`tidal-desktop FOLDER` opens a project's folder, on the card or a copy:
+`run.sh /mnt/e/Projects/Song`. `--pti FILE|FOLDER` gives instruments to a
+plain .tidal file. The project's `project.mt` opens its folder, and in WSL a
+Windows path works too, in quotes: `run.sh 'C:\Music\Song'`.
+
+- **The folder is the Tracker's own** (docs/tidal_pages.md): `Pages/`,
+  `lets.tidal`, `instruments/N <name>.pti`. Earlier layouts open too, and get
+  today's layout at the first save that changes something.
+- **Save writes only what you changed** (project.cpp). A page that was only
+  looked at keeps its exact text. If a file also changed in the folder since
+  it was opened, Save names it and does nothing; saving again replaces it.
+- **Tracker mode is on**, so a block the Tracker can't play is an error. The
+  message line shows the sample memory (7.5 MB on the Original) and names a
+  played sound that isn't an instrument of the project.
+- **MIDI devices and templates**: the project's own, and the card's `/Tidal`
+  when the project is still on the card. For a copy: `--tidal FOLDER`.
+
+Sound: `pti.cpp` reads the instruments and `mirror.cpp` writes each as a WAV
+and a settings file, outside the project (WSL: `%LOCALAPPDATA%\TrackerCycles`
+on Windows). `supercollider/tracker.scd` is copied there too, at every start.
+Run the line the app prints once SuperDirt is running, or add it to your
+SuperDirt startup:
+
+    "C:/Users/<you>/AppData/Local/TrackerCycles/tracker.scd".load
+
+The app sends `/tc/load <folder>` to SuperDirt's port until SuperCollider
+answers `/tc/loaded`. A .pti that changes while the app runs is loaded again.
+
+- Played now: start / end, loops, slices, tuning, volume, pan, the volume
+  envelope, the filter. `n` picks the slice of a sliced instrument and is
+  pitch otherwise; Beat Slices ignore pitch, as on the Tracker.
+- Not yet: the other envelopes and LFOs, the instrument's overdrive, bit
+  depth and sends. Granular and wavetable instruments are silent.
+- A sliced instrument is one WAV with its slice points, not a WAV per slice:
+  a slice can then play through to the end of the sample, as the Tracker's can.
+
 ## Milestones
 
 | # | What | Done when |
