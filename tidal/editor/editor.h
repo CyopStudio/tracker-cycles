@@ -202,6 +202,7 @@ public:
     bool textMode() const { return textMode_ && cursorMode_; }
     bool typeText(char c);  // false: not a place to type. In a menu: filters it
     bool offerMore(int n);  // lazy menus: looks for n more names that fit; false: done
+    bool menuSearching() const { return menuOpen_ && menu_.empty(); }  // nothing to choose yet
     bool offersPending() const { return run_.on; }
     bool typeTab();         // Tab: the selected suggestion (false: none)
     void openHere();        // Ctrl+Space: a menu of all that fits at the text cursor
@@ -713,7 +714,7 @@ private:
         int16_t len = 0, id = 0;   // suggestions: the next name
         int16_t last = -1;         // the menu: the last one, by name
         uint8_t level = 0;
-        Str<24> filter;
+        Str<24> filter, good;  // good: the last one with a name that fits
         uint32_t ver = 0;
         struct {
             const char* sig;
@@ -732,7 +733,10 @@ private:
     void offerLet(const char* name);
     void offerLib(int id);
     void offersInfo();
-    bool menuSearch(int a, int b);
+    void menuSearch(int a, int b);
+    void menuNothing();
+    void openNames();
+    void menuOpened(const char* title);
     void suggest();
     void offersClose();
     void offerTake(int i);

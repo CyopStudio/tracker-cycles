@@ -114,6 +114,11 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
   (docs/tidal_typing.md). Single letters are no commands any more; they moved
   to Ctrl. Needs TrackerHead firmware with Insert and Shift (2026-12-29) for
   those two keys; an older box types too.
+- Backspace / Delete on a quote of an empty `""` takes both quotes.
+- Ctrl+Space on a function with arguments lists the names the wheel goes
+  through (it said nothing fits); the wheel's list takes half the trials.
+- Ctrl+Space's menu opens at once and fills in; finding that nothing fits no
+  longer holds up the player.
 - Suggestions are searched in small steps between the player's work, and names
   of the same type as one tried before are tried once (a third fewer trials).
 - Desktop: Ctrl+1-8 go to d1-d8, Ctrl+Shift+1-8 to m1-m8, as on the Tracker.

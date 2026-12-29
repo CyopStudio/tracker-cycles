@@ -89,6 +89,8 @@ void testText(int& pass, int& fail) {
     };
     static const Case kCases[] = {
         // the plan's table
+        {"", "s \"\b\b\bn \"0\" ", "d1 $ n \"0\""},  // an empty "" goes
+        {"", "s \"bd\"\b\b\b\bn \"0\" ", "d1 $ n \"0\""},
         {"", "s\t", "d1 $ s \"kick\"", "s \"{kick}\""},
         {"", "s\tsn\t", "d1 $ s \"snare\"", "s \"snare|\""},
         {"", "s\tsn\t [", "d1 $ s \"snare [~]\"", "s \"snare [{]}\""},

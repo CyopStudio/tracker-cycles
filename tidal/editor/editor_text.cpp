@@ -1105,7 +1105,11 @@ void Editor::typeCode(char c, bool word, bool op, bool sp) {
 // An item (or a selection) goes, with a space beside it.
 void Editor::textErase(int a, int b) {
     if (b == a + 1) {
-        if (text_[a] == '"') {  // a quote stays: step over it
+        if (text_[a] == '"') {  // a quote stays: step over it; "" goes
+            const int dir = inString(a) ? -1 : 1;
+            int z = a + dir;
+            while (z >= 0 && z < textN_ && chSpace(text_[z])) z += dir;
+            if (z >= 0 && z < textN_ && text_[z] == '"') return textErase(std::min(a, z), std::max(a, z) + 1);
             caret_ = anchor_ = caret_ > a ? a : b;
             return info("select the string (Shift+arrows) to delete it");
         }
@@ -1471,7 +1475,11 @@ bool Editor::offerMore(int n) {
         menuSel_ = 0;
         offersInfo();
     }
-    if (run_.menu) menuNext_ = menu_.size();
+    if (run_.menu && menuOpen_ && menuText_) {
+        menuNext_ = menu_.size();
+        if (!menu_.empty()) run_.good = run_.filter;
+        else if (!run_.on) menuNothing();
+    }
     return run_.on;
 }
 
@@ -1579,6 +1587,24 @@ bool Editor::typeTab() {
     return true;
 }
 
+// The names the wheel goes through, as a menu.
+void Editor::openNames() {
+    const int a = std::min(anchor_, caret_), b = std::max(anchor_, caret_);
+    jogFits(false);
+    textStop();
+    menuBuild();
+    buildOnly_ = false;
+    menuSel_ = 0;
+    for (const int16_t id : fits_) {
+        if (id == (int)prog_->at(cursor_).a) menuSel_ = menu_.size();
+        offer(a, b, lib(id).name, false);
+    }
+    if (menu_.size() < 2) return menu_.clear(), error("no other function fits here");
+    const int sel = menuSel_;
+    menuOpened("instead");
+    menuSel_ = sel;
+}
+
 // Ctrl+Space: everything that fits at the text cursor, as a menu (typing
 // filters it). On an item: what could stand there instead.
 void Editor::openHere() {
@@ -1593,6 +1619,15 @@ void Editor::openHere() {
             if (cursor_ && ((prog_->at(cursor_).kind == Kind::Op && onOperator()) || isSection(prog_->at(cursor_).kind))) return openOps();
         }
     }
+    if (b > a && !inString(a) && chLetter(text_[a])) {  // on the name of a function with arguments: the others that take them
+        int e = a;
+        while (e < b && (chAlnum(text_[e]) || text_[e] == '\'')) e++;
+        if (e == b) {
+            if (!textLeave(false)) return;
+            const uint16_t app = cursor_ && prog_->at(cursor_).kind == Kind::Fn ? prog_->parentOf(cursor_) : 0;
+            if (app && prog_->at(app).kind == Kind::App && prog_->at(app).first == cursor_) return openNames();
+        }
+    }
     if (b == a + 1 && text_[a] == '$' && !inString(a)) a = b = slotAfter(b);  // on a $: what goes behind it
     if (wordOpen_ && a == b)
         while (a > 0 && (chAlnum(text_[a - 1]) || text_[a - 1] == '\'')) a--;
@@ -1604,19 +1639,22 @@ void Editor::openHere() {
     const bool lazy = lazyMenus_ && !inString(a);
     if (lazy) {
         run_.filter.clear();
-        menuOpen_ = menuText_ = true;
+        run_.good.clear();
         menuSearch(a, b);
-        menuOpen_ = false;
     } else {
         offerNames(a, b, kMenuMax);
     }
     caret_ = caret;
-    if (menu_.empty()) {
+    if (menu_.empty() && !lazy) {
         if (!textOpen_) dropEmptyBlocks();
         return error(textOpen_ && !textOk_ ? Label("nothing fits: ") + textErr_ : Label("nothing fits here"));
     }
     if (!inString(a) && !lazy) sortMenu(menu_);
-    menuTitle_ = b > a ? "instead" : "fits here";
+    menuOpened(b > a ? "instead" : "fits here");
+}
+
+void Editor::menuOpened(const char* title) {
+    menuTitle_ = title;
     menuSel_ = 0;
     menuNext_ = menu_.size();
     menuOpen_ = menuText_ = true;
@@ -1645,8 +1683,9 @@ static int labelMatch(const char* l, const char* f) {
     return best;
 }
 
-// The menu being searched, from the start with run_.filter, up to its first name.
-bool Editor::menuSearch(int a, int b) {
+// The menu being searched, from the start with run_.filter. It is empty until
+// offerMore() finds the first name; that can take long, so not here.
+void Editor::menuSearch(int a, int b) {
     const int caret = caret_;
     const Str<24> f = run_.filter;
     menu_.clear();
@@ -1656,23 +1695,27 @@ bool Editor::menuSearch(int a, int b) {
     caret_ = caret;
     run_.filter = f;
     run_.menu = true;
-    while (menu_.empty() && offerStep()) {}
-    menuNext_ = menu_.size();
-    return !menu_.empty();
+    menuNext_ = 0;
+}
+
+// Searched to the end and there is nothing.
+void Editor::menuNothing() {
+    if (!run_.filter.empty()) {  // the filter before it
+        const Label f = Label("nothing that fits has ") + run_.filter;
+        menuWord_ = run_.filter = run_.good;
+        menuSearch(run_.a, run_.b);
+        return error(f);
+    }
+    menuOpen_ = menuText_ = false;
+    if (!textOpen_) dropEmptyBlocks();
+    error("nothing fits here");
 }
 
 bool Editor::menuShow(const Str<24>& f) {
     if (menuText_ && run_.menu) {  // searched a name at a time: only the names with f
-        const Str<24> was = run_.filter;
-        run_.filter = f;
-        const bool some = menuSearch(run_.a, run_.b);
-        if (!some) {
-            run_.filter = was;
-            menuSearch(run_.a, run_.b);
-        } else {
-            menuWord_ = f;
-        }
-        return some;
+        menuWord_ = run_.filter = f;
+        menuSearch(run_.a, run_.b);
+        return true;
     }
     if (!menuTotal_) {
         if (menuNext_ < menu_.size()) checkMenu(menu_.size());

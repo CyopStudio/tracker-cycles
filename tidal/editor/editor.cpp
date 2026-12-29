@@ -847,6 +847,7 @@ void Editor::actOne(Action a) {
     if (a == Action::Delete && pending && pending == cursor_) pending_ = pending;
     if (menuOpen_) {
         menuTouched_ = true;  // a lazily checked menu down to one item no longer applies itself
+        if (menu_.empty() && a != Action::Cancel) return;  // still being searched
         switch (a) {
             case Action::WheelUp:
             case Action::Down:

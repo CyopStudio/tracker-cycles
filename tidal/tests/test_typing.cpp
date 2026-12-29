@@ -305,8 +305,43 @@ void testTyping(int& pass, int& fail) {
         for (int i = 0; ed.offersPending() && i < 1000; i++) ed.offerMore(1);
         EXPECT(ed.menuOpen() && ed.menu()[0].label.startsWith("every"), "filtered: %s", ed.menu()[0].label.c_str());
         k.type("qq");
+        for (int i = 0; ed.offersPending() && i < 1000; i++) ed.offerMore(1);
         EXPECT(ed.menuOpen() && ed.menu()[0].label.startsWith("every"), "no such name: the filter stays (%s)", ed.menu()[0].label.c_str());
         k.type("\x1b");
+    }
+    // nothing fits: the device finds out in steps, the menu closes by itself
+    {
+        ed.setLazyMenus(true);
+        const char* app = "d1 $ append (s \"bd\") (s \"sn\")\n";
+        EXPECT(ed.loadText(app, (int)strlen(app), err), "load: %s", err.c_str());
+        k.type("1", kModCtrl);
+        k.nav(kNavHome);
+        for (int i = 0; i < 5 && ed.textAnchor() == ed.textCaret(); i++) k.nav(kNavRight);
+        k.type(" ", kModCtrl);  // on append: what the wheel goes through
+        EXPECT(ed.menuOpen() && !ed.offersPending() && ed.menu().size() > 2 && ed.menu()[ed.menuSel()].label == "append", "on a function: %d", ed.menu().size());
+        k.type("fastA");
+        k.type("\r");
+        EXPECT(fileOf(ed).find("d1 $ fastAppend (s \"bd\") (s \"sn\")") != std::string::npos, "the other name: %s", fileOf(ed).c_str());
+        int waited = 0, closed = 0;
+        k.nav(kNavHome);
+        for (int i = 0; i < 12; i++) {
+            k.nav(kNavRight);
+            k.type(" ", kModCtrl);
+            if (ed.menuSearching()) {
+                k.type("\r");
+                k.nav(kNavDown);
+                k.nav(kNavPageUp);
+                EXPECT(ed.menuSearching(), "nothing to choose yet");
+                waited++;
+            }
+            for (int n = 0; ed.offersPending() && n < 1000; n++) ed.offerMore(1);
+            EXPECT(!ed.menuSearching(), "searched to the end");
+            closed += !ed.menuOpen();
+            if (ed.menuOpen()) k.type("\x1b");
+        }
+        EXPECT(waited > 0 && closed > 0, "searched %d, nothing fitted %d", waited, closed);
+        ed.setLazyMenus(false);
+        EXPECT(ed.loadText(text, (int)strlen(text), err), "load again: %s", err.c_str());
     }
     EXPECT(!want[0].empty() && want[0] == want[1], "suggestions: %s\nlazily: %s", want[0].c_str(), want[1].c_str());
     EXPECT(!here[0].empty() && here[0] == here[1], "what fits: %s\nlazily: %s", here[0].c_str(), here[1].c_str());

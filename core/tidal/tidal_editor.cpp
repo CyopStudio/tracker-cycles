@@ -871,6 +871,8 @@ static void updateTyping() {
         const tc::TypedAction a = tc::typedAction(*gEd, k);
         // a letter filters a menu: once its items are checked
         if (a.type == tc::TypedAction::Text && gEd->menuOpen() && gEd->checkMenu(0) > 0) return;
+        // nothing found yet in the menu of what fits: only typing and Esc make sense
+        if (gEd->menuSearching() && gEd->offersPending() && a.type != tc::TypedAction::Text && a.type != tc::TypedAction::Back && k.value != 27) return;
         if (a.type == tc::TypedAction::Press && (a.ctl == tc::Control::JogUp || a.ctl == tc::Control::JogDown)) {
             if (gJog && a.shift != gJogShift) return;
             tidalEditorJog(a.ctl == tc::Control::JogUp ? 1 : -1, a.shift);
@@ -1060,6 +1062,7 @@ void tidalEditorUpdate(Platform* platform) {
                 lastCheckMs = now;
             }
             const int has = gEd->menu().size();
+            if (!gEd->offersPending()) gDirty = true;  // (or found nothing: its message)
             if (has != had) offersNew = true;
             if (offersNew && (had == 0 || !gEd->offersPending() || now - lastShownMs >= 200)) {
                 gDirty = true;

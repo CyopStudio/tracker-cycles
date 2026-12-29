@@ -302,6 +302,8 @@ void Editor::jogFits(bool op) {
     const int cur = (int)prog_->at(cursor_).a;
     const char* sig = lib(cur).sig;
     const int arity = sigArity(sig);
+    FixVec<int16_t, 48> tried;  // functions tried: another of the same signature fits as well, or as little
+    uint64_t triedFit = 0;
     for (int id = 0; id < libCount(); id++) {
         if (op != libIsOp(id) || libIsAlias(id)) continue;
         // a control only swaps with a control, a function with a function
@@ -311,6 +313,14 @@ void Editor::jogFits(bool op) {
         if (!fit && !strcmp(lib(id).sig, sig)) {
             fit = !trackerMode_ || !trackerLibIssue(id, slot_);
         } else if (!fit && sigArity(lib(id).sig) == arity) {
+            int as = -1;
+            for (int i = 0; i < tried.size() && as < 0; i++)
+                if (!strcmp(lib(tried[i]).sig, lib(id).sig)) as = i;
+            if (as >= 0) {
+                if (!(triedFit >> as & 1) || (trackerMode_ && trackerLibIssue(id, slot_))) continue;
+                if (!fits_.push_back((int16_t)id)) break;
+                continue;
+            }
             gFitTrials++;
             if (op) {
                 EditSpec sp;
@@ -325,6 +335,8 @@ void Editor::jogFits(bool op) {
                 Text err;
                 fit = recheck(*prog_, err);
                 abortEdit();
+                // (one refused for itself says nothing about the others)
+                if ((!trackerMode_ || !trackerLibIssue(id, slot_)) && tried.push_back((int16_t)id) && fit) triedFit |= 1ull << (tried.size() - 1);
             }
         }
         if (fit && !fits_.push_back((int16_t)id)) break;
