@@ -4,12 +4,6 @@ Notable changes to **Tracker Cycles**, TidalCycles-style live coding for the Ori
 
 ---
 
-## [1.1.1]
-
-### Fixed: functions missing from the menus on MIDI blocks
-
-`off`, `echoWith`, `fix`, `unfix` and `contrast` are now in the function menus of MIDI blocks (m1-m8). They always worked there, but their ready-made arguments used `crush` or `speed`, which only sample tracks play, so the menus left them out. MIDI blocks now get arguments that work there, such as `off 0.25 (|+ n 12)`. Sample blocks are unchanged.
-
 ## [1.1.0]
 
 ### Type on a Bluetooth keyboard (TrackerHead)
