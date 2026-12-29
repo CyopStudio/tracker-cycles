@@ -7,15 +7,16 @@
 #                                       tidal/proto/example.tidal the first time)
 #   apps/desktop/run.sh my.tidal [opts] another file; options go to tidal-desktop
 #                                       (--backend tidal, --superdirt HOST:PORT, --no-panel, ...)
+#   apps/desktop/run.sh FOLDER          a Tracker project's folder (on the card or
+#                                       a copy): its pages, lets and instruments
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
-cd "$here"
-make -s
+make -s -C "$here"
 # GHCi: ghcup's environment, also when started without the user's shell setup
 [ -f "$HOME/.ghcup/env" ] && . "$HOME/.ghcup/env"
-file=work.tidal
+file=$here/work.tidal
 case "$1" in
-    ""|-*) [ -f "$file" ] || cp ../../tidal/proto/example.tidal "$file" ;;
+    ""|-*) [ -f "$file" ] || cp "$here/../../tidal/proto/example.tidal" "$file" ;;
     *) file=$1; shift ;;
 esac
-exec ./build/tidal-desktop "$file" "$@"
+exec "$here/build/tidal-desktop" "$file" "$@"

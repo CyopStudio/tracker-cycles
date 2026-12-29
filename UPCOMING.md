@@ -6,6 +6,17 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+### Tracker projects in the desktop app (1.2)
+
+- The desktop app opens a Tracker project's folder, on the card or a copy
+  (`apps/desktop/run.sh FOLDER`): its pages, lets, MIDI devices, templates and
+  instruments. Saving writes only the files you changed, and asks first if
+  one of them also changed in the folder meanwhile.
+- `.pti` instruments play through SuperDirt with their own start / end, loops,
+  slices, tuning, volume, pan, volume envelope and filter. Run the
+  `tracker.scd` the app makes once in SuperCollider (apps/desktop/PLAN.md).
+  Granular and wavetable instruments are silent on the PC for now.
+
 ### Free typing (1.2, desktop app first)
 
 - In the desktop app the letters, digits and symbols type code into the line

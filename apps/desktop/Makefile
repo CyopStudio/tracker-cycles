@@ -50,6 +50,7 @@ $(BUILD)/embed.o: $(BUILD)/embed.cpp
 test: $(BUILD)/tidal-desktop
 	tests/run.sh $(BUILD)/tidal-desktop
 	python3 -I tests/project.py $(BUILD)/tidal-desktop
+	python3 -I tests/supercollider.py
 
 run: $(BUILD)/tidal-desktop
 	./run.sh
