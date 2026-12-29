@@ -10,7 +10,7 @@ namespace tc {
 MenuList& Editor::menuBuild() {
     menuOpen_ = false;
     menuVoices_ = menuText_ = false;
-    run_.on = run_.menu = false;
+    run_.on = run_.menu = offers_ = picked_ = fieldPop_ = false;  // the suggestions were in it
     menuTotal_ = 0;
     menuWord_.clear();
     menu_.clear();
@@ -29,7 +29,7 @@ static uint32_t fnvNum(uint32_t h, uint32_t v) {
 }
 
 int Editor::checkMenu(int n) {
-    if (menuSearching() && run_.on) return 0;  // nothing found yet (offerMore())
+    if (offers_ || (menuSearching() && run_.on)) return 0;  // not a menu to check: offerMore()
     while (n-- > 0 && menuNext_ < menu_.size()) {
         MenuItem& it = menu_[menuNext_];
         uint16_t nn = 0;
