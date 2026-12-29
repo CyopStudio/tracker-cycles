@@ -143,15 +143,23 @@ void punch(int move, bool one) {
     }
     if (!mask) return;
     const uint32_t copied = us() - t0;
-    // query until every track has 50 ms queued from the switch on
+    // query until every track has 50 ms queued from the switch on (ready:
+    // the time shown), then on to 150 ms: a main-loop pass can take 100 ms,
+    // and with less queued the music runs dry before the next query
     const int64_t want = switchAt + 50 * (int64_t)kSampleHz / 1000;
-    uint32_t t;
+    const int64_t enough = switchAt + 150 * (int64_t)kSampleHz / 1000;
+    uint32_t t = 0;
     for (;;) {
-        bool ready = true;
-        for (int s = 0; s < tc::kSlots; s++)
-            if ((mask >> s & 1) && sched->playing(s) && sched->sampleAt(sched->horizon(s)) < want) ready = false;
-        t = us() - t0;
-        if (ready || t > 150000) break;
+        bool ready = true, full = true;
+        for (int s = 0; s < tc::kSlots; s++) {
+            if (!(mask >> s & 1) || !sched->playing(s)) continue;
+            const int64_t to = sched->sampleAt(sched->horizon(s));
+            if (to < want) ready = false;
+            if (to < enough) full = false;
+        }
+        const uint32_t took = us() - t0;
+        if (!t && (ready || took > 150000)) t = took;
+        if (full || took > 150000) break;
         sched->update(us, 100);  // a query takes longer: one or a few cheap ones, then look again
         engine.updateSdStream();
     }

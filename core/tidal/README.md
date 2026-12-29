@@ -255,6 +255,21 @@ buttons are the test's (the rest of the editor works as usual):
 - Report: `/punch_test.txt` (appended), written after an auto run, a memory
   run, a changed setting, and on closing the mode.
 
+Results, PunchTest1 on the Original (2026-12-29, 7 tracks playing):
+
+- Punch-ins ready after ~16 ms (worst 24 ms, letting go 35 ms), of which
+  4-8 ms copying the patterns. A lead of 40 ms covers every one.
+- 2-10 notes late per run (5-17 ms) at any lead, 80 ms too: not the lead. A
+  punch left only ~50 ms queued, and a main-loop pass can take 60-100 ms. The
+  PC simulation shows the same, and none late at 20-80 ms leads with 150 ms
+  queued (PunchTest2; to be confirmed on the Tracker).
+- `ply 4` on all 7: 12 voices at most, 68 % load, the governor stayed at 16.
+- Memory, 2 runs of 14 instruments: none damaged, no note late or lost while
+  loading (4.4 MB/s reading, 1.5-1.7 MB/s with the waits) or while moving to
+  free memory; the last old note ended within 2.6 s. In-place moves found a
+  gap between notes within 5 s for 20 of 28, and 2 notes were late meanwhile:
+  only for when there is no free room.
+
 ## Device tick test (plan step 4b)
 
 ```bash
