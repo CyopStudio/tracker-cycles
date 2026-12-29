@@ -171,9 +171,13 @@ turn = { |dirtEvent|
 	var event = currentEnvironment, given = event.keys, ins = set[event[\s]], note, synth;
 	if(ins.notNil) {
 		note = (delta: event[\delta]);
-		// the pattern's own controls, not SuperDirt's defaults behind them
+		// the pattern's own controls, not SuperDirt's defaults behind them (a note
+		// without n has n = \none by now)
 		[\n, \note, \speed, \begin, \end, \legato, \sustain, \attack, \release].do { |k|
-			if(given.includes(k)) { note[k] = event[k]; event.removeAt(k) };
+			if(given.includes(k)) {
+				if(event[k].isNumber) { note[k] = event[k] };
+				event.removeAt(k)
+			};
 		};
 		note[\filtered] = [\cutoff, \hcutoff, \bandf, \djf].any { |k| given.includes(k) };
 		synth = noteFor.(ins, note);
@@ -181,6 +185,7 @@ turn = { |dirtEvent|
 			true  // nothing to play: this note is dealt with
 		} {
 			event[\sustain] = synth.removeAt(\total);
+			event[\hash] = event[\s].identityHash;  // cut -1: the same instrument, not any of them
 			event[\s] = synth.removeAt(\instrument);
 			if(given.includes(\pan).not) { event[\pan] = ins[\pan] };
 			synth.keysValuesDo { |k, v| event[k] = v };

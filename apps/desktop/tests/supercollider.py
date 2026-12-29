@@ -45,10 +45,13 @@ ins = { |over| (channels: 1, mode: 0, frames: 1000, start: 0, loop1: 0, loop2: 1
 	pan: 0.75, env: 1, delay: 0, attack: 0, hold: 0, decay: 0, sustain: 1, release: 0.003, filter: 0, cutoff: 1000, q: 0.7,
 	rate: 44100, buffer: 0).putAll(over) };
 ~tcInstruments[\\kick] = ins.(());
+// as SuperDirt 1.7.4 does it: a note without n has n = \\none, the diversion is
+// asked again before the synth starts, and cut finds what to stop by hash
 [(s: \\kick, n: 3, delta: 0.5, speed: 2), (s: \\bd, n: 3, mine: 7), (s: \\kick, speed: 0, delta: 1),
-	(s: \\kick, delta: 0.5, legato: 0.1, cutoff: 300, pan: 0.2)].do { |e|
+	(s: \\kick, n: \\none, delta: 0.5, legato: 0.1, cutoff: 300, pan: 0.2)].do { |e|
 	e.parent = orbit.defaultParentEvent;
-	e.use { ("EVENT" + ~diversion.(\\x) + ~s + ~sustain.round(0.0001) + ~pan + ~tcFilter + e.keys.includes(\\speed)).postln };
+	e.use { ("EVENT" + ~diversion.(\\x) + ~s + ~sustain.round(0.0001) + ~pan + ~tcFilter + e.keys.includes(\\speed)
+		+ (~tcRate ? 0).round(0.001) + (~hash == \\kick.identityHash) + ~diversion.value).postln };
 };
 score = [[0, [\\d_recv, SynthDescLib.global[\\tcInstrument1].def.asBytes]], [0, [\\b_allocRead, 0, "%s/ramp.wav"]]];
 [%s].do { |c, i|
@@ -71,8 +74,8 @@ Score(score.sort { |a, b| a[0] <= b[0] }).recordNRT("%s/o.osc", "%s/o.wav", nil,
         failed += not ok
         print("ok   " + what if ok else "FAIL %s  %s" % (what, detail))
     events = re.findall(r"^EVENT (.*)$", r.stdout, re.M)
-    check("SuperDirt's events", events == ["nil tcInstrument1 0.0095 0.75 0 false", "7 bd 9.0 0.5 nil false",
-                                           "true kick 9.0 0.5 nil false", "nil tcInstrument1 0.0227 0.2 0 false"],
+    check("SuperDirt's events", events == ["nil tcInstrument1 0.0095 0.75 0 false 2.378 true nil", "7 bd 9.0 0.5 nil false 0.0 false 7",
+                                           "true kick 9.0 0.5 nil false 0.0 false nil", "nil tcInstrument1 0.0227 0.2 0 false 1.0 true nil"],
           events or r.stdout[-2000:])
     b = open(top + "/o.wav", "rb").read()
     at = b.index(b"data") + 8
