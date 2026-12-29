@@ -21,7 +21,8 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 - Left once more at the start of a line is on the block's `$`: what is typed
   there goes in front of everything, and `$` lists the functions for it.
 - On an operator (`#`, `|+|` ...) the jog wheel goes through the others that
-  fit and **Ctrl+Space** lists them.
+  fit and **Ctrl+Space** lists them, also in a change like `(|+ n 12)` (the
+  wheel there works on the Tracker too).
 - **Shift+Left / Right** select item by item (with Ctrl+A, Ctrl+C / X / V);
   `[`, `<`, `{`, `(` or `"` on a selection goes around it. **Shift+Up / Down** are
   the jog wheel.

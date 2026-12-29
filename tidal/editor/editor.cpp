@@ -540,7 +540,8 @@ uint16_t Editor::applySpec(const EditSpec& s) {
             setBlockLaunch(P.at(t), (Launch)s.launch, s.cycles);
             return t;
         case EditKind::SetOp:
-            if (!t || P.at(t).kind != Kind::Op) return 0;
+            if (!t || (P.at(t).kind != Kind::Op && !isSection(P.at(t).kind))) return 0;
+            if (P.at(t).kind == Kind::SectionR && !strcmp(lib(s.launch).name, "-")) return 0;  // (- 1) is a number
             P.at(t).a = (uint32_t)s.launch;
             return t;
         case EditKind::ReplaceRun: {

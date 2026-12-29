@@ -132,13 +132,17 @@ void Editor::textFromCursor(bool changed) {
         a = sp.start, b = sp.end;
         item = cursor_ && !prog_->at(cursor_).first;
     } else {
-        const int c = tokenIndex(), pre = textPre_.size();
+        const int pre = textPre_.size();
+        int c = tokenIndex();
+        const bool sect = changed && c >= 0 && isSection(prog_->at(cursor_).kind);
+        for (int i = 0; sect && i < tokN_; i++)  // (|+ n 12): its operator, not the bracket
+            if (toks_[i].node == cursor_ && toks_[i].end > toks_[i].start && chOp(text_[std::max(0, toks_[i].start - pre)])) c = i;
         if (selSeq_ && selFirst()) {
             a = tokSpans_[selFirst()].start - pre, b = tokSpans_[selLast()].end - pre;
             item = true;
         } else if (c >= 0) {
             a = toks_[c].start - pre, b = toks_[c].end - pre;
-            item = toks_[c].kind == kTokSym || (toks_[c].kind == kTokNode && !prog_->at(toks_[c].node).first);
+            item = sect || toks_[c].kind == kTokSym || (toks_[c].kind == kTokNode && !prog_->at(toks_[c].node).first);
         }
     }
     a = std::max(0, std::min(a, textN_));
@@ -1212,6 +1216,7 @@ bool Editor::offerFn(int a, int b, const char* form, int id, int args) {
     it.spec.launch = id + 1;
     const int at = it.label.find(" ??");
     it.label.resize(at);
+    if (it.label[0] == '(') it.label = Label(Text(it.label.c_str() + 1).c_str());
     it.label += "  ";
     for (int i = 0; i < args; i++) it.label = it.label + (i ? ", " : "") + fieldTypeName(id, i);
     return true;
@@ -1414,7 +1419,7 @@ void Editor::openHere() {
         while (e < b && chOp(text_[e])) e++;
         if (e == b) {
             if (!textLeave(false)) return;
-            if (cursor_ && prog_->at(cursor_).kind == Kind::Op && onOperator()) return openOps();
+            if (cursor_ && ((prog_->at(cursor_).kind == Kind::Op && onOperator()) || isSection(prog_->at(cursor_).kind))) return openOps();
         }
     }
     if (b == a + 1 && text_[a] == '$' && !inString(a)) a = b = slotAfter(b);  // on a $: what goes behind it
@@ -1446,7 +1451,7 @@ void Editor::openHere() {
 
 // ---- a menu filtered by typing ---------------------------------------------
 
-// 3: the label starts with f (signs aside), 2: a word of it does, 1: f is somewhere in it
+// 4: f is the label's first word, 3: it starts with f (signs aside), 2: a word of it does, 1: f is somewhere in it
 static int labelMatch(const char* l, const char* f) {
     int best = 0;
     for (int i = 0; l[i]; i++) {
@@ -1455,7 +1460,7 @@ static int labelMatch(const char* l, const char* f) {
         if (f[k]) continue;
         int s = 0;
         while (s < i && !chAlnum(l[s])) s++;
-        if (s == i) return 3;
+        if (s == i) return i == 0 && (!l[k] || l[k] == ' ') ? 4 : 3;
         best = std::max(best, !chAlnum(l[i - 1]) ? 2 : 1);
     }
     return best;

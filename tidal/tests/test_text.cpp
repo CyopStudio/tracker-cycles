@@ -157,7 +157,7 @@ void testText(int& pass, int& fail) {
         // an operator: the jog wheel and Ctrl+Space change it
         {"d1 $ n \"0\" # n 1", "\x07\x10\x10\x10\x12", "d1 $ n \"0\" |+| n 1", "n \"0\" {|+|} n 1"},
         {"d1 $ n \"0\" # n 1", "\x07\x10\x10\x10\x12\x12\x13\x13", "d1 $ n \"0\" # n 1", "n \"0\" {#} n 1"},
-        {"d1 $ n \"0\" # n 1", "\x07\x10\x10\x10\x14|-\n", "d1 $ n \"0\" |-| n 1", "n \"0\" {|-|} n 1"},
+        {"d1 $ n \"0\" # n 1", "\x07\x10\x10\x10\x14|-\n", "d1 $ n \"0\" |- n 1", "n \"0\" {|-} n 1"},
         // a quote before a string goes into it
         {"d1 $ s \"kick\"", "\x06\x02\x02\"", nullptr, "s \"|kick\""},
         // Shift+arrows select; an opening bracket goes around the selection
@@ -183,6 +183,9 @@ void testText(int& pass, int& fail) {
         {"d1 $ n \"0 .. 7 3\"", "\x06\x02\x02\x02[\x02\n", "d1 $ n \"[0 .. 7] 3\""},
         {"d1 $ s \"[kick hat] snare\"", "\x06\x02\x02\x02\x02<", "d1 $ s \"<kick hat> snare\""},
         {"d1 $ s \"[kick hat] snare\"", "\x06\x02\x02\x02\x02\x15", "d1 $ s \"kick hat snare\""},
+        // the operator of a change: the wheel, its menu
+        {"d1 $ off 0.5 (|+ n 7) $ n \"0\"", "\x06\x11\x11\x11\x11\x12\x12\x13\x13", "d1 $ off 0.5 (|+ n 7) $ n \"0\"", "off 0.5 ({|+} n 7) $ n \"0\""},
+        {"d1 $ off 0.5 (|+ n 7) $ n \"0\"", "\x06\x11\x11\x11\x11\x14|-\n", "d1 $ off 0.5 (|- n 7) $ n \"0\"", "off 0.5 ({|-} n 7) $ n \"0\""},
         // typing filters an open menu; what fits at the cursor
         {"d1 $ s \"kick\"", "\x06\x14rev\n", "d1 $ rev $ s \"kick\""},
         {"d1 $ s \"kick\"", "\x06\x14rexv\n", "d1 $ rev $ s \"kick\""},
