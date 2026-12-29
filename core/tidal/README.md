@@ -261,8 +261,9 @@ Results, PunchTest1 on the Original (2026-12-29, 7 tracks playing):
   4-8 ms copying the patterns. A lead of 40 ms covers every one.
 - 2-10 notes late per run (5-17 ms) at any lead, 80 ms too: not the lead. A
   punch left only ~50 ms queued, and a main-loop pass can take 60-100 ms. The
-  PC simulation shows the same, and none late at 20-80 ms leads with 150 ms
-  queued (PunchTest2; to be confirmed on the Tracker).
+  PC simulation shows the same. With 150 ms queued (PunchTest2, same project,
+  64 changes per run) the Tracker had 3 / 1 / 0 late notes at 10 / 20 / 40 ms
+  (6 / 9 / 2 before), none lost: perform mode should use 40 ms and 150 ms.
 - `ply 4` on all 7: 12 voices at most, 68 % load, the governor stayed at 16.
 - Memory, 2 runs of 14 instruments: none damaged, no note late or lost while
   loading (4.4 MB/s reading, 1.5-1.7 MB/s with the waits) or while moving to
