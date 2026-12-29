@@ -705,15 +705,16 @@ private:
     bool offer(int a, int b, const Text& code, bool trial);
     Label stringOwner() const;
     void offerNames(int a, int b, int most, bool pin = false);
-    void offerFits(int a, int b);
+    void offerFits(int a, const Str<24>& f);
     // a search for the names that fit, a step at a time
     static constexpr int kSigs = 40;
     struct {
         bool on = false;
-        bool pin = false, pins = false;  // the wheel's names stand first; so without a filter
+        bool pin = false, pins = false;  // the wheel's names stand first; so in this menu
         bool menu = false;  // for openHere()'s menu, in its order (else suggestions)
         int16_t a = 0, b = 0, n = 0, most = 0;  // the word [a, b), n typed characters of it
         int16_t len = 0, id = 0;   // suggestions: the next name
+        int16_t exact = -1;        // the menu: the name typed, found first
         int16_t last = -1;         // the menu: the last one, by name
         uint8_t level = 0;
         Str<24> filter, good;  // good: the last one with a name that fits
@@ -737,7 +738,7 @@ private:
     void offersInfo();
     void menuSearch(int a, int b);
     void menuNothing();
-    void openNames();
+    int callEnd(uint16_t fn, int b);
     void menuOpened(const char* title);
     void suggest();
     void offersClose();

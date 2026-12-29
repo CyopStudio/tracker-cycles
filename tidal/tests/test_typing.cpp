@@ -318,8 +318,13 @@ void testTyping(int& pass, int& fail) {
         k.nav(kNavHome);
         for (int i = 0; i < 5 && ed.textAnchor() == ed.textCaret(); i++) k.nav(kNavRight);
         k.type(" ", kModCtrl);  // on append: what the wheel goes through
-        EXPECT(ed.menuOpen() && !ed.offersPending() && ed.menu().size() > 2 && ed.menu()[ed.menuSel()].label == "append", "on a function: %d", ed.menu().size());
-        k.type("fastA");
+        EXPECT(ed.menuOpen() && ed.menu().size() > 2 && ed.menu()[ed.menuSel()].label == "append", "on a function: %d", ed.menu().size());
+        for (int n = 0; ed.offersPending() && n < 1000; n++) ed.offerMore(1);
+        k.type("fast");  // the name itself first, then the wheel's with it
+        for (int n = 0; ed.offersPending() && n < 1000; n++) ed.offerMore(1);
+        EXPECT(ed.menu().size() > 2 && ed.menu()[0].label.startsWith("fast ") && ed.menu()[1].label == "fastAppend", "filtered: %s, %s", ed.menu()[0].label.c_str(), ed.menu()[1].label.c_str());
+        for (int i = 2; i < ed.menu().size(); i++) EXPECT(!ed.menu()[i].label.startsWith("fast ") && !ed.menu()[i].label.startsWith("fastAppend"), "twice: %s", ed.menu()[i].label.c_str());
+        k.type("A");
         k.type("\r");
         EXPECT(fileOf(ed).find("d1 $ fastAppend (s \"bd\") (s \"sn\")") != std::string::npos, "the other name: %s", fileOf(ed).c_str());
         const char* jux = "d1 $ jux rev $ s \"bd\"\n";  // on rev: the wheel's names first, then all that fits, once

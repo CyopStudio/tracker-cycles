@@ -121,7 +121,11 @@ void Editor::textLoad() {
 // The text cursor where the tree's cursor is. changed: after an edit, the
 // value it is on is selected (typing replaces it).
 void Editor::textFromCursor(bool changed) {
+    uint32_t was = 2166136261u, now = was;
+    for (int i = 0; i < textN_; i++) was = (was ^ (uint8_t)text_[i]) * 16777619u;
     textLoad();
+    for (int i = 0; i < textN_; i++) now = (now ^ (uint8_t)text_[i]) * 16777619u;
+    if (now != was) fieldN_ = 0, curOn_ = false;  // other text (another block): its placeholders are gone
     textStop();
     caret_ = anchor_ = 0;
     if (!textN_) return;
@@ -1397,7 +1401,8 @@ bool Editor::offerForms(const char* sig, int kind, int count, bool control, F&& 
 
 bool Editor::offerPlace(Text& lead, Text& tail) const {
     const int a = run_.a;
-    const bool pad = run_.n == 0 && a < textN_ && !chSpace(text_[a]) && !strchr(")],", text_[a]);
+    const int b = std::max(a, (int)run_.b);  // (what is replaced ends there)
+    const bool pad = run_.n == 0 && b < textN_ && !chSpace(text_[b]) && !strchr(")],", text_[b]);
     lead = a && !opensCode(text_[a - 1]) ? " " : "";
     tail = pad ? " " : "";
     int pa, pb;
@@ -1426,7 +1431,8 @@ void Editor::offerLet(const char* name) { offerName(name, kLetKind, name, "", fa
 void Editor::offerLib(int id) {
     const LibEntry& e = lib(id);
     const int a = run_.a, b = run_.b, n = run_.n, was = menu_.size();
-    if (run_.pin)  // there already, first
+    if (run_.menu && id == run_.exact) return;  // there already
+    if (run_.pin)  // these too, first
         for (const int16_t f : fits_)
             if (f == id) return;
     const int kind = (int)e.cat * 8 + (int)e.device;
@@ -1591,35 +1597,44 @@ bool Editor::typeTab() {
     return true;
 }
 
-// The names the wheel goes through (jogFits()), for [a, b): the first in the
-// menu, in the same order, on the one that is there.
-void Editor::offerFits(int a, int b) {
+// The names the wheel goes through (jogFits()), for the one at a: the first in
+// the menu, in the same order. They keep its arguments.
+void Editor::offerFits(int a, const Str<24>& f) {
+    int b = a;
+    while (b < textN_ && (chAlnum(text_[b]) || text_[b] == '\'')) b++;
     menuSel_ = 0;
     for (const int16_t id : fits_) {
-        if (id == (int)prog_->at(cursor_).a) menuSel_ = menu_.size();
+        if (nameLevel(lib(id).name, f) < 0) continue;
+        if (f.empty() && id == (int)prog_->at(cursor_).a) menuSel_ = menu_.size();
         offer(a, b, lib(id).name, false);
     }
 }
 
-// Only those, as a menu.
-void Editor::openNames() {
-    const int a = std::min(anchor_, caret_), b = std::max(anchor_, caret_);
-    textStop();
-    menuBuild();
-    buildOnly_ = false;
-    offerFits(a, b);
-    if (menu_.size() < 2) return menu_.clear(), error("no other function fits here");
-    const int sel = menuSel_;
-    menuOpened("instead");
-    menuSel_ = sel;
+// Where the function `fn` ends, its name ending at b, with its own arguments:
+// all but the pattern it works on (`every 4 (fast 2)` of `every 4 (fast 2) $ x`,
+// `fast 2` of `fast 2 (s "bd")`); a control's value goes with it.
+int Editor::callEnd(uint16_t fn, int b) {
+    const Program& p = *prog_;
+    const uint16_t app = p.parentOf(fn);
+    if (!app || p.at(app).kind != Kind::App || p.at(app).first != fn || !buildTokens()) return b;
+    const int id = (int)p.at(fn).a, a = b;
+    int k = 0;
+    for (uint16_t x = p.at(fn).next; x; x = p.at(x).next) k++;
+    if (lib(id).cat != Cat::Control && k >= fnArgs(id)) k = fnArgs(id) - 1;
+    for (uint16_t x = p.at(fn).next; x && k > 0; x = p.at(x).next, k--) b = std::max(b, tokSpans_[x].end - textPre_.size());
+    if (b > textN_) return a;
+    while (b < textN_ && text_[b] == ')' && partnerOf(b) >= a) b++;  // (its brackets aren't in the span)
+    return b;
 }
 
 // Ctrl+Space: everything that fits at the text cursor, as a menu (typing
-// filters it). On an item: what could stand there instead.
+// filters it). On an item: what could stand there instead (of a function, with
+// its arguments).
 void Editor::openHere() {
     if (!textReady() || textLong_) return;
     if (!textStart()) return;
     int a = std::min(anchor_, caret_), b = std::max(anchor_, caret_);
+    if (b == a + 1 && text_[a] == '(' && !inString(a) && itemAfter(b, a, b)) anchor_ = a, caret_ = b;  // on a bracket: what it starts with
     if (b > a && !inString(a) && chOp(text_[a]) && text_[a] != '$') {  // on an operator: the others that fit
         int e = a;
         while (e < b && chOp(text_[e])) e++;
@@ -1629,15 +1644,14 @@ void Editor::openHere() {
         }
     }
     bool pin = false;
-    if (b > a && !inString(a) && chLetter(text_[a])) {  // on a function's name: the wheel's names, and with no arguments behind it all that fits
+    if (b > a && !inString(a) && chLetter(text_[a])) {  // on a function's name: the wheel's names, then all that works there with its own arguments
         int e = a;
         while (e < b && (chAlnum(text_[e]) || text_[e] == '\'')) e++;
         if (e == b) {
             if (!textLeave(false)) return;
             pin = cursor_ && prog_->at(cursor_).kind == Kind::Fn;
-            if (pin) jogFits(false);
-            const uint16_t app = pin ? prog_->parentOf(cursor_) : 0;
-            if (app && prog_->at(app).kind == Kind::App && prog_->at(app).first == cursor_) return openNames();
+            a = std::min(anchor_, caret_), b = std::max(anchor_, caret_);
+            if (pin) jogFits(false), b = callEnd(cursor_, b);
         }
     }
     if (b == a + 1 && text_[a] == '$' && !inString(a)) a = b = slotAfter(b);  // on a $: what goes behind it
@@ -1656,7 +1670,7 @@ void Editor::openHere() {
         run_.pins = pin;
         menuSearch(a, b);
     } else {
-        if (pin) offerFits(a, b);
+        if (pin) offerFits(a, Str<24>());
         pins = menu_.size();
         offerNames(a, b, kMenuMax, pin);
     }
@@ -1709,8 +1723,16 @@ void Editor::menuSearch(int a, int b) {
     menu_.clear();
     menuSel_ = 0;
     caret_ = a;
-    offerStart(a, b, kMenuMax, run_.pins && f.empty());
-    if (run_.pin) offerFits(a, b);
+    offerStart(a, b, kMenuMax);
+    run_.exact = -1;
+    if (run_.pins) {
+        const int id = f.empty() ? -1 : libFind(f.c_str(), f.size());
+        bool there = false;
+        for (const int16_t w : fits_) there |= w == id;
+        if (id >= 0 && !there && !libIsOp(id) && !libIsAlias(id)) offerLib(id), run_.exact = (int16_t)id;  // the very name typed: before longer ones
+        offerFits(a, f);
+        run_.pin = true;
+    }
     caret_ = caret;
     run_.filter = f;
     run_.menu = true;
@@ -1949,7 +1971,9 @@ void Editor::textAfter(const TextWas& was, Action a) {
         fieldsShift(std::min(anchor_, caret_), std::min(anchor_, caret_) - end);  // the one that changed is taken ...
         for (int i = 0; i < fieldN_; i++)  // ... (undone in the numbers: they are of the text before)
             if (fields_[i].a >= std::min(anchor_, caret_)) fields_[i].a = (int16_t)(fields_[i].a + end - std::min(anchor_, caret_)), fields_[i].b = (int16_t)(fields_[i].b + end - std::min(anchor_, caret_));
+        const int fields = fieldN_;
         textFromCursor(changes_ != was.changes);
+        fieldN_ = fields;
         return fieldsMap(textAlt_, n, true);
     }
     if (messageError_) return;  // nothing done: the cursor stays
