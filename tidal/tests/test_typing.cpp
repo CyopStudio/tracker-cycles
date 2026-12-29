@@ -322,6 +322,36 @@ void testTyping(int& pass, int& fail) {
         k.type("fastA");
         k.type("\r");
         EXPECT(fileOf(ed).find("d1 $ fastAppend (s \"bd\") (s \"sn\")") != std::string::npos, "the other name: %s", fileOf(ed).c_str());
+        const char* jux = "d1 $ jux rev $ s \"bd\"\n";  // on rev: the wheel's names first, then all that fits, once
+        std::string both[2];
+        for (int lazy = 0; lazy < 2; lazy++) {
+            ed.setLazyMenus(lazy);
+            EXPECT(ed.loadText(jux, (int)strlen(jux), err), "load: %s", err.c_str());
+            k.type("1", kModCtrl);
+            k.nav(kNavHome);
+            k.nav(kNavRight, kModCtrl);
+            k.nav(kNavRight, kModCtrl);
+            k.type(" ", kModCtrl);
+            for (int n = 0; ed.offersPending() && n < 1000; n++) ed.offerMore(1);
+            int revs = 0, wheel = 0;
+            for (int i = 0; i < ed.menu().size(); i++) {
+                both[lazy] += std::string(ed.menu()[i].label.c_str()) + "|";
+                revs += ed.menu()[i].label == "rev";
+            }
+            EXPECT(revs == 1 && ed.menu()[ed.menuSel()].label == "rev", "on rev, once: %s", both[lazy].c_str());
+            const std::string next = ed.menu()[ed.menuSel() + 1].label.c_str();
+            k.type("fas\b\b\b");
+            for (int n = 0; ed.offersPending() && n < 1000; n++) ed.offerMore(1);
+            EXPECT(ed.menu()[lazy ? ed.menuSel() + 1 : 0].label.size() > 0, "the filter gone again");
+            k.type("\x1b");
+            ed.jog(1, false);
+            ed.textSync();
+            wheel = fileOf(ed).find("jux " + next + " $") != std::string::npos;
+            EXPECT(wheel, "the wheel's next is the menu's next (%s): %s", next.c_str(), fileOf(ed).c_str());
+        }
+        EXPECT(both[0] == both[1], "%s\nlazily: %s", both[0].c_str(), both[1].c_str());
+        EXPECT(ed.loadText(app, (int)strlen(app), err), "load: %s", err.c_str());
+        k.type("1", kModCtrl);
         int waited = 0, closed = 0;
         k.nav(kNavHome);
         for (int i = 0; i < 12; i++) {

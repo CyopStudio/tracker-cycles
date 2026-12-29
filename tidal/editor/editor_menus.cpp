@@ -384,12 +384,12 @@ int menuKeyCmp(const char* a, const char* b) {
     }
 }
 }  // namespace ed
-void Editor::sortMenu(MenuList& items) {
+void Editor::sortMenu(MenuList& items, int from) {
     const int n = (int)items.size();
     uint8_t idx[kMenuMax];
     for (int i = 0; i < n; i++) idx[i] = (uint8_t)i;
-    for (int i = 1; i < n; i++)
-        for (int k = i; k > 0 && menuKeyCmp(items[idx[k - 1]].label.c_str(), items[idx[k]].label.c_str()) > 0; k--) {
+    for (int i = from + 1; i < n; i++)
+        for (int k = i; k > from && menuKeyCmp(items[idx[k - 1]].label.c_str(), items[idx[k]].label.c_str()) > 0; k--) {
             const uint8_t t = idx[k];
             idx[k] = idx[k - 1];
             idx[k - 1] = t;

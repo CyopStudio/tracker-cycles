@@ -117,6 +117,9 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 - Backspace / Delete on a quote of an empty `""` takes both quotes.
 - Ctrl+Space on a function with arguments lists the names the wheel goes
   through (it said nothing fits); the wheel's list takes half the trials.
+- On a function without arguments (the `rev` of `jux rev`) its menu starts with
+  the wheel's names in the wheel's order, on the current one; then all else that
+  fits.
 - Ctrl+Space's menu opens at once and fills in; finding that nothing fits no
   longer holds up the player.
 - Suggestions are searched in small steps between the player's work, and names

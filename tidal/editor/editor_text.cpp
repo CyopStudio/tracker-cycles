@@ -1264,16 +1264,17 @@ Label Editor::stringOwner() const {
 
 // Names that start with the word at the text cursor [a, b) and fit there
 // (an empty word: everything that fits), up to `most`.
-void Editor::offerNames(int a, int b, int most) {
-    offerStart(a, b, most);
+void Editor::offerNames(int a, int b, int most, bool pin) {
+    offerStart(a, b, most, pin);
     while (offerStep()) {}
 }
 
 // The same, one name per offerStep(): on the device a name is up to six
 // trials of a few ms each, so the main loop runs them in between
 // (offerMore()). What is in "..." is there at once.
-void Editor::offerStart(int a, int b, int most) {
+void Editor::offerStart(int a, int b, int most, bool pin) {
     run_.on = run_.menu = false;
+    run_.pin = pin;
     const int n = caret_ - a;
     if (inString(a)) {
         const char* w = text_ + a;
@@ -1425,6 +1426,9 @@ void Editor::offerLet(const char* name) { offerName(name, kLetKind, name, "", fa
 void Editor::offerLib(int id) {
     const LibEntry& e = lib(id);
     const int a = run_.a, b = run_.b, n = run_.n, was = menu_.size();
+    if (run_.pin)  // there already, first
+        for (const int16_t f : fits_)
+            if (f == id) return;
     const int kind = (int)e.cat * 8 + (int)e.device;
     if (e.cat == Cat::Control) {
         Text arg;
@@ -1587,18 +1591,23 @@ bool Editor::typeTab() {
     return true;
 }
 
-// The names the wheel goes through, as a menu.
-void Editor::openNames() {
-    const int a = std::min(anchor_, caret_), b = std::max(anchor_, caret_);
-    jogFits(false);
-    textStop();
-    menuBuild();
-    buildOnly_ = false;
+// The names the wheel goes through (jogFits()), for [a, b): the first in the
+// menu, in the same order, on the one that is there.
+void Editor::offerFits(int a, int b) {
     menuSel_ = 0;
     for (const int16_t id : fits_) {
         if (id == (int)prog_->at(cursor_).a) menuSel_ = menu_.size();
         offer(a, b, lib(id).name, false);
     }
+}
+
+// Only those, as a menu.
+void Editor::openNames() {
+    const int a = std::min(anchor_, caret_), b = std::max(anchor_, caret_);
+    textStop();
+    menuBuild();
+    buildOnly_ = false;
+    offerFits(a, b);
     if (menu_.size() < 2) return menu_.clear(), error("no other function fits here");
     const int sel = menuSel_;
     menuOpened("instead");
@@ -1619,12 +1628,15 @@ void Editor::openHere() {
             if (cursor_ && ((prog_->at(cursor_).kind == Kind::Op && onOperator()) || isSection(prog_->at(cursor_).kind))) return openOps();
         }
     }
-    if (b > a && !inString(a) && chLetter(text_[a])) {  // on the name of a function with arguments: the others that take them
+    bool pin = false;
+    if (b > a && !inString(a) && chLetter(text_[a])) {  // on a function's name: the wheel's names, and with no arguments behind it all that fits
         int e = a;
         while (e < b && (chAlnum(text_[e]) || text_[e] == '\'')) e++;
         if (e == b) {
             if (!textLeave(false)) return;
-            const uint16_t app = cursor_ && prog_->at(cursor_).kind == Kind::Fn ? prog_->parentOf(cursor_) : 0;
+            pin = cursor_ && prog_->at(cursor_).kind == Kind::Fn;
+            if (pin) jogFits(false);
+            const uint16_t app = pin ? prog_->parentOf(cursor_) : 0;
             if (app && prog_->at(app).kind == Kind::App && prog_->at(app).first == cursor_) return openNames();
         }
     }
@@ -1637,20 +1649,26 @@ void Editor::openHere() {
     buildOnly_ = false;
     caret_ = a;  // no word: all of them
     const bool lazy = lazyMenus_ && !inString(a);
+    int pins = 0;
     if (lazy) {
         run_.filter.clear();
         run_.good.clear();
+        run_.pins = pin;
         menuSearch(a, b);
     } else {
-        offerNames(a, b, kMenuMax);
+        if (pin) offerFits(a, b);
+        pins = menu_.size();
+        offerNames(a, b, kMenuMax, pin);
     }
     caret_ = caret;
     if (menu_.empty() && !lazy) {
         if (!textOpen_) dropEmptyBlocks();
         return error(textOpen_ && !textOk_ ? Label("nothing fits: ") + textErr_ : Label("nothing fits here"));
     }
-    if (!inString(a) && !lazy) sortMenu(menu_);
+    if (!inString(a) && !lazy) sortMenu(menu_, pins);
+    const int sel = pin ? menuSel_ : 0;
     menuOpened(b > a ? "instead" : "fits here");
+    menuSel_ = sel;
 }
 
 void Editor::menuOpened(const char* title) {
@@ -1691,11 +1709,12 @@ void Editor::menuSearch(int a, int b) {
     menu_.clear();
     menuSel_ = 0;
     caret_ = a;
-    offerStart(a, b, kMenuMax);
+    offerStart(a, b, kMenuMax, run_.pins && f.empty());
+    if (run_.pin) offerFits(a, b);
     caret_ = caret;
     run_.filter = f;
     run_.menu = true;
-    menuNext_ = 0;
+    menuNext_ = menu_.size();
 }
 
 // Searched to the end and there is nothing.

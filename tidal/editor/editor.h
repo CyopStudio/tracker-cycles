@@ -564,7 +564,7 @@ private:
     void doUnwrap();
     void evaluate();
     MenuList& menuBuild();  // clears the menu storage for a new menu; items are only collected
-    void sortMenu(MenuList& items);  // alphabetical (function / control menus)
+    void sortMenu(MenuList& items, int from = 0);  // alphabetical (function / control menus)
     MenuItem menuTmp_;
     bool openMenu(const Label& title);  // checks (or starts checking) and opens; false if empty
     bool buildOnly_ = false;            // while building: try* fill the spec without trying it
@@ -704,11 +704,13 @@ private:
     void textDelete(bool back);
     bool offer(int a, int b, const Text& code, bool trial);
     Label stringOwner() const;
-    void offerNames(int a, int b, int most);
+    void offerNames(int a, int b, int most, bool pin = false);
+    void offerFits(int a, int b);
     // a search for the names that fit, a step at a time
     static constexpr int kSigs = 40;
     struct {
         bool on = false;
+        bool pin = false, pins = false;  // the wheel's names stand first; so without a filter
         bool menu = false;  // for openHere()'s menu, in its order (else suggestions)
         int16_t a = 0, b = 0, n = 0, most = 0;  // the word [a, b), n typed characters of it
         int16_t len = 0, id = 0;   // suggestions: the next name
@@ -723,7 +725,7 @@ private:
         } sig[kSigs] = {};
         int sigN = 0;
     } run_;
-    void offerStart(int a, int b, int most);
+    void offerStart(int a, int b, int most, bool pin = false);
     bool offerStep();
     int offerNext(int last) const;
     template <class F>
