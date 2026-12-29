@@ -153,6 +153,10 @@ ctrl Keypad 8 = app m8
 # (with Alt held, 1-8 mute instead of going there)
 Keypad 0 = play
 Keypad . = app mute        # the block the cursor is in
+ctrl Keypad 0 = insert     # small keyboards have Ins / Del only on these keys
+ctrl Keypad . = delete
+shift Keypad 0 = insert    # (Windows can hide this Shift: Ctrl always works)
+shift Keypad . = delete
 Keypad + = jog+
 Keypad - = jog-
 Keypad / = app pageprev

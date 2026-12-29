@@ -10,3 +10,5 @@ Keypad_/ last Keypad_* last
 Numlock last End text:%20#%20gain%20 Keypad_0 Keypad_. Keypad_5 last Return text
 Numlock last Keypad_1 text
 down:Left_Alt Keypad_2 last up:Left_Alt last text
+# Ins / Del on keyboards that have them only on the numpad
+Keypad_1 ctrl+Right ctrl+Right ctrl+Keypad_. last text ctrl+Keypad_0 last text shift+Keypad_. last

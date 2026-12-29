@@ -29,3 +29,8 @@ text: |every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1
 last: key Keypad 2 -> d2 muted
 last: key Keypad 2 -> d2 muted
 text: |every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1
+last: key Ctrl+Keypad . -> Delete -> Delete
+text: every |(fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1
+last: key Ctrl+Keypad 0 -> Insert -> Insert
+text: every |(fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1
+last: key Shift+Keypad . -> Delete -> Delete
