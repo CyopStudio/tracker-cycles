@@ -277,7 +277,7 @@ int runWindow(tc::Editor& ed, KeyInput& in, Framebuffer& screen, bool withPanel,
     std::unique_ptr<Framebuffer> panel(new Framebuffer(withPanel ? kPanelW : 1, withPanel ? kPanelH : 1));
     PanelState st;
     st.legend = kLegend;
-    bool running = true, dirty = true;
+    bool running = true, dirty = true, numpadText = false;
     in.onApp = [&](const std::string& app) {
         if (app == "quit") {
             running = false;
@@ -293,10 +293,11 @@ int runWindow(tc::Editor& ed, KeyInput& in, Framebuffer& screen, bool withPanel,
                 if (e.type == SDL_QUIT) {
                     running = false;
                 } else if (e.type == SDL_TEXTINPUT && in.typesText()) {
-                    if (!in.usKeys) in.text(e.text.text);
+                    if (!in.usKeys && !numpadText) in.text(e.text.text);
                 } else if (e.type == SDL_KEYDOWN) {
                     const SDL_Keysym& k = e.key.keysym;
                     const bool ctrl = k.mod & KMOD_CTRL;
+                    numpadText = KeyInput::numpadKey(k.scancode);  // the numpad's characters are ours (keyDown)
                     if (in.usKeys && !ctrl && !(k.mod & KMOD_ALT) &&
                         in.usKey(k.scancode, k.mod & KMOD_SHIFT, k.mod & KMOD_CAPS)) {
                         // typed

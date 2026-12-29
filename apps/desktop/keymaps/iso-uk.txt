@@ -133,6 +133,32 @@ ctrl O = smpload
 ctrl P = params
 ctrl E = perform
 
+# ---- the numpad: tracks (Num switches it to typing numbers and back) ------
+Keypad 1 = app d1
+Keypad 2 = app d2
+Keypad 3 = app d3
+Keypad 4 = app d4
+Keypad 5 = app d5
+Keypad 6 = app d6
+Keypad 7 = app d7
+Keypad 8 = app d8
+ctrl Keypad 1 = app m1
+ctrl Keypad 2 = app m2
+ctrl Keypad 3 = app m3
+ctrl Keypad 4 = app m4
+ctrl Keypad 5 = app m5
+ctrl Keypad 6 = app m6
+ctrl Keypad 7 = app m7
+ctrl Keypad 8 = app m8
+# (with Alt held, 1-8 mute instead of going there)
+Keypad 0 = play
+Keypad . = app mute        # the block the cursor is in
+Keypad + = jog+
+Keypad - = jog-
+Keypad / = app pageprev
+Keypad * = app pagenext
+Numlock = app numpad
+
 # ---- menus, slots, desktop -----------------------------------------------
 Escape = action cancel
 Return = action ok | app type

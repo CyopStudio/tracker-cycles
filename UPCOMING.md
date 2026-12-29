@@ -56,6 +56,9 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
   closing quote `|+|`, `|+` and `+` are operators.
 - `--keyboard us` reads the keys as a US keyboard whatever layout the system
   uses (remembered; `--keyboard os` goes back).
+- The **numpad**: 1-8 go to d1-d8 (Ctrl: m1-m8, with Alt held they mute), `+` / `-`
+  are the jog wheel, `/` and `*` the previous / next page, 0 plays and `.`
+  mutes the current block. **Num** switches it to typing numbers and back.
 - The screen buttons' labels show their Shift functions while Shift is held.
 - A US keyboard under the UK layout has no `|` key: Shift+\` types it there,
   and Shift+3 (£) types `#`. Ctrl+\ types `|` on any layout, and `\` types

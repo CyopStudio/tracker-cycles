@@ -77,6 +77,7 @@ bool KeyInput::runTarget(const Target& t, bool passShift, bool repeat, const std
                 return true;
             }
             if (repeat) return true;
+            if (trackCommand(t.app, via, ms)) return true;
             if (t.app == "hush") {  // = Shift+Pattern pressed and released alone
                 tc::press(ed_, Control::Pattern, true);
                 tc::release(ed_, Control::Pattern);
@@ -109,6 +110,40 @@ bool KeyInput::runTarget(const Target& t, bool passShift, bool repeat, const std
     return false;
 }
 
+// The numpad's: `d1` .. `d8`, `m1` .. `m8` go to a block (with Pattern held they
+// mute it), `mute` the block the cursor is in, `pageprev` / `pagenext`.
+bool KeyInput::trackCommand(const std::string& app, const std::string& via, uint32_t ms) {
+    (void)ms;
+    if (app == "numpad") {
+        numpad = !numpad;
+        last = via + (numpad ? " -> numpad: tracks" : " -> numpad: numbers");
+        return true;
+    }
+    const bool slot = app.size() == 2 && (app[0] == 'd' || app[0] == 'm') && app[1] >= '1' && app[1] <= '8';
+    if (!slot && app != "mute" && app != "pageprev" && app != "pagenext") return false;
+    if (ed_.menuOpen()) ed_.act(Action::Cancel);
+    if (slot || app == "mute") {
+        const int s = slot ? (app[0] == 'm' ? 8 : 0) + app[1] - '1' : ed_.slot();
+        const std::string name = (s < 8 ? "d" : "m") + std::to_string(s % 8 + 1);
+        if (slot && !ed_.playHeld()) {
+            ed_.gotoSlot(s);
+            last = via + " -> " + name;
+        } else {
+            const bool was = ed_.muted(s);
+            const bool held = ed_.playHeld();
+            if (!held) tc::press(ed_, Control::Pattern, false);  // muting is Pattern + a pad
+            ed_.mutePad(s);
+            if (!held) tc::release(ed_, Control::Pattern);
+            last = via + " -> " + name + (ed_.muted(s) == was ? "" : was ? " unmuted" : " muted");
+        }
+        return true;
+    }
+    const int n = ed_.pageCount(), to = (ed_.page() + (app == "pagenext" ? 1 : n - 1)) % n;
+    last = via + (n > 1 ? app == "pagenext" ? " -> next page" : " -> previous page" : " -> (only one page)");
+    if (n > 1) ed_.gotoPage(to);
+    return true;
+}
+
 bool KeyInput::textCommand(const std::string& app) {
     using J = tc::Editor::TextJump;
     static const struct {
@@ -129,12 +164,16 @@ bool KeyInput::textCommand(const std::string& app) {
 
 // The keys that make a character (USB HID usages, as SDL's scancodes)
 static bool charKey(int sc) {
-    return (sc >= 4 && sc <= 39) || (sc >= 44 && sc <= 56) || sc == 100 || (sc >= 84 && sc <= 87) || (sc >= 89 && sc <= 99);
+    return (sc >= 4 && sc <= 39) || (sc >= 44 && sc <= 56) || sc == 100;
 }
 
 bool KeyInput::typesText() const { return ed_.keyboardOpen() || (typing && !ed_.playHeld()); }
 
 void KeyInput::keyDown(int sc, uint8_t mods, bool repeat, uint32_t ms) {
+    if (numpadKey(sc) && typesText() && (!numpad || ed_.keyboardOpen()) && !(mods & (kModCtrl | kModAlt))) {
+        const char s[2] = {sc < 88 ? "/*-+"[sc - 84] : "1234567890."[sc - 89], 0};  // whatever Num Lock says
+        return text(s);
+    }
     if (typing && typesText() && !ed_.keyboardOpen() && !(mods & (kModCtrl | kModAlt))) {
         if (charKey(sc)) return;  // its character comes as text
         if (ed_.menuOpen()) {
@@ -241,8 +280,6 @@ bool KeyInput::usKey(int sc, bool shift, bool caps) {
     else if (sc == 44) c = ' ';
     else if (sc >= 45 && sc <= 56) c = shift ? kSignsShifted[sc - 45] : kSigns[sc - 45];
     else if (sc == 100) c = shift ? '|' : '\\';
-    else if (sc >= 84 && sc <= 87) c = "/*-+"[sc - 84];
-    else if (sc >= 89 && sc <= 99) c = "1234567890."[sc - 89];
     if (!c || !typesText()) return false;
     const char s[2] = {c, 0};
     text(s);

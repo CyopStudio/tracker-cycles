@@ -40,6 +40,10 @@ public:
     // Letters, digits and symbols type code (tidal/editor/editor_text.cpp);
     // off (`app pads`): they are the pads by position.
     bool typing = true;
+    // The numpad picks and mutes tracks, changes pages, plays and is the jog
+    // wheel (the keymap); off (`app numpad`, the Num key): it types numbers.
+    bool numpad = true;
+    static bool numpadKey(int scancode) { return (scancode >= 84 && scancode <= 87) || (scancode >= 89 && scancode <= 99); }
     bool typesText() const;  // characters are wanted as text now
     // Desktop commands (quit, hush, settings, type, ...); return false if
     // not handled. hush / nextslot / prevslot are handled here.
@@ -68,6 +72,7 @@ private:
     bool pressCtl(tc::Control c, bool shift, const std::string& via, uint32_t ms);
     bool runTarget(const Target& t, bool passShift, bool repeat, const std::string& via, uint32_t ms);
     void releasePads();
+    bool trackCommand(const std::string& app, const std::string& via, uint32_t ms);  // d1, m1, mute, pages
     bool textCommand(const std::string& app);  // the text cursor's own keys
 };
 
