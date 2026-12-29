@@ -73,6 +73,20 @@ def settings(path):
 
 top = tempfile.mkdtemp(prefix="tc-project-")
 try:
+    # paths: a wrong one is an error, not a new file; Windows ones work in WSL
+    for what, path in (("a folder", top + "/nowhere"), ("a file in no folder", top + "/nowhere/a.tidal")):
+        code, _, err = run(path)
+        check("not there: " + what, code == 1 and "no such file or folder" in err, err)
+    check("a new .tidal file is fine", run(top + "/new.tidal")[0] == 0)
+    r = subprocess.run([APP, "--backend", "print", "--keys", "msg", "C:\\No Such\\Song"], capture_output=True, text=True,
+                       timeout=30, env=dict(os.environ, WSL_DISTRO_NAME="Test"))
+    check("a Windows path in WSL", "/mnt/c/No Such/Song: no such" in r.stderr, r.stderr)
+    # tracker.scd is there even when the project doesn't open
+    os.makedirs(top + "/empty")
+    code, _, err = run("--mirror", top + "/m0/deep", top + "/empty", backend="engine")
+    check("tracker.scd comes first", code == 1 and "isn't a Tracker project" in err and
+          os.path.exists(top + "/m0/deep/tracker.scd") and '"%s/m0/deep/tracker.scd".load' % top in err, err)
+
     # ---- a project as the Tracker saves it
     song = top + "/card/Projects/Song"
     messy = '-- by hand\nd1 $   s "kick*4"   #  gain 1\n'  # not how the editor writes it

@@ -137,7 +137,7 @@ struct Sounds {
                 break;
             case SuperColliderLink::News::Silent:
                 say("no instruments in SuperCollider yet: run tracker.scd there", true);
-                fprintf(stderr, "SuperCollider doesn't answer. With SuperDirt running, run this line in it:\n  \"%s\".load\n",
+                fprintf(stderr, "SuperCollider hasn't loaded the instruments yet. With SuperDirt running, run this line in it:\n  \"%s\".load\n",
                         scdPath.c_str());
                 break;
             default: break;
@@ -161,6 +161,23 @@ bool runningInWsl() {
     std::string v;
     return readFile("/proc/version", v) && (v.find("microsoft") != std::string::npos ||
                                             v.find("Microsoft") != std::string::npos);
+}
+
+// C:\Music\Song -> /mnt/c/Music/Song (in WSL)
+std::string fromWindows(const std::string& path) {
+    if (path.size() < 3 || !isalpha((unsigned char)path[0]) || path[1] != ':' || !strchr("\\/", path[2])) return path;
+    std::string l = "/mnt/";
+    l += (char)tolower((unsigned char)path[0]);
+    for (char c : path.substr(2)) l += c == '\\' ? '/' : c;
+    return l;
+}
+
+// A new .tidal file is made by the first save; anything else has to be there.
+bool canOpen(const std::string& path) {
+    if (access(path.c_str(), F_OK) == 0) return true;
+    if (path.size() < 6 || strcasecmp(path.c_str() + path.size() - 6, ".tidal")) return false;
+    const size_t slash = path.find_last_of('/');
+    return slash == std::string::npos || isDir(path.substr(0, slash + 1));
 }
 
 // The default route's gateway (in WSL's NAT mode: the Windows host).
@@ -536,6 +553,15 @@ int main(int argc, char** argv) {
         }
     }
     if (backendName == "tidal") backendName = "ghci";
+    const bool wsl = runningInWsl();
+    if (wsl) {
+        for (std::string* p : {&file, &tidalDir, &mirrorDir}) *p = fromWindows(*p);
+        for (std::string& p : ptis) p = fromWindows(p);
+    }
+    if (!file.empty() && !canOpen(file)) {
+        fprintf(stderr, "%s: no such file or folder\n", file.c_str());
+        return 1;
+    }
     const bool headless = !keys.empty() || !shot.empty();
     // video for key names under the OS layout; headless runs use the dummy driver
     if (headless && !getenv("SDL_VIDEODRIVER")) setenv("SDL_VIDEODRIVER", "dummy", 1);
@@ -568,7 +594,6 @@ int main(int argc, char** argv) {
     }
     std::unique_ptr<Backend> backend;
     const bool link = backendName == "ghci" || backendName == "engine";  // SuperCollider plays
-    const bool wsl = runningInWsl();
     if (link) {
         if (host.empty()) host = autoSuperDirtHost();
         fprintf(stderr, "SuperDirt at %s:%d\n", host.c_str(), port);
@@ -623,7 +648,20 @@ int main(int argc, char** argv) {
     if (!isProject)  // a project stays what the Tracker plays
         ed.act(tc::Action::ToggleTrackerMode);  // SuperDirt plays more controls than the Tracker (Ctrl+T turns the check on)
     ed.setCursorMode(true);
-    if (isProject || !ptis.empty()) {
+    // tracker.scd first: whatever else goes wrong, SuperCollider can load it
+    const bool sounds = isProject || !ptis.empty();
+    if (mirrorDir.empty() && (sounds ? link || !headless : link && !headless)) mirrorDir = mirrorRoot(prefDir(), wsl);
+    if (!mirrorDir.empty()) {
+        const std::string scd = mirrorDir + "/tracker.scd";
+        std::string have;
+        gSounds.scdPath = superColliderPath(scd, wsl);
+        if ((!readText(scd, have) || have != kTrackerScd) && (!makeDirs(mirrorDir) || !writeText(scd, kTrackerScd)))
+            fprintf(stderr, "can't write %s\n", scd.c_str());
+        else if (link && sounds)
+            fprintf(stderr, "To hear the instruments, run this line in SuperCollider once SuperDirt is running:\n  \"%s\".load\n",
+                    gSounds.scdPath.c_str());
+    }
+    if (sounds) {
         std::string err;
         if (isProject) {
             if (!project.open(file, err)) {
@@ -640,21 +678,13 @@ int main(int argc, char** argv) {
                 fprintf(stderr, "%s\n", err.c_str());
                 return 1;
             }
-        if (mirrorDir.empty() && !(headless && !link)) mirrorDir = mirrorRoot(prefDir(), wsl);
         if (!mirrorDir.empty()) {
             const std::string from = isProject ? file : ptis[0];
             gSounds.mirror.reset(new Mirror(mirrorDir, from.substr(from.find_last_of('/') + 1), from));
             gSounds.scFolder = superColliderPath(gSounds.mirror->dir(), wsl);
-            gSounds.scdPath = superColliderPath(mirrorDir + "/tracker.scd", wsl);
             if (link) gSounds.link.reset(new SuperColliderLink(host, port));
         }
         if (!gSounds.update(ed, err)) fprintf(stderr, "%s\n", err.c_str());
-        if (gSounds.mirror) {
-            std::string have;
-            if ((!readText(mirrorDir + "/tracker.scd", have) || have != kTrackerScd) &&
-                !writeText(mirrorDir + "/tracker.scd", kTrackerScd))
-                fprintf(stderr, "can't write %s/tracker.scd\n", mirrorDir.c_str());
-        }
         fprintf(stderr, "%s\n", gSounds.ins.report().c_str());
         for (const auto& p : gSounds.ins.problems()) fprintf(stderr, "%s\n", p.c_str());
     }

@@ -13,6 +13,8 @@
 
 namespace desk {
 
+bool makeDirs(const std::string& path);  // with its parents; true: it is there
+
 // Where the mirrors go: a folder SuperCollider can read. In WSL it is on
 // Windows (%LOCALAPPDATA%\TrackerCycles), else `prefDir`.
 std::string mirrorRoot(const std::string& prefDir, bool wsl);

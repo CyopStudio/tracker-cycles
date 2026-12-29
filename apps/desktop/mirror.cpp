@@ -29,12 +29,6 @@ uint32_t fnv(const std::string& s) {
     return h;
 }
 
-bool makeDirs(const std::string& path) {
-    for (size_t i = 1; i <= path.size(); i++)
-        if (i == path.size() || path[i] == '/') mkdir(path.substr(0, i).c_str(), 0777);
-    return isDir(path);
-}
-
 // one "key value" a line; source says which .pti (and which version of it) this is
 std::string settings(const Instrument& in) {
     const Pti& p = in.pti;
@@ -70,6 +64,12 @@ bool oscGet(const char* b, int n, int& at, std::string& s) {
 }
 
 }  // namespace
+
+bool makeDirs(const std::string& path) {
+    for (size_t i = 1; i <= path.size(); i++)
+        if (i == path.size() || path[i] == '/') mkdir(path.substr(0, i).c_str(), 0777);
+    return isDir(path);
+}
 
 std::string mirrorRoot(const std::string& prefDir, bool wsl) {
     if (wsl) {
