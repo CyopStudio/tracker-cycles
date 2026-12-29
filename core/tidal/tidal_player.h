@@ -74,6 +74,14 @@ void tidalPlayerSetCps(const tc::Program& p);
 // mode") and the editor holds its autosave and folder loading.
 void tidalPlayerSetCardSuspended(bool on);
 bool tidalPlayerCardSuspended();
+#ifdef TIDAL_PUNCH_TEST  // punch_test.cpp works on the runtime itself
+namespace tc { class Scheduler; }
+class DeviceVoice;
+tc::Scheduler* tidalPlayerScheduler();  // nullptr before the start
+DeviceVoice& tidalPlayerVoice();
+// `code` parsed and checked in the player's spare program; nullptr on an error
+const tc::Program* tidalPlayerParse(const char* code);
+#endif
 #else
 inline void tidalPlayerUpdate(Platform*) {}
 inline void tidalPlayerTick() {}

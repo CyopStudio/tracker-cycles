@@ -297,6 +297,13 @@ class playerEngine
     void tidalCut(uint8_t player);      // fade it out in a few ms (voice stolen / `voices` limit)
     bool tidalPlaying(uint8_t player);  // sounding (release tail included)
     void tidalAllOff();
+#if defined(TIDAL_PUNCH_TEST) && !defined(PLATFORM_IMX)
+    // where the sample that player sounds starts in memory (nullptr: silent)
+    const int16_t* tidalSampleAddress(uint8_t player)
+    {
+        return audioVoice.getPlayer(player)->getStartAddresIfPlaying();
+    }
+#endif
     // the stock noteOn paths call this: back to player 0, instrument volume
     void tidalRestoreStock()
     {

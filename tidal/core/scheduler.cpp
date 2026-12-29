@@ -65,8 +65,8 @@ void Scheduler::init(Program* live, Event* buf, int cap, Mapper* mapper, Entry* 
     memset(&stats_, 0, sizeof stats_);
     for (int i = 0; i < kSlots; i++) {
         Slot& s = slot_[i];
-        s.expr = s.next = 0;
-        s.pending = false;
+        s.expr = s.next = s.punched = 0;
+        s.pending = s.keepTrig = false;
         s.at = s.h = s.trig = Q{0, 1};
         s.failed = false;
         s.err = Error();
@@ -170,7 +170,10 @@ void Scheduler::truncate(int slot, int64_t fromSample) {
 void Scheduler::switchTo(int i, uint16_t root, Q at) {
     idleValid_ = false;
     Slot& s = slot_[i];
-    if (s.pending && s.next) live_->freeTree(s.next);
+    if (s.pending && s.next) {
+        if (s.punched == s.next) s.punched = 0;
+        live_->freeTree(s.next);
+    }
     if (!s.expr && !s.pending) s.h = at;  // idle slot: starts at `at`
     if (s.h > at) {
         truncate(i, sampleAt(at));
@@ -178,8 +181,59 @@ void Scheduler::switchTo(int i, uint16_t root, Q at) {
     }
     s.next = root;
     s.pending = true;
+    s.keepTrig = false;
     s.at = at;
     s.failed = false;
+}
+
+bool Scheduler::punch(int i, const Program& tpl, uint16_t app, uint32_t lead, uint16_t* from, uint16_t* to) {
+    Slot& s = slot_[i];
+    if (!s.expr || s.pending || (!app && !s.punched)) return false;
+    auto lastChild = [&](uint16_t n) {
+        uint16_t c = live_->at(n).first;
+        while (c && live_->at(c).next) c = live_->at(c).next;
+        return c;
+    };
+    const uint16_t base = s.punched ? lastChild(s.punched) : s.expr;
+    const uint16_t copy = live_->copyTree(*live_, base);
+    if (!copy) return false;
+    uint16_t root = copy;
+    if (app) {
+        root = live_->copyTree(tpl, app);
+        const uint16_t arg = root ? lastChild(root) : 0;
+        if (!arg) {
+            live_->freeTree(root);
+            live_->freeTree(copy);
+            return false;
+        }
+        // (not replace(): finding the parent scans the whole pool)
+        uint16_t* link = &live_->at(root).first;
+        while (*link != arg) link = &live_->at(*link).next;
+        *link = copy;
+        live_->freeTree(arg);
+    }
+    if (from) *from = base;
+    if (to) *to = copy;
+    switchTo(i, root, cycleAt((int64_t)block_ * kBlockSamples + lead));
+    s.keepTrig = true;
+    s.punched = app ? root : 0;
+    return true;
+}
+
+bool Scheduler::nextStart(uint8_t chan, uint32_t& block) const {
+    bool found = false;
+    for (int i = 0; i < kSampleSlots; i++) {
+        const Ring& r = ring_[i];
+        const uint32_t t = r.tail;
+        for (uint32_t h = r.head; h != t; h++) {
+            const Entry& e = r.e[h & (kRingSize - 1)];
+            if (e.chan != chan) continue;
+            if (!found || (int32_t)(e.block - block) < 0) block = e.block;
+            found = true;
+            break;
+        }
+    }
+    return found;
 }
 
 bool Scheduler::evaluate(const Program& edit, int i, Error& err, uint16_t* liveRoot) {
@@ -217,7 +271,7 @@ void Scheduler::hush() {
         truncate(i, now);
         if (s.expr) live_->freeTree(s.expr);
         if (s.pending && s.next) live_->freeTree(s.next);
-        s.expr = s.next = 0;
+        s.expr = s.next = s.punched = 0;
         s.pending = false;
         s.h = nowC;
     }
@@ -279,6 +333,7 @@ void Scheduler::fail(int i, const char* msg) {
     s.err = Error();
     s.err.set(-1, "%s", msg);
     s.failed = true;
+    if (s.punched == s.expr) s.punched = 0;
     if (s.expr) live_->freeTree(s.expr);
     s.expr = 0;
 }
@@ -431,11 +486,13 @@ int Scheduler::update(uint32_t (*clockUs)(), uint32_t budgetUs) {
             stats_.skips++;
         }
         if (s.pending && !(s.h < s.at)) {
+            if (s.punched != s.next) s.punched = 0;  // not a punch: an evaluate over one
             if (s.expr) live_->freeTree(s.expr);
             s.expr = s.next;
             s.next = 0;
             s.pending = false;
-            s.trig = s.at;
+            if (!s.keepTrig) s.trig = s.at;
+            s.keepTrig = false;
             if (s.h > s.at) truncate(i, sampleAt(s.at));  // after a skip
         }
         if (!s.expr) {  // silent until the switch (or for good)

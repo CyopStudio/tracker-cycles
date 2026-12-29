@@ -204,6 +204,10 @@ static void globalFx(const tc::Entry& e) {
 }
 
 uint16_t DeviceVoice::noteOn(int slot, const tc::Entry& e, uint32_t late) {
+#ifdef TIDAL_PUNCH_TEST
+    if (late >= 2) vstats.late++;
+    if (late > vstats.lateMax) vstats.lateMax = late;
+#endif
     if (slot < audioEngine::kVoices) {
         globalFx(e);
         const uint32_t now = e.block + late;

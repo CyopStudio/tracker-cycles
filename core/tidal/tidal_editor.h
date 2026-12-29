@@ -35,6 +35,11 @@ bool tidalEditorTakeLitDirty();
 void tidalEditorLitQueued(uint32_t ms);
 // The code area laid out for `g` (SDRAM; valid until the next call).
 const tc::CodeScreen& tidalEditorLayout(const tc::CodeGeometry& g);
+#ifdef TIDAL_PUNCH_TEST
+bool tidalEditorShown();
+// a punch-in copied slot's live block: the highlights follow the copy
+void tidalEditorRelinkPunch(int slot, uint16_t from, uint16_t to);
+#endif
 const char* tidalEditorStatus();  // load message / "" when fine
 // Status (Shift+Master): the info box above the screen buttons shows the
 // summary line instead of the cursor info (Editor8 note: no overlay). Opening
