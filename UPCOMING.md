@@ -36,6 +36,12 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
   (Up / Down pick, Shift+Up / Down change it, typing replaces it) and **Tab**
   takes it and goes to the next. `fast 3` typed over a change gets its
   brackets. **Play** takes the suggestions that are left.
+- The choices suit the function: `off` has note lengths from a half to a 32nd,
+  dotted and triplets (`(1/12)  8th triplet`), `every` cycles, `euclid`
+  steps, and so on. Each control has its own values (also after typing
+  `# cutoff` Tab).
+- A change is placeholders in turn: first what it does (`|+  control, number`,
+  `#`, `fast  number`, `rev` ...), then the control, then its value.
 - `range` suggests limits that suit the control (`cutoff (range 200 4000 sine)`)
   and offers the signals for its last argument.
 - The menus name each function's arguments (`off  time, change`) instead of

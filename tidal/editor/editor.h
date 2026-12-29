@@ -582,7 +582,7 @@ private:
     bool isTransparent(const Program& p, uint16_t n) const;
 
     // ---- free typing (editor_text.cpp) ----
-    static constexpr int kTextMax = 2047, kOffers = 12;
+    static constexpr int kTextMax = 2047, kOffers = 16;
     char text_[kTextMax + 1] = {};      // what is shown
     char textAlt_[kTextMax + 1] = {};   // scratch: a trial, the text before
     char textFill_[kTextMax + 1] = {};  // scratch: with the missing steps as ~
@@ -608,7 +608,8 @@ private:
     int menuTotal_ = 0;       // items of the filtered menu (0: not filtered yet)
     Str<24> menuWord_;
     // placeholders (editor_fields.cpp): arguments that still hold a suggestion
-    static constexpr int kFields = 8;
+    static constexpr int kFields = 12;
+    static constexpr int kArgName = -1;  // Field::arg: the control's name in `# crush 4` (id: the control)
     struct Field {
         int16_t a, b;  // characters of text_
         int16_t id;    // the function
@@ -622,7 +623,13 @@ private:
     bool holesOk_ = false;   // textTry: ?? may stand for an argument
     static int fnArgs(int id);
     static const char* fieldTypeName(int id, int arg);
-    bool fieldChoice(int id, int arg, int at, int i, Text& out) const;
+    bool fieldChoice(int id, int arg, int at, int i, Text& out, Label& note) const;
+    bool controlUsual(int id, const Text& op, Text& out) const;
+    Text fieldOp(int at, bool name) const;
+    static Label fieldLabel(const Text& code, const Label& note);
+    void fieldAdd(int id, int arg, int a, int b);
+    void fieldDrop(int i);
+    void fieldNest(int a, int b);
     bool fieldNeedsMore() const;
     void fieldClose();
     bool fieldFits(int a, int b, const Text& code);

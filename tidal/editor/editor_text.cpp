@@ -1006,6 +1006,7 @@ void Editor::typeCode(char c, bool word, bool op, bool sp) {
         wordOpen_ = opOpen_ = false;
         for (int i = 0; i < fieldN_; i++)
             if (chSpace(next) && fields_[i].a == nextAt && !fieldNeedsMore()) {  // the next placeholder
+                if (curOn_) return (void)fieldNext();
                 textChanged();
                 return fieldGo(i);
             }
@@ -1374,14 +1375,30 @@ void Editor::offerTake(int i) {
     if (!textPut(a, code.c_str())) return;
     if (fn >= 0) {  // a function with arguments: its placeholders
         if (dollar && !strncmp(text_ + a + code.size(), "$ ", 2) && code.back() == ' ') textCut(a + code.size(), a + code.size() + 2);
+        const int was = fieldN_;
         fieldsFill(a, a + code.size(), fn);
+        curOn_ = false;
         textStop();
         textChanged();
-        if (fieldN_) fieldGo(0);
+        for (int f = 0; f < fieldN_ && fieldN_ > was; f++)
+            if (fields_[f].a >= a) return fieldGo(f);
         return;
     }
+    if (curOn_ && a >= cur_.a && a <= cur_.b && code.find(" ") < 0) return (void)fieldNext();  // a word over a placeholder: taken
     int va, vb;
     firstValue(code.c_str(), va, vb);
+    if (va > 1 && va < vb && code[va - 1] == ' ') {  // # room 0.3: the value is a placeholder
+        int s = va - 1;
+        while (s > 0 && chAlnum(code[s - 1])) s--;
+        const int id = libFind(code.c_str() + s, va - 1 - s);
+        if (id >= 0 && lib(id).cat == Cat::Control) {
+            fieldAdd(id, 0, a + va, a + vb);
+            curOn_ = false;
+            textChanged();
+            const int f = fieldAt(a + va, a + vb);
+            if (f >= 0) return fieldGo(f);
+        }
+    }
     if (va < vb) {
         anchor_ = a + va, caret_ = a + vb;
         selNew_ = true;
@@ -1402,8 +1419,26 @@ void Editor::offerTake(int i) {
 }
 
 bool Editor::typeTab() {
-    if (!textMode_ || menuOpen_ || !(offers_ || fieldN_ || curOn_)) return false;
-    if (!offers_) return fieldNext();
+    if (!textMode_ || menuOpen_) return false;
+    if (!offers_ && (fieldN_ || curOn_)) return fieldNext();
+    if (!offers_) {  // `# cutoff ` Tab, `off ` Tab: the word's arguments
+        if (!textOpen_ || textOk_ || anchor_ != caret_ || !caret_ || inString(caret_) || text_[caret_ - 1] != ' ') return false;
+        const int at = caret_;
+        int e = at;
+        while (e > 0 && text_[e - 1] == ' ') e--;
+        int a = e;
+        while (a > 0 && (chAlnum(text_[a - 1]) || text_[a - 1] == '\'')) a--;
+        if (a == e || !chLetter(text_[a])) return false;
+        const Text word(text_ + a, e - a);
+        const Label err = textErr_;
+        menu_.clear();
+        caret_ = e;
+        offerNames(a, at, 1);
+        caret_ = anchor_ = at;
+        textErr_ = err;
+        if (menu_.empty() || strncmp(menu_[0].spec.code.c_str(), word.c_str(), (size_t)word.size()) || menu_[0].spec.code[word.size()] != ' ') return menu_.clear(), false;
+        menuSel_ = 0;
+    }
     offerTake(menuSel_);
     return true;
 }

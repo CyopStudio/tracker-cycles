@@ -395,7 +395,8 @@ void Editor::openWrap(WrapMode mode) {
         const int args = fields ? fnArgs(id) - 1 : 0;
         for (int i = 0; !fields && !defs && i < fnArgs(id) - 1; i++) {  // overlay, sew ...: a second pattern
             Text t;
-            if (!fieldChoice(id, i, 0, 0, t)) return;
+            Label note;
+            if (!fieldChoice(id, i, 0, -1, t, note)) return;
             head += Text(" ") + t;
         }
         for (int i = 0; i < args; i++) {

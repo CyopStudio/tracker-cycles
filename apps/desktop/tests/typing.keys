@@ -31,3 +31,4 @@ Home text:every%204%20(fast%202)%20$%20sometimesBy%200.3%20(#%20speed%202)%20$%2
 # placeholders: a function's arguments, taken with Tab, typed over, or by Play
 Home text:off Tab text menulist Tab text text:fast%203 Tab text Home text:sew Tab ctrl+Return text print
 Home F11 text:chunk Return text Tab Tab text print
+Home text:off Tab Tab Tab Down text Tab text print

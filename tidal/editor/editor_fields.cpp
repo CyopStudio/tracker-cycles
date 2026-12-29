@@ -68,6 +68,7 @@ FieldKind kindOf(int id, int arg) {
     if (t == "Pat Int" || t == "Pat Double") return kFNumber;
     if (t == "Pat Bool") return kFBool;
     if (t == "Pat String") return kFWord;
+    if (t == "Pat Note") return kFNumber;
     if (s != lib(id).sig && t == "Pat a")  // numbers; the last of range / rangex is what it scales
         return !strncmp(lib(id).name, "range", 5) && arg == 2 ? kFSignal : kFNumber;
     return kFPattern;
@@ -81,6 +82,133 @@ const Limits kLimits[] = {
     {"shape", "0", "0.6"},     {"distort", "0", "0.6"},  {"crush", "4", "12"},       {"legato", "0.2", "1"},  {"begin", "0", "0.5"},
     {"attack", "0.01", "0.3"}, {"release", "0.05", "0.5"}, {"n", "0", "12"},         {"note", "0", "12"},
 };
+
+// ---- what to suggest ----
+// By function (or control) and argument; the rest by type (kByKind). Choices
+// are separated by ';', '=' starts what the list shows next to one. Only the
+// ones that fit are shown, the function's own usual value is always there.
+struct Choices {
+    const char* names;  // " off echo "
+    int8_t arg;
+    const char* list;
+};
+// A cycle is a bar of 4/4. Straight notes as decimals, triplets as fractions.
+#define NOTES_LONG "0.5=half;0.375=dotted quarter;0.25=quarter;0.1875=dotted 8th;0.125=8th;0.0625=16th;0.03125=32nd"
+#define NOTES_TRIPLET "(1/3)=half triplet;(1/6)=quarter triplet;(1/12)=8th triplet;(1/24)=16th triplet"
+#define PROBABILITY "0.1;0.25;0.5;0.75;0.9;\"<0 0.5>\""
+#define FACTORS "0.5;0.75;1.5;2;3;4;8;\"<1 2>\";\"<1 2 4>\""
+#define LEVELS "0.1;0.2;0.3;0.5;0.7;0.9;\"0 0.5\""
+const Choices kChoices[] = {
+    {" fast slow hurry fastGap inside outside ", 0, FACTORS},
+    {" ply ", 0, "2;3;4;8;\"<1 2>\";\"1 2 1 4\""},
+    {" chop striate ", 0, "2;4;8;16;32;\"<4 8>\""},
+    {" every every' ", 0, "2;3;4;5;6;8;16;\"<3 4>\""},
+    {" every' ", 1, "0;1;2;3"},
+    {" whenmod ", 0, "4;8;16;32"},
+    {" whenmod ", 1, "1;2;3;4;6;8;12"},
+    {" iter iter' chunk chunk' shuffle scramble ", 0, "2;3;4;8;16;\"<4 8>\""},
+    {" slice splice randslice bite chew ", 0, "2;4;8;16"},
+    {" slice splice bite chew ", 1, "\"0 2\";\"0 1 [2 3]\";\"3 2 1 0\";\"<0 2> 1\";\"0 .. 3\";\"0 0 2 [1 3]\""},
+    {" segment discretise swing ", 0, "2;4;8;16;32"},
+    {" euclid euclidInv euclidFull euclidOff eoff ", 0, "2;3;5;7;9;\"<3 5>\""},
+    {" euclid euclidInv euclidFull euclidOff eoff ", 1, "8;12;16;\"<8 16>\""},
+    {" euclidOff eoff ", 2, "0;1;2;3;4;\"<0 2>\""},
+    {" loopAt ", 0, "0.5;1;2;4;8"},
+    {" repeatCycles ", 0, "2;4;8"},
+    {" rot ", 0, "1;2;3;(-1);\"<0 1 2>\""},
+    {" degradeBy unDegradeBy sometimesBy sometimesBy' someCyclesBy brandBy ", 0, PROBABILITY},
+    {" juxBy ", 0, "0.25;0.5;0.75;1"},
+    {" linger trunc ", 0, "0.75;0.5;0.25;0.125;\"<1 0.5 0.25>\""},
+    {" wedge ", 0, "0.25;0.5;0.75;\"<0.25 0.5>\""},
+    {" swingBy ", 0, "(1/3)=triplet;(1/6)=light;0.25;0.5"},
+    {" swingBy ", 1, "2;4;8;16"},
+    {" pressBy rolledBy ", 0, "0.5;0.25;0.125;(1/3);(1/6);\"<0 0.25>\""},
+    {" echo stut echoWith stutWith plyWith stutter ", 0, "2;3;4;5;6;8"},
+    {" echo ", 2, "0.3;0.5;0.6;0.7;0.8;0.9"},
+    {" stut ", 1, "0.3;0.5;0.6;0.7;0.8;0.9"},
+    {" struct ", 0, "\"t f t t\";\"t*4\";\"t*8\";\"t(3,8)\";\"t(5,8)\";\"t(<3 5>,8)\";\"t [t t] f t\""},
+    {" scale ", 0, "\"major\";\"minor\";\"dorian\";\"phrygian\";\"lydian\";\"mixolydian\";\"majPent\";\"minPent\";\"harmonicMinor\";\"melodicMinor\";\"whole\""},
+    {" arp ", 0, "\"up\";\"down\";\"updown\";\"downup\";\"converge\";\"diverge\";\"<up down>\""},
+    // layers: what the copy does differently
+    {" off superimpose echoWith stutWith plyWith jux juxBy ", -2, "(|+ n 12);(|* speed 2);(# cutoff 800);rev;(fast 2);(slow 2);(hurry 2);(ply 2);(chop 4);(iter 4);(0.25 ~>);(degradeBy 0.3)"},
+    // controls
+    {" gain amp velocity ", 0, "0.5;0.6;0.7;0.8;0.9;1;1.1;\"1 0.7\";(range 0.6 1 sine)"},
+    {" cutoff lpf bandf bpf ", 0, "200;400;700;1000;1500;2500;4000;8000;\"<400 1200>\";(range 200 4000 sine)"},
+    {" hcutoff hpf ", 0, "100;200;400;800;1600;3000;(range 100 2000 sine)"},
+    {" resonance hresonance lpq hpq room size sz delay delayfeedback delayfb shape distort ", 0, LEVELS},
+    {" delaytime delayt ", 0, NOTES_LONG ";" NOTES_TRIPLET},
+    {" pan ", 0, "0;0.25;0.5;0.75;1;\"0 1\";sine;rand"},
+    {" speed ", 0, "0.5;0.75;1;1.5;2;(-1);\"<1 2>\";\"1 -1\""},
+    {" crush ", 0, "3;4;5;6;8;10;12"},
+    {" legato sustain ", 0, "0.1;0.25;0.5;0.75;1;1.5;2"},
+    {" attack release att rel ", 0, "0.01;0.05;0.1;0.2;0.5;1"},
+    {" begin end ", 0, "0;0.25;0.5;0.75;1;\"<0 0.25 0.5>\""},
+    {" n note up n1 n2 ", 0, "0;3;5;7;12;\"0 7\";\"0 3 5 7\";\"<0 3 5>\";\"0 .. 7\";(irand 8)"},
+    {" voices ", 0, "1;2;3"},
+};
+const char* const kByKind[] = {
+    "1=bar;" NOTES_LONG ";" NOTES_TRIPLET,  // time
+    "1;2;3;4;8;16;0.25;0.5;0.75;\"<2 4>\"",
+    "\"1 0\";\"1 0 1 1\";\"1 1 0 1\";\"1(3,8)\";\"<1 0>\";\"1 0 0 0\"",
+    "",
+    "rev;(fast 2);(slow 2);(hurry 2);(ply 2);(chop 4);(iter 4);(|+ n 12);(|* speed 2);(# cutoff 800);(0.25 ~>);(degradeBy 0.3);(linger 0.25);palindrome",
+    "",
+    "sine;cosine;saw;isaw;tri;square;rand;perlin",
+    "",
+    "(0, 0.5);(0.5, 1);(0, 0.25);(0.25, 0.75);(0.75, 1)",
+};
+// after `|+` and `|*`: how much
+const char kAddNotes[] = "12;7;5;4;3;(-5);(-12);\"<0 7>\";\"<0 3 5 7>\";\"0 12\"";
+const char kAdd[] = "0.1;0.2;0.25;0.5;1;(-0.1);(-0.2);\"<0 0.2>\"";
+const char kTimes[] = "2;0.5;1.5;0.75;0.8;0.9;(-1);\"<1 2>\";\"1 0.8\"";
+// the controls to choose from
+const char kSetNames[] = "cutoff;hcutoff;resonance;room;delay;crush;shape;pan;gain;speed;legato;attack;release;n;note";
+const char kOpNames[] = "n;note;speed;gain;pan;cutoff;legato;velocity";
+
+// Entry i of a list: its code, and what is shown next to it.
+bool entryOf(const char* list, int i, Text& code, Label& note) {
+    for (; i > 0; i--) {
+        list = strchr(list, ';');
+        if (!list) return false;
+        list++;
+    }
+    int n = 0;
+    while (list[n] && list[n] != ';' && list[n] != '=') n++;
+    if (!n) return false;
+    code.assign(list, n);
+    note.clear();
+    if (list[n] != '=') return true;
+    list += n + 1;
+    n = 0;
+    while (list[n] && list[n] != ';') n++;
+    note.assign(list, n);
+    return true;
+}
+
+// 0.125 and (1/8): its value, or -1
+float numberOf(const Text& t) {
+    const char* s = t.c_str();
+    const bool in = *s == '(';
+    char* e;
+    float v = strtof(s + in, &e);
+    if (e == s + in) return -1;
+    if (in && *e == '/') v /= strtof(e + 1, &e);
+    return *e == (in ? ')' : 0) ? v : -1;
+}
+
+// (fast 2) and (fast 3), (# crush 4) and (# room 0.5): the same kind of change
+bool sameHead(const Text& a, const Text& b) {
+    if (a[0] != '(' || b[0] != '(') return false;
+    int i = 1;
+    while (a[i] && a[i] != ' ' && a[i] == b[i]) i++;
+    return a[i] == ' ' && b[i] == ' ' && !(a[1] >= '0' && a[1] <= '9');
+}
+
+bool sameChoice(const Text& a, const Text& b, bool change) {
+    if (a == b || (change && sameHead(a, b))) return true;
+    const float x = numberOf(a);
+    return x >= 0 && x == numberOf(b);
+}
 }  // namespace
 
 int Editor::fnArgs(int id) {
@@ -90,29 +218,46 @@ int Editor::fnArgs(int id) {
 }
 
 const char* Editor::fieldTypeName(int id, int arg) {
+    if (arg == kArgName) return "control";
     static const char* const kNames[] = {"time", "number", "true/false", "name", "change", "pattern", "signal", "list", "pair"};
     return kNames[kindOf(id, arg)];
 }
 
-// Suggestion i for an argument, best first; false: no more. Whether it fits
-// is up to the caller's trial.
-bool Editor::fieldChoice(int id, int arg, int at, int i, Text& out) const {
-    static const char* const kTime[] = {"0.25", "0.125", "0.5", "(1/3)", "1", "2", "4", "8", "\"<0.25 0.5>\"", nullptr};
-    static const char* const kNumber[] = {"2", "3", "4", "8", "16", "0.25", "0.5", "0.75", "\"<2 4>\"", nullptr};
-    static const char* const kBool[] = {"\"1 0\"", "\"1 0 1 1\"", "\"1 1 0 1\"", "\"1(3,8)\"", "\"<1 0>\"", "\"1 0 0 0\"", nullptr};
-    static const char* const kChange[] = {"rev", "(fast 2)", "(slow 2)", "(hurry 2)", "(|+ n 12)", "(|+ note 7)", "(|* speed 2)", "(|* gain 0.8)",
-                                          "(# crush 4)", "(# cutoff 800)", "(# room 0.5)", "(0.25 ~>)", "(ply 2)", "(chop 2)", "degrade", nullptr};
-    static const char* const kSignal[] = {"sine", "cosine", "saw", "isaw", "tri", "square", "rand", "perlin", nullptr};
-    static const char* const kScale[] = {"\"major\"", "\"minor\"", "\"dorian\"", "\"phrygian\"", "\"lydian\"", "\"mixolydian\"",
-                                         "\"majPent\"", "\"minPent\"", "\"harmonicMinor\"", "\"whole\"", nullptr};
-    static const char* const kArp[] = {"\"up\"", "\"down\"", "\"updown\"", "\"downup\"", "\"converge\"", "\"diverge\"", "\"<up down>\"", nullptr};
-    static const char* const kNone[] = {nullptr};
-    static const char* const kPlain[] = {"\"0 3 5 7\"", "\"<0 2>\"", "\"1 0.8\"", nullptr};  // a pattern of values
-    static const char* const kPair[] = {"(0, 0.5)", "(0.25, 0.75)", "(0.5, 1)", nullptr};
-    const char* own = libDefaults(id, midiSlot());
-    int a, b;
+// The operator before `at`, past a control's name: the |+ of `|+ n 12`.
+Text Editor::fieldOp(int at, bool name) const {
+    int e = at;
+    auto spaces = [&] { while (e > 0 && chSpace(text_[e - 1])) e--; };
+    spaces();
+    if (name) {
+        while (e > 0 && chAlnum(text_[e - 1])) e--;
+        spaces();
+    }
+    int s = e;
+    while (s > 0 && strchr("|+-*/%<>#", text_[s - 1])) s--;
+    return Text(text_ + s, e - s);
+}
+
+// Suggestion i for an argument, in the order the list shows them (i < 0: the
+// function's own usual one, else the first); note: what the list shows next to
+// it. False: no more. Whether it fits is up to the caller's trial.
+bool Editor::fieldChoice(int id, int arg, int at, int i, Text& out, Label& note) const {
     out.clear();
-    if (arg < 2 && !strncmp(lib(id).name, "range", 5)) {  // in the control's own units: `cutoff (range ..`
+    note.clear();
+    const char* fn = lib(id).name;
+    if (arg == kArgName) {  // a control with its usual value
+        Text name, val;
+        const Text op = fieldOp(at, false);
+        const bool set = op == "#";
+        if (!entryOf(set ? kSetNames : kOpNames, std::max(i, 0), name, note)) return false;
+        const int c = libFind(name.c_str(), name.size());
+        if (c < 0 || !controlUsual(c, op, val)) return out = "?", true;  // (doesn't fit)
+        note = Label(name.c_str());
+        out = name + " " + val;
+        return true;
+    }
+    const FieldKind k = kindOf(id, arg);
+    const bool control = lib(id).cat == Cat::Control;
+    if (arg < 2 && !strncmp(fn, "range", 5)) {  // in the control's own units: `cutoff (range ..`
         int e = at;
         while (e > 0 && text_[e - 1] != '(' && text_[e - 1] != '$' && text_[e - 1] != '#') e--;
         if (e > 0 && text_[e - 1] != '#') e--;
@@ -121,54 +266,133 @@ bool Editor::fieldChoice(int id, int arg, int at, int i, Text& out) const {
         while (s > 0 && chAlnum(text_[s - 1])) s--;
         for (const Limits& l : kLimits) {
             if ((int)strlen(l.ctl) != e - s || strncmp(l.ctl, text_ + s, (size_t)(e - s))) continue;
-            const char* v = (i == 0) == (arg == 0) ? l.lo : l.hi;
-            out = !strcmp(lib(id).name, "rangex") && !strcmp(v, "0") ? "0.01" : v;  // (its curve can't start at 0)
+            const char* v = (i <= 0) == (arg == 0) ? l.lo : l.hi;
+            out = !strcmp(fn, "rangex") && !strcmp(v, "0") ? "0.01" : v;  // (its curve can't start at 0)
             return i < 2;
         }
     }
-    if (own && partOf(own, arg, false, a, b) && i-- == 0) return out.assign(own + a, b - a), true;  // the function's usual one
-    const FieldKind k = kindOf(id, arg);
-    const char* const* list = kNone;
-    bool wrap = false;  // a list of two of them
-    switch (k) {
-        case kFTime: list = kTime; break;
-        case kFNumber: list = kNumber; break;
-        case kFBool: list = kBool; break;
-        case kFWord: list = !strcmp(lib(id).name, "scale") ? kScale : !strcmp(lib(id).name, "arp") ? kArp : kNone; break;
-        case kFChange: list = kChange; break;
-        case kFSignal: list = kSignal; break;
-        case kFPair: list = kPair; break;
-        case kFList: wrap = true; break;
-        case kFPattern: break;
+    Text own;
+    int a, b;
+    const Text op = control ? fieldOp(at, true) : Text();
+    if (control) {
+        controlUsual(id, op, own);
+    } else if (const char* d = libDefaults(id, midiSlot())) {
+        if (partOf(d, arg, false, a, b)) own.assign(d + a, b - a);
     }
-    if (k == kFPattern || wrap) {  // the instruments, the lets, values
-        Text t;
-        static const char* const kNotes[] = {"(n \"0\")", "(n \"0 7\")", "(n \"<0 3 5>\")"};
-        for (int s = 0; s < 3 && midiSlot() && t.empty(); s++)
-            if (i-- == 0) t = kNotes[s];
-        for (int s = 0; s < 16 && !midiSlot() && t.empty(); s++) {  // the ones the block doesn't play yet first
-            const char* name = samples_[s % 8];
-            if (!name[0]) continue;
-            const char* seen = strstr(text_, name);
-            if (seen == text_ + at + 4) seen = strstr(seen + 1, name);  // (itself: `(s "`)
-            if ((seen != nullptr) == (s >= 8) && i-- == 0) t = Text("(s \"") + name + "\")";
+    if (i < 0 && !own.empty()) return out = own, true;
+    i = std::max(i, 0);
+
+    const char* list = kByKind[k];
+    const Text key = Text(" ") + fn + " ";
+    for (const Choices& c : kChoices)
+        if ((c.arg == arg || (c.arg == -2 && k == kFChange)) && strstr(c.names, key.c_str())) list = c.list;
+    if (control && !op.empty() && op.find("*") + op.find("/") > -2) list = kTimes;
+    else if (control && op.find("+") + op.find("-") > -2) list = nameIn(fn, {"n", "note", "up", "n1", "n2"}) ? kAddNotes : kAdd;
+    if (k == kFWord && control) {  // s: the instruments
+        for (int s = 0; s < kInstrumentSlots; s++) {
+            const char* name = midiSlot() ? midiNames_[s] : samples_[s];
+            if (name[0] && i-- == 0) return out = Text("\"") + name + "\"", true;
         }
-        for (int l = 0; l < prog_->allBlockCount() && t.empty(); l++) {
-            const uint16_t x = prog_->allBlockAt(l);
-            if (prog_->isLet(x) && prog_->at(x).first && i-- == 0) t = prog_->letName(x);
-        }
-        for (const char* const* p = kPlain; *p && t.empty(); p++)
-            if (i-- == 0) t = *p;
-        if (t.empty() && i-- == 0) t = "silence";
-        if (t.empty()) return false;
-        out = wrap ? "[" + t + ", " + t + "]" : t;
+        return false;
+    }
+    if (*list) {  // the usual one in its place, or first
+        Text c;
+        bool there = own.empty();
+        for (int j = 0; !there && entryOf(list, j, c, note); j++) there = sameChoice(c, own, k == kFChange);
+        note.clear();
+        if (!there && i-- == 0) return out = own, true;
+        if (!entryOf(list, i, out, note)) return false;
+        if (!own.empty() && sameChoice(out, own, k == kFChange)) out = own;
         return true;
     }
-    for (; *list; list++) {
-        if (own && partOf(own, arg, false, a, b) && (int)strlen(*list) == b - a && !strncmp(*list, own + a, (size_t)(b - a))) continue;  // told already
-        if (i-- == 0) return out = *list, true;
+    if (!own.empty() && i-- == 0) return out = own, true;
+    if (k != kFPattern && k != kFList) return false;
+    // the instruments, the lets, values; a list: two of them
+    static const char* const kPlain[] = {"\"0 3 5 7\"", "\"<0 2>\"", "\"1 0.8\""};
+    static const char* const kNotes[] = {"(n \"0\")", "(n \"0 7\")", "(n \"<0 3 5>\")"};
+    Text t;
+    for (int s = 0; s < 3 && midiSlot() && t.empty(); s++)
+        if (i-- == 0) t = kNotes[s];
+    for (int s = 0; s < 16 && !midiSlot() && t.empty(); s++) {  // the ones the block doesn't play yet first
+        const char* name = samples_[s % 8];
+        if (!name[0]) continue;
+        const char* seen = strstr(text_, name);
+        if (seen == text_ + at + 4) seen = strstr(seen + 1, name);  // (itself: `(s "`)
+        if ((seen != nullptr) == (s >= 8) && i-- == 0) t = Text("(s \"") + name + "\")";
     }
-    return false;
+    for (int l = 0; l < prog_->allBlockCount() && t.empty(); l++) {
+        const uint16_t x = prog_->allBlockAt(l);
+        if (prog_->isLet(x) && prog_->at(x).first && i-- == 0) t = prog_->letName(x);
+    }
+    for (const char* p : kPlain)
+        if (t.empty() && i-- == 0) t = p;
+    if (t.empty() && i-- == 0) t = "silence";
+    if (t.empty()) return false;
+    out = k == kFList ? "[" + t + ", " + t + "]" : t;
+    return true;
+}
+
+// A control's usual value behind an operator: # cutoff 800, |+ n 12, |* speed 2
+bool Editor::controlUsual(int id, const Text& op, Text& out) const {
+    const char* name = lib(id).name;
+    if (!controlFits(id)) return false;
+    if (op.find("*") >= 0 || op.find("/") >= 0) return out = nameIn(name, {"gain", "amp", "velocity"}) ? "0.8" : "2", true;
+    if (op.find("+") >= 0 || op.find("-") >= 0) return out = nameIn(name, {"n", "note", "up", "n1", "n2"}) ? "12" : nameIn(name, {"cutoff", "lpf", "hcutoff", "hpf"}) ? "200" : "0.2", true;
+    return controlArg(name, out);
+}
+
+// What a choice looks like in the list: a change by its shape (`fast  number`,
+// `#  control, number`), as its parts are placeholders in turn.
+Label Editor::fieldLabel(const Text& code, const Label& note) {
+    if (code[0] == '(' && note.empty()) {
+        const Text in(code.c_str() + 1, code.size() - 2);
+        int a, b, c, d;
+        if (partOf(in.c_str(), 0, false, a, b) && partOf(in.c_str(), 1, false, c, d)) {
+            const Text head(in.c_str() + a, b - a), arg(in.c_str() + c, d - c);
+            const int id = libFind(head.c_str(), head.size()), id2 = libFind(arg.c_str(), arg.size());
+            if (id2 >= 0 && libIsOp(id2)) return Label(arg.c_str()) + "  " + fieldTypeName(id2, 0);  // 0.25 ~>
+            if (id >= 0 && libIsOp(id) && id2 >= 0) return Label(head.c_str()) + "  control, " + fieldTypeName(id2, 0);
+            if (id >= 0 && !libIsOp(id) && lib(id).cat != Cat::Control) {
+                Label l = Label(head.c_str()) + "  ";
+                for (int i = 0; partOf(in.c_str(), i + 1, false, a, b); i++) l = l + (i ? ", " : "") + fieldTypeName(id, i);
+                return l;
+            }
+        }
+    }
+    return note.empty() ? Label(code.c_str()) : Label(code.c_str()) + "  " + note;
+}
+
+void Editor::fieldAdd(int id, int arg, int a, int b) {
+    if (fieldN_ == kFields || b <= a) return;
+    int i = fieldN_++;
+    for (; i > 0 && fields_[i - 1].a > a; i--) fields_[i] = fields_[i - 1];
+    fields_[i].a = (int16_t)a, fields_[i].b = (int16_t)b;
+    fields_[i].id = (int16_t)id, fields_[i].arg = (int8_t)arg;
+}
+
+void Editor::fieldDrop(int i) {
+    for (; i + 1 < fieldN_; i++) fields_[i] = fields_[i + 1];
+    fieldN_--;
+}
+
+// A choice that is code itself, (fast 2), (# crush 4), (range 200 4000 sine):
+// its parts are placeholders in turn.
+void Editor::fieldNest(int a, int b) {
+    if (b - a < 3 || text_[a] != '(' || text_[b - 1] != ')') return;
+    const Text in(text_ + a + 1, b - a - 2);
+    int x, y, c, d;
+    if (!partOf(in.c_str(), 0, false, x, y) || !partOf(in.c_str(), 1, false, c, d)) return;
+    const int id = libFind(in.c_str() + x, y - x), id2 = libFind(in.c_str() + c, d - c);
+    a++;
+    if (id2 >= 0 && libIsOp(id2)) return fieldAdd(id2, 0, a + x, a + y);  // 0.25 ~>
+    if (id >= 0 && libIsOp(id)) {
+        if (id2 < 0 || lib(id2).cat != Cat::Control) return;
+        fieldAdd(id2, kArgName, a + c, a + d);
+        if (partOf(in.c_str(), 2, false, x, y)) fieldAdd(id2, 0, a + x, a + y);
+        return;
+    }
+    if (id < 0 || lib(id).cat == Cat::Control) return;
+    for (int i = 0; i < fnArgs(id) && partOf(in.c_str(), i + 1, false, x, y); i++) fieldAdd(id, i, a + x, a + y);
 }
 
 // Is the text valid with `code` in place of [a, b)? (?? may be left in it)
@@ -186,21 +410,19 @@ bool Editor::fieldFits(int a, int b, const Text& code) {
 
 // The ?? of function `id` in [a, b) become fields with their suggestions.
 void Editor::fieldsFill(int a, int b, int id) {
-    fieldN_ = 0;
     Text t;
-    for (int arg = 0; a + 1 < b && fieldN_ < kFields; a++) {
+    Label note;
+    for (int arg = 0; a + 1 < b; a++) {
         if (text_[a] != '?' || text_[a + 1] != '?') continue;
         const int k = arg++;
         bool found = false;
-        for (int i = 0; !found && fieldChoice(id, k, a, i, t); i++) found = fieldFits(a, a + 2, t);
+        for (int i = -1; !found && fieldChoice(id, k, a, i, t, note); i++) found = fieldFits(a, a + 2, t);
         if (!found) t = "_";
         textCut(a, a + 2);
         if (!textPut(a, t.c_str())) return;
         b += t.size() - 2;
-        Field& f = fields_[fieldN_++];
-        f.a = (int16_t)a, f.b = (int16_t)(a + t.size());
-        f.id = (int16_t)id, f.arg = (int8_t)k;
-        a = f.b - 1;
+        fieldAdd(id, k, a, a + t.size());
+        a += t.size() - 1;
     }
 }
 
@@ -245,11 +467,22 @@ void Editor::fieldGo(int i) {
     selNew_ = true;
     const Label was = textErr_;
     Text t;
+    Label note;
     menuSel_ = 0;
-    for (int k = 0; menu_.size() < kOffers && fieldChoice(f.id, f.arg, f.a, k, t); k++) {
-        if (!fieldFits(f.a, f.b, t)) continue;
-        offer(f.a, f.b, t, false);
-        if (t.size() == f.b - f.a && !strncmp(t.c_str(), text_ + f.a, (size_t)t.size())) menuSel_ = menu_.size() - 1;
+    int b = f.b;
+    if (f.arg == kArgName && i + 1 < fieldN_ && fields_[i + 1].id == f.id) b = fields_[i + 1].b;  // the value goes with it
+    const Text now(text_ + f.a, f.b - f.a);
+    bool here = false;
+    for (int k = 0; menu_.size() < kOffers && fieldChoice(f.id, f.arg, f.a, k, t, note); k++) {
+        if (f.arg == kArgName && note == now.c_str()) t.assign(text_ + f.a, b - f.a);  // the one that is there
+        if (f.arg == kArgName && b == f.b) t = Text(note.c_str());
+        if (!fieldFits(f.a, b, t) || !offer(f.a, b, t, false)) continue;
+        menu_.back().label = f.arg == kArgName ? note : fieldLabel(t, note);
+        if (!here && (f.arg == kArgName ? note == now.c_str() : sameChoice(t, now, false))) menuSel_ = menu_.size() - 1, here = true;
+    }
+    if (!here && !menu_.empty() && now != "_" && offer(f.a, b, Text(text_ + f.a, b - f.a), false)) {  // what is there, first
+        for (int k = menu_.size() - 1; k > 0; k--) menuTmp_ = menu_[k], menu_[k] = menu_[k - 1], menu_[k - 1] = menuTmp_;
+        menu_[0].label = f.arg == kArgName ? Label(now.c_str()) : fieldLabel(now, Label());
     }
     textErr_ = was;
     offers_ = fieldPop_ = menu_.size() > 1;
@@ -278,10 +511,7 @@ bool Editor::fieldNext() {
     if (!fieldN_) return false;
     const int a = std::min(anchor_, caret_), b = std::max(anchor_, caret_), at = fieldAt(a, b);
     if (at >= 0 && text_[a] == '_') return error("nothing to suggest here: type it"), true;
-    if (at >= 0) {
-        for (int i = at; i + 1 < fieldN_; i++) fields_[i] = fields_[i + 1];
-        fieldN_--;
-    }
+    if (at >= 0) return fieldTake(Text(text_ + a, b - a), a, b), true;
     for (int i = 0; i < fieldN_; i++)
         if (fields_[i].a >= b) return fieldGo(i), true;
     if (fieldN_) return fieldGo(0), true;
@@ -304,6 +534,22 @@ void Editor::fieldClose() {
     int b = cur_.b;
     while (b > cur_.a && chSpace(text_[b - 1])) b--;
     const Text t(text_ + cur_.a, b - cur_.a);
+    if (cur_.arg == kArgName) {  // another control: with its own usual value, if that wasn't touched
+        const int id = libFind(t.c_str(), t.size());
+        for (int i = 0; id >= 0 && id != cur_.id && lib(id).cat == Cat::Control && i < fieldN_; i++) {
+            const Field v = fields_[i];
+            Text val;
+            if (v.id != cur_.id || v.arg || v.a < b) continue;
+            if (!controlUsual(id, fieldOp(cur_.a, false), val)) break;
+            const Field was = cur_;
+            textCut(v.a, v.b);
+            if (!textPut(v.a, val.c_str())) return;
+            cur_ = was, curOn_ = true;
+            fieldAdd(id, 0, v.a, v.a + val.size());
+            break;
+        }
+        return;
+    }
     if (t.find(" ") < 0 || t[0] == '(' || textTry(text_, textN_, false) || !fieldFits(cur_.a, b, "(" + t + ")")) return;
     if (!textPut(b, ")") || !textPut(cur_.a, "(")) return;
     if (text_[cur_.a] != '(') cur_.a--;
@@ -319,22 +565,29 @@ void Editor::fieldDone(int b) {
 }
 
 // A choice (Up / Down + Tab) for the field it is on.
+// What goes in may have placeholders of its own; they are next.
 void Editor::fieldTake(const Text& code, int a, int b) {
-    const int at = fieldAt(a, b);
-    const Field f = fields_[at < 0 ? 0 : at];
-    if ((int)code.size() != b - a || strncmp(code.c_str(), text_ + a, (size_t)(b - a))) {
+    int at = fieldAt(std::min(anchor_, caret_), std::max(anchor_, caret_));
+    if (at < 0) at = fieldAt(a, b);
+    if (at < 0) return;
+    const Field f = fields_[at];
+    const bool name = f.arg == kArgName, whole = b > f.b;
+    if (code.size() == b - a && !strncmp(code.c_str(), text_ + a, (size_t)(b - a))) {
+        fieldDrop(at);
+    } else {
         textCut(a, b);
         if (!textPut(a, code.c_str())) return;
-    } else if (at >= 0) {
-        for (int i = at; i + 1 < fieldN_; i++) fields_[i] = fields_[i + 1];
-        fieldN_--;
+        const int sp = code.find(" ");
+        if (name && whole && sp > 0) fieldAdd(libFind(code.c_str(), sp), 0, a + sp + 1, a + code.size());
     }
-    (void)f;
+    curOn_ = false;
     const int e = a + code.size();
+    const FieldKind k = name ? kFWord : kindOf(f.id, f.arg);
+    if (k == kFChange || k == kFNumber) fieldNest(a, e);
     textStop();
     textChanged();
     for (int i = 0; i < fieldN_; i++)
-        if (fields_[i].a >= e) return fieldGo(i);
+        if (fields_[i].a >= a) return fieldGo(i);
     if (fieldN_) return fieldGo(0);
     fieldDone(e);
 }
