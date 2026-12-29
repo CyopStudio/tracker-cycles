@@ -231,6 +231,56 @@ void set(synthModuleDraw::Buttons& row, int i, const char* name, const char* val
     snprintf(b.value, sizeof(b.value), "%s", value);
     b.selected = selected;
 }
+
+// The arrow keys must lead from the buttons to every spot, and back down.
+bool checkCursor(const synthModuleDraw::Synth& synth, const char* engine)
+{
+    using namespace synthModuleDraw;
+    using View = SynthModuleView;
+    bool seen[View::kSpots] = {};
+    std::vector<int> todo;
+    auto go = [&](int spot)
+    {
+        if (spot >= 0 && !seen[spot])
+        {
+            seen[spot] = true;
+            todo.push_back(spot);
+        }
+    };
+    for (int b = 0; b < 8; b++)
+    {
+        go(nextSpot(synth, buttonRect(b), 0, 1));
+    }
+    bool good = true;
+    while (!todo.empty())
+    {
+        const int spot = todo.back();
+        todo.pop_back();
+        for (const auto& [x, y] : { std::pair{ -1, 0 }, { 1, 0 }, { 0, 1 }, { 0, -1 } })
+        {
+            go(nextSpot(synth, spotRect(synth, spot), x, y));
+        }
+        int down = spot;
+        for (int steps = 0; steps < View::kSpots && down >= 0; steps++)
+        {
+            down = nextSpot(synth, spotRect(synth, down), 0, -1);
+        }
+        good = good && down < 0;
+    }
+    int count = 0;
+    for (int spot = 0; spot < View::kSpots; spot++)
+    {
+        const bool there = spotRect(synth, spot).w > 0;
+        count += there ? 1 : 0;
+        if (there != seen[spot])
+        {
+            fprintf(stderr, "%s: the cursor doesn't get to spot %d\n", engine, spot);
+            good = false;
+        }
+    }
+    printf("%s: %d spots\n", engine, count);
+    return good;
+}
 }
 
 // The calls that synthModuleDraw.cpp makes, as in FT812.cpp, without the chip.
@@ -317,6 +367,7 @@ int main(int count, char** arguments)
         }
         screen.draw(synthModuleDraw::buttons, &row);
     }
+    bool good = true;
     for (int s = 0; s < 8; s++)
     {
         Screen screen;
@@ -342,13 +393,21 @@ int main(int count, char** arguments)
         {
             strcpy(synth.engines[e], dumps[e].engine);
         }
+        // Somewhere else on each.
+        using View = SynthModuleView;
+        static constexpr int kSpots[] = { View::kWaveSpots,        View::kCutoffSpot,
+                                          View::kTypeSpot,         View::kEnvelopeSpots + 4,
+                                          View::kDrumSpots + 7,    View::kLfoSpots,
+                                          View::kLfoSpots + 3,     View::kNoSpot };
+        good = checkCursor(synth, dumps[s].engine) && good;
+        synth.spot = kSpots[s];
         using namespace synthModuleDraw;
         for (auto* draw : { wave, filter, sends, envelopes, lfos })
         {
             screen.draw(draw, &synth);
         }
         Buttons row;
-        set(row, 0, "Cutoff", dumps[s].view.filter.cutoff.text, true);
+        set(row, 0, "Cutoff", dumps[s].view.filter.cutoff.text);
         set(row, 1, "Resonance", dumps[s].view.filter.resonance.text);
         set(row, 2, "Reverb", "40");
         set(row, 3, "Delay", "25");
@@ -367,4 +426,5 @@ int main(int count, char** arguments)
         }
         screen.draw(buttons, &row);
     }
+    return good ? 0 : 1;
 }

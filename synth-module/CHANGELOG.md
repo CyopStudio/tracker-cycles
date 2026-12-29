@@ -1,5 +1,13 @@
 # Changelog of Tracker Synths
 
+## [Unreleased]
+
+- On a synth's screen, the arrow keys move between the values in the pictures, and the value buttons
+  change them: oscillators, filter, sends, envelopes, LFOs and drums. Up and Down no longer change
+  the value there; Shift + Up / Down does.
+- The filter picture also shows the envelope amount, and the LFOs the name of their wave.
+- A change to cutoff or resonance now also marks the setup as changed.
+
 ## [1.0.0] - 2026-12-27
 
 First release, for the Tracker+ and the Tracker Mini, built on Polyend Tracker Community Edition

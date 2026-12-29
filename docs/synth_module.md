@@ -109,7 +109,21 @@ The waveform of what it plays now, its filter, its sends and level, its envelope
 `perc`: the level and the sends of each drum, in place of the filter, envelopes and LFOs. Everything
 follows the controls that come in over MIDI.
 
-A screen button or Left / Right chooses a value, and Up / Down and the value buttons change it.
+The arrow keys move a red frame over the screen, and the value buttons change what is in it: `+` and
+`-` by one step, `++` and `--` by ten (short lists always by one). **Shift + Up / Down** changes it as well. The frame goes to:
+
+- the waveform: the first five parameters of the engine's oscillators
+- the filter: its type, cutoff, resonance and envelope amount
+- the reverb send, the delay send and the level
+- attack, decay, sustain and release of each envelope
+- the wave and the rate of each LFO: the picture and the number (for CHIP's vibrato, the depth and
+  the rate)
+- for `perc`: the level, reverb send and delay send of each drum
+- the row of buttons at the bottom, where Left / Right goes on to the other page
+
+It skips what an engine doesn't have, and stays where it is when you go to another synth that has the
+same. A screen button goes straight to its value in the bottom row. All other parameters, such as the
+modulation slots, are in the patch editor.
 
 | | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |

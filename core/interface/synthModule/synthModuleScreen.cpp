@@ -55,6 +55,16 @@ constexpr void (*kDrawPicture[])(const void*) = {
     synthModuleDraw::envelopes, synthModuleDraw::lfos,
 };
 
+int pictureOf(int spot)
+{
+    return spot < SynthModuleView::kTypeSpot        ? kWave
+           : spot < SynthModuleView::kReverbSpot    ? kFilter
+           : spot < SynthModuleView::kEnvelopeSpots ? kSendLevels
+           : spot >= SynthModuleView::kLfoSpots && spot < SynthModuleView::kDrumSpots
+             ? kLfos
+             : kEnvelopes; // or the drums
+}
+
 void showMenu(uint8_t state)
 {
     if (state == buttonPress)
@@ -402,7 +412,24 @@ void SynthModuleScreen::refreshSynth(bool all)
     view.view.read(module, slot);
     if (view.view.signature != before)
     {
-        changed[kFilter] = changed[kEnvelopes] = changed[kLfos] = true;
+        changed[kWave] = changed[kFilter] = changed[kEnvelopes] = changed[kLfos] = true;
+    }
+    set(view.showEngines, (spot < 0 && field == kEngine) || engineChoice >= 0, kLfos);
+    if (spot >= 0 && module.state(slot) == SynthModule::SlotState::kReady &&
+        synthModuleDraw::spotRect(view, spot).w == 0)
+    {
+        spot = SynthModuleView::kNoSpot; // the engine that came doesn't have it
+    }
+    if (view.spot != spot)
+    {
+        for (const int which : { view.spot, spot })
+        {
+            if (which >= 0)
+            {
+                changed[pictureOf(which)] = true;
+            }
+        }
+        view.spot = spot;
     }
     float peak = 0;
     if (module.takeScope(view.wave, peak))
@@ -419,7 +446,6 @@ void SynthModuleScreen::refreshSynth(bool all)
     set(view.level, module.level(slot), kSendLevels);
     set(view.meter, std::round(std::min(meters[slot], 1.0f) * kMeterSteps) / kMeterSteps, kSendLevels);
 
-    set(view.showEngines, field == kEngine || engineChoice >= 0, kLfos);
     if (view.showEngines)
     {
         const int count = static_cast<int>(synth->getSynthTypes().size());
@@ -487,7 +513,7 @@ void SynthModuleScreen::refreshButtons(bool all)
         else if (oneSynth)
         {
             fieldText(page + i, button);
-            button.selected = page + i == field;
+            button.selected = spot < 0 && page + i == field;
             button.enabled = page + i > kResonance || canChange(page + i);
         }
         else if (shift)
@@ -758,10 +784,11 @@ void SynthModuleScreen::fxButton(int which, uint8_t state)
         fxBack = shownField() == which;
         if (!fxBack)
         {
-            const int now = shownField();
-            if (now != kReverb && now != kDelay)
+            const int now = oneSynth ? field : mixerField;
+            if (shownField() != kReverb && shownField() != kDelay)
             {
                 fxBefore = now;
+                fxSpotBefore = oneSynth ? spot : SynthModuleView::kNoSpot;
             }
             showField(which);
         }
@@ -772,16 +799,33 @@ void SynthModuleScreen::fxButton(int which, uint8_t state)
         fxHeld = -1;
         if (fxBack)
         {
-            showField(!oneSynth ? kLevel : canChange(fxBefore) ? fxBefore : kLevel);
+            showField(!oneSynth ? kLevel : canChange(fxBefore) ? fxBefore : kLevel, fxSpotBefore);
         }
     }
 }
 
-void SynthModuleScreen::showField(int which)
+int SynthModuleScreen::shownField() const
+{
+    if (!oneSynth)
+    {
+        return mixerField;
+    }
+    switch (spot)
+    {
+        case SynthModuleView::kNoSpot: return field;
+        case SynthModuleView::kReverbSpot: return kReverb;
+        case SynthModuleView::kDelaySpot: return kDelay;
+        case SynthModuleView::kLevelSpot: return kLevel;
+        default: return kFields;
+    }
+}
+
+void SynthModuleScreen::showField(int which, int newSpot)
 {
     if (oneSynth)
     {
         field = which;
+        spot = newSpot;
         refreshSynth(false);
     }
     else
@@ -889,9 +933,7 @@ void SynthModuleScreen::pressScreenButton(int button)
         const int which = field / kButtons * kButtons + button;
         if (canChange(which))
         {
-            field = which;
-            refreshSynth(false);
-            refreshButtons(false);
+            showField(which);
         }
         else
         {
@@ -945,29 +987,70 @@ void SynthModuleScreen::arrow(int x, int y)
         }
         return;
     }
-    if (y != 0)
+    // On the synth's screen Up and Down move, except with a key that is for changing something.
+    if (y != 0 && (!oneSynth || shift || testHeld || fxHeld >= 0))
     {
         change(y);
         return;
     }
     if (oneSynth)
     {
-        int next = field + x;
-        while (next >= 0 && next < kFields && !canChange(next))
-        {
-            next += x;
-        }
-        if (next >= 0 && next < kFields)
-        {
-            field = next;
-            refreshSynth(false);
-        }
+        moveCursor(x, y);
+        return;
     }
-    else
-    {
-        selectSynth(std::clamp(slot + x, 0, SynthModule::kSlots - 1));
-    }
+    selectSynth(std::clamp(slot + x, 0, SynthModule::kSlots - 1));
     refreshButtons(false);
+}
+
+void SynthModuleScreen::moveCursor(int x, int y)
+{
+    if (spot < 0 && x != 0)
+    {
+        moveField(x);
+        return;
+    }
+    const auto from = spot >= 0 ? synthModuleDraw::spotRect(synthView, spot)
+                                : synthModuleDraw::buttonRect(field % kButtons);
+    const int next = synthModuleDraw::nextSpot(synthView, from, x, y);
+    if (next >= 0)
+    {
+        spot = next;
+    }
+    else if (spot >= 0 && y < 0)
+    {
+        // Down to the nearest button with a value.
+        const int page = field / kButtons * kButtons;
+        int nearest = 0;
+        int nearestFar = 2 * kButtons * 100;
+        for (int i = 0; i < kButtons; i++)
+        {
+            const auto to = synthModuleDraw::buttonRect(i);
+            const int far = std::abs(2 * to.x + to.w - 2 * from.x - from.w);
+            if (canChange(page + i) && far < nearestFar)
+            {
+                nearest = page + i;
+                nearestFar = far;
+            }
+        }
+        field = nearest;
+        spot = SynthModuleView::kNoSpot;
+    }
+    refreshSynth(false);
+    refreshButtons(false);
+}
+
+// Along the buttons, and on to the other page.
+void SynthModuleScreen::moveField(int by)
+{
+    int next = field + by;
+    while (next >= 0 && next < kFields && !canChange(next))
+    {
+        next += by;
+    }
+    if (next >= 0 && next < kFields)
+    {
+        showField(next);
+    }
 }
 
 bool SynthModuleScreen::canChange(int which) const
@@ -1026,24 +1109,13 @@ void SynthModuleScreen::change(int by)
         fxBack = true;
     }
     SynthModule& module = synthModule();
-    auto turn = [&](const SynthModuleView::Value& value)
-    {
-        if (value.param >= 0)
-        {
-            module.setParam(slot,
-                            value.param,
-                            std::clamp(value.position + static_cast<float>(by) / 100.0f, 0.0f, 1.0f));
-        }
-    };
     const int which = shownField();
-    if (which != kCutoff && which != kResonance) // those are the patch's, not the settings'
-    {
-        unsaved = true;
-    }
+    unsaved = true;
     switch (which)
     {
-        case kCutoff: turn(synthView.view.filter.cutoff); break;
-        case kResonance: turn(synthView.view.filter.resonance); break;
+        case kCutoff: module.changeParam(slot, synthView.view.filter.cutoff.param, by); break;
+        case kResonance: module.changeParam(slot, synthView.view.filter.resonance.param, by); break;
+        case kFields: module.changeParam(slot, synthView.view.paramAt(spot), by); break;
         case kReverb: module.setReverb(slot, module.reverb(slot) + by); break;
         case kDelay: module.setDelay(slot, module.delay(slot) + by); break;
         case kLevel: module.setLevel(slot, module.level(slot) + by); break;

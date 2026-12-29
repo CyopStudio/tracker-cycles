@@ -730,6 +730,29 @@ void testView()
             expect(view.filter.cutoff.position > 0.99f && signature != view.signature, "cutoff", s);
             expect(module.edited(s), "edited mark", s);
         }
+        // Every parameter that the cursor can go to, one step up and down.
+        for (int spot = 0; spot < View::kSpots; spot++)
+        {
+            const int param = view.paramAt(spot);
+            if (param < 0)
+            {
+                continue;
+            }
+            const auto& patch = *module.patch(s);
+            const auto& info = patch.getMetadata().params[param];
+            auto value = [&] { return static_cast<float>(patch.getParamValue(param).value_or(-1000)); };
+            const float was = patch.getParamValueEditMapped(param).value_or(0);
+            module.setParam(s, param, 0);
+            const float low = value();
+            module.changeParam(s, param, 1);
+            const float higher = value();
+            expect(higher > low && (!info.isEnum || std::fabs(higher - low - 1) < 0.01f), "one step up", s);
+            module.changeParam(s, param, -1);
+            expect(std::fabs(value() - low) < 0.01f, "one step down", s);
+            module.changeParam(s, param, -1);
+            expect(std::fabs(value() - low) < 0.01f, "below the lowest", s);
+            module.setParam(s, param, was);
+        }
         module.watch(s);
         send(s, Message::kNoteOn, 60, 110);
         expect((play(2), module.noteHeld(s) && module.lastNote(s) == 60), "note", s);

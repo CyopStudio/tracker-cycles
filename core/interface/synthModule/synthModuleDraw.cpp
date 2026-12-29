@@ -21,6 +21,9 @@ constexpr int kRowSplit = 224; // between the two rows of the synth's screen
 constexpr int kLfoX = 600;
 constexpr int kFilterX = 400;
 constexpr int kSendsX = 650;
+constexpr int kCellHeight = 40; // a parameter's name and value, at the bottom of a panel
+constexpr int kButtonsY = 424;
+constexpr int kButtonsHeight = 55;
 
 enum Font
 {
@@ -122,6 +125,52 @@ void levelBar(int x, int y, int w, int h, float level, float now, uint32_t color
     box(x, y + h - filled, w, filled, color);
     const int sounding = static_cast<int>(std::lround(std::clamp(now, 0.0f, 1.0f) * h));
     box(x, y + h - sounding, w, sounding, now > 0.7f ? colors.warning : colors.meter);
+}
+
+// A row of `count` of them fills the panel.
+Rect cellRect(int x, int width, int bottom, int count, int i)
+{
+    const int left = 4 + (width - 8) * i / count;
+    const int right = 4 + (width - 8) * (i + 1) / count;
+    return { x + left, bottom - kCellHeight, right - left, kCellHeight - 1 };
+}
+
+void cell(const Rect& at, const char* name, const char* value)
+{
+    const int middle = at.x + at.w / 2;
+    text(middle, at.y + 3, kSmall, colors.dim, name, at.w - 2, OPT_CENTERX);
+    text(middle, at.y + 20, kSmall, colors.text, value, at.w - 2, OPT_CENTERX);
+}
+
+Rect lfoPanel(const Synth& s, int l)
+{
+    constexpr int kHeight = kBottom - kRowSplit;
+    constexpr int kHalf = kHeight / 2 - 1;
+    const Rect all = { kLfoX + 1, kRowSplit, 800 - kLfoX - 2, kHeight };
+    if (!s.view.lfos[1].shown)
+    {
+        return l == 0 ? all : Rect{};
+    }
+    return { all.x, l == 0 ? all.y : all.y + kHeight - kHalf, all.w, kHalf };
+}
+
+int shownEnvelopes(const SynthModuleView& view)
+{
+    return static_cast<int>(
+      std::ranges::count_if(view.envelopes, [](const auto& e) { return e.shown; }));
+}
+
+// The cursor, when it is on one of these.
+void cursor(const Synth& s, int first, int last)
+{
+    if (s.spot >= first && s.spot <= last)
+    {
+        const Rect at = spotRect(s, s.spot);
+        if (at.w > 0)
+        {
+            frame(at.x, at.y, at.w, at.h, colors.accent);
+        }
+    }
 }
 
 // `right` is where it ends.
@@ -277,8 +326,8 @@ void strip(const void* view)
 
 void buttons(const void* view)
 {
-    constexpr int kY = 424;
-    constexpr int kHeight = 55;
+    constexpr int kY = kButtonsY;
+    constexpr int kHeight = kButtonsHeight;
     const auto& row = static_cast<const Buttons*>(view)->buttons;
     for (int i = 0; i < static_cast<int>(row.size()); i++)
     {
@@ -329,9 +378,19 @@ void wave(const void* view)
 
     mark(kWidth / 2 + 20, kTop + 7, s.muted, s.soloed);
 
-    constexpr float kMiddle = kTop + 26 + (kHeight - 26) / 2.0f;
-    constexpr float kSwing = (kHeight - 26) / 2.0f - 8;
-    box(1, static_cast<int>(kMiddle), kWidth, 1, colors.faint);
+    const auto& waves = s.view.waves;
+    const auto count = static_cast<int>(
+      std::ranges::count_if(waves, [](const auto& w) { return w.value.param >= 0; }));
+    for (int i = 0; i < count; i++)
+    {
+        cell(spotRect(s, SynthModuleView::kWaveSpots + i), waves[i].name, waves[i].value.text);
+    }
+    cursor(s, SynthModuleView::kWaveSpots, SynthModuleView::kWaveSpots + count - 1);
+
+    const int plot = kHeight - 26 - (count > 0 ? kCellHeight : 0);
+    const float middle = kTop + 26 + plot / 2.0f;
+    const float swing = plot / 2.0f - 4;
+    box(1, static_cast<int>(middle), kWidth, 1, colors.faint);
     if (!s.hasWave)
     {
         return;
@@ -340,7 +399,7 @@ void wave(const void* view)
     for (int i = 0; i < SynthModule::kScopePoints; i++)
     {
         point(3.0f + static_cast<float>(i) * (kWidth - 4) / (SynthModule::kScopePoints - 1),
-              kMiddle - static_cast<float>(s.wave[i]) / 127.0f * kSwing);
+              middle - static_cast<float>(s.wave[i]) / 127.0f * swing);
     }
     endCurve();
 }
@@ -362,7 +421,7 @@ void filter(const void* view)
     using Type = SynthModuleView::FilterType;
     constexpr int kPoints = 56;
     constexpr float kPlotTop = kTop + 28;
-    constexpr float kPlotBottom = kTop + kHeight - 26;
+    constexpr float kPlotBottom = kTop + kHeight - kCellHeight - 3;
     constexpr float kMaxDb = 26.0f;
     constexpr float kMinDb = -42.0f;
     const float cutoff = std::clamp(f.hz, 20.0f, 20000.0f);
@@ -395,11 +454,22 @@ void filter(const void* view)
         }
     }
     endCurve();
-    char string[32];
-    snprintf(string, sizeof(string), "%s", f.cutoff.text);
-    text(kX + 8, kTop + kHeight - 21, kRegular14, colors.text, string);
-    snprintf(string, sizeof(string), "Res %s", f.resonance.text);
-    text(kX + kWidth - 8, kTop + kHeight - 21, kRegular14, colors.text, string, 0, OPT_RIGHTX);
+    const struct
+    {
+        int spot;
+        const char* name;
+        const char* value;
+    } cells[] = { { SynthModuleView::kCutoffSpot, "Cutoff", f.cutoff.text },
+                  { SynthModuleView::kResonanceSpot, "Resonance", f.resonance.text },
+                  { SynthModuleView::kFilterEnvSpot, "Env", f.envelope.text } };
+    for (const auto& c : cells)
+    {
+        if (s.view.paramAt(c.spot) >= 0)
+        {
+            cell(spotRect(s, c.spot), c.name, c.value);
+        }
+    }
+    cursor(s, SynthModuleView::kTypeSpot, SynthModuleView::kFilterEnvSpot);
 }
 
 void sends(const void* view)
@@ -425,6 +495,7 @@ void sends(const void* view)
         text(middle, kTop + kHeight - 21, kRegular14, colors.text, value, 0, OPT_CENTERX);
     }
     levelBar(kX + kWidth - 9, kTop + 28, 5, kHeight - 56, 0, s.meter, colors.meter);
+    cursor(s, SynthModuleView::kReverbSpot, SynthModuleView::kLevelSpot);
 }
 
 namespace
@@ -457,7 +528,7 @@ void envelope(const SynthModuleView::Envelope& e, int x, int width)
     constexpr int kHeight = kBottom - kRowSplit;
     panel(x, kY, width, kHeight, e.name);
     constexpr float kPlotTop = kY + 34;
-    constexpr float kPlotBottom = kY + kHeight - 46;
+    constexpr float kPlotBottom = kY + kHeight - kCellHeight - 6;
     // The square root leaves room for short times next to long ones.
     const float part = (width - 16) * 0.27f;
     auto along = [part](float s) { return part * std::sqrt(std::clamp(s, 0.0f, 10.0f) / 10.0f); };
@@ -495,9 +566,7 @@ void envelope(const SynthModuleView::Envelope& e, int x, int width)
     static constexpr const char* kNames[] = { "A", "D", "S", "R" };
     for (int i = 0; i < 4; i++)
     {
-        const int middle = x + 4 + (width - 8) * (2 * i + 1) / 8;
-        text(middle, kY + kHeight - 38, kSmall, colors.dim, kNames[i], 0, OPT_CENTERX);
-        text(middle, kY + kHeight - 21, kSmall, colors.text, values[i], 0, OPT_CENTERX);
+        cell(cellRect(x, width, kY + kHeight, 4, i), kNames[i], values[i]);
     }
 }
 
@@ -511,6 +580,7 @@ void lfo(const SynthModuleView::Lfo& l, int y, int height)
         return;
     }
     panel(kX, y, kWidth, height, l.name, l.rate);
+    text(kX + 56, y + 6, kSmall, colors.dim, l.shape);
     const float middle = y + 26 + (height - 26) / 2.0f;
     const float swing = ((height - 26) / 2.0f - 8) * l.depth;
     const float left = kX + 8;
@@ -597,11 +667,11 @@ void envelopes(const void* view)
     if (s.view.drumCount > 0)
     {
         drums(s);
+        cursor(s, SynthModuleView::kDrumSpots, SynthModuleView::kSpots - 1);
         return;
     }
     const auto& all = s.view.envelopes;
-    const auto count = static_cast<int>(
-      std::ranges::count_if(all, [](const auto& e) { return e.shown; }));
+    const int count = shownEnvelopes(s.view);
     if (count == 0)
     {
         return;
@@ -616,6 +686,7 @@ void envelopes(const void* view)
             x += width;
         }
     }
+    cursor(s, SynthModuleView::kEnvelopeSpots, SynthModuleView::kLfoSpots - 1);
 }
 
 void lfos(const void* view)
@@ -649,14 +720,133 @@ void lfos(const void* view)
         text(kX + 8, kRowSplit + 45, kRegular14, colors.dim, "D  delay send");
         return;
     }
-    if (s.view.lfos[1].shown)
+    for (int l = 0; l < SynthModuleView::kLfos; l++)
     {
-        constexpr int kHalf = kHeight / 2 - 1;
-        lfo(s.view.lfos[0], kRowSplit, kHalf);
-        lfo(s.view.lfos[1], kRowSplit + kHeight - kHalf, kHalf);
-        return;
+        const Rect at = lfoPanel(s, l);
+        if (at.w > 0)
+        {
+            lfo(s.view.lfos[l], at.y, at.h);
+        }
     }
-    lfo(s.view.lfos[0], kRowSplit, kHeight);
+    cursor(s, SynthModuleView::kLfoSpots, SynthModuleView::kDrumSpots - 1);
+}
+
+// ---------------------------------------------------------------- the cursor
+
+Rect spotRect(const Synth& s, int spot)
+{
+    using View = SynthModuleView;
+    constexpr int kUpperHeight = kRowSplit - kTop - 2;
+    constexpr int kUpperBottom = kTop + kUpperHeight;
+    const auto& view = s.view;
+    if (spot >= View::kReverbSpot && spot <= View::kLevelSpot)
+    {
+        constexpr int kEach = (800 - kSendsX - 2) / 3;
+        const int middle = kSendsX + 1 + (spot - View::kReverbSpot) * kEach + kEach / 2 - 3;
+        return { middle - 21, kTop + 1, 42, kUpperHeight - 2 };
+    }
+    if (view.paramAt(spot) < 0)
+    {
+        return {};
+    }
+    if (spot >= View::kDrumSpots)
+    {
+        const int drum = (spot - View::kDrumSpots) / 3;
+        const int middle = drum * kColumn + 22 + (spot - View::kDrumSpots) % 3 * 27;
+        return { middle - 12, kRowSplit + 25, 24, kBottom - kRowSplit - 27 };
+    }
+    if (view.drumCount > 0)
+    {
+        return {};
+    }
+    if (spot < View::kTypeSpot)
+    {
+        int count = 0;
+        while (count < View::kWaves && view.waves[count].value.param >= 0)
+        {
+            count++;
+        }
+        return cellRect(1, kFilterX - 2, kUpperBottom, count, spot - View::kWaveSpots);
+    }
+    if (spot < View::kReverbSpot)
+    {
+        constexpr int kX = kFilterX + 1;
+        constexpr int kWidth = kSendsX - kFilterX - 2;
+        if (view.filter.cutoff.param < 0)
+        {
+            return {};
+        }
+        return spot == View::kTypeSpot
+                 ? Rect{ kX + 62, kTop + 2, kWidth - 65, 22 }
+                 : cellRect(kX, kWidth, kUpperBottom, 3, spot - View::kCutoffSpot);
+    }
+    if (spot < View::kLfoSpots)
+    {
+        const int envelope = (spot - View::kEnvelopeSpots) / 4;
+        int before = 0;
+        for (int e = 0; e < envelope; e++)
+        {
+            before += view.envelopes[e].shown ? 1 : 0;
+        }
+        const int width = kLfoX / shownEnvelopes(view);
+        return cellRect(
+          before * width + 1, width - 2, kBottom, 4, (spot - View::kEnvelopeSpots) % 4);
+    }
+    const int l = (spot - View::kLfoSpots) / 2;
+    const Rect all = lfoPanel(s, l);
+    if (s.showEngines || all.w == 0)
+    {
+        return {};
+    }
+    return (spot - View::kLfoSpots) % 2 == 1
+             ? Rect{ all.x + all.w - 78, all.y + 2, 76, 22 }
+             : Rect{ all.x + 2, all.y + 25, all.w - 4, all.h - 27 };
+}
+
+Rect buttonRect(int button)
+{
+    return { button * kColumn + 1, kButtonsY, kColumn - 3, kButtonsHeight };
+}
+
+int nextSpot(const Synth& s, const Rect& from, int x, int y)
+{
+    auto middleX = [](const Rect& r) { return r.x + r.w / 2; };
+    auto middleY = [](const Rect& r) { return r.y + r.h / 2; };
+    auto row = [&](const Rect& r) { return middleY(r) < kRowSplit ? 0 : r.y < kButtonsY ? 1 : 2; };
+    // How far apart two stretches are; 0 when they overlap.
+    auto gap = [](int a, int aSize, int b, int bSize)
+    { return std::max({ 0, b - (a + aSize), a - (b + bSize) }); };
+
+    int best = SynthModuleView::kNoSpot;
+    int bestFar = 0;
+    for (int spot = 0; spot < SynthModuleView::kSpots; spot++)
+    {
+        const Rect to = spotRect(s, spot);
+        if (to.w == 0)
+        {
+            continue;
+        }
+        const bool ahead = x > 0   ? to.x >= from.x + from.w
+                           : x < 0 ? to.x + to.w <= from.x
+                           : y > 0 ? to.y + to.h <= from.y
+                                   : to.y >= from.y + from.h;
+        const int across = gap(from.x, from.w, to.x, to.w);
+        // Left and right stay in the row. Up and down inside of a row stay in the column.
+        if (!ahead || (row(to) == row(from) ? y != 0 && across > 0 : x != 0))
+        {
+            continue;
+        }
+        const int down = gap(from.y, from.h, to.y, to.h);
+        const int aside = x != 0 ? std::abs(middleY(to) - middleY(from))
+                                 : std::abs(middleX(to) - middleX(from));
+        const int far = 16 * (x != 0 ? across + 2 * down : down + 2 * across) + aside;
+        if (best < 0 || far < bestFar)
+        {
+            best = spot;
+            bestFar = far;
+        }
+    }
+    return best;
 }
 }
 #endif
