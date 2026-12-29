@@ -6,6 +6,18 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+### Functions light up while they do something (1.2)
+
+- `every`, `every'`, `whenmod`, `foldEvery`, `somecycles`, `someCyclesBy`,
+  `while`, `within`, `within'`, `chunk` and `chunk'`: the word is lit while the
+  change plays; the rest of the time the change itself, such as the `(fast 2)`
+  of `every 4 (fast 2)`, is dimmed.
+- `sometimes`, `often`, `rarely`, `sometimesBy` and the like: the word lights
+  with each note it changes, and fades out.
+- It follows the notes, so it is right inside `fast`, `jux` and other
+  functions. Functions that are always on stay as they are. On the Tracker and
+  in the desktop app with our engine (not with real Tidal).
+
 ### Tracker projects in the desktop app (1.2)
 
 - The desktop app opens a Tracker project's folder, on the card or a copy

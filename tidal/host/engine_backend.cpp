@@ -50,6 +50,8 @@ struct Msg {
     uint32_t stmt;
     uint8_t nsrc;
     uint16_t atom[kMaxSrc];
+    uint8_t nfn;
+    uint16_t fn[kMaxFnMarks];
     float lenSec;
 };
 
@@ -206,7 +208,7 @@ struct EngineBackend::Impl : Mapper, Voice {
         }
         m.len = w.ok ? w.n : 0;
         m.lenSec = lenSamples / fs;
-        m.nsrc = 0;
+        m.nsrc = m.nfn = 0;
         m.stmt = 0;
 #if TC_EVENT_SRC
         for (int k = 0; k < e.nsrc; k++) {
@@ -214,6 +216,12 @@ struct EngineBackend::Impl : Mapper, Voice {
             if (!r.valid || (m.nsrc && r.stmt != m.stmt)) continue;
             m.stmt = r.stmt;
             m.atom[m.nsrc++] = r.idx;
+        }
+        for (int k = 0; k < e.nfn; k++) {
+            const AtomRef& r = atomRef[e.fn[k] & ~kFnOn];
+            if (!r.valid || ((m.nsrc || m.nfn) && r.stmt != m.stmt)) continue;
+            m.stmt = r.stmt;
+            m.fn[m.nfn++] = (uint16_t)(r.idx | (e.fn[k] & kFnOn));
         }
 #endif
         out.kind = EntryKind::Note;
@@ -234,12 +242,14 @@ struct EngineBackend::Impl : Mapper, Voice {
     uint16_t noteOn(int slot, const Entry& e, uint32_t) override {
         const Msg& m = side[slot][e.modVal[0] % kSide];
         const double rel = ((double)e.block * kBlockSamples + e.offset) * kFsDen / kFsNum + latency;
-        if (m.nsrc) {
+        if (m.nsrc || m.nfn) {
             Highlight h;
             h.slot = slot;
             h.stmt = m.stmt;
             h.n = m.nsrc;
             for (int k = 0; k < m.nsrc; k++) h.atom[k] = m.atom[k];
+            h.nfn = m.nfn;
+            for (int k = 0; k < m.nfn; k++) h.fn[k] = m.fn[k];
             h.on = steady0 + rel;
             h.off = h.on + m.lenSec;
             std::lock_guard<std::mutex> g(hlMu);

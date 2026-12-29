@@ -116,6 +116,8 @@ struct SchedulerStats {
 // Lit steps (editor highlighting on the device, TC_EVENT_SRC): when an entry
 // plays, the interrupt records the live program's source steps of its event.
 constexpr int kLitSrc = 6;     // steps kept per entry (an acid line: time, note, oct, acc, slid)
+constexpr int kLitFn = kMaxFnMarks;  // function marks kept per entry (every, sometimes ...)
+constexpr int kLitRow = kLitSrc + kLitFn + 1;  // words per entry: steps, marks, the event's length
 constexpr int kLitRing = 256;  // records between two takeLit() calls
 struct LitRecord {
     uint32_t block;   // onset block
@@ -123,10 +125,12 @@ struct LitRecord {
     uint8_t offset;   // sample in the block
     uint8_t slot;
     uint8_t n;        // src used
-    uint8_t pad;
+    uint8_t nfn;      // fn used
     uint16_t src[kLitSrc];  // live program node ids
+    uint16_t fn[kLitFn];    // the same, | kFnOn (engine.h)
+    uint16_t len;     // the event's length in blocks (also when the note plays out)
 };
-static_assert(sizeof(LitRecord) == 12 + 2 * kLitSrc, "LitRecord: no padding");
+static_assert(sizeof(LitRecord) == 12 + 2 * kLitRow, "LitRecord: no padding");
 
 // Interrupt hooks (device: disable / enable IRQs; host: none).
 struct SchedulerHooks {
@@ -176,7 +180,7 @@ public:
     void setMonoSlots(bool on) { players_ = on ? 1 : 0; }
     // Lit steps (optional; caller storage, may be slow memory): `src` holds
     // kLitSrcWords, `ring` kLitRing records. Without it nothing is kept.
-    static constexpr int kLitSrcWords = (kSlots + 1) * kRingSize * kLitSrc;
+    static constexpr int kLitSrcWords = (kSlots + 1) * kRingSize * kLitRow;
     void setLitStorage(uint16_t* src, LitRecord* ring) {
         litSrc_ = src;
         litRing_ = ring;

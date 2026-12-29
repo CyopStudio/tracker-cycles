@@ -858,6 +858,78 @@ static std::string srcString(const char* code, int cycles = 1) {
     return out;
 }
 
+// Function marks (Event::fn): "time:mark+mark" per onset over `cycles`; a mark
+// is the function's name, with ! where it was applied.
+static std::string fnMarks(const std::string& code, int cycles) {
+    const std::string text = "d1 $ " + code + "\n";
+    Error e, ce, qe;
+    if (!parseFile(gProg, text.c_str(), (int)text.size(), e)) return std::string("parse: ") + e.msg;
+    if (!checkProgram(gProg, ce)) return std::string("check: ") + ce.msg;
+    const int n = queryPattern(gProg, gProg.at(gProg.block[0]).first, Arc{Q{0, 1}, Q{cycles, 1}}, gEvents, 4096, qe);
+    if (n < 0) return std::string("query: ") + qe.msg;
+    std::vector<std::pair<double, std::string>> rows;
+    for (int i = 0; i < n; i++) {
+        const Event& ev = gEvents[i];
+        if (!ev.hasWhole || !(ev.whole.s == ev.part.s)) continue;
+        std::vector<std::string> marks;
+        for (int k = 0; k < ev.nfn; k++) {
+            const Node& nd = gProg.at(ev.fn[k] & ~kFnOn);
+            marks.push_back(nd.kind == Kind::Fn ? std::string(lib((int)nd.a).name) + (ev.fn[k] & kFnOn ? "!" : "") : "?");
+        }
+        std::sort(marks.begin(), marks.end());
+        char t[32];
+        snprintf(t, sizeof t, "%g:", (double)ev.whole.s.n / ev.whole.s.d);
+        std::string row = t;
+        for (size_t k = 0; k < marks.size(); k++) row += (k ? "+" : "") + marks[k];
+        rows.push_back({(double)ev.whole.s.n / ev.whole.s.d, row});
+    }
+    std::sort(rows.begin(), rows.end());
+    std::string out;
+    for (auto& r : rows) out += (out.empty() ? "" : " ") + r.second;
+    return out;
+}
+
+static void testFnMarks() {
+#if TC_EVENT_SRC
+    const struct { const char* code; int cycles; const char* want; } cases[] = {
+        {"every 2 (# speed 2) $ s \"bd sd\"", 2, "0:every! 0.5:every! 1:every 1.5:every"},
+        {"every 2 (fast 2) $ s \"bd\"", 2, "0:every! 0.5:every! 1:every"},
+        // time outside the function: counting cycles on the screen would be wrong
+        {"fast 2 $ every 2 (# speed 2) $ s \"bd\"", 1, "0:every! 0.5:every"},
+        {"every' 3 1 (# speed 2) $ s \"bd\"", 3, "0:every' 1:every'! 2:every'"},
+        {"whenmod 4 2 (# speed 2) $ s \"bd\"", 4, "0:whenmod 1:whenmod 2:whenmod! 3:whenmod!"},
+        {"foldEvery [2, 3] (# speed 2) $ s \"bd\"", 4, "0:foldEvery! 1:foldEvery 2:foldEvery! 3:foldEvery!"},
+        {"within (0, 0.5) (# speed 2) $ s \"bd sd\"", 1, "0:within! 0.5:within"},
+        {"while \"1 0\" (# speed 2) $ s \"bd sd\"", 1, "0:while! 0.5:while"},
+        {"chunk 2 (# speed 2) $ s \"bd sd\"", 2, "0:chunk! 0.5:chunk 1:chunk 1.5:chunk!"},
+        // nested, joined by #, and on the right of it
+        {"every 2 (every 4 (# speed 2)) $ s \"bd\"", 3, "0:every!+every! 1:every 2:every+every!"},
+        {"n (every 2 (+ 1) \"0\") # s \"bd\"", 2, "0:every! 1:every"},
+        {"s \"bd\" # n (every 2 (+ 1) \"0\")", 2, "0:every! 1:every"},
+        // always on: no marks
+        {"jux rev $ off 0.25 (# speed 2) $ s \"bd\"", 1, "0: 0: 0.25: 0.75:"},
+        {"sometimesBy 1 (# speed 2) $ s \"bd sd\"", 1, "0:sometimesBy! 0.5:sometimesBy!"},
+        {"sometimesBy 0 (# speed 2) $ s \"bd sd\"", 1, "0: 0.5:"},
+        {"sometimesBy' 1 (# speed 2) $ s \"bd\"", 1, "0:sometimesBy'!"},
+        {"someCyclesBy 1 (# speed 2) $ s \"bd\"", 1, "0:someCyclesBy!"},
+    };
+    for (auto& c : cases) {
+        const std::string got = fnMarks(c.code, c.cycles);
+        EXPECT(got == c.want, "marks of %s:\n  got  %s\n  want %s", c.code, got.c_str(), c.want);
+    }
+    // sometimes marks exactly the notes it changed (speed 2)
+    fnMarks("sometimes (# speed 2) $ s \"bd*16\"", 4);
+    Error qe;
+    const int n = queryPattern(gProg, gProg.at(gProg.block[0]).first, Arc{Q{0, 1}, Q{4, 1}}, gEvents, 4096, qe);
+    int on = 0, bad = 0;
+    for (int i = 0; i < n; i++) {
+        on += gEvents[i].nfn;
+        bad += (gEvents[i].nctl == 2) != (gEvents[i].nfn == 1);
+    }
+    EXPECT(n == 64 && on > 10 && on < 54 && !bad, "sometimes: %d events, %d marked, %d wrong", n, on, bad);
+#endif
+}
+
 // qtrigger / trigger: the pattern's cycle 0 where the block took effect
 // (setQueryTrigger, the scheduler's switch cycle); 0 = as written
 static void testTrigger() {
@@ -1089,6 +1161,7 @@ int main() {
     testRefinement();
     testGolden();
     testEventSrc();
+    testFnMarks();
     testTrigger();
     testScheduler(gPass, gFail);
     testMapping(gPass, gFail);

@@ -185,6 +185,7 @@ void Editor::afterLoad() {
     undoHead_ = undoBytes_ = undoCount_ = 0;
     changes_++;
     lit_.clear();  // node ids of the code before
+    clearFnLits(-1);
     litSeen_.clear();
     prog_->block[kLetSlot] = 0;  // the lets page opens on the first let
     codeSlot_ = 0;
@@ -1074,6 +1075,7 @@ void Editor::doInsert() {
 void Editor::setMuted(int s, bool on) {
     if (muted_[s] == on) return;
     muted_[s] = on;
+    clearFnLits(s);  // a muted slot's notes tell nothing
     if (out_) out_->mute(s, on);
 }
 
@@ -1105,7 +1107,10 @@ void Editor::unmuteAll() {
     playUsed_ = true;  // releasing Pattern then does nothing
     bool any = false;
     for (int s = 0; s < kSlots; s++) any |= muted_[s];
-    for (int s = 0; s < kSlots; s++) muted_[s] = false;
+    for (int s = 0; s < kSlots; s++) {
+        if (muted_[s]) clearFnLits(s);
+        muted_[s] = false;
+    }
     if (out_) out_->unmuteAll();
     info(any ? "unmuted all" : "nothing was muted");
 }
@@ -1176,8 +1181,55 @@ void Editor::evaluate() {
     state_[slot_] = SlotState::Playing;
     playing_[slot_] = b;
     playPage_[slot_] = -1;  // this page's block now (not another page's)
+    clearFnLits(slot_);
     flash(b, true);
     info(slotName(slot_) + " evaluated");
+}
+
+void Editor::clearFnLits(int slot) {
+    for (int i = fnLit_.size() - 1; i >= 0; i--)
+        if (slot < 0 || fnLit_[i].slot == slot) fnLit_.erase_at(i);
+    for (int i = fnMarks_.size() - 1; i >= 0; i--)
+        if (slot < 0 || fnMarks_[i].slot == slot) fnMarks_.erase_at(i);
+    fnDims_++;
+}
+
+// True if what shows changes now.
+bool Editor::applyFnMark(const FnMark& m) {
+    const Node& nd = prog_->at(m.node);
+    if (nd.kind != Kind::Fn) return false;  // edited since
+    const CondFn c = condFn((int)nd.a);
+    if (c.arg < 0 || (c.perNote && !m.on)) return false;
+    FnLit* l = nullptr;
+    for (FnLit& f : fnLit_)
+        if (f.node == m.node && f.slot == m.slot) l = &f;
+    const bool fresh = !l || l->perNote != c.perNote;
+    if (!l) {
+        if (fnLit_.full()) fnLit_.erase_at(0);
+        fnLit_.push_back(FnLit{m.node, m.slot, c.perNote, false, 0});
+        l = &fnLit_.back();
+    }
+    l->perNote = c.perNote;
+    if (m.on && (fresh || m.off > l->off)) l->off = m.off;
+    if (c.perNote) return true;
+    // an unchanged note beside a changed one that still sounds (off, echo
+    // over an every: the changed copies reach into the next cycle) says nothing
+    if (!m.on && !fresh && l->on && m.at < l->off - 0.001) return false;
+    if (!fresh && l->on == m.on) return false;
+    l->on = m.on;
+    fnDims_++;
+    return true;
+}
+
+Editor::FnShow Editor::fnShow(int slot, uint16_t node, double now) const {
+    FnShow best = FnShow::None;
+    for (const FnLit& l : fnLit_) {
+        if (l.node != node || (slot != kLetSlot && l.slot != slot)) continue;
+        const FnShow s = l.perNote ? (now < l.off ? FnShow::Lit : now < l.off + kFnFade ? FnShow::Fade : FnShow::None)
+                                   : (l.on ? FnShow::Lit : FnShow::Dim);
+        if (s > best) best = s;
+    }
+    return best;
 }
 
 bool Editor::pollHighlights(double now) {
@@ -1197,6 +1249,20 @@ bool Editor::pollHighlights(double now) {
         while ((n = out_->litSteps(got, 64)) > 0) {
             for (int i = 0; i < n; i++) {
                 const EditorOutput::Lit& g = got[i];
+                if (g.mark != EditorOutput::Lit::Step) {
+                    if (g.slot < 0 || g.slot >= kSlots || g.node >= kMaxNodes || muted_[g.slot]) continue;
+                    if (fnMarks_.full()) {
+                        changed |= applyFnMark(fnMarks_[0]);
+                        fnMarks_.erase_at(0);
+                    }
+                    const bool on = g.mark == EditorOutput::Lit::FnOn;
+                    fnMarks_.push_back(FnMark{g.node, (uint8_t)g.slot, on, g.on, g.off > g.on + 0.08 ? g.off : g.on + 0.08});
+                    if (on) {
+                        if (litSeen_.full()) litSeen_.erase_at(0);
+                        litSeen_.push_back(LitStep{g.slot, g.node, g.on, g.off});
+                    }
+                    continue;
+                }
                 // short events still show: at least 80 ms
                 LitStep l{g.slot, g.node, g.on, g.off > g.on + 0.08 ? g.off : g.on + 0.08};
                 // a new onset ends the slot's earlier steps (a note held by
@@ -1215,6 +1281,15 @@ bool Editor::pollHighlights(double now) {
             }
         }
     }
+    int kept = 0;  // the due function marks, in order; the others stay
+    for (int i = 0; i < fnMarks_.size(); i++) {
+        if (fnMarks_[i].at <= now) changed |= applyFnMark(fnMarks_[i]);
+        else fnMarks_[kept++] = fnMarks_[i];
+    }
+    fnMarks_.setSize(kept);
+    for (const FnLit& l : fnLit_)  // a note's function fades, then goes out
+        if (l.perNote && ((l.off > litPolled_ && l.off <= now) || (l.off + kFnFade > litPolled_ && l.off + kFnFade <= now)))
+            changed = true;
     // a redraw only when a step turns on or off since the last poll
     for (int i = lit_.size() - 1; i >= 0; i--) {
         const LitStep& l = lit_[i];

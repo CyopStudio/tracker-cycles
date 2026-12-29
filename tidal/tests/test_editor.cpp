@@ -210,6 +210,77 @@ void testEditorModel(int& pass, int& fail) {
         eager.setOutput(&out1);
     }
 
+    // every / sometimes: the word lit while its change plays, the change dim while not
+    {
+        struct LitOut : RecOutput {
+            std::vector<Lit> q;
+            int litSteps(Lit* out, int cap) override {
+                int n = 0;
+                while (n < cap && !q.empty()) out[n++] = q.front(), q.erase(q.begin());
+                return n;
+            }
+        } lo;
+        static Program prog;
+        static Checkpoint cp;
+        static uint8_t arena[16384];
+        static Editor ed(prog, cp, arena, sizeof arena);
+        static LayoutScratch scratch;
+        static CodeScreen scr;
+        ed.setOutput(&lo);
+        Label err;
+        const char* code = "d1 $ every 2 (fast 2) $ sometimes (# speed 2) $ s \"bd\"\n";
+        EXPECT(ed.loadText(code, (int)strlen(code), err), "load: %s", err.c_str());
+        ed.act(Action::Evaluate);
+        uint16_t nodes[16];
+        const int nn = atomOrder(prog, prog.at(prog.block[0]).first, nodes, 16);
+        uint16_t every = 0, some = 0;
+        for (int i = 0; i < nn; i++)
+            if (prog.at(nodes[i]).kind == Kind::Fn) (every ? some : every) = nodes[i];
+        EXPECT(every && some, "both functions are in the step order (%d nodes)", nn);
+        using L = EditorOutput::Lit;
+        auto shown = [&](double t) {  // the code with [lit] ~fading~ {dim}
+            layoutCode(ed, t, CodeGeometry{100, 16, 8, 300}, scr, scratch);
+            std::string s;
+            const char* open = "";
+            const char* close = "";
+            for (int l = 0; l < scr.n; l++)
+                for (int i = 0; i < scr.line[l].n; i++) {
+                    const CodeCell& c = scr.line[l].cell[i];
+                    const char* o = c.flags & kCellDim ? "{" : c.flags & kCellLit ? "[" : c.flags & kCellFade ? "~" : "";
+                    if (strcmp(o, open)) s += close, s += o, open = o, close = *o == '{' ? "}" : *o == '[' ? "]" : o;
+                    s += c.ch;
+                }
+            return s + close;
+        };
+        const std::string rest = " s \"bd\"";
+        auto expect = [&](double t, const char* want) {
+            const std::string got = shown(t);
+            EXPECT(got.find(want) != std::string::npos, "at %g: %s (want %s)", t, got.c_str(), want);
+        };
+        ed.pollHighlights(0.0);
+        expect(0.0, "$ every 2 (fast 2) $ sometimes (# speed 2) $");
+        lo.q = {{0, every, 1.0, 1.4, L::FnOn}, {0, some, 1.0, 1.4, L::FnOn}, {0, every, 2.0, 2.5, L::FnOff}};
+        EXPECT(ed.pollHighlights(1.1), "the marks redraw");
+        expect(1.1, "$ [every] 2 (fast 2) $ [sometimes] (# speed 2) $");
+        uint32_t dims = ed.fnDims();
+        EXPECT(!ed.pollHighlights(1.2) && ed.fnDims() == dims, "nothing changes at 1.2");
+        EXPECT(ed.pollHighlights(1.5), "sometimes starts to fade");
+        expect(1.5, "$ [every] 2 (fast 2) $ ~sometimes~ (# speed 2) $");
+        EXPECT(ed.pollHighlights(1.7) && ed.fnDims() == dims, "sometimes is out; the text's colours stay");
+        expect(1.7, "$ [every] 2 (fast 2) $ sometimes (# speed 2) $");
+        EXPECT(ed.pollHighlights(2.1) && ed.fnDims() != dims, "the unchanged cycle dims the change");
+        expect(2.1, "$ every 2 {(fast 2)} $ sometimes (# speed 2) $");
+        // an echo of a changed note into the unchanged cycle: no flicker
+        lo.q = {{0, every, 3.0, 3.5, L::FnOn}, {0, every, 3.25, 3.75, L::FnOff}};
+        ed.pollHighlights(3.3);
+        expect(3.3, "$ [every] 2 (fast 2) $");
+        lo.q = {{0, every, 4.0, 4.5, L::FnOff}};
+        ed.pollHighlights(4.1);
+        expect(4.1, "{(fast 2)}");
+        ed.act(Action::Evaluate);  // known again with the first note
+        expect(4.2, "$ every 2 (fast 2) $");
+    }
+
     // a menu with one item applies it at once, lazily checked or not:
     // | at the gap inside [~ sd] -> [~ | sd]
     {
