@@ -13,14 +13,10 @@
 #include "../core/tree.h"
 #include "../core/render.h"
 
-// Free typing (editor_text.cpp, editor_fields.cpp: ~37 KB of flash). Not in the
-// firmware until the Tracker has keys for it: -DTC_FREE_TYPING=1.
+// Free typing (editor_text.cpp, editor_fields.cpp: ~28 KB of flash).
+// -DTC_FREE_TYPING=0 leaves it out.
 #ifndef TC_FREE_TYPING
-#if defined(__arm__)
-#define TC_FREE_TYPING 0
-#else
 #define TC_FREE_TYPING 1
-#endif
 #endif
 
 namespace tc {

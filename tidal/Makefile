@@ -24,7 +24,7 @@ TEST_OBJ  := $(TEST_SRC:%.cpp=$(BUILD)/%.o)
 FW_LIBS   := ../core/libs
 FONT_SRC  := $(FW_LIBS)/fonts/RobotoMono-Regular_14_L4.cpp \
              $(FW_LIBS)/fonts/RobotoMono-Bold_17_L4.cpp \
-             $(FW_LIBS)/NewDisplay/CompressionRLE.cpp
+             $(FW_LIBS)/NewDisplay/CompressionRLE.cpp $(FW_LIBS)/NewDisplay/Inflate.cpp
 FONT_OBJ  := $(patsubst $(FW_LIBS)/%.cpp,$(BUILD)/fw/%.o,$(FONT_SRC)) \
              $(BUILD)/proto/fonts/LiberationSans-Regular_12_L4.o
 PROTO_SRC := $(filter-out proto/sdl_window.cpp,$(wildcard proto/*.cpp))

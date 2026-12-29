@@ -8,13 +8,14 @@
 #include <vector>
 
 #include "NewDisplay/CompressionRLE.h"
+#include "NewDisplay/Inflate.h"
 
 // Firmware fonts (core/libs/fonts), FT8xx "legacy" format: a 148-byte metric
 // block (widths[128], format, stride, width, height, ptr as uint32) followed
 // by one stride*height glyph per character from the first non-zero width
 // upwards, 4 bits/pixel.
-extern const CompressedData Roboto_Mono_Regular_14_L4_compressed[3487];
-extern const CompressedData Roboto_Mono_Bold_17_L4_compressed[4884];
+extern const uint8_t Roboto_Mono_Regular_14_L4_packed[2677];
+extern const uint8_t Roboto_Mono_Bold_17_L4_packed[3491];
 extern const CompressedData LiberationSans_Regular_12_L4_compressed[3305];
 
 namespace proto {
@@ -25,19 +26,16 @@ static uint32_t le32(const uint8_t* p) {
 
 bool Font::load(FontId id) {
     static std::vector<uint8_t> storage[(int)FontId::Count];
-    const CompressedData* src = nullptr;
-    int count = 0;
+    auto& buf = storage[(int)id];
+    buf.assign(32768, 0);
+    int size = 0;
     switch (id) {
-        case FontId::Mono14: src = Roboto_Mono_Regular_14_L4_compressed; count = 3487; break;
-        case FontId::MonoBold17: src = Roboto_Mono_Bold_17_L4_compressed; count = 4884; break;
-        case FontId::Sans12: src = LiberationSans_Regular_12_L4_compressed; count = 3305; break;
+        case FontId::Mono14: size = inflateData(Roboto_Mono_Regular_14_L4_packed, sizeof Roboto_Mono_Regular_14_L4_packed, buf.data(), 32768); break;
+        case FontId::MonoBold17: size = inflateData(Roboto_Mono_Bold_17_L4_packed, sizeof Roboto_Mono_Bold_17_L4_packed, buf.data(), 32768); break;
+        case FontId::Sans12: decompress(LiberationSans_Regular_12_L4_compressed, 3305, buf.data()), size = 32768; break;
         default: return false;
     }
-    size_t total = 0;
-    for (int i = 0; i < count; i++) total += src[i].count;
-    auto& buf = storage[(int)id];
-    buf.assign(total, 0);
-    decompress(src, count, buf.data());
+    if (size < 148) return false;
     memcpy(widths, buf.data(), 128);
     stride = (int)le32(buf.data() + 132);
     width = (int)le32(buf.data() + 136);

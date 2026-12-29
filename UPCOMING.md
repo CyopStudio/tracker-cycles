@@ -106,3 +106,12 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
   hung at 100%, RC3+ power off). The Mini now sets such code aside (Workspace/crash.tidal)
   and boots empty; the cause isn't found yet (docs/tidal_mini.md, "Boot
   diagnostics").
+
+### Flash room on the Original Tracker
+
+- The five built-in fonts are packed tighter (deflate, `util/pack_fonts.py`,
+  unpacked by `core/libs/NewDisplay/Inflate.cpp`): 14 KB instead of 36 KB, the
+  same pixels.
+- The flash reserved for TrackerHead (`TC_FLASH_RESERVE`) goes from 16 KB to
+  4 KB: its typing receiver is in the firmware since 1.1, only the encoders are
+  still to come.
