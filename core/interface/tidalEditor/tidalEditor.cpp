@@ -47,6 +47,7 @@ constexpr uint32_t ok = 0x7BD88F;
 constexpr uint32_t edited = 0xF0C060;
 constexpr uint32_t accent = 0xFF9F1C;
 constexpr uint32_t lit = 0x553810;
+constexpr uint32_t litFade = 0x35260F;  // a function that just changed a note
 constexpr uint32_t litSel = 0x6E4A18;
 constexpr uint32_t cursorTok = 0x52306E;  // cursor mode's cursor (tree mode: cursor; user, RC11)
 constexpr uint32_t litTok = 0x6E3A40;
@@ -237,7 +238,7 @@ class TcCodeView : public TcControl
                 if (sel && s.tokenMode) return lit ? col::litTok : col::cursorTok;
                 if (!sel && (c.flags & tc::kCellHold)) return col::accent;  // the bracket the cursor holds
                 if (!sel && !lit && (c.flags & tc::kCellPair)) return col::pairTok;
-                return sel ? (lit ? col::litSel : col::cursor) : lit ? col::lit : 0;
+                return sel ? (lit ? col::litSel : col::cursor) : lit ? col::lit : (c.flags & tc::kCellFade) ? col::litFade : 0;
             };
             for (int i = 0; i < L.n;) {
                 const uint32_t bg = bgOf(L.cell[i]);
@@ -300,7 +301,7 @@ class TcCodeView : public TcControl
                 const bool sel = c.flags & tc::kCellSel;
                 glyph(kCodeX + L.col[i] * adv, y, c.ch,
                       sel ? 0xFFFFFF : (c.flags & tc::kCellHold) ? col::bg
-                          : (c.flags & tc::kCellField) || (code && L.dim) ? col::dim : kStyle[(int)c.style]);
+                          : (c.flags & (tc::kCellField | tc::kCellDim)) || (code && L.dim) ? col::dim : kStyle[(int)c.style]);
             }
         }
         API_END();
@@ -719,6 +720,13 @@ void cTidalEditorModule::update()
         display.setControlData(code_, (void*)&scr);
         if (codeBg_ >= 0) display.setControlData(codeBg_, (void*)&scr);
         display.refreshControl(codeBg_ >= 0 ? codeBg_ : code_);
+        // the text too when a function's change went dim or back (every ...: at most a few times a cycle)
+        const tc::Editor* ed = tidalEditorModel();
+        if (ed && ed->fnDims() != fnDims_) {
+            fnDims_ = ed->fnDims();
+            codeHash_ = 0;  // drawn outside redraw()
+            if (codeBg_ >= 0) display.refreshControl(code_);
+        }
         display.synchronizeRefresh();
         tidalEditorLitQueued(ms);
     }
@@ -746,6 +754,7 @@ void cTidalEditorModule::redraw()
     tc::Editor* ed = tidalEditorModel();
     const tc::CodeScreen& scr = tidalEditorLayout(geometry());
     placeOffers(ed, scr);
+    if (ed) fnDims_ = ed->fnDims();
     const bool overlay = ed && (ed->menuOpen() || ed->keyboardOpen() || gOffers.n);
     bool any = false;
     auto refresh = [&](hControl c) {
@@ -773,9 +782,10 @@ void cTidalEditorModule::redraw()
             b.num((int)L.kind | (int)L.bar << 8);
             for (int k = 0; k < L.n; k++) {  // text: character, style, white when selected; backgrounds: the flags
                 const tc::CodeCell& c = L.cell[k];
+                t.num((c.flags & tc::kCellDim) ? 1 : 0);
                 t.num((uint32_t)(uint8_t)c.ch | (uint32_t)c.style << 8 | (uint32_t)(c.flags & (tc::kCellSel | tc::kCellHold | tc::kCellField)) << 16 |
                       (uint32_t)L.col[k] << 24);
-                b.num((uint32_t)c.flags | (uint32_t)L.col[k] << 8);
+                b.num((uint32_t)c.flags | (uint32_t)L.col[k] << 16);
             }
         }
         display.setControlData(code_, (void*)&scr);

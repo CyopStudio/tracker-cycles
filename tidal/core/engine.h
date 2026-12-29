@@ -60,11 +60,25 @@ int controlKey(const char* name);  // -1 if unknown
 #endif
 #endif
 constexpr int kMaxSrc = 6;
-// The node kinds events name as their source steps, and those of the tree
+// Function marks (the editor lights `every`, `sometimes` ... while they do
+// something): an event also names the conditional functions it went through,
+// each as its Fn node's id, with kFnOn set where the function's change was
+// applied. The innermost kMaxFnMarks stay. A function inside another one's
+// patterned argument (fast (every 2 ..) ..) leaves none.
+constexpr int kMaxFnMarks = 5;
+constexpr uint16_t kFnOn = 0x8000;  // node ids are < kMaxNodes (4096)
+struct CondFn {
+    int8_t arg = -1;       // which argument is the change (0-based); -1: not a conditional function
+    bool perNote = false;  // sometimes ...: picks single notes (marks only those), not stretches of time
+};
+CondFn condFn(int libId);
+// The node kinds events name as their source steps; with the conditional
+// functions these are the nodes atomOrder lists, those of the tree
 // at `root` in preorder (at most `cap`; returns how many). A block and its
-// copy (Scheduler::evaluate) list their steps in the same order, so step k
-// of one is step k of the other.
+// copy (Scheduler::evaluate) list them in the same order, so entry k
+// of one is entry k of the other.
 bool isStepAtom(Kind k);
+bool isLitNode(const Program& p, uint16_t n);
 int atomOrder(const Program& p, uint16_t root, uint16_t* out, int cap);
 
 // Events of control patterns carry a small map; others a single value.
@@ -88,6 +102,8 @@ struct Event {
 #if TC_EVENT_SRC
     uint8_t nsrc = 0;   // mini-notation steps that made this event (node ids)
     uint16_t src[kMaxSrc];
+    uint8_t nfn = 0;    // function marks: node id, | kFnOn where it applied
+    uint16_t fn[kMaxFnMarks];
 #endif
 };
 

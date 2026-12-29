@@ -25,6 +25,8 @@ struct Highlight {
     uint32_t stmt;                // stmtHash() of the evaluated statement
     uint8_t n;
     uint16_t atom[tc::kMaxSrc];   // indices into atomOrder() of its expression
+    uint8_t nfn;
+    uint16_t fn[tc::kMaxFnMarks]; // functions it went through: the same indices, | kFnOn (engine.h)
     double on, off;               // steadySeconds() when it sounds / ends
 };
 uint32_t stmtHash(const std::string& stmt);  // FNV-1a of the trimmed text

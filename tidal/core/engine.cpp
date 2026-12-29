@@ -456,7 +456,7 @@ struct Pat {
     uint16_t node = 0;      // Node: expression; Apply: function expression
     const Pat* x = nullptr;
     const Pat* y = nullptr;  // Overlay: second; ShiftP: the time pattern
-    Q q{0, 1}, q2{1, 1};     // Shift / Fast amount; Compress / Zoom span [q, q2)
+    Q q{0, 1}, q2{1, 1};     // Shift / Fast amount; Compress / Zoom span [q, q2); EveryF: q2.n = the call's node
     bool neg = false;        // ShiftP: rotate left
     Val v;                   // Pure / SetCtl / MulCtl value
     uint8_t key = 0;         // SetCtl / MulCtl
@@ -488,11 +488,13 @@ struct Ev {
     bool isMap = false;
     uint8_t nctl = 0;    // isMap: entries at gCtl[ctlAt]
 #if TC_EVENT_SRC
-    uint8_t nsrc = 0;    // source atoms (engine.h)
+    uint8_t nsrc : 4, nfn : 4;  // source atoms, function marks (engine.h); one byte: 72 B events
+    Ev() : nsrc(0), nfn(0) {}
 #endif
     uint16_t ctlAt = 0;
 #if TC_EVENT_SRC
     uint16_t src[kMaxSrc];
+    uint16_t fn[kMaxFnMarks];
 #endif
     Val v;               // !isMap
 };
@@ -502,7 +504,19 @@ static inline void addSrc(Ev& o, uint16_t id) {
         if (o.src[k] == id) return;
     if (o.nsrc < kMaxSrc) o.src[o.nsrc++] = id;
 }
+// one mark per function: applied wins
+static void addFn(Ev& o, uint16_t mark) {
+    for (int k = 0; k < o.nfn; k++)
+        if (((o.fn[k] ^ mark) & ~kFnOn) == 0) {
+            o.fn[k] |= mark;
+            return;
+        }
+    if (o.nfn < kMaxFnMarks) o.fn[o.nfn++] = mark;
+}
 static inline void joinSrc(Ev& o, const Ev& l, const Ev& r) {
+    o.nfn = l.nfn;
+    for (int k = 0; k < l.nfn; k++) o.fn[k] = l.fn[k];
+    for (int k = 0; k < r.nfn; k++) addFn(o, r.fn[k]);
     o.nsrc = 0;
     for (int k = 0; k < l.nsrc; k++) addSrc(o, l.src[k]);
     for (int k = 0; k < r.nsrc; k++) addSrc(o, r.src[k]);
@@ -561,6 +575,33 @@ bool isStepAtom(Kind k) {
            k == Kind::MRange;
 }
 
+CondFn condFn(int libId) {
+    CondFn c;
+    switch (fnInfo(libId).fn) {
+        case Fn::Sometimes: c.perNote = true;  // fall through
+        case Fn::SomeCycles: c.arg = 0; break;
+        case Fn::SometimesBy:
+        case Fn::SometimesByP: c.perNote = true;  // fall through
+        case Fn::Every:
+        case Fn::FoldEvery:
+        case Fn::SomeCyclesBy:
+        case Fn::While:
+        case Fn::Within:
+        case Fn::WithinP:
+        case Fn::Chunk:
+        case Fn::ChunkR: c.arg = 1; break;
+        case Fn::EveryP:
+        case Fn::Whenmod: c.arg = 2; break;
+        default: break;
+    }
+    return c;
+}
+
+bool isLitNode(const Program& p, uint16_t n) {
+    const Node& nd = p.at(n);
+    return isStepAtom(nd.kind) || (nd.kind == Kind::Fn && condFn((int)nd.a).arg >= 0);
+}
+
 // Lets (Kind::Var) are walked into, in place: the editor's block then lists
 // the steps in the order of the live copy, where evaluate expanded them
 // (Program::copyExpanded), so a let's steps light on the lets page.
@@ -569,7 +610,7 @@ static void atomWalk(const Program& p, uint16_t n, uint16_t* out, int cap, int& 
         if (p.at(n).kind == Kind::Var) {
             const uint16_t e = lets < kMaxLetDepth ? p.varExpr(n) : 0;
             if (e) {
-                if (isStepAtom(p.at(e).kind)) {
+                if (isLitNode(p, e)) {
                     if (cnt < cap) out[cnt] = e;
                     cnt++;
                 }
@@ -577,7 +618,7 @@ static void atomWalk(const Program& p, uint16_t n, uint16_t* out, int cap, int& 
             }
             continue;
         }
-        if (isStepAtom(p.at(n).kind)) {
+        if (isLitNode(p, n)) {
             if (cnt < cap) out[cnt] = n;
             cnt++;
         }
@@ -588,7 +629,7 @@ static void atomWalk(const Program& p, uint16_t n, uint16_t* out, int cap, int& 
 int atomOrder(const Program& p, uint16_t root, uint16_t* out, int cap) {
     if (!root) return 0;
     int cnt = 0;
-    if (isStepAtom(p.at(root).kind)) {
+    if (isLitNode(p, root)) {
         if (cnt < cap) out[cnt] = root;
         cnt++;
     }
@@ -741,6 +782,24 @@ private:
         }
     }
 
+    // The events [from, top) went through the conditional function called at
+    // `at` (its App, or the bare Fn): applied, or passed as they were.
+#if TC_EVENT_SRC
+    __attribute__((noinline)) void markFn(int from, uint16_t at, bool on) {
+        const uint16_t id = P.at(at).kind == Kind::App ? P.at(at).first : at;
+        for (int i = from; i < top; i++) addFn(gArena[i], on ? (uint16_t)(id | kFnOn) : id);
+    }
+#else
+    void markFn(int, uint16_t, bool) {}
+#endif
+    // f applied to x, or x as it is; the events marked with it
+    void applyIf(bool on, uint16_t f, const Pat& x, uint16_t at, Arc a) {
+        const int m = top;
+        if (on) queryApply(f, x, a);
+        else query(x, a);
+        markFn(m, at, on);
+    }
+
     // param's k events from gArena[m] into gParams[base ...]
     __attribute__((noinline)) void paramStore(int m, int k, int base) {
         for (int j = 0; j < k; j++) {
@@ -860,11 +919,11 @@ private:
     Pat listAt(uint16_t list, int i) const;
     // batch 2 (2026-11-11)
     __attribute__((noinline)) void callLib2(Fn fn, const Pat* const* all, int n, uint16_t at, Arc a);
-    void qWithin(const Pat& fx, const Pat& x, Q lo, Q hi, Arc a);
+    void qWithin(const Pat& fx, const Pat& x, Q lo, Q hi, Arc a, uint16_t at = 0);  // at: mark its events
     void qSqueeze(const Pat& inner, Arc whole, Arc part);
-    __attribute__((noinline)) void qChunk(const Pat& x, uint16_t f, int64_t k, bool backward, Arc a);
+    __attribute__((noinline)) void qChunk(const Pat& x, uint16_t f, int64_t k, bool backward, uint16_t at, Arc a);
     void pushRun(int64_t k, Arc a, int64_t c);
-    void qSew(const Pat& b, const Pat& x, const Pat& y, Arc a);
+    void qSew(const Pat& b, const Pat& x, const Pat& y, Arc a, uint16_t at = 0);
     void qPress(const Pat& x, Q r, Arc a);
     __attribute__((noinline)) void qRot(const Pat& x, int64_t k, Arc a);
     void qBite(const Pat& x, int64_t n, const Pat& idx, Arc a);
@@ -882,7 +941,7 @@ private:
     __attribute__((noinline)) void callLib3(Fn fn, const Pat* const* all, int n, uint16_t at, Arc a);
     __attribute__((noinline)) void qGhost(const Pat& x, Q t, Arc a);
     __attribute__((noinline)) void qMatch(const Pat& x, const Pat& cond, bool matched, Arc a);
-    __attribute__((noinline)) void qFoldEvery(uint16_t list, uint16_t f, const Pat& x, Arc a);
+    __attribute__((noinline)) void qFoldEvery(uint16_t list, uint16_t f, const Pat& x, uint16_t at, Arc a);
     __attribute__((noinline)) void qChew(const Pat& x, int64_t n, const Pat& idx, Arc a);
     __attribute__((noinline)) void qMapNum(Fn fn, const Pat& lo, const Pat& hi, const Pat& x, Arc a);
     __attribute__((noinline)) void qRandslice(const Pat& x, int64_t n, Arc a);
@@ -942,8 +1001,7 @@ void Eval::query(const Pat& p, Arc a) {
         case Pat::EveryF: {
             const int64_t k = qfloor(p.q);
             forCycles(a, [&](Arc sub, int64_t c) {
-                if (k > 0 && imod(c, k) == 0) queryApply(p.node, *p.x, sub);
-                else query(*p.x, sub);
+                applyIf(k > 0 && imod(c, k) == 0, p.node, *p.x, (uint16_t)p.q2.n, sub);
             });
             break;
         }
@@ -1853,7 +1911,7 @@ void Eval::qEchoLayers(const Pat& x, int64_t count, Q t, float fb, uint8_t gain,
 
 // within / playWhen: fx's events whose onset's cycle position is in [lo, hi),
 // and x's whose isn't.
-void Eval::qWithin(const Pat& fx, const Pat& x, Q lo, Q hi, Arc a) {
+void Eval::qWithin(const Pat& fx, const Pat& x, Q lo, Q hi, Arc a, uint16_t at) {
     auto in = [&](const Ev& e) {
         Q t = e.hasWhole ? e.whole.s : e.part.s;
         Q pos = t - qsam(t);
@@ -1865,12 +1923,14 @@ void Eval::qWithin(const Pat& fx, const Pat& x, Q lo, Q hi, Arc a) {
     for (int j = m; j < top; j++)
         if (in(gArena[j])) gArena[w++] = gArena[j];
     top = w;
+    if (at) markFn(m, at, true);
     int m2 = top;
     query(x, a);
     w = m2;
     for (int j = m2; j < top; j++)
         if (!in(gArena[j])) gArena[w++] = gArena[j];
     top = w;
+    if (at) markFn(m2, at, false);
 }
 
 // squeezeJoin: the outer event's own cycle of `inner` played inside its whole
@@ -1902,7 +1962,7 @@ void Eval::qSqueeze(const Pat& inner, Arc whole, Arc part) {
 
 // chunk / chunk': cycle c is cat's cycle c div k of "within chunk i, f x"
 // (chunk' counts the chunks backwards).
-void Eval::qChunk(const Pat& x, uint16_t f, int64_t k, bool backward, Arc a) {
+void Eval::qChunk(const Pat& x, uint16_t f, int64_t k, bool backward, uint16_t at, Arc a) {
     if (k <= 0) return query(x, a);
     forCycles(a, [&](Arc s2, int64_t c) {
         const int64_t j = imod(c, k), i = backward ? k - 1 - j : j;
@@ -1913,7 +1973,7 @@ void Eval::qChunk(const Pat& x, uint16_t f, int64_t k, bool backward, Arc a) {
         fx.node = f;
         fx.x = &x;
         const int m = top;
-        qWithin(fx, x, qlazy(i, k), qlazy(i + 1, k), loc);
+        qWithin(fx, x, qlazy(i, k), qlazy(i + 1, k), loc, at);
         for (int t = m; t < top; t++) shiftEvent(gArena[t], off);
         if (backward) clipToCycle(m, c);  // chunk' cuts events to their cycle (golden long_chunkr)
     });
@@ -1941,13 +2001,16 @@ void Eval::pushRun(int64_t k, Arc a, int64_t c) {
 static bool truthy(const Val& v) { return v.t == VT::Bool ? v.q.n != 0 : (v.t == VT::Num && num(v) != 0); }
 
 // sew: x where the boolean is true, y where false, both cut to its events
-void Eval::qSew(const Pat& b, const Pat& x, const Pat& y, Arc a) {
+void Eval::qSew(const Pat& b, const Pat& x, const Pat& y, Arc a, uint16_t at) {
     const int m = top;
     query(b, a);
     const int be = top;
     for (int i = m; i < be && !bad(); i++) {
         const Arc part = gArena[i].part;
-        query(truthy(gArena[i].v) ? x : y, part);
+        const bool on = truthy(gArena[i].v);
+        const int made = top;
+        query(on ? x : y, part);
+        if (at) markFn(made, at, on);
     }
     drop(m, be);
 }
@@ -2287,8 +2350,7 @@ void Eval::callLib2(Fn fn, const Pat* const* all, int n, uint16_t at, Arc a) {
                         // every' cuts each event to its cycle (Tidal 1.10.3: a long
                         // note restarts every cycle; golden long_everyp)
                         const int m = top;
-                        if (k > 0 && imod(c, k) == o) queryApply(f, x, s3);
-                        else query(x, s3);
+                        applyIf(k > 0 && imod(c, k) == o, f, x, at, s3);
                         clipToCycle(m, c);
                     });
                 });
@@ -2354,7 +2416,7 @@ void Eval::callLib2(Fn fn, const Pat* const* all, int n, uint16_t at, Arc a) {
             if (!need(3)) return;
             const uint16_t f = fnArg(1);
             const Pat& x = *all[2];
-            withParam(*all[0], a, [&](const Val& v, Arc sub) { qChunk(x, f, intOf(v), true, sub); });
+            withParam(*all[0], a, [&](const Val& v, Arc sub) { qChunk(x, f, intOf(v), true, at, sub); });
             return;
         }
         case Fn::Run: {
@@ -2389,7 +2451,7 @@ void Eval::callLib2(Fn fn, const Pat* const* all, int n, uint16_t at, Arc a) {
             fx.k = Pat::Apply;
             fx.node = fnArg(1);
             fx.x = all[2];
-            return qSew(*all[0], fx, *all[2], a);
+            return qSew(*all[0], fx, *all[2], a, at);
         }
         case Fn::Stitch: {
             if (!need(3)) return;
@@ -2553,7 +2615,9 @@ void Eval::callLib2(Fn fn, const Pat* const* all, int n, uint16_t at, Arc a) {
             const Pat& x = *all[2];
             withParam(*all[0], a, [&](const Val& v, Arc sub) {
                 qDegrade(x, num(v), false, 0, sub);
+                const int m = top;
                 qDegrade(fx, num(v), true, 0, sub);
+                markFn(m, at, true);
             });
             return;
         }
@@ -2561,8 +2625,7 @@ void Eval::callLib2(Fn fn, const Pat* const* all, int n, uint16_t at, Arc a) {
             if (!need(2)) return;
             const uint16_t f = fnArg(0);
             forCycles(a, [&](Arc s2, int64_t c) {
-                if (rnd(qint(c), 0) < 0.5f) queryApply(f, *all[1], s2);
-                else query(*all[1], s2);
+                applyIf(rnd(qint(c), 0) < 0.5f, f, *all[1], at, s2);
             });
             return;
         }
@@ -2632,7 +2695,7 @@ void Eval::callLib2(Fn fn, const Pat* const* all, int n, uint16_t at, Arc a) {
             fx.node = fnArg(1);
             if (fn == Fn::Within) {  // f where the onset's cycle position is in [s, e)
                 fx.x = &x;
-                return qWithin(fx, x, s0, e0, a);
+                return qWithin(fx, x, s0, e0, a, at);
             }
             // within': f sees only that part, stretched to a cycle
             Pat z;
@@ -2646,7 +2709,7 @@ void Eval::callLib2(Fn fn, const Pat* const* all, int n, uint16_t at, Arc a) {
             c.x = &fx;
             c.q = s0;
             c.q2 = e0;
-            return qWithin(c, x, s0, e0, a);
+            return qWithin(c, x, s0, e0, a, at);
         }
         case Fn::WChoose:
         case Fn::WRandcat:
@@ -2839,8 +2902,7 @@ void Eval::callLib(int id, const Pat* args, int nargs, const Pat* extra, uint16_
             withParam(all[0], a, [&](const Val& v, Arc sub) {
                 int64_t k = intOf(v);
                 forCycles(sub, [&](Arc s2, int64_t c) {
-                    if (k > 0 && c % k == 0) queryApply(f, x, s2);
-                    else query(x, s2);
+                    applyIf(k > 0 && c % k == 0, f, x, at, s2);
                 });
             });
             return;
@@ -2856,8 +2918,7 @@ void Eval::callLib(int id, const Pat* args, int nargs, const Pat* extra, uint16_
                     forCycles(s2, [&](Arc s3, int64_t) {
                         Q t = s3.s;
                         bool on = m.n != 0 && (t - m * qsam(t / m)) >= b;
-                        if (on) queryApply(f, x, s3);
-                        else query(x, s3);
+                        applyIf(on, f, x, at, s3);
                     });
                 });
             });
@@ -2943,7 +3004,9 @@ void Eval::callLib(int id, const Pat* args, int nargs, const Pat* extra, uint16_
                 fx.node = f;
                 fx.x = &rest;
                 qDegrade(x, p, false, 0, sub);
+                const int m = top;
                 query(fx, sub);
+                markFn(m, at, true);
             };
             if (fi.fn == Fn::Sometimes) return run(fi.prob, a);
             withParam(all[0], a, [&](const Val& v, Arc sub) { run(num(v), sub); });
@@ -2955,8 +3018,7 @@ void Eval::callLib(int id, const Pat* args, int nargs, const Pat* extra, uint16_
             const Pat& x = all[2];
             withParam(all[0], a, [&](const Val& v, Arc sub) {
                 forCycles(sub, [&](Arc s2, int64_t c) {
-                    if (rnd(qint(c), 0) < num(v)) queryApply(f, x, s2);
-                    else query(x, s2);
+                    applyIf(rnd(qint(c), 0) < num(v), f, x, at, s2);
                 });
             });
             return;
@@ -3057,7 +3119,7 @@ void Eval::callLib(int id, const Pat* args, int nargs, const Pat* extra, uint16_
             if (!need(3)) return;
             uint16_t f = fnArg(1);
             const Pat& x = all[2];
-            withParam(all[0], a, [&](const Val& v, Arc sub) { qChunk(x, f, intOf(v), false, sub); });
+            withParam(all[0], a, [&](const Val& v, Arc sub) { qChunk(x, f, intOf(v), false, at, sub); });
             return;
         }
         case Fn::Striate: {
@@ -3262,7 +3324,7 @@ void Eval::callLib3(Fn fn, const Pat* const* all, int n, uint16_t at, Arc a) {
             return;
         }
         case Fn::FoldEvery:
-            if (need(3) && all[0]->k == Pat::Node) qFoldEvery(all[0]->node, fnArg(1), *all[2], a);
+            if (need(3) && all[0]->k == Pat::Node) qFoldEvery(all[0]->node, fnArg(1), *all[2], at, a);
             return;
         case Fn::Fix:
         case Fn::Unfix:
@@ -3388,7 +3450,7 @@ void Eval::qMatch(const Pat& x, const Pat& cond, bool matched, Arc a) {
 }
 
 // foldEvery [n1, n2 ..] f x = every n1 f (every n2 f (.. x))
-void Eval::qFoldEvery(uint16_t list, uint16_t f, const Pat& x, Arc a) {
+void Eval::qFoldEvery(uint16_t list, uint16_t f, const Pat& x, uint16_t at, Arc a) {
     const int k = listLen(list);
     if (k > kMaxLayers) return fail("foldEvery: at most 8 numbers");
     Pat ev[kMaxLayers];
@@ -3402,6 +3464,7 @@ void Eval::qFoldEvery(uint16_t list, uint16_t f, const Pat& x, Arc a) {
         ev[i].x = cur;
         ev[i].node = f;
         ev[i].q = qint(intOf(v));
+        ev[i].q2 = qint(at);
         cur = &ev[i];
     }
     query(*cur, a);
@@ -3511,6 +3574,8 @@ int queryPattern(const Program& p, uint16_t expr, Arc arc, Event* out, int cap, 
 #if TC_EVENT_SRC
         e.nsrc = in.nsrc;
         for (int k = 0; k < in.nsrc; k++) e.src[k] = in.src[k];
+        e.nfn = in.nfn;
+        for (int k = 0; k < in.nfn; k++) e.fn[k] = in.fn[k];
 #endif
     }
     if (ev.top > cap) {

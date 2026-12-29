@@ -48,7 +48,7 @@ __NOINIT(EXTERNAL_RAM) char saveText[16384];
 // highlighting: live program node -> the editor's node (set at evaluate:
 // a block and its live copy list their steps in the same order)
 __NOINIT(EXTERNAL_RAM) uint16_t gLiveToEd[tc::kMaxNodes];
-constexpr int kMaxSteps = 512;
+constexpr int kMaxSteps = 640;  // steps and every, sometimes ...
 __NOINIT(EXTERNAL_RAM) uint16_t gLiveSteps[kMaxSteps];
 __NOINIT(EXTERNAL_RAM) uint16_t gEdSteps[kMaxSteps];
 bool gLitDirty = false;
@@ -145,7 +145,7 @@ public:
     int litSteps(Lit* out, int cap) override {
 #if TC_EVENT_SRC
         tc::LitRecord recs[16];
-        int want = cap / tc::kLitSrc;
+        int want = cap / (tc::kLitSrc + tc::kLitFn);
         if (want > 16) want = 16;
         if (want < 1) return 0;
         int64_t nowSample = 0;
@@ -161,6 +161,13 @@ public:
                 const uint16_t live = r.src[k];
                 const uint16_t ed = live < tc::kMaxNodes ? gLiveToEd[live] : 0;
                 if (ed) out[w++] = Lit{(int)r.slot, ed, on, off};
+            }
+            // every, sometimes ...: by the event's own length (a sample that plays out has no end)
+            const double end = on + (double)r.len * tc::kBlockSamples / kTidalSampleRate;
+            for (int k = 0; k < r.nfn && w < cap; k++) {
+                const uint16_t live = r.fn[k] & (uint16_t)~tc::kFnOn;
+                const uint16_t ed = live < tc::kMaxNodes ? gLiveToEd[live] : 0;
+                if (ed) out[w++] = Lit{(int)r.slot, ed, on, end, (r.fn[k] & tc::kFnOn) ? Lit::FnOn : Lit::FnOff};
             }
         }
         return w;

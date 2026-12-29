@@ -322,15 +322,19 @@ bool Scheduler::queryWindow(int i, Q s, Q e) {
             Q len = ev.whole.e - ev.whole.s;
             Entry& out = tmp_[cnt];
             memset(&out, 0, sizeof out);
-            if (!mapper_->map(*live_, i, ev, spc, (float)len.n / (float)len.d * spc, out)) continue;
+            const float lenSamples = (float)len.n / (float)len.d * spc;
+            if (!mapper_->map(*live_, i, ev, spc, lenSamples, out)) continue;
             out.block = (uint32_t)(smp / kBlockSamples);
             out.offset = (uint8_t)(smp % kBlockSamples);
             if (litSrc_) {  // its source steps, by its index before the sort (pad[0])
-                uint16_t* row = litSrc_ + (kSlots * kRingSize + cnt) * kLitSrc;
+                uint16_t* row = litSrc_ + (kSlots * kRingSize + cnt) * kLitRow;
                 out.pad[0] = (uint8_t)cnt;
-                for (int k = 0; k < kLitSrc; k++) row[k] = 0;
+                for (int k = 0; k < kLitRow; k++) row[k] = 0;
 #if TC_EVENT_SRC
                 for (int k = 0; k < ev.nsrc && k < kLitSrc; k++) row[k] = ev.src[k];
+                for (int k = 0; k < ev.nfn; k++) row[kLitSrc + k] = ev.fn[k];
+                const float blocks = lenSamples / (float)kBlockSamples;
+                row[kLitRow - 1] = blocks < 65535.0f ? (uint16_t)blocks : 65535;
 #endif
             }
             // stable insertion sort by time (pattern order for ties)
@@ -361,9 +365,9 @@ bool Scheduler::queryWindow(int i, Q s, Q e) {
         for (int j = 0; j < cnt; j++) r.e[(t + j) & (kRingSize - 1)] = tmp_[j];
         if (litSrc_)
             for (int j = 0; j < cnt; j++) {
-                const uint16_t* from = litSrc_ + (kSlots * kRingSize + tmp_[j].pad[0]) * kLitSrc;
-                uint16_t* to = litSrc_ + (i * kRingSize + ((t + j) & (kRingSize - 1))) * kLitSrc;
-                for (int k = 0; k < kLitSrc; k++) to[k] = from[k];
+                const uint16_t* from = litSrc_ + (kSlots * kRingSize + tmp_[j].pad[0]) * kLitRow;
+                uint16_t* to = litSrc_ + (i * kRingSize + ((t + j) & (kRingSize - 1))) * kLitRow;
+                for (int k = 0; k < kLitRow; k++) to[k] = from[k];
             }
         fence();  // entries before the new tail
         r.tail = t + cnt;
@@ -493,8 +497,9 @@ void Scheduler::releaseHeld(Voice& v, int i, uint32_t b, uint16_t onChans, uint1
 // The steps entry h of slot i came from, for the editor (interrupt).
 void Scheduler::recordLit(int i, uint32_t h, const Entry& e) {
     if (!litRing_) return;
-    const uint16_t* src = litSrc_ + (i * kRingSize + (h & (kRingSize - 1))) * kLitSrc;
-    if (!src[0]) return;
+    const uint16_t* src = litSrc_ + (i * kRingSize + (h & (kRingSize - 1))) * kLitRow;
+    const uint16_t* fn = src + kLitSrc;
+    if (!src[0] && !fn[0]) return;
     LitRecord& l = litRing_[litTail_ & (kLitRing - 1)];
     l.block = e.block;
     l.dur = e.dur;
@@ -502,6 +507,9 @@ void Scheduler::recordLit(int i, uint32_t h, const Entry& e) {
     l.slot = (uint8_t)i;
     l.n = 0;
     for (int k = 0; k < kLitSrc && src[k]; k++) l.src[l.n++] = src[k];
+    l.nfn = 0;
+    for (int k = 0; k < kLitFn && fn[k]; k++) l.fn[l.nfn++] = fn[k];
+    l.len = src[kLitRow - 1];
     fence();
     litTail_ = litTail_ + 1;
 }

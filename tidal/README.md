@@ -311,6 +311,20 @@ error).
   k back to its own nodes. Headless: `lit` prints each playing block with
   the steps lit since the last `lit` as `[[step]]`; `session17` (run with
   `session17.args`: `--backend engine`, OSC to a dead port) covers it.
+- **Functions that do something only sometimes** (`condFn()` in engine.cpp
+  lists them) light the same way. The engine marks each event with those it
+  went through and whether their change was applied (`Event::fn`, at most 5,
+  the innermost first), so no cycles are counted on screen and it holds under
+  `fast`, `off` ... `Editor::applyFnMark` keeps their state: `every`,
+  `whenmod`, `within` ... are on from the first note they changed until the
+  next one they passed unchanged, and their change is dimmed while they are
+  off; `sometimes` ... light for each changed note and fade for 0.2 s (no
+  dimming: it would flicker). A cycle without notes changes nothing. Not
+  marked: a function inside another one's patterned argument
+  (`fast (every 2 ..) ..`), and `fix` / `contrast`. The dimming is a text
+  colour, so on the device it redraws the text layer (`Editor::fnDims()`);
+  the rest is backgrounds. Backends report them with the steps (the
+  conditional functions are in `atomOrder()` too).
 
 ## Known gaps (next steps)
 
