@@ -169,7 +169,7 @@ bool Editor::openMenu(const Label& title) {
 }
 
 void Editor::applyMenuItem(int i, bool wasOnOp) {
-    if (menuText_) return offerTake(i);
+    if (textMode_ && menuText_) return offerTake(i);
     if (textMode() && menu_[i].spec.kind == EditKind::WrapApp && menu_[i].spec.launch) {
         const EditSpec s = menu_[i].spec;
         menuOpen_ = false;

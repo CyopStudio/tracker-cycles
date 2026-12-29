@@ -13,6 +13,16 @@
 #include "../core/tree.h"
 #include "../core/render.h"
 
+// Free typing (editor_text.cpp, editor_fields.cpp: ~37 KB of flash). Not in the
+// firmware until the Tracker has keys for it: -DTC_FREE_TYPING=1.
+#ifndef TC_FREE_TYPING
+#if defined(__arm__)
+#define TC_FREE_TYPING 0
+#else
+#define TC_FREE_TYPING 1
+#endif
+#endif
+
 namespace tc {
 class IdentitySet;  // core/midi_ident.h
 struct Identity;
@@ -593,7 +603,11 @@ private:
     bool head_ = false;                 // the stop left of the pattern (caret 0)
     int textCol_ = -1;                  // the column Up / Down keep
     int textVoices_ = 1;                // voices the block needed before the typing
+#if TC_FREE_TYPING
     bool textMode_ = false;
+#else
+    static constexpr bool textMode_ = false;  // the compiler drops the code behind it
+#endif
     bool textOpen_ = false;   // typed text that isn't settled yet
     bool textNew_ = false;    // it isn't in the tree yet
     bool textOk_ = true, textBad_ = false, textLong_ = false;
@@ -624,6 +638,7 @@ private:
     static int fnArgs(int id);
     static const char* fieldTypeName(int id, int arg);
     bool fieldChoice(int id, int arg, int at, int i, Text& out, Label& note) const;
+    bool fieldFirst(int id, int arg, Text& out) const;
     bool controlUsual(int id, const Text& op, Text& out) const;
     Text fieldOp(int at, bool name) const;
     static Label fieldLabel(const Text& code, const Label& note);

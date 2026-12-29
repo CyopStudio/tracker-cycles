@@ -53,7 +53,9 @@ past measurement.
   (cursor mode), editor_text.cpp (free typing, 1.2: the block as text
   with a text cursor, the tree is its last valid version; only in text mode,
   the desktop app; tests/test_text.cpp), editor_fields.cpp (its placeholders:
-  a function's arguments by type, tried with ?? that never stay in the code); shared helpers in editor_impl.h (tc::ed). controls.cpp
+  a function's arguments by type, tried with ?? that never stay in the code). Both
+  are left out of the firmware (~28 KB of flash) until the Tracker has keys for
+  them: TC_FREE_TYPING in editor.h; shared helpers in editor_impl.h (tc::ed). controls.cpp
   (`controlCommand()`: every Tracker button -> editor action), layout.cpp
   (code view layout used by both the prototype and the FT812 view).
 - **tidal/proto**: SDL prototype (mock front panel; keys press Tracker

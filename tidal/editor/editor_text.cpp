@@ -220,7 +220,11 @@ void Editor::textSync() {
 }
 
 void Editor::setTextMode(bool on) {
+#if TC_FREE_TYPING
     textMode_ = on;
+#else
+    (void)on;
+#endif
     textClose();
     if (on) textFromCursor(false);
 }

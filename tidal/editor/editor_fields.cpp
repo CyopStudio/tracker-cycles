@@ -340,6 +340,23 @@ bool Editor::fieldChoice(int id, int arg, int at, int i, Text& out, Label& note)
     return true;
 }
 
+// One argument for a function without a usual one (overlay, sew ...), for the
+// menus without placeholders.
+bool Editor::fieldFirst(int id, int arg, Text& out) const {
+    switch (kindOf(id, arg)) {
+        case kFTime: return out = "0.25", true;
+        case kFNumber: return out = "2", true;
+        case kFBool: return out = "\"1 0\"", true;
+        case kFChange: return out = "rev", true;
+        case kFPattern:
+            if (midiSlot()) return out = "(n \"0\")", true;
+            for (int s = 0; s < kInstrumentSlots; s++)
+                if (samples_[s][0]) return out = Text("(s \"") + samples_[s] + "\")", true;
+            return false;
+        default: return false;
+    }
+}
+
 // A control's usual value behind an operator: # cutoff 800, |+ n 12, |* speed 2
 bool Editor::controlUsual(int id, const Text& op, Text& out) const {
     const char* name = lib(id).name;

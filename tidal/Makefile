@@ -131,7 +131,7 @@ ARM_FLAGS := -std=gnu++17 -O2 -mcpu=cortex-m4 -mfpu=fpv4-sp-d16 -mfloat-abi=hard
 arm:
 	@mkdir -p $(BUILD)/arm
 	@for f in $(CORE_SRC); do $(ARM_CXX) $(ARM_FLAGS) -c -o $(BUILD)/arm/$$(basename $$f .cpp).o $$f || exit 1; done
-	@for f in $(EDITOR_SRC); do $(ARM_CXX) $(ARM_FLAGS) -Icore -Ieditor -c -o $(BUILD)/arm/$$(basename $$f .cpp).o $$f || exit 1; done
+	@for f in $(EDITOR_SRC); do $(ARM_CXX) $(ARM_FLAGS) -DTC_FREE_TYPING=1 -Icore -Ieditor -c -o $(BUILD)/arm/$$(basename $$f .cpp).o $$f || exit 1; done
 	arm-none-eabi-size -t $(BUILD)/arm/*.o
 
 clean:
