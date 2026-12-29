@@ -188,6 +188,20 @@ void testText(int& pass, int& fail) {
         {"d1 $ s \"kick\"", "\x06\x14rexv\n", "d1 $ rev $ s \"kick\""},
         {"d1 $ s \"kick\"", "\x07\x14room\n", "d1 $ s \"kick\" # room 0.3", "s \"kick\" # room {0.3}"},
         {"d1 $ s \"kick\"", "\x06\x11\x11\x14sna\n", "d1 $ s \"snare\""},
+        // placeholders: suggestions that Tab takes, typing replaces, Play accepts
+        {"d1 $ s \"kick\"", "\x06""every\t", "d1 $ every 4 rev $ s \"kick\"", "every {4} rev $ s \"kick\""},
+        {"d1 $ s \"kick\"", "\x06""every\t\t", "d1 $ every 4 rev $ s \"kick\"", "every 4 {rev} $ s \"kick\""},
+        {"d1 $ s \"kick\"", "\x06""every\t\t\t", "d1 $ every 4 rev $ s \"kick\"", "every 4 rev $ |s \"kick\""},
+        {"d1 $ s \"kick\"", "\x06""every\t\x16", "d1 $ every 4 rev $ s \"kick\""},
+        {"d1 $ s \"kick\"", "\x06""every\t8 \x04\t", "d1 $ every 8 (fast 2) $ s \"kick\"", "every 8 (fast 2) $ |s \"kick\""},
+        {"d1 $ s \"kick\"", "\x06""every\t8 fast 3\t", "d1 $ every 8 (fast 3) $ s \"kick\"", "every 8 (fast 3) $ |s \"kick\""},
+        {"d1 $ s \"kick\"", "\x06""every\t8 fast 3\x16", "d1 $ every 8 (fast 3) $ s \"kick\""},
+        {"d1 $ s \"kick\"", "\x06""every\t\x12\t\t", "d1 $ every 5 rev $ s \"kick\""},
+        {"m1 $ n \"0\"", "\x06""off\t\t\t", "m1 $ off 0.25 (|+ n 12) $ n \"0\"", "off 0.25 (|+ n 12) $ |n \"0\""},
+        {"d1 $ s \"kick\"", "\x06""overlay\t\t", "d1 $ overlay (s \"snare\") $ s \"kick\""},
+        {"d1 $ s \"kick\"", "\x06""sew\t\t", nullptr, "sew \"1 0\" {(s \"snare\")} $ s \"kick\""},
+        {"d1 $ s \"kick\" # cutoff 800", "\x07\x01range\t\t\t", "d1 $ s \"kick\" # cutoff (range 200 4000 sine)", "s \"kick\" # cutoff (range 200 4000 {sine})"},
+        {"d1 $ s \"kick\"", "\x06\x14""euclidfull\n", nullptr, "euclidFull {3} 8 (s \"snare\") $ s \"kick\""},
         {"d1 $ s \"kick\"", "\x06\x14rev\x1b", "d1 $ s \"kick\"", "|s \"kick\""},
     };
     for (const Case& t : kCases) {

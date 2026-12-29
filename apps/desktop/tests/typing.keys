@@ -28,3 +28,6 @@ Home Left text:$rev Return text
 shift+Tab End ctrl+Left ctrl+Left ctrl+Left shift+Up text ctrl+Space text:-| menulist Escape shift+Down text Tab
 # Up / Down by the rows a long block wraps into
 Home text:every%204%20(fast%202)%20$%20sometimesBy%200.3%20(#%20speed%202)%20$%20 End text Up text:# text Escape Escape Down text
+# placeholders: a function's arguments, taken with Tab, typed over, or by Play
+Home text:off Tab text menulist Tab text text:fast%203 Tab text Home text:sew Tab ctrl+Return text print
+Home F11 text:chunk Return text Tab Tab text print

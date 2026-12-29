@@ -428,7 +428,8 @@ Built, and the default since 1.2: the character keys type code
 Ctrl+Shift+Space turns them into the pads by position (the layout above).
 While typing, Space is a space, Ctrl+Enter plays, Tab takes the suggestion
 when there is one (else the next slot), Ctrl+Space lists what fits at the
-cursor and typing filters any open menu. This replaces the "Enter value field" in M4.
+cursor and typing filters any open menu. A function's arguments go in as
+placeholders (tidal/editor/editor_fields.cpp): Tab goes from one to the next. This replaces the "Enter value field" in M4.
 
 ## Milestones
 

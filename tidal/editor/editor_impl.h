@@ -36,6 +36,11 @@ const char* controlDefault(const char* name);  // editor.cpp
 uint16_t findControlApp(const Program& p, uint16_t n, const char* name);  // editor_pads.cpp
 bool nameIn(const char* n, std::initializer_list<const char*> names);  // editor_jog.cpp
 bool usesLet(const Program& p, uint16_t n, uint16_t let, int depth = 0);  // editor_lets.cpp: n's code names it
+// characters of a text (free typing)
+inline bool chAlnum(char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+}
+inline bool chSpace(char c) { return c == ' ' || c == '\n'; }
 inline Text slotName(int s) {  // d1..d8, m1..m8 (the lets page: let)
     Text r;
     if (s == kLetSlot) return r = "let", r;

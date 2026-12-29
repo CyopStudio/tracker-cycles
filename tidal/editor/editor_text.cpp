@@ -19,12 +19,8 @@
 TC_COLD_BEGIN
 namespace tc {
 
-static bool chAlnum(char c) {
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
-}
 static bool chDigit(char c) { return c >= '0' && c <= '9'; }
 static bool chLetter(char c) { return chAlnum(c) && !chDigit(c); }
-static bool chSpace(char c) { return c == ' ' || c == '\n'; }
 static bool chOp(char c) { return c && strchr("#|+-*/<>~%$.=&^!?@:", c); }
 static bool chSuffix(char c) { return c && strchr("*/!@?%:", c); }  // after a step in "..."
 static char chLow(char c) { return c >= 'A' && c <= 'Z' ? (char)(c - 'A' + 'a') : c; }
@@ -235,13 +231,14 @@ void Editor::textStop() {
 }
 
 void Editor::offersClose() {
-    offers_ = picked_ = false;
+    offers_ = picked_ = fieldPop_ = false;
     if (!menuOpen_) menu_.clear();
 }
 
 // Forget what was typed since the last valid version.
 void Editor::textClose() {
     textStop();
+    fieldN_ = 0, curOn_ = false;
     textOpen_ = textNew_ = textBad_ = false;
     textOk_ = true;
     textKey_ = 0;
@@ -259,6 +256,7 @@ bool Editor::textPut(int at, const char* s) {
     memmove(text_ + at + k, text_ + at, (size_t)(textN_ - at + 1));
     memcpy(text_ + at, s, (size_t)k);
     textN_ += k;
+    fieldsShift(at, k);
     if (caret_ >= at) caret_ += k;
     anchor_ = caret_;
     textTouched();
@@ -269,6 +267,7 @@ void Editor::textCut(int a, int b) {
     if (b <= a) return;
     memmove(text_ + a, text_ + b, (size_t)(textN_ - b + 1));
     textN_ -= b - a;
+    fieldsShift(a, a - b);
     if (caret_ >= b) caret_ -= b - a;
     else if (caret_ > a) caret_ = a;
     anchor_ = caret_;
@@ -368,7 +367,7 @@ bool Editor::textTry(const char* t, int n, bool keep) {
     bool str = false;
     for (int i = 0; i < n; i++) {  // no ?? holes (the parser takes them)
         str ^= textFill_[i] == '"';
-        if (!str && textFill_[i] == '?') return textErr_ = "? goes after a step in \"...\"", false;
+        if (!str && !holesOk_ && textFill_[i] == '?') return textErr_ = "? goes after a step in \"...\"", false;
     }
     const uint16_t blk = cps_ ? 0 : prog_->block[slot_];
     if (!cps_ && !blk) return false;
@@ -436,8 +435,16 @@ bool Editor::textSettle(bool voices) {
         textFromCursor(false);
         return true;
     }
+    if (textNew_) fieldClose();
+    curOn_ = false;
     if (textNew_ && !textTry(text_, textN_, true)) {
         textStop();
+        for (int i = 0; i < fieldN_; i++)
+            if (text_[fields_[i].a] == '_') {  // a placeholder with nothing in it: there
+                fieldGo(i);
+                textBad_ = true;
+                return false;
+            }
         textBad_ = true;
         error(textErr_ + "  (Esc goes back)");
         return false;
@@ -453,13 +460,16 @@ bool Editor::textSettle(bool voices) {
     }
     const int c = caret_, a = anchor_, n = textN_;
     memcpy(textAlt_, text_, (size_t)n + 1);
+    const int fields = fieldN_;
     textClose();
+    fieldN_ = fields;
     gapSeq_ = 0;
     headGap_ = preSym_ = onOp_ = false;
     cursor_ = cps_ ? prog_->cpsExpr : prog_->at(blk).first;
     textLoad();
     caret_ = textMap(textAlt_, c);
     anchor_ = a == c ? caret_ : textMap(textAlt_, a);
+    fieldsMap(textAlt_, n, false);
     return true;
 }
 
@@ -797,8 +807,9 @@ bool Editor::typeText(char c) {
 
 void Editor::typeKey(char c) {
     if (picked_ && offers_ && c == ' ') {  // one picked with Up / Down: Space takes it too
+        const bool field = fieldPop_;
         offerTake(menuSel_);
-        if (anchor_ != caret_) return;
+        if (field || anchor_ != caret_) return;
     }
     if (hold_) {
         const char z = text_[holdClose_], o = text_[holdOpen_];
@@ -989,6 +1000,11 @@ void Editor::typeCode(char c, bool word, bool op, bool sp) {
     };
     if (c == ' ') {
         wordOpen_ = opOpen_ = false;
+        for (int i = 0; i < fieldN_; i++)
+            if (chSpace(next) && fields_[i].a == nextAt && !fieldNeedsMore()) {  // the next placeholder
+                textChanged();
+                return fieldGo(i);
+            }
         if (sp && next == ' ') {
             caret_ = ++anchor_;
             autoSp_ = false;
@@ -1184,6 +1200,41 @@ bool Editor::offer(int a, int b, const Text& code, bool trial) {
     return menu_.push_back(it);
 }
 
+// The same for a function's form with ?? for `args` arguments; the label has
+// their types.
+bool Editor::offerFn(int a, int b, const char* form, int id, int args) {
+    holesOk_ = true;
+    const bool ok = offer(a, b, form, true);
+    holesOk_ = false;
+    if (!ok) return false;
+    MenuItem& it = menu_.back();
+    if (!args) return true;
+    it.spec.launch = id + 1;
+    const int at = it.label.find(" ??");
+    it.label.resize(at);
+    it.label += "  ";
+    for (int i = 0; i < args; i++) it.label = it.label + (i ? ", " : "") + fieldTypeName(id, i);
+    return true;
+}
+
+// A function chosen in a menu of the tree's (Screen 1, FX1): around the
+// pattern s.target, its ?? as placeholders.
+void Editor::textWrapFn(const EditSpec& s) {
+    if (!buildTokens()) return;
+    const Program& p = *prog_;
+    const int pre = textPre_.size(), a = tokSpans_[s.target].start - pre, b = tokSpans_[s.target].end - pre;
+    if (a < 0 || b > textN_ || b <= a) return error("can't put it here");
+    const bool whole = s.target == p.at(p.block[slot_]).first, dollar = whole || (a > 1 && text_[a - 2] == '$' && b == textN_) || (a && text_[a - 1] == '(' && text_[b] == ')');
+    const Text code = (dollar ? "" : "(") + s.code + " $ ";
+    textStop();
+    if (!dollar && !textPut(b, ")")) return;
+    if (!textPut(a, code.c_str())) return;
+    fieldsFill(a, a + code.size(), s.launch - 1);
+    textStop();
+    textChanged();
+    if (fieldN_) fieldGo(0);
+}
+
 // The control whose "..." the text cursor is in: its name, or "".
 Label Editor::stringOwner() const {
     int i = caret_;
@@ -1241,6 +1292,24 @@ void Editor::offerNames(int a, int b, int most) {
         if (chain && offer(a, b, lead + "$ " + full + tail, true)) return;  // fast 4 rev: fast 4 $ rev
         offer(a, b, lead + full + " $ ", true);
     };
+    // a function with arguments: tried with ?? for them, as many as leave
+    // room for the pattern behind it, else all (a value: range 1 5 sine)
+    auto fnForms = [&](int id) {
+        const int args = fnArgs(id);
+        Text all = lib(id).name, most1 = all;
+        for (int i = 0; i < args; i++) {
+            all += " ??";
+            if (i < args - 1) most1 += " ??";
+        }
+        if (n && offer(a, b, lib(id).name, true)) return;
+        const Text most2 = args > 1 ? most1 : Text();
+        if (offerFn(a, b, (lead + most1 + tail).c_str(), id, args - 1)) return;
+        if (!most2.empty() && offerFn(a, b, (lead + "(" + most1 + ")" + tail).c_str(), id, args - 1)) return;
+        if (chain && offerFn(a, b, (lead + "$ " + most1 + tail).c_str(), id, args - 1)) return;
+        if (offerFn(a, b, (lead + most1 + " $ ").c_str(), id, args - 1)) return;
+        if (!pad && offerFn(a, b, (lead + all).c_str(), id, args)) return;
+        offerFn(a, b, (lead + "(" + all + ")" + tail).c_str(), id, args);
+    };
     for (int len = n ? n : 1; len <= 24 && menu_.size() < most; len++) {  // short names first
         for (int id = 0; id < libCount() && menu_.size() < most; id++) {
             const LibEntry& e = lib(id);
@@ -1252,11 +1321,9 @@ void Editor::offerNames(int a, int b, int most) {
                 if (!controlFits(id) || !controlArg(e.name, arg)) continue;
                 if (!midiSlot() && (!strcmp(e.name, "s") || !strcmp(e.name, "sound")) && samples_[0][0])
                     arg = Text("\"") + samples_[0] + "\"";
-            } else if (const char* d = libDefaults(id, midiSlot())) {
-                arg = d;
             }
             const int was = menu_.size();
-            forms(e.name, arg, control);
+            !control && fnArgs(id) > 0 ? fnForms(id) : forms(e.name, arg, control);
             // the word as it stands isn't news
             if (menu_.size() > was && n && b - a == len && menu_.back().spec.code.size() == len && !strncmp(menu_.back().spec.code.c_str(), w, (size_t)len))
                 menu_.pop_back();
@@ -1281,6 +1348,7 @@ void Editor::suggest() {
     offerNames(a, caret_, kOffers);
     textErr_ = err;
     offers_ = !menu_.empty();
+    if (!offers_) menu_.clear();
 }
 
 int Editor::typeOffers(int& from) const {
@@ -1292,12 +1360,21 @@ int Editor::typeOffers(int& from) const {
 
 void Editor::offerTake(int i) {
     const Text code = menu_[i].spec.code;
-    const int a = menu_[i].spec.seq, b = menu_[i].spec.pos;
+    const int a = menu_[i].spec.seq, b = menu_[i].spec.pos, fn = menu_[i].spec.launch - 1;
+    if (fieldPop_) return fieldTake(code, a, b);
     const bool dollar = autoDollar_;
     menuOpen_ = false;
     textStop();
     textCut(a, b);
     if (!textPut(a, code.c_str())) return;
+    if (fn >= 0) {  // a function with arguments: its placeholders
+        if (dollar && !strncmp(text_ + a + code.size(), "$ ", 2) && code.back() == ' ') textCut(a + code.size(), a + code.size() + 2);
+        fieldsFill(a, a + code.size(), fn);
+        textStop();
+        textChanged();
+        if (fieldN_) fieldGo(0);
+        return;
+    }
     int va, vb;
     firstValue(code.c_str(), va, vb);
     if (va < vb) {
@@ -1320,7 +1397,8 @@ void Editor::offerTake(int i) {
 }
 
 bool Editor::typeTab() {
-    if (!textMode_ || menuOpen_ || !offers_) return false;
+    if (!textMode_ || menuOpen_ || !(offers_ || fieldN_ || curOn_)) return false;
+    if (!offers_) return fieldNext();
     offerTake(menuSel_);
     return true;
 }
@@ -1513,6 +1591,7 @@ bool Editor::textAct(Action a) {
     }
     clipText_ = clipText_ && a != Action::Copy;
     if (!textSettle(a != Action::Undo)) return true;
+    if (a < Action::WheelUp || a > Action::WheelDownFast) fieldN_ = 0;  // Play and the rest take the suggestions left
     switch (a) {  // the keys that change the item at the cursor; others insert in a slot
         case Action::WheelUp: case Action::WheelDown: case Action::WheelUpFast: case Action::WheelDownFast:
         case Action::Replace: case Action::Copy: case Action::StepRepeat: case Action::StepWeight:
@@ -1590,7 +1669,15 @@ void Editor::textAfter(const TextWas& was, Action a) {
         anchor_ = n == c ? caret_ : textMap(textAlt_, n);
         return;
     }
-    if (textKey_ != textKeyNow()) return textFromCursor(changes_ != was.changes);
+    if (textKey_ != textKeyNow()) {
+        const int end = std::max(anchor_, caret_), n = textN_;
+        memcpy(textAlt_, text_, (size_t)n + 1);
+        fieldsShift(std::min(anchor_, caret_), std::min(anchor_, caret_) - end);  // the one that changed is taken ...
+        for (int i = 0; i < fieldN_; i++)  // ... (undone in the numbers: they are of the text before)
+            if (fields_[i].a >= std::min(anchor_, caret_)) fields_[i].a = (int16_t)(fields_[i].a + end - std::min(anchor_, caret_)), fields_[i].b = (int16_t)(fields_[i].b + end - std::min(anchor_, caret_));
+        textFromCursor(changes_ != was.changes);
+        return fieldsMap(textAlt_, n, true);
+    }
     if (messageError_) return;  // nothing done: the cursor stays
     if (!was.menu && (cursor_ != was.cursor || gapSeq_ != was.gap || gapPos_ != was.gapPos)) textFromCursor(false);
 }

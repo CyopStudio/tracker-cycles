@@ -221,6 +221,9 @@ public:
         partner = holdLeft_ ? holdClose_ : holdOpen_;
         return true;
     }
+    // the placeholders not taken yet (editor_fields.cpp)
+    int textFields() const { return fieldN_; }
+    void textField(int i, int& a, int& b) const { a = fields_[i].a, b = fields_[i].b; }
     int partnerOf(int at) const;       // of the bracket at this character (-1: none)
     int typeOffers(int& from) const;   // suggestions (menu(), menuSel()), and where they start
     const Str<24>& menuFilterText() const { return menuWord_; }
@@ -604,6 +607,35 @@ private:
     bool menuText_ = false;   // the open menu is openHere()'s
     int menuTotal_ = 0;       // items of the filtered menu (0: not filtered yet)
     Str<24> menuWord_;
+    // placeholders (editor_fields.cpp): arguments that still hold a suggestion
+    static constexpr int kFields = 8;
+    struct Field {
+        int16_t a, b;  // characters of text_
+        int16_t id;    // the function
+        int8_t arg;
+    };
+    Field fields_[kFields] = {};
+    int fieldN_ = 0;
+    Field cur_ = {};         // the placeholder being typed over: what stands there now
+    bool curOn_ = false;
+    bool fieldPop_ = false;  // the suggestions are a field's choices
+    bool holesOk_ = false;   // textTry: ?? may stand for an argument
+    static int fnArgs(int id);
+    static const char* fieldTypeName(int id, int arg);
+    bool fieldChoice(int id, int arg, int at, int i, Text& out) const;
+    bool fieldNeedsMore() const;
+    void fieldClose();
+    bool fieldFits(int a, int b, const Text& code);
+    void fieldsFill(int a, int b, int id);
+    void fieldsShift(int at, int n);
+    int fieldAt(int a, int b) const;
+    void fieldGo(int i);
+    bool fieldNext();
+    void fieldDone(int b);
+    void fieldTake(const Text& code, int a, int b);
+    void fieldsMap(const char* old, int oldN, bool fromEnd);
+    bool offerFn(int a, int b, const char* form, int id, int args);
+    void textWrapFn(const EditSpec& s);
     bool clipText_ = false;   // clip_ was copied from the text
     struct TextWas {
         uint32_t key, changes;

@@ -30,6 +30,18 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
   `fast 4 $`.
 - **Ctrl+Space** lists everything that fits at the cursor. Typing filters
   any open menu, Backspace takes a letter off, Enter picks.
+- **Placeholders**: a function goes in with its arguments filled in and dim,
+  `off 0.25 (# crush 4) $`. Each one opens the choices for its type
+  (Up / Down pick, Shift+Up / Down change it, typing replaces it) and **Tab**
+  takes it and goes to the next. `fast 3` typed over a change gets its
+  brackets. **Play** takes the suggestions that are left.
+- `range` suggests limits that suit the control (`cutoff (range 200 4000 sine)`)
+  and offers the signals for its last argument.
+- The menus name each function's arguments (`off  time, change`) instead of
+  one example, and list a function whenever it fits.
+- Also on the Tracker: `overlay`, `append`, `fastAppend`, `slowAppend`, `sew`,
+  `wedge` and others that need a second pattern are now in the
+  functions menu; they start with your first instrument.
 - `[`, `<` or `{` in a pattern makes a group at once and the cursor holds the
   other bracket (solid orange): Left / Right take steps in and out.
 - `|` and `,` after a step start a new layer: `s "bd | sd"` becomes
