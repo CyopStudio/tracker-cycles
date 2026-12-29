@@ -110,6 +110,41 @@ class TcControl : public cDisplayControl
 };
 TcControl* TcControl::views[4] = {};
 
+// ---- the suggestions under the word being typed (free typing) ----
+// Placed by redraw() before the controls draw; drawn by the menu's control.
+struct OffersBox {
+    int x = 0, y = 0, w = 0, h = 0, n = 0, top = 0;
+} gOffers;
+
+void placeOffers(const tc::Editor* ed, const tc::CodeScreen& s)
+{
+    gOffers = OffersBox{};
+    int from;
+    const int all = ed && !ed->menuOpen() && !ed->keyboardOpen() ? ed->typeOffers(from) : 0;
+    if (!all) return;
+    const int adv = advance(), rh = lineH() + 2;
+    for (int li = 0; li < s.n; li++)
+        for (int i = 0; i < s.line[li].n; i++) {
+            if (!(s.line[li].cell[i].flags & tc::kCellOffer)) continue;
+            const int wx = kCodeX + s.line[li].col[i] * adv, wy = kAreaTop + s.line[li].y;
+            const int n = all < 8 ? all : 8;  // eight at a time
+            int top = ed->menuSel() - 2, w = 0;
+            if (top > all - n) top = all - n;
+            if (top < 0) top = 0;
+            for (int k = 0; k < n; k++)
+                if (ed->menu()[top + k].label.size() > w) w = ed->menu()[top + k].label.size();
+            w = w * adv + 12;
+            if (w > 780) w = 780;
+            int x = wx - 6, y = wy + lineH() + 3;
+            if (x > 796 - w) x = 796 - w;
+            if (x < 0) x = 0;
+            if (y + n * rh + 6 > kAreaBottom) y = wy - n * rh - 9;  // no room: over the word
+            if (y < 0) y = 0;
+            gOffers = OffersBox{x, y, w, n * rh + 6, n, top};
+            return;
+        }
+}
+
 // ---- the code area ------------------------------------------------------------------
 // Two controls: the text (two halves) and, underneath, its backgrounds
 // (cursor, highlights, flash, bars). The display keeps each control's list in
@@ -144,10 +179,11 @@ class TcCodeView : public TcControl
         // open menu / keyboard nothing is drawn, highlights are left out, and
         // backgrounds are one rect per run of cells.
         const tc::Editor* ed = tidalEditorModel();
-        const bool menu = ed && ed->menuOpen(), kbd = ed && ed->keyboardOpen();
+        const bool menu = ed && ed->menuOpen(), kbd = ed && ed->keyboardOpen(), offers = gOffers.n > 0;
         auto covered = [&](int x, int y) {
             if (kbd) return x >= 20 && x < 780 && y >= 40 - lh && y < 370;
             if (menu) return x >= 420 - adv && y >= 40 - lh && y < 40 + 13 * 22 + 34;
+            if (offers) return x > gOffers.x - adv && x < gOffers.x + gOffers.w && y > gOffers.y - lh && y < gOffers.y + gOffers.h;
             return false;
         };
         // A hard display-list budget per half: a control's slot in RAM_G is
@@ -155,8 +191,8 @@ class TcCodeView : public TcControl
         // frame must stay under ~8 KB with the menu / keyboard appended last.
         // Past it the remaining lines are left out (never a broken frame).
         // text: per half (2 halves); backgrounds: one list (runs of cells)
-        const int budget = bgPart ? ((menu || kbd) ? 600 : 1000)
-                         : rectsHere ? ((menu || kbd) ? 1800 : 3500) : ((menu || kbd) ? 1500 : 3000);
+        const int budget = bgPart ? ((menu || kbd) ? 600 : offers ? 800 : 1000)
+                         : rectsHere ? ((menu || kbd) ? 1800 : offers ? 3000 : 3500) : ((menu || kbd) ? 1500 : offers ? 2500 : 3000);
         int used = 64;                                    // context, scissor, begin / end
         auto afford = [&](int bytes) {
             if (used + bytes > budget) return false;
@@ -184,7 +220,8 @@ class TcCodeView : public TcControl
             const int y = kAreaTop + L.y;
             if (y < kAreaTop - lh || y > kAreaBottom) continue;  // scrolled out: no display list for it
             if (L.bar != tc::LineBar::None && afford(12))
-                rect(kCodeX - 4, y, 2, lh, L.bar == tc::LineBar::CpsEdited ? col::edited : col::ok);
+                rect(kCodeX - 4, y, 2, lh, L.bar == tc::LineBar::CpsEdited || L.bar == tc::LineBar::Typing ? col::edited  // (not valid yet)
+                                         : L.bar == tc::LineBar::Refused ? col::err : col::ok);
             if (L.kind == tc::LineKind::Hint) {
                 // the empty current slot: a cursor box behind "dN"
                 for (int i = 0; i < L.n && (L.cell[i].flags & tc::kCellSel); i++)
@@ -198,6 +235,7 @@ class TcCodeView : public TcControl
                 const bool sel = c.flags & tc::kCellSel, lit = c.flags & tc::kCellLit;
                 if (c.flags & tc::kCellPlayTab) return sel ? col::playTabSel : col::playTab;
                 if (sel && s.tokenMode) return lit ? col::litTok : col::cursorTok;
+                if (!sel && (c.flags & tc::kCellHold)) return col::accent;  // the bracket the cursor holds
                 if (!sel && !lit && (c.flags & tc::kCellPair)) return col::pairTok;
                 return sel ? (lit ? col::litSel : col::cursor) : lit ? col::lit : 0;
             };
@@ -261,7 +299,8 @@ class TcCodeView : public TcControl
                 const tc::CodeCell& c = L.cell[i];
                 const bool sel = c.flags & tc::kCellSel;
                 glyph(kCodeX + L.col[i] * adv, y, c.ch,
-                      sel ? 0xFFFFFF : (code && L.dim) ? col::dim : kStyle[(int)c.style]);
+                      sel ? 0xFFFFFF : (c.flags & tc::kCellHold) ? col::bg
+                          : (c.flags & tc::kCellField) || (code && L.dim) ? col::dim : kStyle[(int)c.style]);
             }
         }
         API_END();
@@ -278,6 +317,11 @@ class TcCodeBg : public TcCodeView
 
 // ---- the info box (cursor info / status, message) ------------------------------------------
 
+
+tc::Label infoLine(const tc::Editor& ed)
+{
+    return ed.textTyping() ? tc::Label("typing: Tab takes a suggestion, Ctrl+Space shows all that fits, Esc goes back") : ed.cursorInfo();
+}
 
 class TcSideView : public TcControl
 {
@@ -309,7 +353,7 @@ class TcSideView : public TcControl
                 API_SCISSOR_XY(0, kInfoY - 4);
                 API_SCISSOR_SIZE(800 - 10 - statusW > 100 ? 800 - 10 - statusW : 100, 20);
                 API_COLOR(col::dim);
-                API_CMD_TEXT(10, kInfoY, h, 0, ed->cursorInfo().c_str());
+                API_CMD_TEXT(10, kInfoY, h, 0, infoLine(*ed).c_str());
                 API_SCISSOR_XY(0, 0);
                 API_SCISSOR_SIZE(800, 480);
             }
@@ -336,6 +380,7 @@ class TcMenuView : public TcControl
         API_SAVE_CONTEXT();
         if (ed->keyboardOpen()) drawKeyboard(*ed);
         else if (ed->menuOpen()) drawMenu(*ed);
+        else if (gOffers.n) drawOffers(*ed);
         API_RESTORE_CONTEXT();
     }
 
@@ -369,6 +414,22 @@ class TcMenuView : public TcControl
             const tc::MenuItem& it = m[first + i];
             API_COLOR(first + i == ed.menuSel() ? 0xFFFFFF : it.checked ? col::text : col::dim);
             API_CMD_TEXT(mx + 10, my + 28 + i * rh, codeFont().handle, 0, it.label.c_str());
+        }
+    }
+
+    void drawOffers(const tc::Editor& ed)
+    {
+        const OffersBox& o = gOffers;
+        const int rh = lineH() + 2, sel = ed.menuSel() - o.top;
+        if (o.top + o.n > ed.menu().size()) return;  // (a newer search: the next redraw places it)
+        API_BEGIN(RECTS);
+        rect(o.x, o.y, o.w, o.h, 0x101216);
+        frame(o.x, o.y, o.w, o.h, 0xD9A8FF);
+        if (sel >= 0 && sel < o.n) rect(o.x + 2, o.y + 2 + sel * rh, o.w - 4, rh, col::cursorTok);
+        API_END();
+        for (int i = 0; i < o.n; i++) {
+            API_COLOR(i == sel ? 0xFFFFFF : col::text);
+            API_CMD_TEXT(o.x + 6, o.y + 4 + i * rh, codeFont().handle, 0, ed.menu()[o.top + i].label.c_str());
         }
     }
 
@@ -684,7 +745,8 @@ void cTidalEditorModule::redraw()
 {
     tc::Editor* ed = tidalEditorModel();
     const tc::CodeScreen& scr = tidalEditorLayout(geometry());
-    const bool overlay = ed && (ed->menuOpen() || ed->keyboardOpen());
+    placeOffers(ed, scr);
+    const bool overlay = ed && (ed->menuOpen() || ed->keyboardOpen() || gOffers.n);
     bool any = false;
     auto refresh = [&](hControl c) {
         display.refreshControl(c);
@@ -695,11 +757,13 @@ void cTidalEditorModule::redraw()
         t.num(scr.n);
         t.num(scr.scroll);
         t.num(overlay);
+        t.bytes(&gOffers, sizeof gOffers);  // no glyphs under the suggestions
         b.num(scr.n);
         b.num(scr.scroll);
         b.num(scr.contentH);
         b.num(scr.flash.on | scr.flash.ok << 1 | scr.flash.y << 2 | scr.flash.h << 12);
         b.num(overlay);
+        b.bytes(&gOffers, sizeof gOffers);
         b.num(scr.tokenMode);  // the cursor colour follows the mode
         for (int i = 0; i < scr.n; i++) {
             const tc::CodeLine& L = scr.line[i];
@@ -709,7 +773,7 @@ void cTidalEditorModule::redraw()
             b.num((int)L.kind | (int)L.bar << 8);
             for (int k = 0; k < L.n; k++) {  // text: character, style, white when selected; backgrounds: the flags
                 const tc::CodeCell& c = L.cell[k];
-                t.num((uint32_t)(uint8_t)c.ch | (uint32_t)c.style << 8 | (uint32_t)(c.flags & tc::kCellSel) << 16 |
+                t.num((uint32_t)(uint8_t)c.ch | (uint32_t)c.style << 8 | (uint32_t)(c.flags & (tc::kCellSel | tc::kCellHold | tc::kCellField)) << 16 |
                       (uint32_t)L.col[k] << 24);
                 b.num((uint32_t)c.flags | (uint32_t)L.col[k] << 8);
             }
@@ -733,7 +797,7 @@ void cTidalEditorModule::redraw()
     {  // the info box
         Fnv f;
         if (ed) {
-            f.str(ed->cursorInfo().c_str());
+            f.str(infoLine(*ed).c_str());
             f.str(ed->message().c_str());
             f.num(ed->messageIsError());
             f.num(ed->cursorMode());
@@ -755,6 +819,8 @@ void cTidalEditorModule::redraw()
     if (overlay) {  // the menu / keyboard
         Fnv f;
         f.num(ed->menuOpen());
+        f.bytes(&gOffers, sizeof gOffers);
+        for (int i = 0; i < gOffers.n; i++) f.str(ed->menu()[gOffers.top + i].label.c_str());
         f.str(ed->menuTitle().c_str());
         f.num(ed->menuSel());
         f.num(ed->menu().size());

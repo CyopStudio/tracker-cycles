@@ -854,6 +854,7 @@ void tidalEditorToggleStatus() {
 const tc::CodeScreen& tidalEditorLayout(const tc::CodeGeometry& g) {
     tc::CodeScreen& scr = *reinterpret_cast<tc::CodeScreen*>(scrRaw);
     if (gEd) gEd->setWrapCols(g.cols);  // cursor mode's Up / Down by the rows on screen
+    if (gEd) gEd->textSync();  // free typing: the text follows edits made on the Tracker
     if (gEd) tc::layoutCode(*gEd, nowSeconds(), g, scr, *reinterpret_cast<tc::LayoutScratch*>(scratchRaw));
     else scr.n = 0, scr.box.on = false;
     return scr;
@@ -866,7 +867,10 @@ static void updateTyping() {
     if (tidalPlayerAheadSeconds() < 0.15f) return;
     tc::TypedKey k;
     while (gTyping.peek(k)) {
+        tc::typingStart(*gEd);  // from the first key on, they type code
         const tc::TypedAction a = tc::typedAction(*gEd, k);
+        // a letter filters a menu: once its items are checked
+        if (a.type == tc::TypedAction::Text && gEd->menuOpen() && gEd->checkMenu(0) > 0) return;
         if (a.type == tc::TypedAction::Press && (a.ctl == tc::Control::JogUp || a.ctl == tc::Control::JogDown)) {
             if (gJog && a.shift != gJogShift) return;
             tidalEditorJog(a.ctl == tc::Control::JogUp ? 1 : -1, a.shift);
@@ -1007,6 +1011,7 @@ void tidalEditorUpdate(Platform* platform) {
         // a time, 15 ms apart, and only while the scheduler is >= 200 ms
         // ahead (UI v3 A3: the screen and highlights keep their share)
         static uint32_t lastCheckMs = 0, lastProgressMs = 0;
+        static bool offersNew = false;
         const float ahead = tidalPlayerAheadSeconds();
         // highlights first (RC10 user: "when the highlights stop it feels
         // like a crash"): no check in a pass whose highlight redraw is still
@@ -1039,6 +1044,28 @@ void tidalEditorUpdate(Platform* platform) {
         } else {
             if (open) gDirty = true;  // closed by its checking (one item left: applied)
             lastLeft = lastSize = -1;
+        }
+        // free typing: the names that fit at the text cursor, searched in the
+        // same small pieces (a name is a few trial edits); the first is shown
+        // at once, the others a few times a second
+        if (gEd->offersPending()) {
+            static uint32_t lastShownMs = 0;
+            const int had = gEd->menu().size();
+            if (ahead > 100.0f) {
+                const uint32_t t0 = platform->getTimer()->micros();
+                while (gEd->offerMore(1) && platform->getTimer()->micros() - t0 < 3000) {}
+                lastCheckMs = now;
+            } else if (ahead >= 0.2f && now - lastCheckMs >= 15 && !litWaiting) {
+                gEd->offerMore(1);
+                lastCheckMs = now;
+            }
+            const int has = gEd->menu().size();
+            if (has != had) offersNew = true;
+            if (offersNew && (had == 0 || !gEd->offersPending() || now - lastShownMs >= 200)) {
+                gDirty = true;
+                offersNew = false;
+                lastShownMs = now;
+            }
         }
     }
     if (gEd->pollHighlights(nowSeconds())) gLitDirty = true;  // the code view alone, at a lower rate

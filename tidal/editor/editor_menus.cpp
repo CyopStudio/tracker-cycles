@@ -366,11 +366,12 @@ void Editor::openReplace() {
 // Function / control menus in alphabetical order (user, after RC18), case
 // ignored and a leading "# " / symbol skipped; ties keep the library order.
 // Sorted through an index and moved once each (items are ~700 B).
+namespace ed {
 static const char* sortKey(const char* l) {
     while (*l && !((*l >= 'a' && *l <= 'z') || (*l >= 'A' && *l <= 'Z') || (*l >= '0' && *l <= '9'))) l++;
     return l;
 }
-static int keyCmp(const char* a, const char* b) {
+int menuKeyCmp(const char* a, const char* b) {
     a = sortKey(a);
     b = sortKey(b);
     for (;; a++, b++) {
@@ -380,12 +381,13 @@ static int keyCmp(const char* a, const char* b) {
         if (ca != cb || !ca) return ca - cb;
     }
 }
+}  // namespace ed
 void Editor::sortMenu(MenuList& items) {
     const int n = (int)items.size();
     uint8_t idx[kMenuMax];
     for (int i = 0; i < n; i++) idx[i] = (uint8_t)i;
     for (int i = 1; i < n; i++)
-        for (int k = i; k > 0 && keyCmp(items[idx[k - 1]].label.c_str(), items[idx[k]].label.c_str()) > 0; k--) {
+        for (int k = i; k > 0 && menuKeyCmp(items[idx[k - 1]].label.c_str(), items[idx[k]].label.c_str()) > 0; k--) {
             const uint8_t t = idx[k];
             idx[k] = idx[k - 1];
             idx[k - 1] = t;

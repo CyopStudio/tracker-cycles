@@ -14,9 +14,10 @@ namespace tc {
 // The CC mapping is TrackerHead's (firmware-plan.md there): change both or neither.
 constexpr uint8_t kTypingChannel = 16;  // 1-16
 constexpr uint8_t kTypingCcChar = 20, kTypingCcNav = 21, kTypingCcMods = 22;
-constexpr uint8_t kModCtrl = 1, kModAlt = 2, kModMeta = 4;
+constexpr uint8_t kModCtrl = 1, kModAlt = 2, kModMeta = 4, kModShift = 8;
 enum TypingNav : uint8_t {
     kNavUp = 1, kNavDown, kNavLeft, kNavRight, kNavHome, kNavEnd, kNavPageUp, kNavPageDown,
+    kNavInsert,
     kNavF1 = 16,  // .. F12 = 27
 };
 
@@ -52,11 +53,25 @@ struct TypedAction {
         Mute,   // Pattern held + the pad `ctl`
         Hush,   // Shift + Pattern alone
         Char,   // keyboard screen: types ch
+        // free typing (Editor::textMode())
+        Text,     // ch into the code (a menu: its filter)
+        Tab,      // takes the suggestion, else the next slot
+        Back,     // Backspace: the menu's filter, else Shift + Delete
+        Here,     // the menu of what fits here
+        Bar,      // a | (Ctrl + backslash)
+        Cut,
+        Jump,     // the text cursor: `jump`, `shift` selects
+        Act,      // `act`: no Tracker control does it here
     } type = None;
     Control ctl = Control::Count;
     bool shift = false;
     char ch = 0;
+    Editor::TextJump jump = Editor::TextJump::Home;
+    Action act = Action::Left;
 };
+// A key from the box: from here on they type code (free typing), as in the
+// desktop app. Not while a menu, the keyboard screen or Pattern is open / held.
+void typingStart(Editor& ed);
 TypedAction typedAction(const Editor& ed, const TypedKey& k);
 // Runs it; false if the key does nothing here.
 bool runTyped(Editor& ed, const TypedAction& a);

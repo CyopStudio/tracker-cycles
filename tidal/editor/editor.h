@@ -201,6 +201,8 @@ public:
     void setTextMode(bool on);
     bool textMode() const { return textMode_ && cursorMode_; }
     bool typeText(char c);  // false: not a place to type. In a menu: filters it
+    bool offerMore(int n);  // lazy menus: looks for n more names that fit; false: done
+    bool offersPending() const { return run_.on; }
     bool typeTab();         // Tab: the selected suggestion (false: none)
     void openHere();        // Ctrl+Space: a menu of all that fits at the text cursor
     bool menuFilterBack();  // Backspace in a filtered menu (false: no filter)
@@ -702,6 +704,35 @@ private:
     bool offer(int a, int b, const Text& code, bool trial);
     Label stringOwner() const;
     void offerNames(int a, int b, int most);
+    // a search for the names that fit, a step at a time
+    static constexpr int kSigs = 40;
+    struct {
+        bool on = false;
+        bool menu = false;  // for openHere()'s menu, in its order (else suggestions)
+        int16_t a = 0, b = 0, n = 0, most = 0;  // the word [a, b), n typed characters of it
+        int16_t len = 0, id = 0;   // suggestions: the next name
+        int16_t last = -1;         // the menu: the last one, by name
+        uint8_t level = 0;
+        Str<24> filter;
+        uint32_t ver = 0;
+        struct {
+            const char* sig;
+            uint8_t kind;
+            int8_t form;  // the form that fitted, -1 none
+        } sig[kSigs] = {};
+        int sigN = 0;
+    } run_;
+    void offerStart(int a, int b, int most);
+    bool offerStep();
+    int offerNext(int last) const;
+    template <class F>
+    bool offerForms(const char* sig, int kind, int count, bool control, F&& form);
+    bool offerPlace(Text& lead, Text& tail) const;
+    void offerName(const char* sig, int kind, const Text& name, const Text& arg, bool control);
+    void offerLet(const char* name);
+    void offerLib(int id);
+    void offersInfo();
+    bool menuSearch(int a, int b);
     void suggest();
     void offersClose();
     void offerTake(int i);

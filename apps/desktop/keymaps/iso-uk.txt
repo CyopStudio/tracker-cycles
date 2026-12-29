@@ -132,6 +132,22 @@ ctrl M = master
 ctrl O = smpload
 ctrl P = params
 ctrl E = perform
+ctrl 1 = app d1            # as on the Tracker's Bluetooth keyboard; Alt + 1-8 mutes
+ctrl 2 = app d2
+ctrl 3 = app d3
+ctrl 4 = app d4
+ctrl 5 = app d5
+ctrl 6 = app d6
+ctrl 7 = app d7
+ctrl 8 = app d8
+ctrl shift 1 = app m1
+ctrl shift 2 = app m2
+ctrl shift 3 = app m3
+ctrl shift 4 = app m4
+ctrl shift 5 = app m5
+ctrl shift 6 = app m6
+ctrl shift 7 = app m7
+ctrl shift 8 = app m8
 
 # ---- the numpad: tracks (Num switches it to typing numbers and back) ------
 Keypad 1 = app d1

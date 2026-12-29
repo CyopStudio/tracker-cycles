@@ -233,4 +233,97 @@ void testTyping(int& pass, int& fail) {
         }
     const std::string after = fileOf(ed);
     EXPECT(ed.loadText(after.c_str(), (int)after.size(), err), "still valid: %s\n%s", err.c_str(), after.c_str());
+
+    // free typing: the same editor, the desktop app's keys
+    ed.setCursorMode(true);
+    EXPECT(ed.loadText(text, (int)strlen(text), err), "load again: %s", err.c_str());
+    typingStart(ed);
+    EXPECT(ed.textMode(), "the box's keys type code");
+    k.type("1", kModCtrl);
+    EXPECT(ed.slot() == 0, "Ctrl+1 = d1 (%d)", ed.slot());
+    k.type("!", kModCtrl | kModShift);
+    EXPECT(ed.slot() == 8, "Ctrl+Shift+1 = m1 (%d)", ed.slot());
+    k.type("2", kModCtrl);
+    EXPECT(ed.slot() == 1, "Ctrl+2 = d2 (%d)", ed.slot());
+    k.nav(kNavEnd);
+    k.type(" # speed 2 ");
+    EXPECT(fileOf(ed).find("d2 $ s \"hh*4\" # speed 2\n") != std::string::npos, "typed: %s", fileOf(ed).c_str());
+    k.nav(kNavLeft, kModShift);
+    EXPECT(ed.textAnchor() != ed.textCaret(), "Shift+Left selects");
+    k.type("z", kModCtrl);
+    k.nav(kNavHome);
+    k.type("rev $ ");
+    EXPECT(fileOf(ed).find("rev $ s \"hh*4\"") != std::string::npos, "in front: %s", fileOf(ed).c_str());
+    k.nav(kNavEnd);
+    k.type(" ", kModCtrl);
+    EXPECT(ed.menuOpen(), "Ctrl+Space: what fits here");
+    const int all = ed.menu().size();
+    k.type("ro");
+    EXPECT(ed.menuOpen() && ed.menu().size() < all, "typing filters the menu (%d of %d)", ed.menu().size(), all);
+    k.type("\b\b");
+    EXPECT(ed.menuOpen() && ed.menu().size() == all, "Backspace: the filter goes (%d)", ed.menu().size());
+    k.type("\x1b");
+    EXPECT(!ed.menuOpen(), "Esc closes it");
+    out.take();
+    k.type("\r", kModCtrl);
+    c = out.take();
+    EXPECT(c.find("eval 2;") != std::string::npos, "Ctrl+Enter plays: %s", c.c_str());
+    k.type("@", kModAlt | kModShift);
+    c = out.take();
+    EXPECT(c.find("mute 10;") != std::string::npos, "Alt+Shift+2 mutes m2: %s", c.c_str());
+    k.type("@", kModAlt | kModShift);
+    k.type("/", kModCtrl);
+    EXPECT(ed.keyboardOpen(), "Ctrl+/ = the comment");
+    k.type("hat\r");
+    EXPECT(fileOf(ed).find("-- hat\n") != std::string::npos, "comment: %s", fileOf(ed).c_str());
+    // the device searches for what fits a name at a time: the same in the end
+    auto offers = [&] {
+        std::string l;
+        int from;
+        for (int i = 0; i < ed.typeOffers(from); i++) l += std::string(ed.menu()[i].label.c_str()) + "|";
+        return l;
+    };
+    k.type("1", kModCtrl);
+    std::string want[2], here[2];
+    for (int lazy = 0; lazy < 2; lazy++) {
+        ed.setLazyMenus(lazy);
+        k.nav(kNavEnd);
+        k.type(" # c");
+        if (lazy) {
+            int from;
+            EXPECT(!ed.typeOffers(from) && ed.offersPending(), "nothing searched in the key itself");
+            for (int i = 0; ed.offersPending() && i < 1000; i++) ed.offerMore(1);
+        }
+        want[lazy] = offers();
+        k.type("\x1b\x1b");
+        k.nav(kNavHome);
+        k.type(" ", kModCtrl);
+        EXPECT(ed.menuOpen(), "Ctrl+Space");
+        for (int i = 0; ed.offersPending() && i < 1000; i++) ed.offerMore(1);
+        for (int i = 0; i < ed.menu().size(); i++) here[lazy] += std::string(ed.menu()[i].label.c_str()) + "|";
+        k.type("ev");
+        for (int i = 0; ed.offersPending() && i < 1000; i++) ed.offerMore(1);
+        EXPECT(ed.menuOpen() && ed.menu()[0].label.startsWith("every"), "filtered: %s", ed.menu()[0].label.c_str());
+        k.type("qq");
+        EXPECT(ed.menuOpen() && ed.menu()[0].label.startsWith("every"), "no such name: the filter stays (%s)", ed.menu()[0].label.c_str());
+        k.type("\x1b");
+    }
+    EXPECT(!want[0].empty() && want[0] == want[1], "suggestions: %s\nlazily: %s", want[0].c_str(), want[1].c_str());
+    EXPECT(!here[0].empty() && here[0] == here[1], "what fits: %s\nlazily: %s", here[0].c_str(), here[1].c_str());
+    k.nav(kNavEnd);
+    k.type(" # crus\t");  // Tab doesn't wait for the search
+    EXPECT(ed.text() && strstr(ed.text(), "# crush "), "Tab: %s", ed.text());
+    k.type("\x1b\x1b\x1b");
+
+    for (int mods = 0; mods < 16; mods++)
+        for (int v = 0; v < 128; v++) {
+            k.q.receive(16, 22, (uint8_t)mods);
+            k.q.receive(16, 20, (uint8_t)v);
+            k.q.receive(16, 21, (uint8_t)v);
+            k.run();
+            typingStart(ed);
+            EXPECT(!ed.playHeld(), "Pattern left held by %d / %d", v, mods);
+        }
+    const std::string typedAll = fileOf(ed);
+    EXPECT(ed.loadText(typedAll.c_str(), (int)typedAll.size(), err), "still valid: %s\n%s", err.c_str(), typedAll.c_str());
 }

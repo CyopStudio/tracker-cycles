@@ -107,6 +107,17 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
   and boots empty; the cause isn't found yet (docs/tidal_mini.md, "Boot
   diagnostics").
 
+### Free typing on the Tracker's Bluetooth keyboard
+
+- A TrackerHead box's keyboard types code as in the desktop app: text cursor,
+  suggestions under the word, placeholders, Ctrl+Space, filtering menus
+  (docs/tidal_typing.md). Single letters are no commands any more; they moved
+  to Ctrl. Needs TrackerHead firmware with Insert and Shift (2026-12-29) for
+  those two keys; an older box types too.
+- Suggestions are searched in small steps between the player's work, and names
+  of the same type as one tried before are tried once (a third fewer trials).
+- Desktop: Ctrl+1-8 go to d1-d8, Ctrl+Shift+1-8 to m1-m8, as on the Tracker.
+
 ### Flash room on the Original Tracker
 
 - The five built-in fonts are packed tighter (deflate, `util/pack_fonts.py`,

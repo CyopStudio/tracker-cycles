@@ -34,6 +34,7 @@ EditSpec spec(EditKind k, uint16_t target, const Text& code);  // editor.cpp
 uint16_t valueOf(const Program& p, uint16_t step);  // editor_pads.cpp
 const char* controlDefault(const char* name);  // editor.cpp
 uint16_t findControlApp(const Program& p, uint16_t n, const char* name);  // editor_pads.cpp
+int menuKeyCmp(const char* a, const char* b);  // editor_menus.cpp: the order of the menus
 bool nameIn(const char* n, std::initializer_list<const char*> names);  // editor_jog.cpp
 bool usesLet(const Program& p, uint16_t n, uint16_t let, int depth = 0);  // editor_lets.cpp: n's code names it
 // characters of a text (free typing)
