@@ -21,21 +21,14 @@ __NOINIT(EXTERNAL_RAM) static char s_singleImportPath[PATCH_SIZE];
 __NOINIT(EXTERNAL_RAM) static char s_singleImportName[kMaxFileNameLen + 1];
 static char* s_singleImportNamePtr = s_singleImportName;
 
-// The slots of an import are given their place in sample memory, and the instruments behind
-// them are moved to make room, before the first file is loaded. A slot that then gets no sample
-// is emptied here and the gap is closed, as after a delete. Left open, the gap would not be
-// counted as used memory and a later import could be placed past the end of sample memory.
+// The slots of an import are given their place in sample memory before the first file is
+// loaded. A slot that then gets no sample is emptied here, as after a delete.
 static void releaseSlotsWithoutSample(int firstSlot, int lastSlot)
 {
     for (int slot = firstSlot; slot <= lastSlot; slot++)
     {
-        uint32_t sampleSize = newFileManager.getSampleMemorySize(slot, slot);
-
         newFileManager.completeLoadedInstrumentStruct(slot, false);
         engine.clearBlockedInstrument(slot);
-
-        newFileManager.moveSampleMemory(newFileManager.calcFirstSlotToMoveInMemory(slot + 1),
-                                        -(int32_t)sampleSize);
     }
 }
 
@@ -50,18 +43,6 @@ void SampleImport::update() // fmImportSamplesToWorkspace
             importSamplesToWorkspaceInit();
             memset(sampleImportDataBuff, 0, sizeof(sampleImportDataBuff));
             loadImportingSamplesData(sampleImportDataBuff, importSourcePath, importSourceList);
-            nextStep = SampleImportStep::moveMemory;
-            break;
-        }
-        case SampleImportStep::moveMemory:
-        {
-            uint32_t newSamplesSize =
-              newFileManager.getSampleMemorySize(importStartSlot, importEndSlot);
-
-            newFileManager.moveSampleMemory(
-              newFileManager.calcFirstSlotToMoveInMemory(importEndSlot + 1),
-              newSamplesSize - oldSamplesSize);
-
             nextStep = SampleImportStep::loadSampleData;
             break;
         }
@@ -141,11 +122,6 @@ float SampleImport::getProgress()
             progress = 0.01;
             break;
         }
-        case moveMemory:
-        {
-            progress = 0.05;
-            break;
-        }
         case saveInstrumentStructToWorkspace:
         case saveInstrumentSampleToWorkspace:
         case loadSampleData:
@@ -175,11 +151,8 @@ void SampleImport::importSamplesToWorkspaceInit()
     for (int instrSlot = importStartSlot; instrSlot <= importEndSlot; instrSlot++)
     {
         engine.setBlockedInstrument(instrSlot);
+        newFileManager.releaseSampleMemory(instrSlot); // the new sample may need its room
     }
-
-    oldSamplesSize = newFileManager.getSampleMemorySize(importStartSlot, importEndSlot);
-
-    mtProject.used_memory -= oldSamplesSize;
 
     sampleLoadState = 0;
 
@@ -213,7 +186,7 @@ void SampleImport::importSamplesToWorkspaceFinish()
         }
     }
 
-    mtProject.used_memory = newFileManager.getSampleMemorySize(0, kSampleInstrumentsCount - 1);
+    newFileManager.refreshUsedMemory();
     newFileManager.setStatus(fmImportSamplesEnd);
     newFileManager.setCurrentOperation(fmNoOperation);
 }
@@ -364,15 +337,13 @@ bool SampleImport::importSampleToProject(char* filePath,
 //=================================================================================================
 //=================================================================================================
 // The estimate that lets an import start can be too low, so the room is checked again where
-// each file is given its place in sample memory. The files of one import are placed one behind
-// the other, and the instruments behind the imported slots move up by the same amount: a file
-// has to fit between the instruments in front of it and those that follow the imported slots.
+// each file is given its place in sample memory. (Imported slots without a place yet count 0.)
 static bool importedSampleFits(int slot, int lastSlot, uint16_t channelCount, uint32_t framesInRam)
 {
     uint64_t usedBytes = newFileManager.getSampleMemorySize(0, slot - 1);
     usedBytes += newFileManager.getSampleMemorySize(lastSlot + 1, kSampleInstrumentsCount - 1);
 
-    uint64_t sampleBytes = (uint64_t)framesInRam * channelCount * sizeof(int16_t);
+    uint64_t sampleBytes = (uint64_t)framesInRam * channelCount * sizeof(int16_t) + 3;
 
     return usedBytes + sampleBytes <= mtProject.max_memory;
 }
@@ -743,26 +714,11 @@ bool SampleImport::loadSampleDataToMemeory(int idx,
 
     if (loadStatus == fileTransferEnd)
     {
-        if (sampleImportData->ptiFile)
-        {
-            mtProject.used_memory += currentSampleSamplesCount * 2;
-        }
-        else
-        {
-            mtProject.used_memory += (sampleImportData->destSampleCountPerChannel * 2) *
-                                     sampleImportData->destChannelCount;
-        }
         return true;
     }
     else if (loadStatus == fileTransferFileNoExist || loadStatus == fileTransferFileNoValid)
     {
         releaseSlotsWithoutSample(idx, idx);
-
-        // closing the gap released the slots behind this one, which are still to be loaded
-        for (int slot = idx + 1; slot <= importEndSlot; slot++)
-        {
-            engine.setBlockedInstrument(slot);
-        }
         return true;
     }
     else if (loadStatus >= fileTransferError)
@@ -817,8 +773,6 @@ bool SampleImport::saveStreamedImportSampleToWorkspace(
                                                  sizeof(strInstrumentFile),
                                                  mtProject.instrument[idx].sample.length,
                                                  stereo);
-        mtProject.used_memory +=
-          mtProject.sampleMemory[idx].ramFrames * 2 * (stereo ? 2 : 1);
         return true;
     }
     else if (transferStatus == fileTransferFileNoExist ||

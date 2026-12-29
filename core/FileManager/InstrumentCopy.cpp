@@ -23,12 +23,12 @@ void InstrumentCopy::update()
         }
         case InstrumentCopyStep::manageMemory:
         {
-            newFileManager.moveSampleMemory(
-              newFileManager.calcFirstSlotToMoveInMemory(copyDestSlot + 1),
-              newSamplesSize - oldSamplesSize); // TODO
-
-            mtProject.used_memory += (newSamplesSize - oldSamplesSize);
-
+            if (mtProject.instrument[copyDestSlot].sample.address == nullptr)
+            {
+                newFileManager.completeLoadedInstrumentStruct(copyDestSlot, false);
+                stopOperationWithError(fmCopyError); // no room
+                break;
+            }
             copyInstrumentSampleMemory(copySrcSlot, copyDestSlot);
 
             nextStep = InstrumentCopyStep::copyInstrumentFiles;
@@ -39,10 +39,6 @@ void InstrumentCopy::update()
             bool result = copyInstruments(copySrcSlot, copyDestSlot, copyStep);
             if (result)
             {
-                if (mtProject.instrument[copyDestSlot].isActive == 0)
-                {
-                    mtProject.used_memory -= newSamplesSize;
-                }
                 memoryToCopyDone += fileTransfer.getBytesComplited();
                 fileTransfer.clearBytesComplited();
                 nextStep = InstrumentCopyStep::finishStep;
@@ -99,32 +95,26 @@ float InstrumentCopy::getProgress()
 void InstrumentCopy::copyInstrumentInit()
 {
     copyStep = 0;
-    oldSamplesSize = 0;
 
-    if (mtProject.instrument[copyDestSlot].isActive == 1)
-    {
-        oldSamplesSize = newFileManager.getSampleMemorySize(copyDestSlot, copyDestSlot); // TODO
-    }
-
+    newFileManager.releaseSampleMemory(copyDestSlot);
     mtProject.instrument[copyDestSlot] = mtProject.instrument[copySrcSlot]; // TODO
 
     bool srcStereo = newFileManager.isInstrumentStereo(copySrcSlot);
+    const bool streamed = mtProject.sampleMemory[copySrcSlot].isStreamed;
 
-    newFileManager.setInstrumentSampleAddress(
-      copyDestSlot, srcStereo ? 2 : 1, mtProject.instrument[copySrcSlot].sample.length);
+    // the address copied with the instrument is the source's: a place of its own
+    newFileManager.setInstrumentSampleAddress(copyDestSlot,
+                                              srcStereo ? 2 : 1,
+                                              streamed
+                                                ? mtProject.sampleMemory[copySrcSlot].ramFrames
+                                                : mtProject.instrument[copySrcSlot].sample.length);
 
-    if (mtProject.sampleMemory[copySrcSlot].isStreamed)
+    if (streamed)
     {
+        mtProject.instrument[copyDestSlot].sample.length =
+          mtProject.instrument[copySrcSlot].sample.length;
         voiceStreamManager.copyInstrumentMetadata(copySrcSlot, copyDestSlot);
-        if (srcStereo)
-        {
-            mtProject.sampleMemory[copyDestSlot].address[strSampleMemory::Channel::kRight] =
-              mtProject.sampleMemory[copyDestSlot].address[strSampleMemory::Channel::kLeft] +
-              mtProject.sampleMemory[copyDestSlot].ramFrames;
-        }
     }
-
-    newSamplesSize = newFileManager.getSampleMemorySize(copyDestSlot, copyDestSlot); // TODO
 
     memoryToCopyTotal = mtProject.instrument[copySrcSlot].sample.length * (srcStereo ? 4 : 2);
     memoryToCopyDone = 0;
@@ -202,8 +192,6 @@ bool InstrumentCopy::copyInstrumentsInWorkspace(uint8_t copyInstrSrc,
     copySrcSlot = copyInstrSrc;
     copyDestSlot = copyInstrDest;
     copySlotsCount = copyInstrCount;
-
-    firstSlotToMoveInMemory = newFileManager.calcFirstSlotToMoveInMemory(copyInstrDest + 1);
 
     newFileManager.setStatus(fmCopyingInstrumentsInWorkspace);
     newFileManager.setCurrentOperation(fmCopyInstrumentsInWorkspace);

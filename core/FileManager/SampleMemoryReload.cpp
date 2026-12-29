@@ -75,7 +75,7 @@ void SampleMemoryReload::sampleMemoryReloadInit()
     currentInstrument = 0;
     sampleLoadStep = 0;
 
-    mtProject.used_memory = 0;
+    newFileManager.releaseAllSampleMemory();
 }
 
 // return value: true = success, false = fail

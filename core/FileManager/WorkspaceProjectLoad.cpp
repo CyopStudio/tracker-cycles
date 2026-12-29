@@ -147,7 +147,7 @@ void WorkspaceProjectLoad::loadProjectFromWorkspaceInit()
     memoryToLoadTotal = calcWorkspaceInstrumentsSize();
     memoryToLoadDone = 0;
 
-    mtProject.used_memory = 0;
+    newFileManager.releaseAllSampleMemory();
 }
 
 void WorkspaceProjectLoad::loadProjectFromWorkspaceFinish()

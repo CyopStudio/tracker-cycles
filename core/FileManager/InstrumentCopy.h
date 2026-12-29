@@ -30,9 +30,6 @@ class InstrumentCopy : public FileManagerOperation
     uint8_t copySrcSlot;
     uint8_t copyDestSlot;
     uint8_t copySlotsCount;
-    uint8_t firstSlotToMoveInMemory;
-    int32_t oldSamplesSize;
-    int32_t newSamplesSize;
 
     uint32_t memoryToCopyTotal;
     uint32_t memoryToCopyDone;

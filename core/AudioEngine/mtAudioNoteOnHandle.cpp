@@ -12,6 +12,8 @@ uint8_t playerEngine ::noteOn(uint8_t instr_idx, int8_t note, int8_t _velocity)
         return 0;
     if (isBlockedNoteOn[instr_idx])
         return 0;
+    if (mtProject.sampleMemory[instr_idx].address[0] == nullptr) // Tracker Cycles: not loaded
+        return 0;
     //	engine.clearDelay();
 
     endFx(lastSeqFx[0], 0);
@@ -85,6 +87,8 @@ AUDIO_CORE_RAM uint8_t playerEngine ::noteOn(uint8_t instr_idx,
     if (mtProject.instrument[instr_idx].isActive != 1)
         return 0;
     if (isBlockedNoteOn[instr_idx])
+        return 0;
+    if (mtProject.sampleMemory[instr_idx].address[0] == nullptr) // Tracker Cycles: not loaded
         return 0;
     //	__disable_irq();
     AudioNoInterrupts();

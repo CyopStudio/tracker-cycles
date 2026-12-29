@@ -1,3 +1,4 @@
+#include "mtAudioEngine.h"
 #include "mtSequencer.h"
 #include "mtStructs.h"
 
@@ -11,6 +12,8 @@
 #include "mtFileManagerOldVersionRecovery.h"
 #include "util_string.h"
 
+#include "../../tidal/core/sample_pool.h"
+
 #include <algorithm>
 #include <cstring>
 
@@ -20,54 +23,8 @@ bool cFileManager::startNewInstrumentSampleLoad(int idx,
 {
     assert(idx >= 0 && idx < kSampleInstrumentsCount);
 
+    releaseSampleMemory(idx); // its place is found when the size is known
     voiceStreamManager.clearInstrumentMetadata(idx);
-
-    int activeBeforeIdx = idx - 1;
-
-    while (activeBeforeIdx >= 0 && mtProject.instrument[activeBeforeIdx].isActive == 0)
-    {
-        activeBeforeIdx--;
-    }
-
-    if (activeBeforeIdx >= 0)
-    {
-        assert(mtProject.instrument[activeBeforeIdx].sample.address >= externalRamSampleMemory &&
-               mtProject.instrument[activeBeforeIdx].sample.address <
-                 externalRamSampleMemory + (SAMPLE_MEMORY_SIZE / 2));
-
-        uint32_t prevRamFrames =
-          mtProject.sampleMemory[activeBeforeIdx].isStreamed
-            ? mtProject.sampleMemory[activeBeforeIdx].ramFrames
-            : (mtProject.sampleMemory[activeBeforeIdx].ramFrames > 0
-                 ? mtProject.sampleMemory[activeBeforeIdx].ramFrames
-                 : mtProject.instrument[activeBeforeIdx].sample.length);
-
-        if (isInstrumentStereo(activeBeforeIdx))
-        {
-            // before is stereo sample
-            assert(prevRamFrames * 2 < SAMPLE_MEMORY_SIZE / 2);
-
-            mtProject.instrument[idx].sample.address =
-              mtProject.instrument[activeBeforeIdx].sample.address + prevRamFrames * 2;
-        }
-        else
-        {
-            // before is mono sample
-            assert(prevRamFrames < SAMPLE_MEMORY_SIZE / 2);
-
-            mtProject.instrument[idx].sample.address =
-              mtProject.instrument[activeBeforeIdx].sample.address + prevRamFrames;
-        }
-    }
-    else
-    {
-        mtProject.instrument[idx].sample.address = externalRamSampleMemory;
-    }
-
-    mtProject.sampleMemory[idx].address[strSampleMemory::Channel::kLeft] =
-      mtProject.instrument[idx].sample.address;
-    mtProject.sampleMemory[idx].address[strSampleMemory::Channel::kRight] =
-      mtProject.sampleMemory[idx].address[strSampleMemory::Channel::kLeft];
 
     //----------------------------------------------------------------------------
 
@@ -155,41 +112,17 @@ bool cFileManager::startNewInstrumentSampleLoad(int idx,
         {
             uint32_t preCache =
               std::min<uint32_t>(mtProject.instrument[idx].sample.length, kStreamPreCacheFrames);
-            mtProject.sampleMemory[idx].isStreamed = true;
-            mtProject.sampleMemory[idx].isStereo = stereo;
             mtProject.sampleMemory[idx].ramFrames = preCache;
-            mtProject.sampleMemory[idx].preCacheFrames = preCache;
-            mtProject.sampleMemory[idx].fileDataOffset = instrumentFileDataOffset;
-
-            if (stereo)
-            {
-                assert(mtProject.sampleMemory[idx].address[strSampleMemory::Channel::kLeft] +
-                         preCache <
-                       externalRamSampleMemory + SAMPLE_MEMORY_SIZE / 2);
-
-                mtProject.sampleMemory[idx].address[strSampleMemory::Channel::kRight] =
-                  mtProject.sampleMemory[idx].address[strSampleMemory::Channel::kLeft] + preCache;
-            }
         }
         else
         {
-            mtProject.sampleMemory[idx].isStreamed = false;
-            mtProject.sampleMemory[idx].isStereo = stereo;
             mtProject.sampleMemory[idx].ramFrames = mtProject.instrument[idx].sample.length;
-            mtProject.sampleMemory[idx].preCacheFrames = mtProject.instrument[idx].sample.length;
-            mtProject.sampleMemory[idx].fileDataOffset = instrumentFileDataOffset;
-
-            if (stereo)
-            {
-                assert(mtProject.sampleMemory[idx].address[strSampleMemory::Channel::kLeft] +
-                         mtProject.instrument[idx].sample.length <
-                       externalRamSampleMemory + SAMPLE_MEMORY_SIZE / 2);
-
-                mtProject.sampleMemory[idx].address[strSampleMemory::Channel::kRight] =
-                  mtProject.sampleMemory[idx].address[strSampleMemory::Channel::kLeft] +
-                  mtProject.instrument[idx].sample.length;
-            }
         }
+        mtProject.sampleMemory[idx].isStreamed = shouldStream;
+        mtProject.sampleMemory[idx].isStereo = stereo;
+        mtProject.sampleMemory[idx].preCacheFrames = mtProject.sampleMemory[idx].ramFrames;
+        mtProject.sampleMemory[idx].fileDataOffset = instrumentFileDataOffset;
+        placeSample(idx, stereo); // the caller checks if there was room
         return true;
     }
 
@@ -229,6 +162,11 @@ bool cFileManager::startNewInstrumentSampleLoad(int idx,
         }
     }
 
+    mtProject.sampleMemory[idx].ramFrames = mtProject.instrument[idx].sample.length;
+    if (mtProject.sampleMemory[idx].ramFrames > 0)
+    {
+        placeSample(idx, false);
+    }
     return false;
 }
 
@@ -282,8 +220,8 @@ bool cFileManager::loadSampleData(int idx,
                                    : 2);
         }
 
-        // memory usage check
-        if (sampleDataSizeMax > mtProject.max_memory - mtProject.used_memory)
+        // no room in sample memory (or no sample)
+        if (mtProject.instrument[idx].sample.address == nullptr)
         {
             sampleLoadStep = 0; // skip loading
             loadStatus = fileTransferFileNoValid;
@@ -302,9 +240,6 @@ bool cFileManager::loadSampleData(int idx,
                                                          mtProject.instrument[idx].sample.length,
                                                          mtProject.sampleMemory[idx].isStereo))
             {
-                uint32_t ramBytes = mtProject.sampleMemory[idx].ramFrames *
-                                    (mtProject.sampleMemory[idx].isStereo ? 4 : 2);
-                mtProject.used_memory += ramBytes;
                 newFileManager.completeLoadedInstrumentStruct(
                   idx, true, mtProject.instrument[idx].sample.length);
                 sampleLoadStep = 0;
@@ -371,8 +306,6 @@ bool cFileManager::loadSampleData(int idx,
             result = true;
         }
 
-        mtProject.used_memory += currentSampleSamplesCount * 2;
-
         if (newFileManager.isInstrumentStereo(idx))
         {
             // if stereo divide by 2 for length calculation
@@ -383,6 +316,7 @@ bool cFileManager::loadSampleData(int idx,
         mtProject.sampleMemory[idx].preCacheFrames = currentSampleSamplesCount;
 
         newFileManager.completeLoadedInstrumentStruct(idx, true, currentSampleSamplesCount);
+        refreshUsedMemory();
 
         return result;
     }
@@ -402,79 +336,20 @@ bool cFileManager::loadSampleData(int idx,
     return false;
 }
 
-void cFileManager::setInstrumentSampleAddress(int idx, uint16_t channelCount, uint32_t samplesCount)
+bool cFileManager::setInstrumentSampleAddress(int idx, uint16_t channelCount, uint32_t samplesCount)
 {
     assert(idx >= 0 && idx < kSampleInstrumentsCount);
 
+    releaseSampleMemory(idx);
     voiceStreamManager.clearInstrumentMetadata(idx);
 
-    // for safety
     mtProject.instrument[idx].sample.length = samplesCount;
     mtProject.sampleMemory[idx].isStreamed = false;
     mtProject.sampleMemory[idx].isStereo = (channelCount == 2);
     mtProject.sampleMemory[idx].ramFrames = samplesCount;
     mtProject.sampleMemory[idx].preCacheFrames = samplesCount;
 
-    int activeBeforeIdx = idx - 1;
-
-    while (activeBeforeIdx >= 0 && mtProject.instrument[activeBeforeIdx].isActive == 0)
-    {
-        activeBeforeIdx--;
-    }
-
-    if (activeBeforeIdx >= 0)
-    {
-        assert(mtProject.instrument[activeBeforeIdx].sample.address >= externalRamSampleMemory &&
-               mtProject.instrument[activeBeforeIdx].sample.address <
-                 externalRamSampleMemory + (SAMPLE_MEMORY_SIZE / 2));
-
-        uint32_t prevRamFrames =
-          mtProject.sampleMemory[activeBeforeIdx].isStreamed
-            ? mtProject.sampleMemory[activeBeforeIdx].ramFrames
-            : (mtProject.sampleMemory[activeBeforeIdx].ramFrames > 0
-                 ? mtProject.sampleMemory[activeBeforeIdx].ramFrames
-                 : mtProject.instrument[activeBeforeIdx].sample.length);
-
-        if (newFileManager.isInstrumentStereo(activeBeforeIdx))
-        {
-            // before is stereo sample
-            assert(prevRamFrames * 2 < SAMPLE_MEMORY_SIZE / 2);
-
-            mtProject.instrument[idx].sample.address =
-              mtProject.instrument[activeBeforeIdx].sample.address + prevRamFrames * 2;
-        }
-        else
-        {
-            // before is mono sample
-            assert(prevRamFrames < SAMPLE_MEMORY_SIZE / 2);
-
-            mtProject.instrument[idx].sample.address =
-              mtProject.instrument[activeBeforeIdx].sample.address + prevRamFrames;
-        }
-    }
-    else
-    {
-        mtProject.instrument[idx].sample.address = externalRamSampleMemory;
-    }
-
-    mtProject.sampleMemory[idx].address[strSampleMemory::Channel::kLeft] =
-      mtProject.instrument[idx].sample.address;
-
-    if (channelCount == 2)
-    {
-        assert(mtProject.sampleMemory[idx].address[strSampleMemory::Channel::kLeft] +
-                 mtProject.instrument[idx].sample.length <
-               externalRamSampleMemory + SAMPLE_MEMORY_SIZE / 2);
-
-        mtProject.sampleMemory[idx].address[strSampleMemory::Channel::kRight] =
-          mtProject.sampleMemory[idx].address[strSampleMemory::Channel::kLeft] +
-          mtProject.instrument[idx].sample.length;
-    }
-    else
-    {
-        mtProject.sampleMemory[idx].address[strSampleMemory::Channel::kRight] =
-          mtProject.sampleMemory[idx].address[strSampleMemory::Channel::kLeft];
-    }
+    return placeSample(idx, channelCount == 2);
 }
 
 bool cFileManager::promoteStreamedInstrumentToRam(int idx)
@@ -491,22 +366,19 @@ bool cFileManager::promoteStreamedInstrumentToRam(int idx)
 
     if (fullFrames > curRamFrames)
     {
-        uint32_t extraFramesPerChannel = fullFrames - curRamFrames;
-        uint32_t extraBytes = extraFramesPerChannel * channels * sizeof(int16_t);
+        const uint32_t oldBytes = getSampleMemorySize(idx, idx);
+        const uint32_t newBytes = tc::poolRound(fullFrames * channels * sizeof(int16_t));
 
-        if (mtProject.used_memory + extraBytes > mtProject.max_memory)
+        if (mtProject.used_memory - oldBytes + newBytes > mtProject.max_memory)
         {
             return false;
         }
 
-        uint8_t firstSlotToMove = calcFirstSlotToMoveInMemory(idx + 1);
-        moveSampleMemory(firstSlotToMove, (int32_t)extraBytes);
-
-        if (stereo)
-        {
-            mtProject.sampleMemory[idx].address[strSampleMemory::Channel::kRight] =
-              mtProject.sampleMemory[idx].address[strSampleMemory::Channel::kLeft] + fullFrames;
-        }
+        // the whole sample is read again from its file, so the old place can go first
+        releaseSampleMemory(idx);
+        engine.setBlockedNoteOnFromInstrument(idx);
+        mtProject.sampleMemory[idx].ramFrames = fullFrames;
+        placeSample(idx, stereo);
 
         // Disable pre-cache shortcut so both channels (including relocated kRight) are read
         // completely from the backing file instead of copying from the new kRight address.
@@ -528,6 +400,7 @@ bool cFileManager::promoteStreamedInstrumentToRam(int idx)
               fullFrames,
               mtProject.sampleMemory[idx].address[strSampleMemory::Channel::kRight]);
         }
+        engine.clearBlockedNoteOnFromInstrument(idx);
     }
 
     bool hadPeaks = mtProject.sampleMemory[idx].hasWaveformPeaks;
@@ -539,7 +412,7 @@ bool cFileManager::promoteStreamedInstrumentToRam(int idx)
     mtProject.sampleMemory[idx].preCacheFrames = fullFrames;
     mtProject.instrument[idx].setStreamPreferred(false);
     setInstrumentStructChanged(idx);
-    mtProject.used_memory = getSampleMemorySize(0, kSampleInstrumentsCount - 1);
+    refreshUsedMemory();
     return true;
 }
 
@@ -628,10 +501,7 @@ bool cFileManager::demoteRamInstrumentToStream(int idx,
 
     mtProject.instrument[idx].setStreamPreferred(true);
     setInstrumentStructChanged(idx);
-    int32_t freedBytes = (int32_t)((fullFrames - preCache) * channels * sizeof(int16_t));
-    uint8_t firstSlotToMove = calcFirstSlotToMoveInMemory(idx + 1);
-    moveSampleMemory(firstSlotToMove, -freedBytes);
-    mtProject.used_memory = getSampleMemorySize(0, kSampleInstrumentsCount - 1);
+    refreshUsedMemory();
     return true;
 }
 
@@ -1077,27 +947,6 @@ bool cFileManager::saveInstrumentToPtiFile(uint8_t idx, const char* destPath)
 //-----------------------------------------     XXXX
 //-----------------------------------------------------------
 //------------------------------------------------------------------------------------------------------------------
-
-uint8_t cFileManager::calcFirstSlotToMoveInMemory(uint8_t calcStartSlot)
-{
-    uint8_t slot;
-    // oblicz od ktorego instrumentu trzeba bedzie przesunac pamiec
-    // potem zostanie obliczony offset o jaki trzeba bedzie przesunąć
-    // jesli 48 to znaczy ze nie ma sampli do przesuniecia
-    slot = calcStartSlot;
-
-    while (slot < kSampleInstrumentsCount && mtProject.instrument[slot].isActive == 0)
-    {
-        slot++;
-
-        if (slot >= kSampleInstrumentsCount)
-        {
-            break;
-        }
-    }
-
-    return slot;
-}
 
 void cFileManager::getEmptyInstrument(struct strInstrument* source)
 {

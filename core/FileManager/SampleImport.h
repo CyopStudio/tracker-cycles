@@ -31,7 +31,6 @@ class SampleImport : public FileManagerOperation
     enum SampleImportStep
     {
         initStep,
-        moveMemory,
         loadSampleData,
         saveInstrumentStructToWorkspace,
         saveInstrumentSampleToWorkspace,
@@ -54,14 +53,12 @@ class SampleImport : public FileManagerOperation
 
     int8_t importStartSlot;
     int8_t importEndSlot;
-    uint8_t firstSlotToMoveInMemory;
 
     uint16_t importDataFrom;
     uint16_t importDataTo;
     bool importIsLofi;
     SampleChannelMode sampleChannelMode;
 
-    uint32_t oldSamplesSize = 0;
 
     uint32_t memoryToImportTotal;
     uint32_t memoryToImportDone;

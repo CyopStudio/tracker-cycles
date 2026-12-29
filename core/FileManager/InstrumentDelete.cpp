@@ -26,13 +26,10 @@ void InstrumentDelete::update()
         }
         case InstrumentDeleteStep::manageMemory:
         {
-            uint32_t deletedSamplesSize =
-              newFileManager.getSampleMemorySize(deleteStartIdx, deleteEndIdx);
-
-            newFileManager.moveSampleMemory(
-              newFileManager.calcFirstSlotToMoveInMemory(deleteEndIdx + 1), -deletedSamplesSize);
-
-            mtProject.used_memory -= deletedSamplesSize;
+            for (int idx = deleteStartIdx; idx <= deleteEndIdx; idx++)
+            {
+                newFileManager.releaseSampleMemory(idx);
+            }
 
             nextStep = InstrumentDeleteStep::finishStep;
             break;

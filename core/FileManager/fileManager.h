@@ -334,9 +334,12 @@ class cFileManager
                                            uint16_t sampleStart,
                                            uint16_t sampleEnd,
                                            bool lofi = false);
-    void moveSampleMemory(int firstSlotToMoveInMemory, int32_t memory_offset);
-
-    uint8_t calcFirstSlotToMoveInMemory(uint8_t calcStartSlot);
+    // Sample memory (Tracker Cycles: samples can lie anywhere in it, in any order)
+    bool placeSample(int idx, bool stereo);
+    void releaseSampleMemory(int idx);
+    void releaseAllSampleMemory();
+    void setSampleAddress(int idx, uint8_t* address, bool stereo);
+    void refreshUsedMemory();
 
     bool isFilePtiInstrument(char* file);
     uint32_t getSampleMemorySize(int fromSlot, int toSlot);
@@ -373,7 +376,7 @@ class cFileManager
     bool createCurrentProjectFolderTree();
 
     bool isInstrumentStereo(int idx);
-    void setInstrumentSampleAddress(int idx, uint16_t channelCount, uint32_t samplesCount);
+    bool setInstrumentSampleAddress(int idx, uint16_t channelCount, uint32_t samplesCount);
     bool promoteStreamedInstrumentToRam(int idx);
     bool demoteRamInstrumentToStream(int idx,
                                      const char* backingPtiPath,
@@ -522,8 +525,6 @@ class cFileManager
     // samples ------------------------------------
 
     void deleteSamplesFromWorkspace();
-
-    void moveMemory(uint8_t* memoryStart, uint8_t* memoryEnd, int32_t memoryOffset);
 
     uint32_t getInstrumentSampleSizeIfValid(const char* filename, bool* outIsStereo = nullptr);
 

@@ -277,7 +277,6 @@ void BeatSliceImport::prepareInstrument()
     engine.setBlockedInstrument(slot);
 
     strInstrument& instrument = mtProject.instrument[slot];
-    const uint32_t oldSize = newFileManager.getSampleMemorySize(slot, slot);
 
     if (instrument.isActive == 0)
     {
@@ -292,11 +291,6 @@ void BeatSliceImport::prepareInstrument()
 
     newFileManager.completeLoadedInstrumentStruct(slot, true, totalFrames);
     newFileManager.setInstrumentSampleAddress(slot, stereo ? 2 : 1, totalFrames);
-
-    const uint32_t newSize = newFileManager.getSampleMemorySize(slot, slot);
-    newFileManager.moveSampleMemory(newFileManager.calcFirstSlotToMoveInMemory(slot + 1),
-                                    (int32_t)newSize - (int32_t)oldSize);
-    mtProject.used_memory = newFileManager.getSampleMemorySize(0, kSampleInstrumentsCount - 1);
 
     currentFile = 0;
     writtenFrames = 0;
@@ -499,14 +493,9 @@ void BeatSliceImport::fail(Result reason)
     stopOperationWithError(fmImportSamplesError);
 }
 
-// Empties the slot and closes the gap in sample memory, as after a delete.
+// Empties the slot, as after a delete.
 void BeatSliceImport::releaseInstrument()
 {
-    const uint32_t size = newFileManager.getSampleMemorySize(slot, slot);
-
     newFileManager.completeLoadedInstrumentStruct(slot, false);
     engine.clearBlockedInstrument(slot);
-    newFileManager.moveSampleMemory(newFileManager.calcFirstSlotToMoveInMemory(slot + 1),
-                                    -(int32_t)size);
-    mtProject.used_memory = newFileManager.getSampleMemorySize(0, kSampleInstrumentsCount - 1);
 }
