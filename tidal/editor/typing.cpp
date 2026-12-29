@@ -279,10 +279,49 @@ TypedAction charKey(const Editor& ed, char c, uint8_t mods) {
     }
 }
 
+// The numpad with Num off, as on the PC (apps/desktop/keymaps/iso-uk.txt).
+TypedAction padKey(const Editor& ed, uint8_t v, uint8_t mods) {
+    const bool ctrl = mods & kModCtrl, alt = mods & kModAlt, shift = mods & kModShift;
+    if (ed.keyboardOpen()) {  // a comment, a name: it types
+        const char c = "0123456789./*-+"[v - kNavPad];
+        return ctrl || alt ? TypedAction() : typed(TypedAction::Char, c);
+    }
+    if (v > kNavPad && v <= kNavPad + 8) {
+        const int s = v - kNavPad - 1 + (ctrl ? kSampleSlots : 0);
+        if (!alt) return typed(TypedAction::Slot, (char)s);
+        TypedAction a = typedPress(slotPad(s), true);
+        a.type = TypedAction::Mute;
+        return a;
+    }
+    if (alt) return {};
+    switch (v) {
+        case kNavPad:
+            if (ctrl || shift) return typedPress(Control::Insert);
+            return typedPress(Control::Play);
+        case kNavPadDot: {
+            if (ctrl || shift) return typedPress(Control::Delete);
+            if (ed.slot() >= kSlots) return {};  // the lets
+            TypedAction a = typedPress(slotPad(ed.slot()), true);  // the block the cursor is in
+            a.type = TypedAction::Mute;
+            return a;
+        }
+        case kNavPadPlus: return typedPress(Control::JogUp, ctrl || shift);
+        case kNavPadMinus: return typedPress(Control::JogDown, ctrl || shift);
+        case kNavPadSlash:
+        case kNavPadStar: {
+            TypedAction a = typed(TypedAction::Page);
+            a.shift = v == kNavPadSlash;
+            return a;
+        }
+        default: return {};  // 9
+    }
+}
+
 }  // namespace
 
 TypedAction typedAction(const Editor& ed, const TypedKey& k) {
     if (ed.playHeld()) return {};  // Pattern is held on the Tracker: its keys mean something else
+    if (k.cc == kTypingCcNav && k.value >= kNavPad && k.value <= kNavPadPlus) return k.mods & kModMeta ? TypedAction() : padKey(ed, k.value, k.mods);
     if (ed.textMode() && !ed.keyboardOpen() && !(k.mods & kModMeta)) {
         if (k.cc == kTypingCcChar) return textKey(ed, (char)k.value, k.mods);
         if (k.cc == kTypingCcNav && !(k.mods & kModAlt)) return textNav(ed, k.value, k.mods & kModCtrl, k.mods & kModShift);
@@ -310,7 +349,16 @@ bool runTyped(Editor& ed, const TypedAction& a) {
             release(ed, a.ctl);
             return did;
         }
+        case TypedAction::Slot:
+        case TypedAction::Page: {
+            if (ed.menuOpen()) ed.act(Action::Cancel);
+            const int n = ed.pageCount();
+            if (a.type == TypedAction::Slot) ed.gotoSlot(a.ch);
+            else if (n > 1) ed.gotoPage((ed.page() + (a.shift ? n - 1 : 1)) % n);
+            return true;
+        }
         case TypedAction::Mute: {
+            if (ed.menuOpen()) ed.act(Action::Cancel);
             press(ed, Control::Pattern, false);
             const bool did = press(ed, a.ctl, false);
             release(ed, Control::Pattern);

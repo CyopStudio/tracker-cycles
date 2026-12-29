@@ -26,6 +26,17 @@ own controls keep working next to it.
 | Ctrl + L / R / T / `/` | launch menu, cursor / tree mode, Tracker mode, the block's comment |
 | F1-F8, F9-F12, Insert | Screen 1-8; Note, Instrument, FX1, FX2; Insert (with Shift: the Tracker's Shift) |
 
+The numpad follows Num: lit, it types numbers and signs; off (at start), it is
+the track pad, as in the desktop app:
+
+| Numpad key | Does |
+| :--- | :--- |
+| `1`-`8` | go to d1-d8, with Ctrl m1-m8; with Alt mute / unmute them |
+| `0`, `.` | Play, mute the block the cursor is in; with Ctrl: Insert, Delete |
+| `+`, `-` | the jog wheel (with Shift or Ctrl: Shift + jog) |
+| `/`, `*` | the previous, next page |
+| Enter | Enter |
+
 * **In a menu** typing filters it; Up / Down, PgUp / PgDn, Enter (OK), Esc
   (cancel), Backspace (the filter).
 * **On the keyboard screen** (comments, names) the keys type. It has the
@@ -43,7 +54,7 @@ one key press; key repeat comes from the box.
 | CC | Value |
 | :--- | :--- |
 | 20 | a character in ASCII (8 Backspace, 9 Tab, 13 Enter, 27 Esc, 127 Delete) |
-| 21 | 1 Up, 2 Down, 3 Left, 4 Right, 5 Home, 6 End, 7 PgUp, 8 PgDn, 9 Insert, 16-27 F1-F12 |
+| 21 | 1 Up, 2 Down, 3 Left, 4 Right, 5 Home, 6 End, 7 PgUp, 8 PgDn, 9 Insert, 16-27 F1-F12; the numpad with Num off: 32-41 = 0-9, 42 `.`, 43 `/`, 44 `*`, 45 `-`, 46 `+` |
 | 22 | the modifiers held, sent when they change: 1 Ctrl + 2 Alt + 4 Meta + 8 Shift (characters have it resolved) |
 
 TrackerHead's `firmware-plan.md` owns the mapping (tried on an Original Tracker

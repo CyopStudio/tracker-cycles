@@ -19,6 +19,8 @@ enum TypingNav : uint8_t {
     kNavUp = 1, kNavDown, kNavLeft, kNavRight, kNavHome, kNavEnd, kNavPageUp, kNavPageDown,
     kNavInsert,
     kNavF1 = 16,  // .. F12 = 27
+    kNavPad = 32,  // the numpad with Num off: 0-9 = 32-41 (with Num on it sends characters)
+    kNavPadDot = 42, kNavPadSlash, kNavPadStar, kNavPadMinus, kNavPadPlus,
 };
 
 struct TypedKey {
@@ -62,6 +64,8 @@ struct TypedAction {
         Cut,
         Jump,     // the text cursor: `jump`, `shift` selects
         Act,      // `act`: no Tracker control does it here
+        Slot,     // to block `ch` (0-15)
+        Page,     // the next page (`shift`: the previous one)
     } type = None;
     Control ctl = Control::Count;
     bool shift = false;

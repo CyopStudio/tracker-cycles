@@ -385,6 +385,44 @@ void testTyping(int& pass, int& fail) {
     EXPECT(ed.text() && strstr(ed.text(), "# crush "), "Tab: %s", ed.text());
     k.type("\x1b\x1b\x1b");
 
+    {  // the numpad with Num off: tracks, as on the PC
+        const char* two = "d1 $ s \"bd\"\n\nd2 $ s \"sn\"\n";
+        EXPECT(ed.loadText(two, (int)strlen(two), err), "load: %s", err.c_str());
+        typingStart(ed);
+        k.nav(kNavPad + 2);
+        EXPECT(ed.slot() == 1, "numpad 2: slot %d", ed.slot());
+        k.nav(kNavPad + 1, kModCtrl);
+        EXPECT(ed.slot() == 8, "Ctrl + numpad 1: slot %d", ed.slot());
+        k.nav(kNavPad + 1);
+        out.take();
+        k.nav(kNavPad + 2, kModAlt);
+        std::string did = out.take();
+        EXPECT(did == "mute 2;" && ed.slot() == 0 && !ed.playHeld(), "Alt + numpad 2: %s", did.c_str());
+        k.nav(kNavPadDot);
+        did = out.take();
+        EXPECT(did == "mute 1;" && ed.muted(0) && ed.slot() == 0, "numpad .: %s", did.c_str());
+        k.nav(kNavPadDot);
+        k.nav(kNavPad + 2, kModAlt);
+        out.take();
+        k.nav(kNavPad);
+        did = out.take();
+        EXPECT(did.find("eval 1;") != std::string::npos, "numpad 0: %s", did.c_str());
+        const std::string before = fileOf(ed);
+        k.nav(kNavHome);
+        k.nav(kNavPadPlus);
+        const std::string after = fileOf(ed);
+        k.nav(kNavPadMinus);
+        EXPECT(after != before && fileOf(ed) == before, "numpad + and -: %s", after.c_str());
+        k.nav(kNavPadStar);  // one page: nothing
+        EXPECT(ed.page() == 0 && ed.slot() == 0, "numpad *: page %d", ed.page());
+        k.type(" ", kModCtrl);
+        EXPECT(ed.menuOpen(), "a menu");
+        k.nav(kNavPad + 2);
+        EXPECT(!ed.menuOpen() && ed.slot() == 1, "numpad 2 leaves the menu");
+        k.nav(kNavPad + 9);
+        EXPECT(fileOf(ed) == before, "nothing typed: %s", fileOf(ed).c_str());
+    }
+
     for (int mods = 0; mods < 16; mods++)
         for (int v = 0; v < 128; v++) {
             k.q.receive(16, 22, (uint8_t)mods);
