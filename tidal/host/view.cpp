@@ -53,7 +53,7 @@ static int codeAdvance(const Framebuffer& fb) {
 }
 int codeCols(const Framebuffer& fb) { return kCodeW / codeAdvance(fb); }
 
-void drawEditor(const Editor& ed, Framebuffer& fb) {
+void drawEditor(const Editor& ed, Framebuffer& fb, bool shift) {
     fb.clear(col::bg);
 
     // code area: tidal/editor/layout.* (shared with the device's view)
@@ -155,7 +155,7 @@ void drawEditor(const Editor& ed, Framebuffer& fb) {
     // soft-key bar: labels for the 8 screen buttons below the display (slim)
     const int sy = kH - 30;
     for (int i = 0; i < 8; i++) {
-        Command k = controlCommand(ed, (Control)i, false);
+        Command k = controlCommand(ed, (Control)i, shift);
         int x = i * 100;
         if (k.label.empty()) continue;
         fb.rect(x + 4, sy + 3, 92, 24, col::current);

@@ -98,7 +98,11 @@ int typedText(const Editor& ed, bool cps, LayoutScratch& s, int n) {
     const int b = pre + (ed.textAnchor() < ed.textCaret() ? ed.textCaret() : ed.textAnchor());
     if (n < kLayoutText && !cps) s.text[n] = ' ', s.style[n] = CodeStyle::Text, s.flags[n] = 0, n++;  // the cursor behind the end
     int held, partner;
-    if (ed.textHeld(held, partner)) {
+    if (ed.textAtHead() && !cps) {  // the block's own $ (a let's =)
+        int d = pre - 1;
+        while (d > 0 && s.text[d] == ' ') d--;
+        s.flags[d] |= kCellSel;
+    } else if (ed.textHeld(held, partner)) {
         s.flags[pre + held] |= kCellHold;
         s.flags[pre + partner] |= kCellPair;
     } else if (b > a) {

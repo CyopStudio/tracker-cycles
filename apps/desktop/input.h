@@ -27,6 +27,10 @@ public:
     // The keyboard screen (Shift+Config comment) is open: typed characters
     // press its pads.
     void text(const char* utf8);
+    // --keyboard us: characters by the key's place on a US keyboard, whatever
+    // layout the OS uses (its text input is ignored). False: not a character.
+    bool usKeys = false;
+    bool usKey(int scancode, bool shift, bool caps);
     // All keys up (focus lost): releases held pads and hold keys.
     void releaseAll();
 

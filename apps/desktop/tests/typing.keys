@@ -22,5 +22,9 @@ Tab Tab text:s%20"[bd|sd]%20hh"%20|+|%20n%20"1"%20 print
 Tab text:s%20"bd¬sd"%20£%20gain%200.8%20 print
 # a small US keyboard: \ is ~, Ctrl+\ is |
 Tab text:s%20"bd%20\%20sd ctrl+\ text:hh" print
+# Left of the pattern: $ lists the functions that go in front
+Home Left text:$rev Return text
+# the jog wheel and Ctrl+Space on an operator
+shift+Tab End ctrl+Left ctrl+Left ctrl+Left shift+Up text ctrl+Space text:-| menulist Escape shift+Down text Tab
 # Up / Down by the rows a long block wraps into
 Home text:every%204%20(fast%202)%20$%20sometimesBy%200.3%20(#%20speed%202)%20$%20 End text Up text:# text Escape Escape Down text

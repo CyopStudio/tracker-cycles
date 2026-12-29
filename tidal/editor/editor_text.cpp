@@ -142,7 +142,7 @@ void Editor::textFromCursor(bool changed) {
             item = true;
         } else if (c >= 0) {
             a = toks_[c].start - pre, b = toks_[c].end - pre;
-            item = toks_[c].kind == kTokNode && !prog_->at(toks_[c].node).first;
+            item = toks_[c].kind == kTokSym || (toks_[c].kind == kTokNode && !prog_->at(toks_[c].node).first);
         }
     }
     a = std::max(0, std::min(a, textN_));
@@ -172,6 +172,10 @@ void Editor::textToCursor(bool useGap) {
         return;
     }
     if (!buildTokens()) return;
+    if (head_) {  // the block's $
+        for (int i = 0; i < tokN_; i++)
+            if (toks_[i].kind == kTokHead) return setToken(i);
+    }
     const int pre = textPre_.size(), x = a + pre, y = b + pre;
     int at = -1, gap = -1, before = -1;
     for (int i = 0; i < tokN_; i++) {
@@ -223,7 +227,7 @@ void Editor::setTextMode(bool on) {
 
 // Typing over (a word, a bracket's partner, the suggestions); the text stays.
 void Editor::textStop() {
-    selShift_ = false;
+    selShift_ = head_ = false;
     wordOpen_ = opOpen_ = autoSp_ = autoDollar_ = typedSp_ = selNew_ = false;
     hold_ = false;
     textCol_ = -1;
@@ -509,6 +513,7 @@ bool Editor::itemBefore(int at, int& a, int& b) const {
 void Editor::textMove(int dir, bool select, bool word) {
     int a, b;
     const int lo = std::min(anchor_, caret_), hi = std::max(anchor_, caret_);
+    const bool head = head_;
     if (select) {  // Shift: item by item, the anchor stays
         if (!selShift_ && lo != hi) anchor_ = dir > 0 ? lo : hi, caret_ = dir > 0 ? hi : lo;  // an item the arrows chose: more on either side
         textStop();
@@ -536,7 +541,9 @@ void Editor::textMove(int dir, bool select, bool word) {
         caret_ = anchor_ = dir > 0 ? slotAfter(hi) : lo;
     } else if (dir > 0 ? itemAfter(caret_, a, b) : itemBefore(caret_, a, b)) {
         if (text_[a] == '"') caret_ = anchor_ = dir > 0 ? slotAfter(b) : a;  // a quote: over it
-        else anchor_ = a, caret_ = b;
+        else if (!head) anchor_ = a, caret_ = b;
+    } else if (dir < 0 && !cps_ && textN_) {
+        head_ = true;  // left of the pattern: the block's $
     }
     textCaretInfo();
 }
@@ -617,6 +624,7 @@ void Editor::textJump(TextJump to, bool select) {
 
 void Editor::textCaretInfo() {
     if (!textN_) return info(cursorInfo());
+    if (head_) return info("the block's start: type a function to put in front, $ or Ctrl+Space lists them");
     const int a = std::min(anchor_, caret_), b = std::max(anchor_, caret_);
     if (textOpen_ && !textOk_) return info(Label("not finished: ") + textErr_);
     if (b > a) {
@@ -804,6 +812,8 @@ void Editor::typeKey(char c) {
         hold_ = false;
     }
     if (caret_ != anchor_ && !typeOver(c)) return;
+    if (c == '$' && caret_ == 0 && textN_ && !cps_) return openHere();  // the functions that go in front
+    head_ = false;
     const bool in = inString(caret_);
     const bool word = wordOpen_, op = opOpen_, sp = autoSp_;
     typedSp_ = false;
@@ -842,6 +852,7 @@ bool Editor::typeOver(char c) {
             return true;
         }
         if (!in && (c == ',' || openerOf(c))) return caret_ = anchor_ = b, true;
+        if (c == '"' && !in && mate >= 0) return caret_ = anchor_ = b, true;
         const bool open = (closerOf(c) && (in || c == '(' || c == '[')) || (c == '"' && !in);
         if (open && !chOp(s)) {  // around it
             const char o[2] = {c, 0}, z[2] = {c == '"' ? '"' : closerOf(c), 0};
@@ -1035,6 +1046,10 @@ void Editor::typeCode(char c, bool word, bool op, bool sp) {
         return textChanged();
     }
     opOpen_ = autoSp_ = false;
+    if (c == '"' && nextItem == '"') {  // into the string that is there
+        caret_ = anchor_ = nextAt + 1;
+        return textChanged();
+    }
     if (c == '"' || c == '(' || c == '[') {
         if (!before() || !after()) return;
         autoSp_ = false;
@@ -1164,6 +1179,7 @@ bool Editor::offer(int a, int b, const Text& code, bool trial) {
     int f = 0;
     while (code[f] == ' ') f++;
     it.label = Label(code.c_str() + f);
+    while (it.label.back() == ' ') it.label.pop_back();
     it.checked = true;
     return menu_.push_back(it);
 }
@@ -1315,6 +1331,15 @@ void Editor::openHere() {
     if (!textReady() || textLong_) return;
     if (!textStart()) return;
     int a = std::min(anchor_, caret_), b = std::max(anchor_, caret_);
+    if (b > a && !inString(a) && chOp(text_[a]) && text_[a] != '$') {  // on an operator: the others that fit
+        int e = a;
+        while (e < b && chOp(text_[e])) e++;
+        if (e == b) {
+            if (!textLeave(false)) return;
+            if (cursor_ && prog_->at(cursor_).kind == Kind::Op && onOperator()) return openOps();
+        }
+    }
+    if (b == a + 1 && text_[a] == '$' && !inString(a)) a = b = slotAfter(b);  // on a $: what goes behind it
     if (wordOpen_ && a == b)
         while (a > 0 && (chAlnum(text_[a - 1]) || text_[a - 1] == '\'')) a--;
     textStop();
@@ -1556,7 +1581,17 @@ void Editor::textAfter(const TextWas& was, Action a) {
         textStop();
         return textDiff();
     }
+    if (changes_ != was.changes && (a == Action::LineBreak || a == Action::Shift7) && textN_) {  // the cursor stays where it is
+        const int c = caret_, n = anchor_;
+        memcpy(textAlt_, text_, (size_t)textN_ + 1);
+        textLoad();
+        textStop();
+        caret_ = textMap(textAlt_, c);
+        anchor_ = n == c ? caret_ : textMap(textAlt_, n);
+        return;
+    }
     if (textKey_ != textKeyNow()) return textFromCursor(changes_ != was.changes);
+    if (messageError_) return;  // nothing done: the cursor stays
     if (!was.menu && (cursor_ != was.cursor || gapSeq_ != was.gap || gapPos_ != was.gapPos)) textFromCursor(false);
 }
 

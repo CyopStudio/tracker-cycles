@@ -717,7 +717,7 @@ void Editor::act(Action a) {
     dropEmptyBlocks();
     voicesAdded_ = 0;
     if (textAct(a)) return;
-    if (textMode()) cursorSettle();
+    if (textMode()) cursorSettle(), messageError_ = false;
     const TextWas was = textWas();
     actOne(a);
     noteVoices();

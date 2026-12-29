@@ -18,6 +18,10 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
   a word is changed by typing over it. **Ctrl+Left / Right** go from item to
   item, **Home / End** to the ends of the row, **Up / Down** by the rows on
   screen, **Ctrl+Up / Down** by blocks.
+- Left once more at the start of a line is on the block's `$`: what is typed
+  there goes in front of everything, and `$` lists the functions for it.
+- On an operator (`#`, `|+|` ...) the jog wheel goes through the others that
+  fit and **Ctrl+Space** lists them.
 - **Shift+Left / Right** select item by item (with Ctrl+A, Ctrl+C / X / V);
   `[`, `<`, `{`, `(` or `"` on a selection goes around it. **Shift+Up / Down** are
   the jog wheel.
@@ -31,6 +35,9 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 - `|` and `,` after a step start a new layer: `s "bd | sd"` becomes
   `s "[bd | sd]"` (one of them each cycle), `n "0, 7"` a chord. After the
   closing quote `|+|`, `|+` and `+` are operators.
+- `--keyboard us` reads the keys as a US keyboard whatever layout the system
+  uses (remembered; `--keyboard os` goes back).
+- The screen buttons' labels show their Shift functions while Shift is held.
 - A US keyboard under the UK layout has no `|` key: Shift+\` types it there,
   and Shift+3 (£) types `#`. Ctrl+\ types `|` on any layout, and `\` types
   `~`, for small keyboards without a `` ` ~ `` key.

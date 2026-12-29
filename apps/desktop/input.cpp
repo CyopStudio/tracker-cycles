@@ -232,6 +232,23 @@ void KeyInput::text(const char* s) {
     }
 }
 
+bool KeyInput::usKey(int sc, bool shift, bool caps) {
+    static const char kPlain[] = "1234567890", kShifted[] = "!@#$%^&*()";
+    static const char kSigns[] = "-=[]\\\\;'`,./", kSignsShifted[] = "_+{}||:\"~<>?";  // usages 45-56
+    char c = 0;
+    if (sc >= 4 && sc <= 29) c = (char)((shift != caps ? 'A' : 'a') + sc - 4);
+    else if (sc >= 30 && sc <= 39) c = shift ? kShifted[sc - 30] : kPlain[sc - 30];
+    else if (sc == 44) c = ' ';
+    else if (sc >= 45 && sc <= 56) c = shift ? kSignsShifted[sc - 45] : kSigns[sc - 45];
+    else if (sc == 100) c = shift ? '|' : '\\';
+    else if (sc >= 84 && sc <= 87) c = "/*-+"[sc - 84];
+    else if (sc >= 89 && sc <= 99) c = "1234567890."[sc - 89];
+    if (!c || !typesText()) return false;
+    const char s[2] = {c, 0};
+    text(s);
+    return true;
+}
+
 void KeyInput::releaseAll() {
     releasePads();
     for (const auto& k : holds_) tc::release(ed_, k.ctl);

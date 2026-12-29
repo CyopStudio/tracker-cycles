@@ -8,7 +8,8 @@ namespace proto {
 using namespace tc;  // the editor model and controls (tidal/editor)
 
 // Draw the whole editor screen into the framebuffer.
-void drawEditor(const Editor& ed, Framebuffer& fb);
+// shift: Shift is held (the soft keys show their Shift functions)
+void drawEditor(const Editor& ed, Framebuffer& fb, bool shift = false);
 int codeCols(const Framebuffer& fb);  // the code area's columns (Editor::setWrapCols)
 
 }  // namespace proto

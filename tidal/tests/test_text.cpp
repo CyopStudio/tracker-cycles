@@ -149,6 +149,17 @@ void testText(int& pass, int& fail) {
         {"d1 $ s \"kick hat\"", "\x06\x11\x11\x15", "d1 $ s \"hat\"", "s \"|hat\""},
         {"d1 $ s \"kick hat\"", "\x07\x01\x01\x01\b", "d1 $ s \"hat\"", "s \"|hat\""},
         {"d1 $ s \"kick hat\"", "\x06\x11\x11\x15\x05", "d1 $ s \"kick hat\""},
+        // left of the pattern: the block's $, for a function in front
+        {"d1 $ s \"kick\"", "\x06\x01rev ", "d1 $ rev $ s \"kick\""},
+        {"d1 $ s \"kick\"", "\x06\x01$rev\n", "d1 $ rev $ s \"kick\"", "rev $ |s \"kick\""},
+        {"d1 $ s \"kick\"", "\x06\x01\x02", nullptr, "|s \"kick\""},
+        {"d1 $ s \"kick\"", "\x06\x01\x14rev\n", "d1 $ rev $ s \"kick\""},
+        // an operator: the jog wheel and Ctrl+Space change it
+        {"d1 $ n \"0\" # n 1", "\x07\x10\x10\x10\x12", "d1 $ n \"0\" |+| n 1", "n \"0\" {|+|} n 1"},
+        {"d1 $ n \"0\" # n 1", "\x07\x10\x10\x10\x12\x12\x13\x13", "d1 $ n \"0\" # n 1", "n \"0\" {#} n 1"},
+        {"d1 $ n \"0\" # n 1", "\x07\x10\x10\x10\x14|-\n", "d1 $ n \"0\" |-| n 1", "n \"0\" {|-|} n 1"},
+        // a quote before a string goes into it
+        {"d1 $ s \"kick\"", "\x06\x02\x02\"", nullptr, "s \"|kick\""},
         // Shift+arrows select; an opening bracket goes around the selection
         {"d1 $ s \"kick hat snare\"", "\x06\x02\x02\x02\x0f\x0f", nullptr, "s \"{kick hat} snare\""},
         {"d1 $ s \"kick hat snare\"", "\x06\x02\x02\x02\x0f\x0f\x0e", nullptr, "s \"{kick} hat snare\""},

@@ -12,6 +12,9 @@
 //     --boot FILE                 GHCi boot script to use as is (default:
 //                                 the built-in one with --superdirt filled in)
 //     --keymap FILE|default       keymap file (default: the built-in iso-uk)
+//     --keyboard us|os            us: characters by a US keyboard's keys, whatever
+//                                 layout Windows / Linux is set to; os: the
+//                                 system's layout (default). Remembered.
 //     --chord-ms N                chord window for pads (default 40, 0 = off)
 //     --no-panel                  window: the screen only, no mock panel
 //     --instruments FILE          instrument slots for the pads (one name a line)
@@ -237,7 +240,8 @@ bool runKeys(tc::Editor& ed, KeyInput& in, Framebuffer& screen, const std::strin
                 fprintf(stderr, "unknown key token '%s'\n", tok.c_str());
                 return false;
             }
-            if (!up) in.keyDown(sc, mods, false, ms);
+            if (!up && !(in.usKeys && !(mods & (kModCtrl | kModAlt)) && in.usKey(sc, mods & kModShift, false)))
+                in.keyDown(sc, mods, false, ms);
             if (!down) in.keyUp(sc, ms);
         }
         if (appBackend()) appBackend()->poll();
@@ -289,11 +293,14 @@ int runWindow(tc::Editor& ed, KeyInput& in, Framebuffer& screen, bool withPanel,
                 if (e.type == SDL_QUIT) {
                     running = false;
                 } else if (e.type == SDL_TEXTINPUT && in.typesText()) {
-                    in.text(e.text.text);
+                    if (!in.usKeys) in.text(e.text.text);
                 } else if (e.type == SDL_KEYDOWN) {
                     const SDL_Keysym& k = e.key.keysym;
                     const bool ctrl = k.mod & KMOD_CTRL;
-                    if (kbd && !ctrl && k.sym < 128 && isprint((int)k.sym)) {
+                    if (in.usKeys && !ctrl && !(k.mod & KMOD_ALT) &&
+                        in.usKey(k.scancode, k.mod & KMOD_SHIFT, k.mod & KMOD_CAPS)) {
+                        // typed
+                    } else if (kbd && !ctrl && k.sym < 128 && isprint((int)k.sym)) {
                         // typed text arrives as SDL_TEXTINPUT
                     } else if (kbd && (k.sym == SDLK_RETURN || k.sym == SDLK_KP_ENTER || k.sym == SDLK_ESCAPE)) {
                         const bool ok = k.sym != SDLK_ESCAPE;  // the keyboard screen's Screen 8 OK / Screen 7 Cancel
@@ -344,7 +351,7 @@ int runWindow(tc::Editor& ed, KeyInput& in, Framebuffer& screen, bool withPanel,
         if (ed.pollHighlights(steadySeconds())) dirty = true;
         if (dirty) {
             ed.textSync();
-            drawEditor(ed, screen);
+            drawEditor(ed, screen, shiftNow);
             const Framebuffer* out = &screen;
             if (withPanel) {
                 drawPanel(ed, screen, *panel, st);
@@ -367,7 +374,7 @@ int runWindow(tc::Editor& ed, KeyInput& in, Framebuffer& screen, bool withPanel,
 
 int main(int argc, char** argv) {
     std::string backendName = "ghci", ghci = "ghci", boot, superdirt, keymapPath = "default", keys, shot, file,
-                instruments;
+                instruments, keyboard;
     bool panel = true;
     int chordMs = 40;
     for (int i = 1; i < argc; i++) {
@@ -384,6 +391,7 @@ int main(int argc, char** argv) {
         else if (a == "--boot") boot = next();
         else if (a == "--superdirt") superdirt = next();
         else if (a == "--keymap") keymapPath = next();
+        else if (a == "--keyboard") keyboard = next();
         else if (a == "--chord-ms") chordMs = atoi(next().c_str());
         else if (a == "--no-panel") panel = false;
         else if (a == "--instruments") instruments = next();
@@ -491,6 +499,16 @@ int main(int argc, char** argv) {
 
     KeyInput input(ed, keymap);
     input.chordMs = chordMs;
+    if (!keyboard.empty() && keyboard != "us" && keyboard != "os") {
+        fprintf(stderr, "--keyboard is us or os\n");
+        return 2;
+    }
+    if (!headless) {  // kept for the next start
+        const std::string f = prefDir() + "keyboard";
+        if (!keyboard.empty()) std::ofstream(f) << keyboard;
+        else readFile(f, keyboard);
+    }
+    input.usKeys = keyboard == "us";
     gInput = &input;
     std::unique_ptr<Framebuffer> screen(new Framebuffer);
     ed.setWrapCols(codeCols(*screen));  // Up / Down go by the rows on screen

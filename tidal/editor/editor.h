@@ -214,6 +214,7 @@ public:
     int textSize() const { return textN_; }
     int textCaret() const { return caret_; }
     int textAnchor() const { return anchor_; }
+    bool textAtHead() const { return head_; }  // on the block's own $ (what is typed goes in front)
     bool textHeld(int& held, int& partner) const {  // the bracket the cursor holds
         if (!hold_) return false;
         held = holdLeft_ ? holdOpen_ : holdClose_;
@@ -586,6 +587,7 @@ private:
     Label textPre_;                     // "d1 $ "
     Label textErr_;                     // why it isn't valid
     uint32_t textKey_ = 0, textChg_ = 0, textVer_ = 0;  // the code textLoad() read; typed changes
+    bool head_ = false;                 // the stop left of the pattern (caret 0)
     int textCol_ = -1;                  // the column Up / Down keep
     int textVoices_ = 1;                // voices the block needed before the typing
     bool textMode_ = false;
