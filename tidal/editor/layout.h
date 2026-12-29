@@ -22,6 +22,8 @@ constexpr uint8_t kCellSel = 1;  // inside the cursor's selection
 constexpr uint8_t kCellLit = 2;  // a sounding step (per-event highlighting)
 constexpr uint8_t kCellGap = 4;  // the gap cursor's bar is just before this cell
 constexpr uint8_t kCellPlayTab = 16;  // a playing page's tab (solid green background)
+constexpr uint8_t kCellHold = 32;   // the bracket the cursor holds (free typing): the cursor is this cell
+constexpr uint8_t kCellOffer = 64;  // the suggestions are for the word from here (free typing)
 constexpr uint8_t kCellPair = 8; // the partner of the bracket / quote at the cursor (cursor mode)
 
 struct CodeCell {
@@ -36,7 +38,8 @@ enum class LineKind : uint8_t {
     Comment,  // the comment above a block: one string, dim
     Hint,     // "dN   (empty: ...)", dim; "dN" selected when it's the current slot
 };
-enum class LineBar : uint8_t { None, Playing, CpsSent, CpsEdited };
+// Typing / Refused (free typing): the text isn't valid yet / a key was refused for that
+enum class LineBar : uint8_t { None, Playing, CpsSent, CpsEdited, Typing, Refused };
 
 struct CodeLine {
     int16_t y;        // px from the area's top (may be < 0 or past the area: clip)

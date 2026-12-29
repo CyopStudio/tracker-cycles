@@ -8,24 +8,34 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Free typing (1.2, desktop app first)
 
-- In the desktop app the letters, digits and symbols type code. What you type
-  is a draft at the cursor; the code only changes when it fits, so it is valid
-  at every moment. **Tab** takes the suggestion (Up / Down pick another),
-  **Space** or **Enter** takes the text as typed, **Esc** drops it. One that
-  doesn't fit turns red and says why.
-- A function or control arrives with its usual value selected: `fas` Tab `4`
-  gives `fast 4 $`. Typing the whole line (`s "bd*2 sd" # gain 0.8`) works too.
+- In the desktop app the letters, digits and symbols type code into the line
+  itself. The last version that is valid is what plays and what is saved, so
+  the code is valid at every moment; a yellow bar at the left means the line
+  isn't finished yet. **Esc** goes back to the last valid version. Play, or
+  leaving the block, waits until the line is valid and says why (red bar).
+- **Left / Right** go slot, item, slot. In a slot typing adds an item (its
+  spaces come by themselves), on an item it replaces it. Never inside a word:
+  a word is changed by typing over it. **Ctrl+Left / Right** go from item to
+  item, **Home / End** to the ends of the row, **Up / Down** by the rows on
+  screen, **Ctrl+Up / Down** by blocks.
+- **Shift+Left / Right** select item by item (with Ctrl+A, Ctrl+C / X / V);
+  `[`, `<`, `{`, `(` or `"` on a selection goes around it. **Shift+Up / Down** are
+  the jog wheel.
+- Suggestions show under the word: **Tab** takes one (Up / Down pick
+  another). It arrives with its usual value selected: `fas` Tab `4` gives
+  `fast 4 $`.
+- **Ctrl+Space** lists everything that fits at the cursor. Typing filters
+  any open menu, Backspace takes a letter off, Enter picks.
 - `[`, `<` or `{` in a pattern makes a group at once and the cursor holds the
-  other bracket: Left / Right take steps in and out.
+  other bracket (solid orange): Left / Right take steps in and out.
 - `|` and `,` after a step start a new layer: `s "bd | sd"` becomes
   `s "[bd | sd]"` (one of them each cycle), `n "0, 7"` a chord. After the
   closing quote `|+|`, `|+` and `+` are operators.
 - A US keyboard under the UK layout has no `|` key: Shift+\` types it there,
   and Shift+3 (£) types `#`. Ctrl+\ types `|` on any layout, and `\` types
   `~`, for small keyboards without a `` ` ~ `` key.
-- **Ctrl+Enter** plays (it takes an open draft first; if that doesn't fit,
-  nothing is evaluated). **Ctrl+Space** switches the keys between typing and
-  the pads by position; as pads, Space plays as before.
+- **Ctrl+Enter** plays. **Ctrl+Shift+Space** switches the keys between typing
+  and the pads by position; as pads, Space plays as before.
 
 ### Beat Slice instruments from the Sample Loader
 

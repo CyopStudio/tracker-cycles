@@ -13,7 +13,11 @@
 #   action NAME      the Tracker control that does NAME here, if any (ok,
 #                    cancel, ...: action names from tidal/editor/editor.cpp)
 #   app NAME         a desktop-only command (quit, bar, hush, nextslot,
-#                    pads, prevslot, type, settings)
+#                    pads, prevslot, type, settings); while the keys type
+#                    code also here (what fits at the cursor), linestart,
+#                    lineend, prevword, nextword, selstart, selend,
+#                    selprevword, selnextword, selectall, cut; valueup /
+#                    valuedown (the jog wheel, not in menus)
 # Alternatives (|) are tried left to right; the first that applies wins.
 # Shift passes through: "F3 = s3" also makes Shift+F3 = Shift+Screen 3.
 # "hold" keys press the control while held (Alt = the Pattern button).
@@ -88,8 +92,19 @@ Left = left
 Right = right
 Up = up
 Down = down
+shift Up = app valueup | up          # the jog wheel; in a menu just Up / Down
+shift Down = app valuedown | down
+ctrl Up = shift up        # the block above / below
+ctrl Down = shift down
+ctrl Left = app prevword
+ctrl Right = app nextword
+ctrl shift Left = app selprevword
+ctrl shift Right = app selnextword
 Insert = insert
-Home = shift insert       # the device's Shift label on Insert
+Home = app linestart | shift insert  # with the keys as pads: the device's Shift label on Insert
+End = app lineend
+shift Home = app selstart
+shift End = app selend
 Delete = delete
 Backspace = shift delete  # the device's Shift label on Delete
 PageUp = jog+
@@ -105,6 +120,8 @@ ctrl . = app hush
 # ---- named buttons: Ctrl + the button's letter, Shift for its Shift function
 ctrl C = copy
 ctrl V = shift copy       # Paste
+ctrl X = app cut
+ctrl A = app selectall
 ctrl Z = shift s8         # undo
 ctrl S = file
 ctrl L = song
@@ -126,4 +143,5 @@ ctrl , = app settings
 ctrl Q = app quit
 ctrl \ = app bar           # types | (a US keyboard under the UK layout has no key for it)
 ctrl # = app bar
-ctrl Space = app pads      # the character keys: type code <-> pads by position
+ctrl Space = app here      # a menu of what fits at the cursor (typing filters it)
+ctrl shift Space = app pads  # the character keys: type code <-> pads by position

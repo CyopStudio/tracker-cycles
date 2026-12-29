@@ -50,8 +50,9 @@ past measurement.
   trial edit, undo checkpoints), split by job: editor.cpp (core: actions,
   undo, edit machinery, evaluate, highlights), editor_menus / _edits /
   _wrap / _pads / _nav (tree mode) / _jog / _keyboard.cpp, cursor.cpp
-  (cursor mode), editor_draft.cpp (free typing, 1.2: a draft at the cursor
-  taken only when it fits; tests/test_draft.cpp); shared helpers in editor_impl.h (tc::ed). controls.cpp
+  (cursor mode), editor_text.cpp (free typing, 1.2: the block as text
+  with a text cursor, the tree is its last valid version; only in text mode,
+  the desktop app; tests/test_text.cpp); shared helpers in editor_impl.h (tc::ed). controls.cpp
   (`controlCommand()`: every Tracker button -> editor action), layout.cpp
   (code view layout used by both the prototype and the FT812 view).
 - **tidal/proto**: SDL prototype (mock front panel; keys press Tracker

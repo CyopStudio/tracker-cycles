@@ -160,7 +160,8 @@ const std::vector<std::string> kLegend = {
     "Button: name / function / key / purple = with Shift",
     "Shift is Shift everywhere (Shift+F3 = Shift+Screen 3)",
     "Type code: Tab takes the suggestion, Ctrl+Enter plays",
-    "Ctrl+Space: the 4 key rows are pads (key in each corner)",
+    "Shift+arrows: select / change the value. Ctrl+Space: what fits",
+    "Ctrl+Shift+Space: the 4 key rows are pads",
     "Alt held = Pattern: Alt+pad mutes, Shift+Alt = hush",
     "Tab / Shift+Tab: next / prev slot. Ctrl+Q quits",
 };
@@ -190,6 +191,19 @@ bool runKeys(tc::Editor& ed, KeyInput& in, Framebuffer& screen, const std::strin
             fputs(text, stdout);
         } else if (tok == "msg") {
             printf("msg: %s%s\n", ed.messageIsError() ? "ERROR " : "", ed.message().c_str());
+        } else if (tok == "text") {  // the line being edited: | the cursor, { } what is selected or held
+            int held = -1, mate = -1;
+            const int a = std::min(ed.textAnchor(), ed.textCaret()), b = std::max(ed.textAnchor(), ed.textCaret());
+            ed.textHeld(held, mate);
+            std::string t;
+            for (int i = 0; ed.textShown() && i <= ed.textSize(); i++) {
+                if (i == b && b > a) t += '}';
+                if (held >= 0 ? i == held : i == a && b > a) t += '{';
+                if (held < 0 && a == b && i == a) t += '|';
+                if (i < ed.textSize()) t += ed.text()[i];
+                if (i == held) t += '}';
+            }
+            printf("text: %s\n", t.c_str());
         } else if (tok == "last") {
             printf("last: %s\n", in.last.c_str());
         } else if (tok == "menulist") {
@@ -227,6 +241,7 @@ bool runKeys(tc::Editor& ed, KeyInput& in, Framebuffer& screen, const std::strin
             if (!down) in.keyUp(sc, ms);
         }
         if (appBackend()) appBackend()->poll();
+        ed.textSync();
         fprintf(stderr, "%-14s | %s\n", tok.c_str(), in.last.c_str());
     }
     return true;
@@ -328,6 +343,7 @@ int runWindow(tc::Editor& ed, KeyInput& in, Framebuffer& screen, bool withPanel,
         }
         if (ed.pollHighlights(steadySeconds())) dirty = true;
         if (dirty) {
+            ed.textSync();
             drawEditor(ed, screen);
             const Framebuffer* out = &screen;
             if (withPanel) {
@@ -477,6 +493,8 @@ int main(int argc, char** argv) {
     input.chordMs = chordMs;
     gInput = &input;
     std::unique_ptr<Framebuffer> screen(new Framebuffer);
+    ed.setWrapCols(codeCols(*screen));  // Up / Down go by the rows on screen
+    ed.textSync();
     if (!keys.empty() && !runKeys(ed, input, *screen, keys)) return 1;
     if (!shot.empty() && !writeShot(ed, *screen, shot, input)) {
         fprintf(stderr, "can't write %s\n", shot.c_str());

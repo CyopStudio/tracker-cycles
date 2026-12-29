@@ -9,7 +9,7 @@ TC_COLD_BEGIN
 namespace tc {
 
 void Editor::gotoSlot(int s) {
-    if (!draftSettled()) return;
+    if (!textLeave()) return;
     gotoSlotTree(s);
     if (!cursorMode_) return;
     const bool plain = message_ == cursorInfo();  // the message describes the cursor: follow it
@@ -365,7 +365,7 @@ void Editor::ensureBlock() {
 // step holds the block (it was made outside every checkpoint), so it goes
 // without the journal.
 void Editor::dropEmptyBlocks() {
-    if (menuOpen_ || kbdOpen_ || prog_->checkpointOpen()) return;
+    if (textOpen_ || menuOpen_ || kbdOpen_ || prog_->checkpointOpen()) return;
     Program* p = prog_;
     for (int i = p->blockCount() - 1; i >= 0; i--) {
         const uint16_t b = p->blockAt(i);
@@ -409,6 +409,7 @@ static uint16_t selStep(const Program& p, uint16_t n) {
 }
 
 bool Editor::canSelect() const {
+    if (textShown() && !menuOpen_) return true;  // any item
     if (gapSeq_) return prog_->at(gapSeq_).kind == Kind::MSeq && prog_->childCount(gapSeq_) > 0;
     if (!cursor_ || !isMiniKind(prog_->at(cursor_).kind)) return false;
     const uint16_t st = selStep(*prog_, cursor_), par = prog_->parentOf(st);

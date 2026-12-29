@@ -17,7 +17,7 @@ namespace desk {
 
 class KeyInput {
 public:
-    KeyInput(tc::Editor& ed, const Keymap& km) : ed_(ed), km_(km) {}
+    KeyInput(tc::Editor& ed, const Keymap& km) : ed_(ed), km_(km) { ed.setTextMode(true); }
 
     // mods: kMod* (Ctrl, left Alt, Shift) at the time of the key. ms: the
     // event's time in milliseconds (for the chord window).
@@ -33,7 +33,7 @@ public:
     // Pads pressed within this many ms of the first pad of a chord join it
     // (0 = overlapping keys never make a chord).
     int chordMs = 40;
-    // Letters, digits and symbols type code (tidal/editor/editor_draft.cpp);
+    // Letters, digits and symbols type code (tidal/editor/editor_text.cpp);
     // off (`app pads`): they are the pads by position.
     bool typing = true;
     bool typesText() const;  // characters are wanted as text now
@@ -64,6 +64,7 @@ private:
     bool pressCtl(tc::Control c, bool shift, const std::string& via, uint32_t ms);
     bool runTarget(const Target& t, bool passShift, bool repeat, const std::string& via, uint32_t ms);
     void releasePads();
+    bool textCommand(const std::string& app);  // the text cursor's own keys
 };
 
 }  // namespace desk

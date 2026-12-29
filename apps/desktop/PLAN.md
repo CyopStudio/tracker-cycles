@@ -424,10 +424,11 @@ GHCi process wrapper, which gets a Windows version.
 ## Free typing (1.2)
 
 Built, and the default since 1.2: the character keys type code
-(tidal/editor/editor_draft.cpp, shared with the Tracker), Ctrl+Space turns
-them into the pads by position (the layout above). While typing, Space is a
-space, Ctrl+Enter plays, and Tab takes the suggestion when there is a draft
-(else the next slot). This replaces the "Enter value field" in M4.
+(tidal/editor/editor_text.cpp, to be shared with the Tracker),
+Ctrl+Shift+Space turns them into the pads by position (the layout above).
+While typing, Space is a space, Ctrl+Enter plays, Tab takes the suggestion
+when there is one (else the next slot), Ctrl+Space lists what fits at the
+cursor and typing filters any open menu. This replaces the "Enter value field" in M4.
 
 ## Milestones
 

@@ -67,6 +67,15 @@ bool KeyInput::runTarget(const Target& t, bool passShift, bool repeat, const std
             return true;
         }
         case Target::App: {
+            if (typing && textCommand(t.app)) {
+                last = via + " -> " + t.app;
+                return true;
+            }
+            if (t.app == "valueup" || t.app == "valuedown") {  // Shift+Up / Down: the jog wheel (a menu: just Up / Down)
+                if (ed_.menuOpen() || ed_.keyboardOpen()) return false;
+                pressCtl(t.app == "valueup" ? Control::JogUp : Control::JogDown, false, via, ms);
+                return true;
+            }
             if (repeat) return true;
             if (t.app == "hush") {  // = Shift+Pattern pressed and released alone
                 tc::press(ed_, Control::Pattern, true);
@@ -76,6 +85,7 @@ bool KeyInput::runTarget(const Target& t, bool passShift, bool repeat, const std
             }
             if (t.app == "pads") {
                 typing = !typing;
+                ed_.setTextMode(typing);
                 last = via + (typing ? " -> keys type code" : " -> keys are pads");
                 return true;
             }
@@ -99,24 +109,45 @@ bool KeyInput::runTarget(const Target& t, bool passShift, bool repeat, const std
     return false;
 }
 
+bool KeyInput::textCommand(const std::string& app) {
+    using J = tc::Editor::TextJump;
+    static const struct {
+        const char* app;
+        J to;
+        bool select;
+    } kJumps[] = {
+        {"linestart", J::Home, false},   {"lineend", J::End, false},      {"prevword", J::PrevItem, false},
+        {"nextword", J::NextItem, false}, {"selstart", J::Home, true},     {"selend", J::End, true},
+        {"selprevword", J::PrevItem, true}, {"selnextword", J::NextItem, true}, {"selectall", J::All, true},
+    };
+    if (ed_.menuOpen() || ed_.keyboardOpen() || ed_.playHeld()) return false;
+    for (const auto& j : kJumps)
+        if (app == j.app) return ed_.textJump(j.to, j.select), true;
+    if (app == "here") return ed_.openHere(), true;
+    return app == "cut" && ed_.textCutOut();
+}
+
 // The keys that make a character (USB HID usages, as SDL's scancodes)
 static bool charKey(int sc) {
     return (sc >= 4 && sc <= 39) || (sc >= 44 && sc <= 56) || sc == 100 || (sc >= 84 && sc <= 87) || (sc >= 89 && sc <= 99);
 }
 
-bool KeyInput::typesText() const { return ed_.keyboardOpen() || (typing && !ed_.menuOpen() && !ed_.playHeld()); }
+bool KeyInput::typesText() const { return ed_.keyboardOpen() || (typing && !ed_.playHeld()); }
 
 void KeyInput::keyDown(int sc, uint8_t mods, bool repeat, uint32_t ms) {
     if (typing && typesText() && !ed_.keyboardOpen() && !(mods & (kModCtrl | kModAlt))) {
         if (charKey(sc)) return;  // its character comes as text
-        const bool held = ed_.draftOpen() || ed_.pairHeld();
+        if (ed_.menuOpen()) {
+            if (sc == 42 && ed_.menuFilterBack()) return void(last = "key Bksp -> the menu's filter");
+        }
+        const bool held = !ed_.menuOpen() && ed_.textBusy();
         const Action a = sc == 40 || sc == 88 ? Action::Confirm : sc == 41 ? Action::Cancel : Action::Left;
         if (held && a != Action::Left) {
             ed_.act(a);
-            last = a == Action::Confirm ? "key Enter -> take what was typed" : "key Esc -> drop what was typed";
+            last = a == Action::Confirm ? "key Enter -> done typing" : "key Esc -> back";
             return;
         }
-        if (sc == 43 && !(mods & kModShift) && ed_.draftTab()) {
+        if (sc == 43 && !(mods & kModShift) && ed_.typeTab()) {
             last = "key Tab -> take the suggestion";
             return;
         }
