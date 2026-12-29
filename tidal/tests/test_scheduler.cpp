@@ -941,6 +941,83 @@ void testLit() {
 #endif
 }
 
+// Punch-ins: a held `ply 4` / `rev` starts and ends mid-cycle, and the
+// pattern keeps its place; the queue ahead is thrown away and refilled.
+void testPunch() {
+    for (const char* move : {"ply 4", "rev", "fast 2"}) {
+        reset();
+        char text[256];
+        // d1 plain, d2 the same pattern under the move, d3 qtrigger (its start must stay)
+        snprintf(text, sizeof text,
+                 "d1 $ every 3 (fast 2) $ s \"bd*4 [sd cp]\" # n \"<0 2>\"\n"
+                 "d2 $ %s $ every 3 (fast 2) $ s \"bd*4 [sd cp]\" # n \"<0 2>\"\n",
+                 move);
+        if (!load(text)) return;
+        evalSlot(0);
+        const uint16_t app = gEdit.at(gEdit.block[1]).first;
+        const int64_t kLead = 1764;  // 40 ms
+        const int nodes0 = gLive.liveNodes();
+        const uint32_t on = (uint32_t)(refSample(Q{27, 10}) / kBlockSamples);
+        const uint32_t off = (uint32_t)(refSample(Q{53, 10}) / kBlockSamples);
+        int64_t onAt = 0, offAt = 0;
+        run((uint32_t)(refSample(Q{8, 1}) / kBlockSamples), 6, [&](uint32_t b) {
+            if (!onAt && b >= on) {
+                uint16_t from = 0, to = 0;
+                SEXPECT(!gS.punch(0, gEdit, 0, kLead), "nothing to take off yet");
+                onAt = (int64_t)b * kBlockSamples + kLead;
+                SEXPECT(gS.punch(0, gEdit, app, kLead, &from, &to), "%s: punch", move);
+                uint16_t a[32], c[32];
+                SEXPECT(atomOrder(gLive, from, a, 32) == atomOrder(gLive, to, c, 32), "%s: copy's steps", move);
+                SEXPECT(!gS.punch(0, gEdit, app, kLead), "%s: a switch is pending", move);
+            } else if (onAt && !offAt && b >= off) {
+                SEXPECT(gS.punched(0), "%s: punched", move);
+                offAt = (int64_t)b * kBlockSamples + kLead;
+                SEXPECT(gS.punch(0, gEdit, 0, kLead), "%s: release", move);
+            }
+        });
+        SEXPECT(!gS.punched(0), "%s: off", move);
+        SEXPECT(gLive.liveNodes() == nodes0, "%s: %d nodes, %d before", move, gLive.liveNodes(), nodes0);
+        SEXPECT(gS.stats().dropped == 0, "%s: %u dropped", move, gS.stats().dropped);
+        for (const Rec& r : gVoice.on) SEXPECT(r.late <= 2, "%s: a note %u blocks late", move, r.late);
+        // d1's notes: the plain pattern outside [onAt, offAt), the moved one inside
+        std::vector<Onset> plain, moved, want;
+        refOnsets(0, Q{1, 1}, Q{8, 1}, plain);
+        refOnsets(1, Q{1, 1}, Q{8, 1}, moved);
+        const int64_t slack = refSample(Q{1, 1}) / Scheduler::kNowGrid + 2;  // the switch rounds down to the grid
+        auto near = [&](int64_t s) { return llabs(s - onAt) <= slack || llabs(s - offAt) <= slack; };
+        for (Onset o : plain)
+            if ((o.sample < onAt || o.sample >= offAt) && !near(o.sample)) want.push_back(o);
+        for (Onset o : moved)
+            if (o.sample >= onAt && o.sample < offAt && !near(o.sample)) want.push_back(Onset{0, o.sample, 0});
+        std::vector<Onset> got;
+        for (Onset o : played(refSample(Q{1, 1}) - 1, refSample(Q{8, 1}) - 1)) {
+            if (near(o.sample)) continue;
+            if (o.sample >= onAt && o.sample < offAt) o.note = 0;  // mapEvent hashes by slot-free name: compared by time
+            got.push_back(o);
+        }
+        sameOnsets(got, want, move);
+    }
+    // evaluate over a held punch: the new pattern, no punch left
+    reset();
+    if (!load("d1 $ s \"bd*4\"\nd2 $ ply 2 $ s \"hh\"\n")) return;
+    evalSlot(0);
+    run((uint32_t)(refSample(Q{3, 2}) / kBlockSamples), 6);
+    const int nodes0 = gLive.liveNodes();
+    SEXPECT(gS.punch(0, gEdit, gEdit.at(gEdit.block[1]).first, 1000), "punch");
+    run((uint32_t)(refSample(Q{17, 10}) / kBlockSamples), 6);
+    evalSlot(0);
+    SEXPECT(!gS.punch(0, gEdit, 0, 1000), "no release while an evaluate waits");
+    run((uint32_t)(refSample(Q{5, 2}) / kBlockSamples), 6);
+    SEXPECT(!gS.punched(0) && gS.playing(0) && gLive.liveNodes() == nodes0, "evaluate over a punch: %d nodes, %d before",
+            gLive.liveNodes(), nodes0);
+    uint32_t at = 0;
+    SEXPECT(gS.nextStart(0, at) && at >= gS.block() && !gS.nextStart(7, at), "nextStart");
+    // hush with a punch held
+    SEXPECT(gS.punch(0, gEdit, gEdit.at(gEdit.block[1]).first, 1000), "punch again");
+    gS.hush();
+    SEXPECT(!gS.punched(0) && gLive.liveNodes() == 0, "hush: %d nodes left", gLive.liveNodes());
+}
+
 void testScheduler(int& pass, int& fail) {
     gPassP = &pass;
     gFailP = &fail;
@@ -956,6 +1033,7 @@ void testScheduler(int& pass, int& fail) {
     testMono();
     testPlayers();
     testMute();
+    testPunch();
     testIdleUpdates();
     testHushAndErrors();
     testLit();

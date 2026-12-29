@@ -18,6 +18,7 @@
 #include "mtPadsBacklight.h"
 #include "mtStructs.h"
 #include "../../tidal/tidal_editor.h"
+#include "../../tidal/punch_test.h"
 #include "../../../tidal/editor/controls.h"
 #include "../../../tidal/editor/keyboard.h"
 #include "../../../tidal/editor/layout.h"
@@ -337,6 +338,16 @@ class TcSideView : public TcControl
         rect(0, kInfoY - 4, 800, kKeysY - (kInfoY - 4), display.getTheme().bottomButtonsBgColors[1]);
         API_END();
         const int16_t h = smallFont().handle;
+#ifdef TC_PUNCH_TEST
+        if (punchTestOpen()) {
+            API_COLOR(col::accent);
+            API_CMD_TEXT(10, kInfoY, h, 0, punchTestLine(0));
+            API_COLOR(col::text);
+            API_CMD_TEXT(10, kInfoLine2, h, 0, punchTestLine(1));
+            API_RESTORE_CONTEXT();
+            return;
+        }
+#endif
         // right: the editing mode (Rec switches, UI v3 D), then the load status
         char right[140];
         const char* status = tidalEditorStatus();
@@ -530,6 +541,16 @@ void handleControl(Control c, bool shift, uint8_t state)
     tc::Editor* ed = tidalEditorModel();
     if (!ed || c > Control::Right) return;
     uint8_t button = (uint8_t)c;
+#ifdef TC_PUNCH_TEST
+    if (c == Control::Perform) {
+        if (state == buttonPress) punchTestToggle();
+        return;
+    }
+    if (punchTestOpen() && (int)c < 8) {
+        if (state == buttonPress || state == buttonRelease) punchTestKey((int)c, state == buttonPress);
+        return;
+    }
+#endif
     if (c == Control::Master && shift) {  // the status view
         if (state == buttonPress) tidalEditorToggleStatus();
         return;
@@ -813,6 +834,11 @@ void cTidalEditorModule::redraw()
             f.num(ed->cursorMode());
         }
         f.num(tidalEditorStatusOpen());
+#ifdef TC_PUNCH_TEST
+        f.num(punchTestOpen());
+        f.str(punchTestLine(0));
+        f.str(punchTestLine(1));
+#endif
         if (tidalEditorStatusOpen()) {
             char st[200];
             tidalEditorStatusSummary(st, sizeof st);
@@ -865,6 +891,9 @@ void cTidalEditorModule::redraw()
             const tc::Command k = tc::controlCommand(*ed, sk, sh);
             snprintf(gLabel[i], sizeof gLabel[i], "%s", k.label.c_str());
         }
+#ifdef TC_PUNCH_TEST
+        if (punchTestOpen()) snprintf(gLabel[i], sizeof gLabel[i], "%s", punchTestLabel(i));
+#endif
         Fnv f;
         f.str(gLabel[i]);
         if (forceAll_ || f.h != labelHash_[i]) {

@@ -700,6 +700,17 @@ void tidalEditorJog(int detents, bool shift) {
 }
 bool tidalTypingMidi(uint8_t channel, uint8_t cc, uint8_t value) { return gTyping.receive(channel, cc, value); }
 void tidalEditorSetShown(bool shown) { gShown = shown; }
+#ifdef TIDAL_PUNCH_TEST
+bool tidalEditorShown() { return gShown; }
+void tidalEditorRelinkPunch(int slot, uint16_t from, uint16_t to) {
+    const tc::Program* live = tidalPlayerLive();
+    if (!live) return;
+    const int n = tc::atomOrder(*live, from, gLiveSteps, kMaxSteps);
+    const int m = tc::atomOrder(*live, to, gEdSteps, kMaxSteps);
+    for (int k = 0; k < n && k < m; k++) gLiveToEd[gEdSteps[k]] = gLiveToEd[gLiveSteps[k]];
+    gSlotLive[slot] = to;
+}
+#endif
 bool tidalEditorTakeDirty() {
     const bool d = gDirty;
     gDirty = false;

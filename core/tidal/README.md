@@ -217,6 +217,44 @@ MB/s). The main loop is blocked during a run (screen and SD streaming
 pause; audio keeps running). Cost: flash +3.6 KB, SDRAM +40 KB (buffers),
 internal RAM +160 B.
 
+## Punch-in and sample memory test (1.2)
+
+```bash
+make clean
+make original CUSTOM_DEFINES="-DTIDAL_PUNCH_TEST" ORIGINAL_POSTFIX=PunchTest1
+```
+
+Or on GitHub: run the build workflow by hand with `defines`
+`-DTIDAL_PUNCH_TEST` and `name` `PunchTest1`.
+
+The normal editor plus one mode (`punch_test.cpp`), to decide how perform
+mode and instruments per page can work. Original Tracker only. **Perform**
+opens and closes it; the info box then shows the numbers and the screen
+buttons are the test's (the rest of the editor works as usual):
+
+| Button | Does |
+| :--- | :--- |
+| 1-4 | hold: `ply 2` / `ply 4` / `fast 2` / `rev` on what plays, let go: off |
+| 5 | on all playing tracks, or only the cursor's |
+| 6 | the change starts 10 / 20 / 40 / 80 ms after the key |
+| 7 | auto: each move 8 times (~30 s) |
+| 8 | the sample memory test (again: stop) |
+
+- **Punch-ins** (`Scheduler::punch`): the queue is cut at key + lead and
+  refilled at once. *Ready* is the time from the key until every track has
+  its next notes queued: while it stays under the lead, nothing is late.
+  *Late* counts notes 5.8 ms late or more, *lost* those over 20 ms
+  (not played), *voices* the most sounding and the load governor's lowest limit.
+- **Memory**: after 5 s of just playing, each instrument that is wholly in
+  memory is read from its `.pti` into free memory, copied there and
+  played from there; once its last old note has ended the old place is
+  overwritten with noise (a mistake is heard), the copy moves by 4 KB in a gap
+  between notes, and everything goes back. Leaving the editor, a card
+  operation or button 8 stop it and put the sample back. *Bad*: samples whose
+  checksum changed.
+- Report: `/punch_test.txt` (appended), written after an auto run, a memory
+  run, a changed setting, and on closing the mode.
+
 ## Device tick test (plan step 4b)
 
 ```bash

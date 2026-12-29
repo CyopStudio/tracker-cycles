@@ -72,6 +72,10 @@ public:
         uint32_t maxSounding;   // most players sounding at a noteOn (before it)
         uint32_t soundingSum;   // sum over sample noteOns, for the average
         uint32_t picks;         // sample noteOns (non-streamed instruments)
+#ifdef TIDAL_PUNCH_TEST
+        uint32_t late;          // notes (sample and MIDI) 2 blocks (5.8 ms) late or more
+        uint32_t lateMax;       // blocks
+#endif
     };
     Stats vstats{};
 

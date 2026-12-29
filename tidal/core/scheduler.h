@@ -200,6 +200,22 @@ public:
     bool evaluate(const Program& edit, int slot, Error& err, uint16_t* liveRoot = nullptr);
     void silence(int slot);           // `dN silence`, switching like evaluate
     void hush();                      // stop everything now
+    // Punch-in: from `lead` samples from now on, slot `slot` plays its
+    // expression as the last argument of `app` (an App node of `tpl`, e.g.
+    // `ply 4 $ silence`: a copy, the silence replaced); app 0: back to the
+    // plain expression. What was queued from then on is thrown away, so
+    // update() has to refill the slot within `lead`. The pattern keeps its
+    // place in the cycle, and qtrigger its trigger. A punch over a punch
+    // replaces it. False: nothing plays there, a switch is pending, no punch
+    // to take off, or the live program is full.
+    // `from` / `to` (optional): the plain expression's root before and
+    // after (the same shape; `from` stays valid until the next update()).
+    bool punch(int slot, const Program& tpl, uint16_t app, uint32_t lead, uint16_t* from = nullptr,
+               uint16_t* to = nullptr);
+    bool punched(int slot) const { return slot_[slot].punched != 0; }
+    // The first entry not played yet of the sample slots that starts
+    // instrument `chan`: its block, or false (background sample moves).
+    bool nextStart(uint8_t chan, uint32_t& block) const;
     // Cycles per second (exact). Takes effect at the window boundary after
     // everything already queued (<= lookahead + one window from now).
     void setCps(Q cps);
@@ -250,6 +266,8 @@ private:
         Q at;              // switch cycle
         Q h;               // horizon: everything before h is queued
         Q trig;            // the cycle `expr` took effect at (qtrigger / trigger)
+        bool keepTrig;     // the pending switch is a punch: `trig` stays
+        uint16_t punched;  // the punch's App (= expr, or next while pending), 0 = none
         bool failed;
         Error err;
     };

@@ -4,6 +4,7 @@
 #include "../tidal/audio_profile.h"
 #include "../tidal/reverb_bench.h"
 #include "../tidal/folder_bench.h"
+#include "../tidal/punch_test.h"
 #include "../tidal/editor_bench.h"
 #include "../tidal/tidal_editor.h"
 #include "../tidal/tidal_bench.h"
@@ -205,6 +206,7 @@ void TrackerImpl::update()
     audioProfileUpdate(platform);  // no-op unless built with -DAUDIO_PROFILE
     reverbBenchUpdate(platform);   // no-op unless built with -DREVERB_BENCH
     folderBenchUpdate(platform);   // no-op unless built with -DFOLDER_BENCH
+    punchTestUpdate(platform);     // no-op unless built with -DTIDAL_PUNCH_TEST
 }
 
 void TrackerImpl::updateAudioBuffers(void* left, void* right, int length)

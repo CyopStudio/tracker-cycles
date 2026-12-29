@@ -248,6 +248,16 @@ bool tidalPlayerEvaluate(const tc::Program& p, int slot, char* msg, int msgLen, 
     return true;
 }
 
+#ifdef TIDAL_PUNCH_TEST
+tc::Scheduler* tidalPlayerScheduler() { return gStarted ? sched : nullptr; }
+DeviceVoice& tidalPlayerVoice() { return voice; }
+const tc::Program* tidalPlayerParse(const char* code) {
+    tc::Error e, ce;
+    edit->clear();
+    return tc::parseFile(*edit, code, (int)strlen(code), e) && tc::checkProgram(*edit, ce) ? edit : nullptr;
+}
+#endif
+
 const tc::Program* tidalPlayerLive() { return gStarted ? live : nullptr; }
 
 int tidalPlayerTakeLit(tc::LitRecord* out, int cap, int64_t& nowSample) {
