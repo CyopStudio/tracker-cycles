@@ -46,6 +46,9 @@ public:
         int slot;
         uint16_t node;
         double on, off;  // seconds, the output's clock
+        // a function mark (engine.h): the Fn node of an `every`, `sometimes`
+        // ... that this event went through, applied or not
+        enum Mark : uint8_t { Step, FnOff, FnOn } mark = Step;
     };
     virtual int litSteps(Lit* out, int cap) {
         (void)out, (void)cap;
@@ -371,6 +374,23 @@ public:
         double on, off;  // steadySeconds()
     };
     bool pollHighlights(double now);
+    // Functions that do something only sometimes (engine.h, condFn), by the
+    // marks on the notes: every, whenmod, within ... are on from the first
+    // note they changed to the next one they passed as it was (Lit / Dim: the
+    // change itself is dimmed); sometimes ... light with each note they
+    // changed and fade out. None: nothing known yet, or not such a function.
+    enum class FnShow : uint8_t { None, Dim, Fade, Lit };
+    static constexpr double kFnFade = 0.2;  // seconds
+    struct FnLit {
+        uint16_t node;
+        uint8_t slot;
+        bool perNote;
+        bool on;         // !perNote: the last mark that counted
+        double off;      // the end of the last changed note
+    };
+    const FixVec<FnLit, 64>& fnLits() const { return fnLit_; }
+    FnShow fnShow(int slot, uint16_t node, double now) const;  // slot kLetSlot: whichever slot plays it
+    uint32_t fnDims() const { return fnDims_; }  // counts the changes of what is dimmed (the text's colours)
     // The evaluate flash (UI v3 C): the block flashed (green: accepted, red:
     // refused) and whether it shows at `now` (pollHighlights times it).
     static constexpr double kFlashSeconds = 0.15;
@@ -798,6 +818,17 @@ private:
     uint16_t playing_[kAllSlots] = {};
     FixVec<LitStep, 512> lit_;  // up to kLitSrc steps per note (UI notes 2026-11-22: every pattern lights)
     double litPolled_ = 0;  // the last pollHighlights() time
+    struct FnMark {
+        uint16_t node;
+        uint8_t slot;
+        bool on;
+        double at, off;
+    };
+    FixVec<FnMark, 128> fnMarks_;  // not due yet (a backend may tell ahead), in time order per slot
+    FixVec<FnLit, 64> fnLit_;
+    uint32_t fnDims_ = 0;
+    bool applyFnMark(const FnMark& m);
+    void clearFnLits(int slot);  // -1: all
     uint16_t flashBlk_ = 0;
     bool flashOk_ = true, flashPending_ = false, flashShown_ = false;
     double flashStart_ = -1;

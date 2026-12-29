@@ -38,6 +38,7 @@ constexpr uint32_t ok = 0x7BD88F;
 constexpr uint32_t edited = 0xF0C060;
 constexpr uint32_t accent = 0xFF9F1C;
 constexpr uint32_t lit = 0x553810;     // a step whose event is sounding
+constexpr uint32_t litFade = 0x35260F;  // a function that just changed a note
 constexpr uint32_t litSel = 0x6E4A18;  // the same inside the cursor's selection
 constexpr uint32_t cursorTok = 0x52306E;  // cursor mode's cursor (tree mode: cursor; user, RC11)
 constexpr uint32_t litTok = 0x6E3A40;     // lit inside cursor mode's cursor
@@ -113,10 +114,10 @@ void drawEditor(const Editor& ed, Framebuffer& fb, bool shift) {
             else if (sel) fb.rect(px, yy - 1, adv, lineH, scr.tokenMode ? (lit ? col::litTok : col::cursorTok) : lit ? col::litSel : col::cursor);
             else if (c.flags & kCellHold) fb.rect(px - 1, yy - 1, adv + 2, lineH, col::accent);  // the bracket the cursor holds
             else if (c.flags & kCellPair) fb.rect(px, yy - 1, adv, lineH, lit ? col::lit : col::pairTok);
-            else if (lit) fb.rect(px, yy - 1, adv, lineH, col::lit);
+            else if (lit || (c.flags & kCellFade)) fb.rect(px, yy - 1, adv, lineH, lit ? col::lit : col::litFade);
             if (c.flags & kCellGap) fb.rect(px - 3, yy - 1, 3, lineH, col::accent);  // gap cursor
             char ch[2] = {c.ch, 0};
-            fb.text(px, yy, ch, c.flags & kCellHold ? col::bg : sel ? 0xFFFFFF : (c.flags & kCellField) || (code && L.dim) ? col::dim : kStyle[(int)c.style]);
+            fb.text(px, yy, ch, c.flags & kCellHold ? col::bg : sel ? 0xFFFFFF : (c.flags & (kCellField | kCellDim)) || (code && L.dim) ? col::dim : kStyle[(int)c.style]);
         }
     }
 

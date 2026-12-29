@@ -5,6 +5,7 @@
 // empty current slot's hint last; wrapping at spaces with continuation lines
 // indented by 4; the current block scrolled into view by its pixel height.
 #include "layout.h"
+#include "../core/engine.h"
 #include "wrap.h"
 
 #include <stdio.h>
@@ -66,6 +67,29 @@ void paint(const Program& p, uint16_t idx, LayoutScratch& s, int n) {
         }
     }
     for (uint16_t ch = nd.first; ch; ch = p.at(ch).next) paint(p, ch, s, n);
+}
+
+// every, sometimes ...: the word while it does something, and its change
+// (with its brackets) dim while it doesn't.
+void paintFns(const Editor& ed, int slot, double now, LayoutScratch& s, int n) {
+    const Program& p = ed.prog();
+    for (int pass = 0; pass < 2; pass++)  // the dimmed parts last: a function in one doesn't light
+        for (const Editor::FnLit& l : ed.fnLits()) {
+            if ((slot != kLetSlot && l.slot != slot) || p.at(l.node).kind != Kind::Fn) continue;
+            const int arg = condFn((int)p.at(l.node).a).arg;
+            const Editor::FnShow show = ed.fnShow(slot, l.node, now);
+            if (arg < 0 || show == Editor::FnShow::None || (show == Editor::FnShow::Dim) != (pass == 1)) continue;
+            uint16_t x = l.node;
+            if (pass)
+                for (int k = 0; k <= arg && x; k++) x = p.at(x).next;
+            int a = s.spans[x].start, b = s.spans[x].end;
+            if (!x || b <= a || b > n) continue;  // another block's
+            if (pass && a > 0 && b < n && s.text[a - 1] == '(' && s.text[b] == ')') a--, b++;
+            for (int i = a; i < b; i++) {
+                if (pass) s.flags[i] = (uint16_t)((s.flags[i] & ~(kCellLit | kCellFade)) | kCellDim);
+                else s.flags[i] |= show == Editor::FnShow::Lit ? kCellLit : kCellFade;
+            }
+        }
 }
 
 // The current block as the text being edited (free typing, editor_text.cpp):
@@ -163,6 +187,7 @@ int layoutText(const Editor& ed, uint16_t blk, bool cps, bool cur, bool lit, int
         }
         for (int i = 0; i < n && s.text[i] != ' '; i++) s.style[i] = st;
     }
+    if (lit) paintFns(ed, slot, now, s, n);
     if (lit)  // steps whose events sound now (only on the slot's playing block)
         for (const Editor::LitStep& l : ed.litSteps()) {
             if ((slot != kLetSlot && l.slot != slot) || !(l.on <= now && now < l.off) || !l.node || l.node >= kMaxNodes)

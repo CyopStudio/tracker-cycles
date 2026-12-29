@@ -162,6 +162,11 @@ int BackendOutput::litSteps(Lit* out, int cap) {
                 if (it->stmt != h.stmt) continue;
                 for (int k = 0; k < h.n; k++)
                     if (h.atom[k] < it->atoms.size()) pending_.push_back(Lit{h.slot, it->atoms[h.atom[k]], h.on, h.off});
+                for (int k = 0; k < h.nfn; k++) {
+                    const size_t i = h.fn[k] & ~kFnOn;
+                    if (i < it->atoms.size())
+                        pending_.push_back(Lit{h.slot, it->atoms[i], h.on, h.off, (h.fn[k] & kFnOn) ? Lit::FnOn : Lit::FnOff});
+                }
                 break;
             }
         }
