@@ -115,15 +115,18 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
   to Ctrl. Needs TrackerHead firmware with Insert and Shift (2026-12-29) for
   those two keys; an older box types too.
 - Backspace / Delete on a quote of an empty `""` takes both quotes.
-- Ctrl+Space on a function with arguments lists the names the wheel goes
-  through (it said nothing fits); the wheel's list takes half the trials.
-- On a function without arguments (the `rev` of `jux rev`) its menu starts with
-  the wheel's names in the wheel's order, on the current one; then all else that
-  fits.
+- Ctrl+Space on a function swaps the whole of it: first the wheel's names, in
+  the wheel's order and on the current one (they keep its arguments), then all
+  else that works there, with arguments of its own as placeholders. The pattern
+  it works on stays. On a `(`: the function in it.
+- The wheel's list of functions takes half the trials.
 - Ctrl+Space's menu opens at once and fills in; finding that nothing fits no
   longer holds up the player.
 - Suggestions are searched in small steps between the player's work, and names
   of the same type as one tried before are tried once (a third fewer trials).
+- The desktop app plays with our own engine by default, as the Tracker does,
+  with the steps that sound lit up; real Tidal is `--backend tidal`. Lets work
+  with our engine there, and what it can't play is said on the status line.
 - Desktop: Ctrl+1-8 go to d1-d8, Ctrl+Shift+1-8 to m1-m8, as on the Tracker.
 
 ### Flash room on the Original Tracker

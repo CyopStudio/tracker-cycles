@@ -336,9 +336,17 @@ bool EngineBackend::alive() const { return impl_->sock >= 0; }
 void EngineBackend::send(const std::string& stmt) {
     Impl& m = *impl_;
     addLog("> " + stmt);
+    failed.clear();
     std::string s = stmt;
     s.erase(0, s.find_first_not_of(" \t\n"));
     s.erase(s.find_last_not_of(" \t\n") + 1);
+    if (s.rfind("let ", 0) == 0) {
+        if (!letsOpen_) lets_.clear();  // a new list
+        letsOpen_ = true;
+        lets_ += s + "\n\n";
+        return;
+    }
+    letsOpen_ = false;
     std::lock_guard<std::mutex> g(m.mainMu);
     if (s == "hush") {
         m.sched.hush();
@@ -357,13 +365,13 @@ void EngineBackend::send(const std::string& stmt) {
     }
     Error e, ce;
     m.edit.clear();
-    std::string text = s + "\n";
+    const std::string text = lets_ + s + "\n";
     if (!parseFile(m.edit, text.c_str(), (int)text.size(), e)) {
-        addLog(std::string("parse error: ") + e.msg);
+        fail(std::string("parse error: ") + e.msg);
         return;
     }
     if (!checkProgram(m.edit, ce)) {
-        addLog(std::string("type error: ") + ce.msg);
+        fail(std::string("type error: ") + ce.msg);
         return;
     }
     if (m.edit.cpsExpr) m.setCpsFrom(m.edit);
@@ -373,7 +381,7 @@ void EngineBackend::send(const std::string& stmt) {
         Error err;
         uint16_t root = 0;
         if (!m.sched.evaluate(m.edit, i, err, &root)) {
-            addLog("d" + std::to_string(i + 1) + ": " + err.msg);
+            fail("d" + std::to_string(i + 1) + ": " + err.msg);
             continue;
         }
         // the copy's steps -> (this statement, step index); ids of freed

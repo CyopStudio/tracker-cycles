@@ -1,11 +1,13 @@
 // Tracker Cycles. Copyright (C) 2026 CyopStudio and Tracker Cycles contributors.
 // GPL-3.0-or-later, with an additional permission for Polyend Tracker CE (tidal/LICENSE).
 // Tracker Cycles desktop: the Tracker Cycles editor on a PC keyboard,
-// sending real Tidal (GHCi) to SuperDirt. Plan: apps/desktop/PLAN.md.
+// playing on SuperDirt with our own engine (as on the Tracker) or real Tidal
+// (GHCi). Plan: apps/desktop/PLAN.md.
 //
 //   tidal-desktop [options] [file.tidal]
-//     --backend ghci|engine|print|none   where evaluated code goes (default
-//                                 ghci; engine = our engine -> SuperDirt OSC)
+//     --backend engine|tidal|print|none   where evaluated code goes (default
+//                                 engine: our engine -> SuperDirt OSC; tidal =
+//                                 real Tidal in GHCi, also called ghci)
 //     --superdirt HOST[:PORT]     SuperDirt's address (default: in WSL the
 //                                 Windows host, else 127.0.0.1; port 57120)
 //     --ghci CMD                  ghci executable (default ghci)
@@ -374,7 +376,7 @@ int runWindow(tc::Editor& ed, KeyInput& in, Framebuffer& screen, bool withPanel,
 }  // namespace
 
 int main(int argc, char** argv) {
-    std::string backendName = "ghci", ghci = "ghci", boot, superdirt, keymapPath = "default", keys, shot, file,
+    std::string backendName = "engine", ghci = "ghci", boot, superdirt, keymapPath = "default", keys, shot, file,
                 instruments, keyboard;
     bool panel = true;
     int chordMs = 40;
@@ -408,6 +410,7 @@ int main(int argc, char** argv) {
             file = a;
         }
     }
+    if (backendName == "tidal") backendName = "ghci";
     const bool headless = !keys.empty() || !shot.empty();
     // video for key names under the OS layout; headless runs use the dummy driver
     if (headless && !getenv("SDL_VIDEODRIVER")) setenv("SDL_VIDEODRIVER", "dummy", 1);
@@ -487,7 +490,7 @@ int main(int argc, char** argv) {
         }
         for (; i < tc::kInstrumentSlots; i++) ed.setInstrument(i, "");
     }
-    ed.act(tc::Action::ToggleTrackerMode);  // real Tidal: host-only functions allowed (Ctrl+T turns the check on)
+    ed.act(tc::Action::ToggleTrackerMode);  // SuperDirt plays more controls than the Tracker (Ctrl+T turns the check on)
     ed.setCursorMode(true);
     if (!file.empty()) {
         std::string err;
