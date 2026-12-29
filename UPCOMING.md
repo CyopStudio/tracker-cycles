@@ -163,3 +163,7 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 - The flash reserved for TrackerHead (`TC_FLASH_RESERVE`) goes from 16 KB to
   4 KB: its typing receiver is in the firmware since 1.1, only the encoders are
   still to come.
+
+### Fixed: functions missing from the menus on MIDI blocks (was planned as 1.1.1)
+
+`off`, `echoWith`, `fix`, `unfix` and `contrast` are now in the function menus of MIDI blocks (m1-m8). They always worked there, but their ready-made arguments used `crush` or `speed`, which only sample tracks play, so the menus left them out. MIDI blocks now get arguments that work there, such as `off 0.25 (|+ n 12)`. Sample blocks are unchanged.
