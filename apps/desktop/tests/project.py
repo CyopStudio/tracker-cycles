@@ -81,6 +81,9 @@ try:
     r = subprocess.run([APP, "--backend", "print", "--keys", "msg", "C:\\No Such\\Song"], capture_output=True, text=True,
                        timeout=30, env=dict(os.environ, WSL_DISTRO_NAME="Test"))
     check("a Windows path in WSL", "/mnt/c/No Such/Song: no such" in r.stderr, r.stderr)
+    put(top + "/mt/project.mt", "x")
+    code, _, err = run(top + "/mt/project.mt", keys="msg")
+    check("project.mt opens its folder", code == 0 and "0 instruments" in err, err)
     # tracker.scd is there even when the project doesn't open
     os.makedirs(top + "/empty")
     code, _, err = run("--mirror", top + "/m0/deep", top + "/empty", backend="engine")

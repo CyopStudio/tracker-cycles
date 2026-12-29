@@ -439,7 +439,8 @@ placeholders (tidal/editor/editor_fields.cpp): Tab goes from one to the next. Th
 
 `tidal-desktop FOLDER` opens a project's folder, on the card or a copy:
 `run.sh /mnt/e/Projects/Song`. `--pti FILE|FOLDER` gives instruments to a
-plain .tidal file.
+plain .tidal file. The project's `project.mt` opens its folder, and in WSL a
+Windows path works too, in quotes: `run.sh 'C:\Music\Song'`.
 
 - **The folder is the Tracker's own** (docs/tidal_pages.md): `Pages/`,
   `lets.tidal`, `instruments/N <name>.pti`. Earlier layouts open too, and get
@@ -455,8 +456,9 @@ plain .tidal file.
 
 Sound: `pti.cpp` reads the instruments and `mirror.cpp` writes each as a WAV
 and a settings file, outside the project (WSL: `%LOCALAPPDATA%\TrackerCycles`
-on Windows). `supercollider/tracker.scd` is copied there too. Run it once
-SuperDirt is running, or add its line to your SuperDirt startup:
+on Windows). `supercollider/tracker.scd` is copied there too, at every start.
+Run the line the app prints once SuperDirt is running, or add it to your
+SuperDirt startup:
 
     "C:/Users/<you>/AppData/Local/TrackerCycles/tracker.scd".load
 

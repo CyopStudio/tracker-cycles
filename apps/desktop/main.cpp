@@ -5,7 +5,7 @@
 // (GHCi). Plan: apps/desktop/PLAN.md.
 //
 //   tidal-desktop [options] [file.tidal | project folder]
-//     A Tracker project's folder (from the card, or a copy): its pages, lets
+//     A Tracker project's folder, or the project.mt in it: its pages, lets
 //     and instruments. Save writes back what you changed, nothing else.
 //     --pti FILE|FOLDER           .pti instruments to play with a .tidal file
 //                                 (repeat for more)
@@ -561,6 +561,12 @@ int main(int argc, char** argv) {
     if (!file.empty() && !canOpen(file)) {
         fprintf(stderr, "%s: no such file or folder\n", file.c_str());
         return 1;
+    }
+    {   // a project's project.mt: its folder
+        const size_t slash = file.find_last_of('/');
+        const std::string name = slash == std::string::npos ? file : file.substr(slash + 1);
+        if (!strcasecmp(name.c_str(), "project.mt") && !isDir(file))
+            file = slash == std::string::npos ? "." : file.substr(0, slash + 1);
     }
     const bool headless = !keys.empty() || !shot.empty();
     // video for key names under the OS layout; headless runs use the dummy driver
