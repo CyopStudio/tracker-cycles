@@ -319,7 +319,7 @@ TypedAction padKey(const Editor& ed, uint8_t v, uint8_t mods) {
 }
 
 // Perform mode: the letter rows are the pads by position (with Shift: a
-// prepared move), F1-F8 the tracks (Ctrl: m1-m8), F9-F12 the Whens. The box
+// prepared move), F1-F8 the tracks (Ctrl: m1-m8), F9-F12 the Whens, Tab = Rec. The box
 // tells no key ups: a move stays on.
 TypedAction performKey(const Editor& ed, const TypedKey& k) {
     if (k.mods & (kModAlt | kModMeta)) return {};
@@ -336,6 +336,7 @@ TypedAction performKey(const Editor& ed, const TypedKey& k) {
     if (c == kEscCh || (ctrl && (c == 'e' || c == 'E'))) return typedPress(Control::Perform);
     if (ctrl) return ctrlKey(ed, c == '.' ? c : 0);
     if (c == ' ') return typedPress(Control::Play);
+    if (c == kTabCh) return typedPress(Control::Rec);
     if (c == kDeleteCh || c == kBackspaceCh) return typedPress(Control::Delete);
     static const char kPlain[] = "1234567890-=qwertyuiop[]asdfghjkl;'\\\1zxcvbnm,./`";
     static const char kShifted[] = "!@#$%^&*()_+QWERTYUIOP{}ASDFGHJKL:\"|\1ZXCVBNM<>?~";

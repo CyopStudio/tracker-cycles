@@ -1096,7 +1096,6 @@ void Editor::playUp() {
         act(Action::Hush);
         return;
     }
-    if (perfOpen_) return perfToggle();  // back to the code
     // Pattern alone: from the lets page back to the code (1.1 notes); else nothing
     if (letsPage()) {
         act(Action::LetsPage);
@@ -1119,10 +1118,10 @@ void Editor::unmuteAll() {
 
 void Editor::mutePad(int slot) {
     padAgain_ = -1;
-    if (!playHeld_ || slot < 0 || slot >= kSlots) return;
+    if (!(playHeld_ || perfOpen_) || slot < 0 || slot >= kSlots) return;
     playUsed_ = true;
     const Text d = slotName(slot);
-    if (!playShift_) {
+    if (!playShift_ || perfOpen_) {
         setMuted(slot, !muted_[slot]);
         info(d + (muted_[slot] ? " muted" : " unmuted"));
         return;

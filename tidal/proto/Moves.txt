@@ -21,6 +21,14 @@
 -- /Tidal/Moves.txt on the card is for every project, Moves.txt in a project's
 -- folder for that one (it wins). Read when a project is opened.
 
+-- Note, Instrument, FX1 and FX2: when the moves you press next work. The code
+-- goes around the move, as in "every 4 (ply 2)"; Note without code = always. A
+-- name has at most 17 characters, the code 27.
+note "always" =
+instrument "fill (last beat)" = within (0.75, 1)
+fx1 "every 4 bars" = every 4
+fx2 "sometimes 50%" = sometimes
+
 column 1 "Repeat"
 column 2 "Loop"
 column 3 "Speed"

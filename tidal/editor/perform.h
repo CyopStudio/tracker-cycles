@@ -22,16 +22,14 @@ constexpr int kPerfMost = 6;
 // go sooner, it stays on.
 constexpr uint32_t kPerfHoldMs = 300;
 
-enum class PerfWhen : uint8_t { Always, Fill, Every4, Sometimes };
-constexpr int kPerfWhens = 4;
+constexpr int kPerfWhens = 4;  // Note, Instrument, FX1, FX2: when a move works
 extern const uint32_t kPerfWhenColour[kPerfWhens];
-extern const char* const kPerfWhenName[kPerfWhens];
 
 // One column's move (one per column: another pad of the column replaces it)
 struct PerfMove {
     // (no initialisers: Editor::perfReset sets them, both of its constructors would)
     int8_t row;      // -1: none
-    uint8_t when;    // PerfWhen
+    uint8_t when;    // 0-3
     uint16_t order;  // pressed later = further out
     int32_t value;   // the wheel's number, 1/10000
     bool on() const { return row >= 0; }
@@ -48,10 +46,12 @@ struct PerfCell {
 
 // The user's own moves (Moves.txt, docs/tidal_perform.md): a pad the file
 // names replaces the built-in one. One line per pad (1-48, from the top left),
-// and optional headings for the columns:
+// headings for the columns, and what
+// Note / Instrument / FX1 / FX2 put around a move (nothing: it always works):
 //
 //   -- a comment
 //   column 8 "Echo"
+//   fx1 "every 4 bars" = every 4
 //   32 "echo 3" 0.125 time = echo 3 @ 0.7
 //   4 "rev" = rev
 //
@@ -67,11 +67,15 @@ public:
     const PerfCell* cell(int pad) const { return cell_[pad].code ? &cell_[pad] : nullptr; }
     const char* column(int col) const { return col_[col][0] ? col_[col] : nullptr; }
 
+    const char* whenName(int w) const { return when_[w][0] ? when_[w] : nullptr; }
+    const char* whenCode(int w) const { return whenCode_[w]; }
+
 private:
     const char* add(const char* s, const char* end, Program& scratch);  // nullptr, or what is wrong
     PerfCell cell_[kPerfCols * kPerfRows];
     char text_[kPerfCols * kPerfRows][56];  // name, code
     char col_[kPerfCols][10];
+    char when_[kPerfWhens][18], whenCode_[kPerfWhens][28];
 };
 
 // What the Perform keys do (Command::key of a Command::Perf)
@@ -85,6 +89,7 @@ enum : int {
     kPerfToggle,       // Perform: open / close
     kPerfMore,         // the wheel
     kPerfLess,
+    kPerfMute,         // the Screen keys mute / are the tracks again
 };
 
 class PerfCanvas {

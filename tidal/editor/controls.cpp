@@ -100,8 +100,8 @@ Control slotPad(int s) {
 }
 
 // Perform mode: pads = moves (Shift: prepared), Screen keys = the tracks,
-// Note / Instrument / FX1 / FX2 = when, the wheel = how much. Pattern held: a
-// track's Screen key mutes it.
+// Note / Instrument / FX1 / FX2 = when, the wheel = how much. Rec: the Screen
+// keys mute instead.
 static Command performCommand(const Editor& ed, Control c, bool shift) {
     Command k;
     const char* l = "";
@@ -113,25 +113,26 @@ static Command performCommand(const Editor& ed, Control c, bool shift) {
     } else if (c <= Control::Screen7) {
         k.slot = (int)c + (shift ? kSampleSlots : 0);
         k.key = kPerfTrack0 + k.slot;
-        const bool held = ed.playHeld();
+        const bool held = ed.perfMuting();
         k.type = held ? Command::Mute : Command::Perf;
         k.label.printf("%s%s%s", held ? ed.muted(k.slot) ? "unmute " : "mute " : "", slotName(k.slot).c_str(),
                        !held && ed.perfIn(k.slot) ? " in" : "");
         return k;
     } else {
-        static const struct {
+        const struct {
             Control c;
             uint8_t key;
             const char* label;
         } kKeys[] = {{Control::Play, kPerfDrop, "DROP"},         {Control::Insert, kPerfKeep, "keep in code"},
                      {Control::Delete, kPerfClear, "clear all"}, {Control::Perform, kPerfToggle, "exit"},
-                     {Control::JogUp, kPerfMore, "more"},        {Control::JogDown, kPerfLess, "less"}};
+                     {Control::JogUp, kPerfMore, "more"},        {Control::JogDown, kPerfLess, "less"},
+                     {Control::Rec, kPerfMute, ed.perfMuting() ? "tracks" : "mute"}};
         for (const auto& x : kKeys)
             if (x.c == c) k.key = x.key, l = x.label;
         if (c >= Control::Note && c <= Control::Fx2) {
             const int w = (int)c - (int)Control::Note;
             k.key = kPerfWhen0 + w;
-            l = kPerfWhenName[w];
+            l = perfWhenName(w);
         }
         if (k.key < 0) return k;
     }
@@ -141,7 +142,7 @@ static Command performCommand(const Editor& ed, Control c, bool shift) {
 }
 
 bool leavesPerform(const Editor& ed, Control c) {
-    return ed.performOpen() && !ed.playHeld() && c != Control::Perform && c >= Control::Params && c <= Control::Song;
+    return ed.performOpen() && c != Control::Perform && ((c >= Control::Params && c <= Control::Song) || c == Control::Pattern);
 }
 
 Command controlCommand(const Editor& ed, Control c, bool shift) {
@@ -189,7 +190,6 @@ Command controlCommand(const Editor& ed, Control c, bool shift) {
             if (i == kUnmuteAllPad) return act(Action::UnmuteAll, "unmute all");
             return {};
         }
-        if (ed.performOpen() && c != Control::Delete) return c <= Control::Screen7 ? performCommand(ed, c, shift) : Command();
         if (c == Control::Delete) {  // Pattern held
             if (shift) return act(Action::PageDelete, "delete page");
             return act(Action::PlayCancel, "cancel");
@@ -385,11 +385,11 @@ bool controlFor(const Editor& ed, Action a, Control& c, bool& shift) {
 }
 
 bool press(Editor& ed, Control c, bool shift) {
+    if (leavesPerform(ed, c)) ed.perfKey(kPerfToggle, false);
     if (c == Control::Pattern && !ed.menuOpen() && !ed.playHeld()) {  // the mute modifier
         ed.playDown(shift);
         return true;
     }
-    if (leavesPerform(ed, c)) ed.perfKey(kPerfToggle, false);
     Command k = controlCommand(ed, c, shift);
     switch (k.type) {
         case Command::Act: ed.act(k.action); return true;

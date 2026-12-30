@@ -145,7 +145,7 @@ void drawPerform(const Editor& ed, PerfCanvas& cv, PerfPart part, int adv, int l
         }
         small(cv, 14, kPvWhenY + 7, "When", kPvDim);
         for (int w = 0; w < kPerfWhens; w++)
-            small(cv, 60 + w * 130 + 62, kPvWhenY + kPvWhenH / 2, kPerfWhenName[w], w == ed.perfWhen() ? kPvLine : kPerfWhenColour[w],
+            small(cv, 60 + w * 130 + 62, kPvWhenY + kPvWhenH / 2, perfWhenName(w), w == ed.perfWhen() ? kPvLine : kPerfWhenColour[w],
                   PerfCanvas::Centre);
         if (ed.perfDropping()) small(cv, 590, kPvWhenY + 7, "DROP on the next bar", kPvNext);
         drawTracks(ed, cv, false, adv, lineH);

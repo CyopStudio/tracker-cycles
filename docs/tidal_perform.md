@@ -13,22 +13,22 @@ the two other pages of the plan, are not built.
 | Control | Does |
 | :--- | :--- |
 | Perform | open / close. The moves that are on stay on when it closes |
-| Pattern (tapped) | back to the code |
+| Pattern | back to the code (held: its mutes and pages, as always) |
 | File, Config, Song, Params, Master, the Sample keys | close it and do what they do from the code |
 | Screen 1-8, Shift + Screen 1-8 | d1-d8, m1-m8 in / out: the tracks the moves work on. Opens with the current block's track in |
 | Pad | the move: a tap leaves it on (again: off), held 0.3 s or longer it ends when you let go, and what was on in its column before comes back |
-| Note / Instrument / FX1 / FX2 | when the next moves work: always, fill (the last beat of the bar), every 4 bars, sometimes (50 %) |
+| Note / Instrument / FX1 / FX2 | when the next moves work: always, fill (the last beat of the bar), every 4 bars, sometimes (50 %). Moves.txt can change them |
 | Wheel (Shift: 4 steps) | how much, for the last move pressed |
 | Shift + pad | prepare a move for the drop (orange frame) |
 | Play | the drop: at the next bar what is on ends and what is prepared starts; again: call it off |
 | Insert | keep: each track's code with its moves becomes a new block below the one that plays, and plays. Undo takes the code back |
 | Delete | all moves off, prepared ones too |
-| Pattern held + Screen 1-8 | mute d1-d8 (pads: as in the code view) |
+| Rec | the Screen keys mute d1-d8 (Shift: m1-m8) instead; again: the tracks |
 
 Keyboard (desktop app, TrackerHead): Ctrl+E opens, Ctrl+E or Esc closes. The
 letter rows are the pads by position (`1` = pad 1, `q` = 13, `a` = 25, `z` =
 38), with Shift prepared. F1-F8 are the tracks (Ctrl or Shift: m1-m8), F9-F12
-the "when"s, Space the drop, Insert keep, Delete clear, Up / Down the wheel.
+the "when"s, Space the drop, Insert keep, Delete clear, Tab Rec, Up / Down the wheel.
 A TrackerHead box doesn't report keys let go, so its moves always stay on.
 
 ## Your own moves: Moves.txt
@@ -41,12 +41,14 @@ you like. A pad without a line keeps its built-in move.
 
 ```
 column 8 "Echo"
+fx1 "every 4 bars" = every 4
 32 "echo 3" 0.125 time = echo 3 @ 0.7
 4 "rev" = rev
 34 "900" 900 cutoff = # cutoff @
 ```
 
-That is: the pad (1-48 from the top left), its name, the number the wheel starts
+`note`, `instrument`, `fx1` and `fx2` lines are what those keys put around the
+next moves, `every 4 (rev)`; `note "always" =` puts nothing. A pad's line is: the pad (1-48 from the top left), its name, the number the wheel starts
 at and how it steps, and the code with `@` where the number goes (`bd@3` stays
 mini-notation). Every line is checked as the file loads, on a sample and a MIDI
 track, with and without a "when". A line that doesn't fit is skipped and the

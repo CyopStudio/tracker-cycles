@@ -11,7 +11,7 @@ TC_COLD_BEGIN
 namespace tc {
 
 const uint32_t kPerfWhenColour[kPerfWhens] = {0x4FD1C5, 0xE6E29A, 0xC88BE0, 0x56CFE0};
-const char* const kPerfWhenName[kPerfWhens] = {"always", "fill (last beat)", "every 4 bars", "sometimes 50%"};
+static const char* const kPerfWhenName[kPerfWhens] = {"always", "fill (last beat)", "every 4 bars", "sometimes 50%"};
 static const char* const kPerfColName[kPerfCols] = {"Repeat", "Loop", "Speed", "Turn", "Groove", "Thin",
                                              "Gate", "Echo", "Pitch", "Filter", "Crush", "Space"};
 
@@ -88,16 +88,17 @@ const char* perfNumber(const PerfCell& c, int32_t v) {
 // `@` that stands for the number: not mini-notation's (`bd@3`)
 bool perfSpot(const char* code, const char* t) { return *t == '@' && (t == code || strchr(" (,[<\"", t[-1])); }
 
-const char* perfWrite(const PerfCell& c, const PerfMove& m, bool& suffix) {
-    static char out[80];
-    static const char* const kWhen[] = {"", "within (0.75, 1) ", "every 4 ", "sometimes "};
+const char* const kPerfWhenCode[kPerfWhens] = {"", "within (0.75, 1)", "every 4", "sometimes"};
+
+const char* perfWrite(const PerfCell& c, int32_t value, const char* when, bool& suffix) {
+    static char out[96];
     const bool op = c.code[0] == '#' || c.code[0] == '|';
-    suffix = op && !m.when;
-    const bool paren = m.when && (op || (c.code[0] != '(' && strchr(c.code, ' ')) || strstr(c.code, " . "));
-    int n = snprintf(out, sizeof out, "%s%s", kWhen[m.when], paren ? "(" : "");
+    suffix = op && !*when;
+    const bool paren = *when && (op || (c.code[0] != '(' && strchr(c.code, ' ')) || strstr(c.code, " . "));
+    int n = snprintf(out, sizeof out, "%s%s%s", when, *when ? " " : "", paren ? "(" : "");
     for (const char* t = c.code; *t; t++) {
-        if (perfSpot(c.code, t)) n += snprintf(out + n, sizeof out - n, "%s", perfNumber(c, m.value));
-        else out[n++] = *t == '+' && m.value < 0 ? '-' : *t;
+        if (perfSpot(c.code, t)) n += snprintf(out + n, sizeof out - n, "%s", perfNumber(c, value));
+        else out[n++] = *t == '+' && value < 0 ? '-' : *t;
     }
     if (paren) out[n++] = ')';
     out[n] = 0;
@@ -108,7 +109,16 @@ const char* perfWrite(const PerfCell& c, const PerfMove& m, bool& suffix) {
 
 // The move as code: a function for `f $ x`, or (suffix) an operator with its
 // right side for `x # cutoff 900`.
-const char* perfCode(int col, const PerfMove& m, bool& suffix) { return perfWrite(perfCell(col, m), m, suffix); }
+const char* perfCode(int col, const PerfMove& m, bool& suffix) {
+    const bool own = gMoves && gMoves->whenName(m.when);
+    return perfWrite(perfCell(col, m), m.value, own ? gMoves->whenCode(m.when) : kPerfWhenCode[m.when], suffix);
+}
+
+
+const char* perfWhenName(int w) {
+    const char* own = gMoves ? gMoves->whenName(w) : nullptr;
+    return own ? own : kPerfWhenName[w];
+}
 
 const char* perfColumn(int col) {
     const char* own = gMoves ? gMoves->column(col) : nullptr;
@@ -141,10 +151,14 @@ const char* MoveSet::add(const char* s, const char* end, Program& scratch) {
     static const char kColumn[] = "column";
     const bool column = end - s > 6 && !memcmp(s, kColumn, 6);
     if (column) s += 6, blanks();
-    const int pad = digits() - 1;
-    if (pad < 0 || pad >= (column ? kPerfCols : kPerfCols * kPerfRows)) return column ? "a column is 1 to 12" : "a line starts with its pad, 1 to 48";
-    char name[10];
-    if (!quoted(name, sizeof name)) return "the name goes in \"quotes\" after the number";
+    int key = -1;
+    static const char* const kKeys[kPerfWhens] = {"note", "instrument", "fx1", "fx2"};
+    for (int k = 0; k < kPerfWhens; k++)
+        if (const int n = (int)strlen(kKeys[k]); end - s > n && !memcmp(s, kKeys[k], (size_t)n)) key = k, s += n;
+    const int pad = key >= 0 ? key : digits() - 1;
+    if (pad < 0 || pad >= (column ? kPerfCols : kPerfCols * kPerfRows)) return column ? "a column is 1 to 12" : "a line starts with a pad (1 to 48), note, instrument, fx1, fx2 or column";
+    char name[sizeof when_[0]];
+    if (!quoted(name, key >= 0 ? (int)sizeof name : 10)) return "the name goes in \"quotes\" after the number";
     if (column) return strcpy(col_[pad], name), nullptr;
     PerfCell c;
     c.step = kFixed;
@@ -180,25 +194,25 @@ const char* MoveSet::add(const char* s, const char* end, Program& scratch) {
     if (s >= end || *s++ != '=') return "= goes between the name and the code";
     blanks();
     const int n = (int)(end - s), at = (int)strlen(name) + 1;
-    char code[sizeof text_[0] - sizeof name];
-    if (n <= 0 || n >= (int)sizeof code) return n > 0 ? "the code is over 45 characters" : "no code after the =";
+    char code[sizeof text_[0] - 10];
+    if (n >= (key >= 0 ? (int)sizeof whenCode_[0] : (int)sizeof code)) return "the code is too long (a move 45 characters, a key 27)";
+    if (n <= 0 && key != 0) return "no code after the =";  // (Note may do nothing)
     memcpy(code, s, (size_t)n);
     code[n] = 0;
     int spots = 0;
     for (const char* t = code; *t; t++) spots += perfSpot(code, t);
     if (spots != (c.step != kFixed)) return spots ? "one @, and its number after the name" : "no @ in the code for the number";
     if (strstr(code, "silence")) return "a move can't have silence in it";
-    // a track of each kind has to take it, also with a "when" around it
-    c.code = code;
+    // a track of each kind has to take it, also with a "when" around it (a
+    // when: around a move)
+    const char* const around = key >= 0 ? code : "every 4";
+    c.code = key >= 0 ? "fast 2" : code;
     c.skip = 0;
     static char why[96];
     for (int kind = 0; kind < 2; kind++)
         for (int when = 0; when < 2; when++) {
-            PerfMove m;
-            m.when = (uint8_t)(when * (int)PerfWhen::Every4);
-            m.value = c.v;
             bool suffix;
-            const char* f = perfWrite(c, m, suffix);
+            const char* f = perfWrite(c, c.v, when ? around : "", suffix);
             const char* x = kind ? "(n \"0\")" : "(s \"bd\" # n \"0\")";
             char line[128];
             const int len = snprintf(line, sizeof line, suffix ? "%c1 $ %s %s" : "%c1 $ %s $ %s", kind ? 'm' : 'd', suffix ? x : f, suffix ? f : x);
@@ -210,6 +224,7 @@ const char* MoveSet::add(const char* s, const char* end, Program& scratch) {
             c.skip |= (uint8_t)(1 << kind);
         }
     if (c.skip == 3) return why;
+    if (key >= 0) return strcpy(when_[key], name), strcpy(whenCode_[key], code), nullptr;
     strcpy(text_[pad], name);
     strcpy(text_[pad] + at, code);
     c.label = text_[pad];
@@ -342,6 +357,7 @@ void Editor::perfOff(bool prepared) {
 void Editor::perfReset() {
     perfOpen_ = perfLastNext_ = perfLeft_ = false;
     perfWhen_ = 0;
+    perfMute_ = false;
     perfLast_ = perfBar_ = -1;
     perfOrder_ = 0;
     perfIn_ = 0;
@@ -355,6 +371,7 @@ void Editor::perfToggle() {
     if (menuOpen_ || kbdOpen_ || !textLeave(false)) return;
     if (!perfOpen_ && letsPage()) toggleLets();
     perfOpen_ = !perfOpen_;
+    perfMute_ = false;
     perfShown_++;
     perfDrop_ = 0;
     for (auto& h : perfHeld_) h.row = -1;
@@ -379,6 +396,10 @@ void Editor::perfPad(int pad, bool shift) {
         m = PerfMove{(int8_t)row, perfWhen_, ++perfOrder_, perfCellAt(col, row).v};
         perfLast_ = (int8_t)col;
         perfLastNext_ = shift;
+    }
+    if (perfExpr(mv, 0, true).overflowed()) {  // (long moves of one's own)
+        m = before;
+        return error("too much code: take a move off first");
     }
     if (shift) perfShown_++;  // (nothing for the player)
     else perfChanged();
@@ -444,6 +465,9 @@ void Editor::perfKey(int key, bool shift) {
     switch (key) {
         case kPerfMore:
         case kPerfLess: return perfWheel((key == kPerfMore ? 1 : -1) * (shift ? 4 : 1));
+        case kPerfMute:
+            perfMute_ = !perfMute_;
+            return info(perfMute_ ? "the screen keys mute. Rec again: the tracks" : "the screen keys take tracks in and out");
         case kPerfClear:
             perfOff(true);
             perfDrop_ = perfFrom_ = 0;

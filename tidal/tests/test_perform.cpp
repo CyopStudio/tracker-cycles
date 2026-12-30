@@ -245,10 +245,12 @@ void testPerform(int& pass, int& fail) {
     {  // Pattern + a Screen key mutes; the keyboard
         Desk d;
         d.press(Control::Perform);
-        d.ed.playDown(false);
-        d.press(Control::Screen1);
-        d.ed.playUp();
-        EXPECT(d.out.take() == "mute 2;" && !d.ed.perfIn(1), "Pattern + Screen 2 mutes d2");
+        d.press(Control::Rec);
+        d.press(Control::Screen1), d.press(Control::Screen0, true);
+        EXPECT(d.out.take() == "mute 2;mute 9;" && !d.ed.perfIn(1), "Rec: the Screen keys mute");
+        d.press(Control::Rec);
+        d.press(Control::Screen1), d.press(Control::Screen1);
+        EXPECT(d.out.take().empty() && !d.ed.perfIn(1) && d.ed.muted(1), "Rec again: in and out");
         d.press(Control::Perform);
         auto type = [&](char c, uint8_t mods = 0) { runTyped(d.ed, typedAction(d.ed, TypedKey{kTypingCcChar, (uint8_t)c, mods})); };
         auto nav = [&](int n) { runTyped(d.ed, typedAction(d.ed, TypedKey{kTypingCcNav, (uint8_t)n, 0})); };
@@ -278,11 +280,6 @@ void testPerform(int& pass, int& fail) {
             EXPECT(!d.ed.performOpen(), "%s leaves", ctlName(c));
             if (d.ed.menuOpen()) d.ed.act(Action::Cancel);
         }
-        d.press(Control::Perform);
-        d.press(Control::Pattern);
-        d.press(Control::Screen1);
-        release(d.ed, Control::Pattern);
-        EXPECT(d.ed.performOpen() && d.out.take() == "mute 2;", "Pattern held for a mute doesn't");
     }
     {  // Moves.txt
         static MoveSet set;
@@ -321,7 +318,7 @@ void testPerform(int& pass, int& fail) {
             return set.load(t, (int)strlen(t), err, scratch) ? std::string("ok") : std::to_string(err.line) + ": " + err.msg;
         };
         EXPECT(load("-- mine\r\n\r\ncolumn 3 \"Mess\"\r\n3 \"iter\" 8 count = iter @\r\n10 \"dirt\" 4 = (# shape 0.5) . (# crush @)\n"
-                    "15 \"skip\" 3 = mask \"1@3 0 1(@,8)\"\n4 \"half\" 0.5 = rev . degradeBy @") == "ok",
+                    "instrument \"tail\" = whenmod 8 6\nnote \"plain\" =\n15 \"skip\" 3 = mask \"1@3 0 1(@,8)\"\n4 \"half\" 0.5 = rev . degradeBy @") == "ok",
                "%d %s", err.line, err.msg);
         Desk d;
         d.ed.setMoves(&set);
@@ -333,13 +330,16 @@ void testPerform(int& pass, int& fail) {
         d.tap(14);
         got = d.out.take();
         EXPECT(got == "1 mask \"1@3 0 1(3,8)\" $ (# shape 0.5) . (# crush 4) $ silence;", "%s", got.c_str());
-        d.tap(0);
+        d.press(Control::Instr), d.tap(3);
+        got = d.out.take();
+        EXPECT(got.compare(0, 39, "1 whenmod 8 6 (rev . degradeBy 0.5) $ m") == 0, "%s", got.c_str());
+        d.press(Control::Note), d.tap(0);
         EXPECT(d.out.take().find("ply 2") != std::string::npos, "a pad not in the file: built in");
         EXPECT(!strcmp(set.column(2), "Mess") && !set.column(0), "the headings");
         d.ed.setMoves(nullptr);
         for (const char* bad : {"49 \"x\" = rev", "rev", "column 13 \"x\"", "1 x = rev", "1 \"x\" rev", "1 \"x\" =", "1 \"x\" = fast @", "1 \"x\" 2 = rev",
                                 "1 \"x\" 99 = fast @", "1 \"x\" 2 beats = fast @", "1 \"x\" = nonsense 3", "1 \"x\" = rev $ fast 2", "1 \"x\" = const silence",
-                                "1 \"x\" = every 4 (every 3 (every 2 (every 5 (fast 2 . rev))))", "1 \"x", "1 \"x\" 2", "1"}) {
+                                "1 \"x\" = every 4 (every 3 (every 2 (every 5 (fast 2 . rev))))", "1 \"x", "fx1 \"x\" =", "fx2 \"x\" = rev", "instrument = every 4", "note \"x\" = every", "1 \"x\" 2", "1"}) {
             const std::string line = std::string(bad) + "\n2 \"ok\" = rev";
             const std::string r = load(line.c_str());
             EXPECT(r[0] == '1' && !set.cell(0) && set.cell(1), "%s: %s", bad, r.c_str());

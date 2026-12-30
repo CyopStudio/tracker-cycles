@@ -340,6 +340,7 @@ public:
     const PerfMove* perfMoves() const { return perfOn_; }     // by column
     const PerfMove* perfPrepared() const { return perfNext_; }
     int perfWhen() const { return perfWhen_; }
+    bool perfMuting() const { return perfMute_; }  // Rec: the Screen keys mute
     void setMoves(const MoveSet* m);  // the user's own (nullptr: none); every editor's
     int perfBar() const { return perfBar_; }  // 0-3, -1 not known
     bool perfDropping() const { return perfDrop_ > 0; }
@@ -900,7 +901,7 @@ private:
         uint32_t at;     // ms
         PerfMove under;  // what a held pad gives back
     };
-    bool perfOpen_, perfLastNext_, perfLeft_;  // (set by perfReset)
+    bool perfOpen_, perfLastNext_, perfLeft_, perfMute_;  // (set by perfReset)
     uint8_t perfWhen_;
     int8_t perfLast_, perfBar_;
     uint16_t perfOrder_, perfVer_ = 1;
