@@ -40,6 +40,18 @@
 //                                 shot:FILE.png, wait:MS (real time),
 //                                 log (backend output)
 //     --shot FILE.png             screenshot (with the panel) after --keys
+//   For the audience (docs/tidal_mirror.md), together or alone, of what the
+//   app plays, or of what a Tracker on a USB cable does:
+//     --tracker                   show the Tracker's code instead of the editor
+//     --tracker-port PORT         its port (COM5, /dev/ttyACM0), if it isn't found
+//     --projector                 open the projector view (Ctrl+Shift+E; with
+//                                 --tracker it is open, --no-projector: not)
+//     --osc [HOST:]PORT           notes, clock, code ... as OSC, for visuals
+//                                 (default host: this PC, in WSL the Windows side)
+//     --osc-delay MS              send notes and clock later (or earlier: -50)
+//     --spout                     the view as a Spout sender (Windows, WSL)
+//     --spout-size WxH            (default 1920x1080)
+//     --spout-name NAME           (default "Tracker Cycles")
 #include <SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -65,8 +77,12 @@
 #include "output.h"
 #include "panel.h"
 #include "project.h"
+#include "projector.h"
+#include "spout_out.h"
 #include "templates.h"
+#include "tracker_port.h"
 #include "view.h"
+#include "visuals.h"
 
 using namespace proto;
 using namespace desk;
@@ -91,7 +107,7 @@ std::string panelHint(const tc::Editor& ed, tc::Control c, bool shift) {
 // SuperCollider, and both again when a .pti changes.
 struct Sounds {
     Instruments ins;
-    std::unique_ptr<Mirror> mirror;
+    std::unique_ptr<desk::Mirror> mirror;
     std::unique_ptr<SuperColliderLink> link;
     std::string scFolder;   // the mirror as SuperCollider sees it
     std::string scdPath;    // tracker.scd, as SuperCollider sees it
@@ -146,6 +162,49 @@ struct Sounds {
     }
 };
 Sounds gSounds;
+
+// What others see (docs/tidal_mirror.md): the projector window, Spout, OSC.
+// Made when the first of them is wanted.
+struct Shows {
+    std::unique_ptr<Visuals> visuals;
+    std::unique_ptr<AppMirror> app;  // not with --tracker
+    std::unique_ptr<SpoutOut> spout;
+    ProjectorWindow window;
+    MirrorFrame frame;
+    BackendOutput* output = nullptr;
+    int cols = 0;
+
+    void start() {
+        if (!visuals) visuals.reset(new Visuals);
+    }
+    void toggleWindow() {
+        start();
+        if (window.isOpen()) window.close();
+        else window.open("Tracker Cycles projector");
+    }
+    void update(tc::Editor& ed) {
+        if (!visuals) return;
+        if (!app) {
+            app.reset(new AppMirror(ed, *visuals, cols));
+            if (output) output->mirror = &app->mirror;
+        }
+        app->update(steadySeconds());
+        draw("");
+    }
+    void draw(const std::string& hint) {
+        const bool fresh = visuals->frame(frame);
+        if (fresh && spout) spout->show(frame);
+        window.draw(frame, hint, fresh);
+    }
+    bool shot(const std::string& path) {
+        Image im;
+        drawProjector(frame, 1920, 1080, kProjectorBg, "", im);
+        Framebuffer fb(im.w, im.h);
+        fb.px = im.px;
+        return fb.savePng(path.c_str());
+    }
+};
+Shows gShows;
 
 bool readFile(const std::string& path, std::string& out) {
     std::ifstream f(path, std::ios::binary);
@@ -313,6 +372,10 @@ bool runKeys(tc::Editor& ed, KeyInput& in, Framebuffer& screen, const std::strin
             }
         } else if (tok.rfind("shot:", 0) == 0) {
             if (!writeShot(ed, screen, tok.substr(5), in)) fprintf(stderr, "can't write %s\n", tok.c_str() + 5);
+        } else if (tok.rfind("projector:", 0) == 0) {
+            gShows.start();
+            gShows.update(ed);
+            if (!gShows.shot(tok.substr(10))) fprintf(stderr, "can't write %s\n", tok.c_str() + 10);
         } else if (tok == "log") {  // the backend's output (GHCi replies)
             if (appBackend())
                 for (const auto& l : appBackend()->log) printf("| %s\n", l.c_str());
@@ -321,6 +384,7 @@ bool runKeys(tc::Editor& ed, KeyInput& in, Framebuffer& screen, const std::strin
                 if (appBackend()) appBackend()->poll();
                 gSounds.poll(ed);
                 ed.pollHighlights(steadySeconds());
+                gShows.update(ed);
                 usleep(50000);
             }
         } else if (tok.rfind("text:", 0) == 0) {
@@ -343,6 +407,7 @@ bool runKeys(tc::Editor& ed, KeyInput& in, Framebuffer& screen, const std::strin
         if (appBackend()) appBackend()->poll();
         gSounds.poll(ed);
         ed.textSync();
+        gShows.update(ed);
         fprintf(stderr, "%-14s | %s\n", tok.c_str(), in.last.c_str());
     }
     return true;
@@ -380,6 +445,7 @@ int runWindow(tc::Editor& ed, KeyInput& in, Framebuffer& screen, bool withPanel,
             running = false;
             return true;
         }
+        if (app == "projector") return gShows.toggleWindow(), true;
         return false;  // settings, type: later milestones
     };
     while (running) {
@@ -387,7 +453,8 @@ int runWindow(tc::Editor& ed, KeyInput& in, Framebuffer& screen, bool withPanel,
         if (SDL_WaitEventTimeout(&e, 16)) {
             do {
                 const bool kbd = ed.keyboardOpen();
-                if (e.type == SDL_QUIT) {
+                if (gShows.window.event(e)) continue;
+                if (e.type == SDL_QUIT || (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_CLOSE)) {
                     running = false;
                 } else if (e.type == SDL_TEXTINPUT && in.typesText()) {
                     if (!in.usKeys && !numpadText) in.text(e.text.text);
@@ -419,7 +486,9 @@ int runWindow(tc::Editor& ed, KeyInput& in, Framebuffer& screen, bool withPanel,
                     if (panelHit(e.button.x, e.button.y, c) && c != tc::Control::Shift) {
                         const bool shift = SDL_GetModState() & KMOD_SHIFT;
                         const tc::Command cmd = tc::controlCommand(ed, c, shift);
+                        if (in.onControl) in.onControl(c, shift, 1);
                         const bool did = tc::press(ed, c, shift);
+                        if (in.onControl) in.onControl(c, shift, 0);
                         tc::release(ed, c);
                         in.last = std::string("click -> ") + (shift ? "Shift+" : "") + tc::ctlName(c) + " -> " +
                                   (did ? cmd.label.c_str() : "(nothing here)");
@@ -448,8 +517,9 @@ int runWindow(tc::Editor& ed, KeyInput& in, Framebuffer& screen, bool withPanel,
         }
         if (gSounds.poll(ed)) dirty = true;
         if (ed.pollHighlights(steadySeconds())) dirty = true;
+        ed.textSync();
+        gShows.update(ed);
         if (dirty) {
-            ed.textSync();
             drawEditor(ed, screen, shiftNow);
             const Framebuffer* out = &screen;
             if (withPanel) {
@@ -463,10 +533,34 @@ int runWindow(tc::Editor& ed, KeyInput& in, Framebuffer& screen, bool withPanel,
             dirty = false;
         }
     }
+    gShows.window.close();
     SDL_DestroyTexture(tex);
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
     return 0;
+}
+
+// --tracker: no editor, the Tracker's own.
+int runTracker(const std::string& port, bool wsl, bool window, const std::string& shot) {
+    SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "0");
+    if (window && !gShows.window.open("Tracker Cycles projector")) return 1;
+    TrackerPort tracker(port, wsl, [](const uint8_t* d, int n) { gShows.visuals->push(d, n); }, [] { gShows.visuals->lost(); });
+    const double from = steadySeconds();
+    for (;;) {
+        SDL_Event e;
+        if (SDL_WaitEventTimeout(&e, 16)) do {
+            if (e.type == SDL_QUIT) return 0;
+            if (e.type == SDL_KEYDOWN) {
+                const bool ctrl = e.key.keysym.mod & KMOD_CTRL, shift = e.key.keysym.mod & KMOD_SHIFT;
+                if (e.key.keysym.sym == SDLK_ESCAPE || (ctrl && e.key.keysym.sym == SDLK_q)) return 0;
+                if (ctrl && shift && e.key.keysym.sym == SDLK_e) gShows.window.nextDisplay();
+            }
+            gShows.window.event(e);
+            if (window && !gShows.window.isOpen()) return 0;
+        } while (SDL_PollEvent(&e));
+        gShows.draw(tracker.status());
+        if (!shot.empty() && steadySeconds() - from > 2) return gShows.shot(shot) ? 0 : 1;
+    }
 }
 
 // MIDI devices and templates: the card's shared ones (/Tidal), then the
@@ -515,6 +609,7 @@ void loadShared(tc::Editor& ed, std::string shared, const std::string& project) 
     ids.registerParams();  // names the code may use: before it is parsed
     for (int i = 0; i < tc::kInstrumentSlots; i++) ed.setMidiIdentity(i, i < ids.count() ? ids.at(i).name : "");
     ed.setIdentities(&ids);
+    if (appBackend()) appBackend()->setIdentities(&ids);
     ed.setTemplates(&tpl);
     ed.setMoves(&moves);
 }
@@ -523,7 +618,10 @@ void loadShared(tc::Editor& ed, std::string shared, const std::string& project) 
 
 int main(int argc, char** argv) {
     std::string backendName = "engine", ghci = "ghci", boot, superdirt, keymapPath = "default", keys, shot, file,
-                instruments, keyboard, tidalDir, mirrorDir;
+                instruments, keyboard, tidalDir, mirrorDir, trackerPort, osc, spoutName = "Tracker Cycles";
+    bool tracker = false, spout = false;
+    int projector = -1, spoutW = 1920, spoutH = 1080;  // projector: 0 no, 1 yes, -1 not said
+    double oscDelay = 0;
     std::vector<std::string> ptis;
     bool panel = true;
     int chordMs = 40;
@@ -548,6 +646,21 @@ int main(int argc, char** argv) {
         else if (a == "--pti") ptis.push_back(next());
         else if (a == "--tidal") tidalDir = next();
         else if (a == "--mirror") mirrorDir = next();
+        else if (a == "--tracker") tracker = true;
+        else if (a == "--tracker-port") tracker = true, trackerPort = next();
+        else if (a == "--projector") projector = 1;
+        else if (a == "--no-projector") projector = 0;
+        else if (a == "--osc") osc = next();
+        else if (a == "--osc-delay") oscDelay = atof(next().c_str()) / 1000;
+        else if (a == "--spout") spout = true;
+        else if (a == "--spout-name") spout = true, spoutName = next();
+        else if (a == "--spout-size") {
+            spout = true;
+            if (sscanf(next().c_str(), "%dx%d", &spoutW, &spoutH) != 2 || spoutW < 64 || spoutH < 64 || spoutW > 8192 || spoutH > 8192) {
+                fprintf(stderr, "--spout-size is e.g. 1920x1080\n");
+                return 2;
+            }
+        }
         else if (a == "--keys") keys = next();
         else if (a == "--shot") shot = next();
         else if (a == "-h" || a == "--help") {
@@ -584,6 +697,33 @@ int main(int argc, char** argv) {
         return 1;
     }
     atexit(SDL_Quit);
+
+    // the views for others
+    if (!osc.empty()) {
+        const size_t colon = osc.rfind(':');
+        const std::string to = colon == std::string::npos ? autoSuperDirtHost() : osc.substr(0, colon);
+        const int oscPort = atoi(osc.c_str() + (colon == std::string::npos ? 0 : colon + 1));
+        std::string err;
+        gShows.start();
+        if (oscPort <= 0 || oscPort > 65535 || !gShows.visuals->setOsc(to, oscPort, oscDelay, err)) {
+            fprintf(stderr, "%s\n", err.empty() ? "--osc needs a port, e.g. 7000 or 192.168.1.20:7000" : err.c_str());
+            return 2;
+        }
+        fprintf(stderr, "OSC for visuals to %s:%d\n", to.c_str(), oscPort);
+    }
+    if (spout) {
+        char* base = SDL_GetBasePath();
+        gShows.start();
+        gShows.spout.reset(new SpoutOut(std::string(base ? base : "./") + "tc-spout.exe", spoutName, spoutW, spoutH));
+        SDL_free(base);
+    }
+    if (tracker) {
+        gShows.start();
+        const int r = runTracker(trackerPort, wsl, projector != 0 && shot.empty(), shot);
+        gShows.window.close();
+        gShows.spout.reset();
+        return r;
+    }
 
     // keymap
     static Keymap keymap;
@@ -694,7 +834,7 @@ int main(int argc, char** argv) {
             }
         if (!mirrorDir.empty()) {
             const std::string from = isProject ? file : ptis[0];
-            gSounds.mirror.reset(new Mirror(mirrorDir, from.substr(from.find_last_of('/') + 1), from));
+            gSounds.mirror.reset(new desk::Mirror(mirrorDir, from.substr(from.find_last_of('/') + 1), from));
             gSounds.scFolder = superColliderPath(gSounds.mirror->dir(), wsl);
             if (link) gSounds.link.reset(new SuperColliderLink(host, port));
         }
@@ -735,6 +875,12 @@ int main(int argc, char** argv) {
     input.usKeys = keyboard == "us";
     gInput = &input;
     std::unique_ptr<Framebuffer> screen(new Framebuffer);
+    gShows.cols = codeCols(*screen);
+    gShows.output = &out;
+    input.onControl = [](tc::Control c, bool shift, int n) {
+        if (gShows.app) gShows.app->mirror.key((uint8_t)c, shift, n);
+    };
+    if (projector == 1 && !headless) gShows.toggleWindow();
     ed.setWrapCols(codeCols(*screen));  // Up / Down go by the rows on screen
     ed.textSync();
     if (!keys.empty() && !runKeys(ed, input, *screen, keys)) return 1;
@@ -744,5 +890,7 @@ int main(int argc, char** argv) {
     }
     if (headless) return 0;
     const std::string title = "Tracker Cycles" + (file.empty() ? std::string() : " - " + file);
-    return runWindow(ed, input, *screen, panel, title);
+    const int result = runWindow(ed, input, *screen, panel, title);
+    gShows.spout.reset();
+    return result;
 }

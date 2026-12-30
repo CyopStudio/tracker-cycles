@@ -3,6 +3,8 @@
 // See output.h.
 #include "output.h"
 
+#include "usb_mirror.h"
+
 #include <stdio.h>
 #include <string.h>
 
@@ -55,6 +57,12 @@ std::string BackendOutput::evalText(const Program& p, int slot, std::string* err
 }
 
 bool BackendOutput::evaluate(const Program& p, int slot, Label& msg) {
+    const bool ok = evaluateNow(p, slot, msg);
+    if (mirror) mirror->eval(slot, ok);
+    return ok;
+}
+
+bool BackendOutput::evaluateNow(const Program& p, int slot, Label& msg) {
     std::string err;
     const std::string text = evalText(p, slot, &err);
     if (!err.empty()) {
@@ -96,7 +104,10 @@ bool BackendOutput::evaluate(const Program& p, int slot, Label& msg) {
 // slot's last statement, `d3 $ ply 4 $ (s "bd*4")`.
 uint32_t BackendOutput::punch(uint32_t slots, const char* code, int32_t from) {
     uint32_t done = 0;
-    if (!backend_ || backend_->punch(slots, code, from, done)) return backend_ ? done : slots;
+    const bool can = !backend_ || backend_->punch(slots, code, from, done);
+    if (!can || !backend_) done = slots;
+    if (mirror && done) mirror->move(done, from, code);
+    if (can) return done;
     for (int s = 0; s < kSlots; s++) {
         const size_t at = sent_[s].find(" $ ");
         if (!(slots >> s & 1) || at == std::string::npos) continue;

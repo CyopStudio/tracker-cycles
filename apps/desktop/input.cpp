@@ -23,6 +23,16 @@ static bool repeats(Control c) {
     }
 }
 
+bool KeyInput::pressed(Control c, bool shift) {
+    if (onControl) onControl(c, shift, c == Control::JogDown ? -1 : 1);
+    return tc::press(ed_, c, shift);
+}
+
+void KeyInput::released(Control c) {
+    if (onControl && c != Control::JogUp && c != Control::JogDown) onControl(c, false, 0);
+    tc::release(ed_, c);
+}
+
 bool KeyInput::pressCtl(Control c, bool shift, const std::string& via, uint32_t ms) {
     const tc::Command cmd = tc::controlCommand(ed_, c, shift);
     bool did;
@@ -33,11 +43,11 @@ bool KeyInput::pressCtl(Control c, bool shift, const std::string& via, uint32_t 
         // (perform mode has no chords: each pad is held as long as its key)
         if (!ed_.performOpen() && !pads_.empty() && (chordMs <= 0 || ms - chordStart_ > (uint32_t)chordMs)) releasePads();
         if (pads_.empty()) chordStart_ = ms;
-        did = tc::press(ed_, c, shift);
+        did = pressed(c, shift);
         pads_.push_back({0, c});  // released on its key up (or by the chord window)
     } else {
-        did = tc::press(ed_, c, shift);
-        if (c != Control::Pattern) tc::release(ed_, c);
+        did = pressed(c, shift);
+        if (c != Control::Pattern) released(c);
     }
     lit = c;
     litAt = ms;
@@ -47,7 +57,7 @@ bool KeyInput::pressCtl(Control c, bool shift, const std::string& via, uint32_t 
 }
 
 void KeyInput::releasePads() {
-    for (const auto& p : pads_) tc::release(ed_, p.pad);
+    for (const auto& p : pads_) released(p.pad);
     pads_.clear();
 }
 
@@ -80,8 +90,8 @@ bool KeyInput::runTarget(const Target& t, bool passShift, bool repeat, const std
             if (repeat) return true;
             if (trackCommand(t.app, via, ms)) return true;
             if (t.app == "hush") {  // = Shift+Pattern pressed and released alone
-                tc::press(ed_, Control::Pattern, true);
-                tc::release(ed_, Control::Pattern);
+                pressed(Control::Pattern, true);
+                released(Control::Pattern);
                 last = via + " -> Shift+Pattern (alone) -> hush";
                 return true;
             }
@@ -140,9 +150,9 @@ bool KeyInput::trackCommand(const std::string& app, const std::string& via, uint
         } else {
             const bool was = ed_.muted(s);
             const bool held = ed_.playHeld();
-            if (!held) tc::press(ed_, Control::Pattern, false);  // muting is Pattern + a pad
+            if (!held) pressed(Control::Pattern, false);  // muting is Pattern + a pad
             ed_.mutePad(s);
-            if (!held) tc::release(ed_, Control::Pattern);
+            if (!held) released(Control::Pattern);
             last = via + " -> " + name + (ed_.muted(s) == was ? "" : was ? " unmuted" : " muted");
         }
         return true;
@@ -234,7 +244,7 @@ void KeyInput::keyUp(int sc, uint32_t ms) {
     (void)ms;
     for (size_t i = 0; i < holds_.size(); i++)
         if (holds_[i].scancode == sc) {
-            tc::release(ed_, holds_[i].ctl);
+            released(holds_[i].ctl);
             holds_.erase(holds_.begin() + (long)i);
             return;
         }
@@ -248,7 +258,7 @@ void KeyInput::keyUp(int sc, uint32_t ms) {
             if (t.kind != Target::Ctl || !tc::isPad(t.ctl)) continue;
             for (size_t i = 0; i < pads_.size(); i++)
                 if (pads_[i].pad == t.ctl) {
-                    tc::release(ed_, pads_[i].pad);
+                    released(pads_[i].pad);
                     pads_.erase(pads_.begin() + (long)i);
                     return;
                 }
@@ -298,7 +308,7 @@ bool KeyInput::usKey(int sc, bool shift, bool caps) {
 
 void KeyInput::releaseAll() {
     releasePads();
-    for (const auto& k : holds_) tc::release(ed_, k.ctl);
+    for (const auto& k : holds_) released(k.ctl);
     holds_.clear();
 }
 

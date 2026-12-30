@@ -26,6 +26,8 @@
 
 #include "check.h"
 #include "engine.h"
+#include "mapping.h"
+#include "usb_mirror.h"
 #include "parse.h"
 #include "scheduler.h"
 
@@ -92,6 +94,33 @@ struct OscWriter {
     }
 };
 
+// The mirror's notes are the Tracker's own (Entry), so visuals get the same
+// from both: the Tracker's mapper makes them, with the names the code uses as
+// its 48 instruments.
+struct MirrorNames : TrackerHost {
+    char name[48][24] = {};
+    uint32_t used[48] = {}, clock = 0;
+    uint64_t news = 0;  // slots the mirror hasn't told of yet
+    int instrumentCount() const override { return 48; }
+    InstrumentInfo instrument(int i) const override { return {name[i][0] != 0, InstrKind::OneShot, 0, name[i]}; }
+    uint8_t volumeStep(int, float ratio) const override {
+        const float v = 100.0f * ratio;  // (the Tracker: by its volume curve)
+        return (uint8_t)(v > 100 ? 100 : v < 0 ? 0 : v);
+    }
+    // a name's slot: the one it has, else the one unused for longest
+    int slotOf(const char* n) {
+        int at = 0;
+        for (int i = 0; i < 48; i++) {
+            if (!strncmp(name[i], n, sizeof name[i] - 1)) return used[i] = ++clock, i;
+            if (used[i] < used[at]) at = i;
+        }
+        snprintf(name[at], sizeof name[at], "%s", n);
+        news |= 1ull << at;
+        used[at] = ++clock;
+        return at;
+    }
+};
+
 struct Arg {
     const char* key;
     char tag;  // s i f
@@ -112,6 +141,12 @@ struct EngineBackend::Impl : Mapper, Voice {
     int nStaged[kSlots] = {0};
     Msg side[kSlots][kSide];
     uint32_t seq[kSlots] = {0};
+
+    // the same events as the Tracker's entries, for the mirror
+    MirrorNames mirrorNames;
+    TrackerMapper mirrorMap;
+    Entry mirrorStaged[kSlots][kRingSize];
+    Entry mirrorSide[kSlots][kSide];
 
     const std::vector<std::string>* names = nullptr;  // Backend::instruments
 
@@ -224,16 +259,40 @@ struct EngineBackend::Impl : Mapper, Voice {
             m.fn[m.nfn++] = (uint16_t)(r.idx | (e.fn[k] & kFnOn));
         }
 #endif
+        mirrorNote(p, slot, e, samplesPerCycle, lenSamples, mirrorStaged[slot][k]);
         out.kind = EntryKind::Note;
         out.chan = (uint8_t)slot;
         out.modVal[0] = (uint16_t)k;
         return w.ok;
     }
 
+    void mirrorNote(const Program& p, int slot, const Event& e, float samplesPerCycle, float lenSamples, Entry& x) {
+        int at = -1;
+        for (int i = 0; i < e.nctl && slot < kSampleSlots; i++) {
+            if (strcmp(controlDef(e.ctl[i].key).name, "s") || e.ctl[i].tag != 's') continue;
+            char full[64], t[16];
+            formatCtl(p, e.ctl[i], full, sizeof full);
+            sampleToken(full, t, sizeof t);
+            const uint64_t before = mirrorNames.news;
+            at = mirrorNames.slotOf(t);
+            if (mirrorNames.news != before) mirrorMap.instrumentsChanged();
+            break;
+        }
+        memset(&x, 0, sizeof x);
+        if (mirrorMap.map(p, slot, e, samplesPerCycle, lenSamples, x)) return;
+        // something the Tracker wouldn't play: that there was a note, all the same
+        memset(&x, 0, sizeof x);
+        x.chan = (uint8_t)(slot < kSampleSlots ? (at < 0 ? 255 : at) : slot - kSampleSlots);
+        x.note = 60;
+        x.vel = 100;
+        x.dur = (uint32_t)lenSamples;
+    }
+
     void commit(int slot, Entry* e, int n) override {
         for (int j = 0; j < n; j++) {
             uint32_t id = seq[slot]++ % kSide;
             side[slot][id] = staging[slot][e[j].modVal[0]];
+            mirrorSide[slot][id] = mirrorStaged[slot][e[j].modVal[0]];
             e[j].modVal[0] = (uint16_t)id;
         }
     }
@@ -323,6 +382,7 @@ EngineBackend::EngineBackend(const std::string& host, int port, double latency) 
     m.live.clear();
     m.sched.init(&m.live, m.buf, 1024, &m, m.storage, Scheduler::Hooks{isrLock, isrUnlock});
     m.sched.setSampleRate(kFsNum, kFsDen);
+    m.mirrorMap.init(&m.mirrorNames, (float)kFsNum / (float)kFsDen);
 
     addrinfo hints{}, *res = nullptr;
     hints.ai_family = AF_UNSPEC;
@@ -476,6 +536,49 @@ bool EngineBackend::clock(int32_t& cycle, float& part, float& cps) {
     const Q f = c - qint(cycle);
     part = (float)f.n / (float)f.d;
     cps = (float)r.n / (float)r.d;
+    return true;
+}
+
+const char* EngineBackend::mirrorName(int slot) { return impl_->mirrorNames.name[slot]; }
+
+void EngineBackend::setIdentities(const IdentitySet* ids) {
+    std::lock_guard<std::mutex> g(impl_->mainMu);
+    impl_->mirrorMap.setIdentities(ids);
+}
+
+bool EngineBackend::feed(Mirror& out, bool start) {
+    Impl& m = *impl_;
+    std::lock_guard<std::mutex> g(m.mainMu);
+    if (start) {
+        m.sched.feedFrom();
+        m.mirrorNames.news = ~0ull >> 16;
+    }
+    // SuperDirt plays them `latency` after their block
+    const int64_t late = (int64_t)(m.latency * kFsNum / kFsDen);
+    for (int i = 0; i < 48; i++)
+        if (m.mirrorNames.news >> i & 1) out.sound(i, 100, m.mirrorNames.name[i]);
+    m.mirrorNames.news = 0;
+    for (int i = 0; i < kSlots; i++) {
+        int64_t from;
+        if (m.sched.takeCut(i, from)) out.cut(i, from + late);
+        while (const Entry* q = m.sched.takeQueued(i)) {
+            Entry e = m.mirrorSide[i][q->modVal[0] % kSide];
+            const int64_t at = (int64_t)q->block * kBlockSamples + q->offset + late;
+            e.block = (uint32_t)(at / kBlockSamples);
+            e.offset = (uint8_t)(at % kBlockSamples);
+            out.note(i, e);
+        }
+    }
+    MirrorClock c{};
+    c.block = m.sched.block();
+    const int64_t heard = (int64_t)c.block * kBlockSamples - late;
+    const Q r = m.sched.cps();
+    c.cps = (float)r.n / (float)r.d;
+    const Q at = m.sched.cycleAt(heard > 0 ? heard : 0);
+    c.cycle = (int32_t)qfloor(at);
+    const Q f = at - qint(c.cycle);
+    c.part = (float)f.n / (float)f.d;
+    out.clock(c);
     return true;
 }
 

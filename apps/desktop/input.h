@@ -48,6 +48,8 @@ public:
     // Desktop commands (quit, hush, settings, type, ...); return false if
     // not handled. hush / nextslot / prevslot are handled here.
     std::function<bool(const std::string& app)> onApp;
+    // A Tracker control goes down (1), up (0), or the wheel turns (1 / -1): the mirror
+    std::function<void(tc::Control c, bool shift, int n)> onControl;
 
     // For the panel / status line.
     std::string last;                 // "key F3 -> Screen 3 -> [ ]"
@@ -69,6 +71,8 @@ private:
     };
     std::vector<HeldKey> holds_;  // hold keys down (Alt = Pattern)
 
+    bool pressed(tc::Control c, bool shift);  // tc::press / release, and onControl
+    void released(tc::Control c);
     bool pressCtl(tc::Control c, bool shift, const std::string& via, uint32_t ms);
     bool runTarget(const Target& t, bool passShift, bool repeat, const std::string& via, uint32_t ms);
     void releasePads();
