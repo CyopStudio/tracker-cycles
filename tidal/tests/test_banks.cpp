@@ -162,6 +162,34 @@ void testEditorBanks(int& pass, int& fail) {
     e.instrCancel();
     release(e, Control::Instr);
     EXPECT(e.bank() == 1 && !e.menuOpen(), "cancelled");
+    // the wheel on a sound: on through every bank, whatever the page's is
+    e.cursorToSoundPattern(0);
+    const char* order[] = {"snare", "kick2", "break1", "last", "kick"};
+    for (const char* w : order) {
+        e.jog(1, false);
+        EXPECT(e.cursorSound() && !strcmp(e.cursorSound(), w), "wheel: %s, not %s", e.cursorSound(), w);
+        EXPECT(has(e.message().c_str(), "bank") == (bankOf(e.findSound(w)) != e.bank()), "%s", e.message().c_str());
+    }
+    e.jog(-1, false);
+    EXPECT(!strcmp(e.cursorSound(), "last") && e.bank() == 1, "wheel back round: %s", e.cursorSound());
+    e.act(Action::Undo);
+    for (int i = 0; i < 8 && page(e) != before; i++) e.act(Action::Undo);
+    EXPECT(page(e) == before, "undone: %s", page(e).c_str());
+    // round all 384 of a full project
+    char nm[16];
+    for (int i = 0; i < kBankSounds; i++)
+        if (!e.bankSound(i)[0]) snprintf(nm, sizeof nm, "sound%dlong", i), e.setInstrument(i, nm);
+    e.cursorToSoundPattern(0);
+    const std::string whole = page(e);
+    for (int i = 0; i < 2 * kBankSounds; i++) {
+        e.jog(1, false);
+        if (e.messageIsError()) break;
+        if (i == kBankSounds / 2) EXPECT(e.cursorSound() && !strncmp(e.cursorSound(), "sound", 5), "half way");
+    }
+    EXPECT(e.prog().stringCount() < 256, "words");
+    EXPECT(page(e) == whole && !e.messageIsError(), "round all: %s, %s", page(e).c_str(), e.message().c_str());
+    for (int i = 0; i < kBankSounds; i++)
+        if (!strncmp(e.bankSound(i), "sound", 5)) e.setInstrument(i, "");
     // a short press on a sound: the menu, from the page's bank
     e.cursorToSoundPattern(0);
     EXPECT(e.cursorOnSample() && has(e.cursorInfo().c_str(), "kick: bank A, slot 1"), "%s", e.cursorInfo().c_str());

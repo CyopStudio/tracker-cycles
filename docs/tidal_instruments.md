@@ -12,8 +12,8 @@ samples in memory while they play, and the time it takes to read 32 pages.
 
 **Code editor**
 
-- Each page has a bank: the pads in an `s` pattern, the sample menu, the wheel
-  and the templates' `{3}` use it. A new page starts with the bank of the page
+- Each page has a bank: the pads in an `s` pattern, the sample menu and
+  the templates' `{3}` use it. The wheel on a sound goes on from bank to bank. A new page starts with the bank of the page
   you came from.
 - **Hold Instrument**: Screen 1-8 are the banks (with the slots used), the
   pads' names show on the screen. Pick a bank and let go: the page uses it. A

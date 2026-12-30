@@ -16,6 +16,8 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
   sample screens. In the code each page remembers its bank; a pad pressed
   while holding puts that sound in and the page keeps its bank. A short press
   of Instrument does what it did, now when you let go.
+- The wheel on a sound steps through the sounds of every bank, on from the one
+  it's on.
 - A block is grey until its samples are loaded and can't be played until then.
   Names the project doesn't have (or with no room beside what plays) are red,
   and are silent. Instrument on a missing one offers "Find kick...", which opens

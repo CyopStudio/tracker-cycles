@@ -408,6 +408,30 @@ int Program::intern(const char* s, int len) {
     return nstrings_++;
 }
 
+void Program::dropUnusedStrings() {
+    auto idOf = [this](int i) -> uint32_t* {  // where node i keeps a word
+        Node& n = nodes_[i];
+        if (n.kind == Kind::MWord || n.kind == Kind::MChord || n.kind == Kind::Var) return &n.a;
+        return isLet((uint16_t)i) || (n.kind == Kind::MNote && n.b) ? &n.b : nullptr;
+    };
+    int16_t to[kMaxStrings];
+    memset(to, -1, sizeof to);
+    for (int i = 1; i < hwm_; i++)
+        if (const uint32_t* id = idOf(i)) to[*id - (nodes_[i].kind == Kind::MNote)] = 0;
+    int n = 0;
+    for (int i = 0; i < nstrings_; i++) {
+        if (to[i] < 0) continue;
+        if (n != i) memcpy(strings_[n], strings_[i], sizeof strings_[n]);
+        to[i] = (int16_t)n++;
+    }
+    nstrings_ = n;
+    for (int i = 1; i < hwm_; i++)
+        if (uint32_t* id = idOf(i)) {
+            const uint32_t note = nodes_[i].kind == Kind::MNote;  // b = the word + 1
+            *id = (uint32_t)to[*id - note] + note;
+        }
+}
+
 const char* kindName(Kind k) {
     static const char* names[] = {
         "None",     "Block",   "Num",        "Mini",    "Fn",       "App",
