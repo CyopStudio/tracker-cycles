@@ -3,7 +3,7 @@
 // A new project's project.mt (strProjectFile, version 18): the bytes that the
 // firmware's getDefaultSong / getDefaultValues (core/FileManager/fileManagerProject.cpp)
 // write into a zeroed struct. The name, path, versions, tempo and CRC are filled in later.
-77,84,1,0,0,0,0,0,0,0,0,0,20,9,0,0,1,0,0,0,0,0,0,0,
+77,84,0,0,0,0,0,0,0,0,0,0,20,9,0,0,1,0,0,0,0,0,0,0,
 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,

@@ -2,7 +2,7 @@
 # GPL-3.0-or-later, with an additional permission for Polyend Tracker CE (tidal/LICENSE).
 # Converts made-up songs with made-up samples (sines, so a slice is known by
 # its pitch) and checks the pages, the instruments and the report.
-import math, os, struct, subprocess, sys, tempfile, wave
+import math, os, re, struct, subprocess, sys, tempfile, wave, zlib
 
 tool, dump = (os.path.abspath(a) for a in sys.argv[1:3])
 tmp = tempfile.mkdtemp()
@@ -96,7 +96,13 @@ check("kit is sliced", ins["kit"][0] == "mode=4", ins)
 check("kick is a one-shot", ins["kick"][0] == "mode=0" and near(pitches(ins["kick"]), [100]), ins)
 check("the code is the same", 'd2 $ n "0 1 2 7" # s "kit"' in pg and 'd1 $ s "kick*4"' in pg, pg)
 check("setcps", pg.startswith("setcps (120/60/4)"), pg)
-check("project.mt", os.path.getsize(p + "/project.mt") == 2324)
+mt = open(p + "/project.mt", "rb").read()
+src = open(os.path.dirname(os.path.abspath(__file__)) + "/../../../core/source/mtStructs.h").read()
+types = re.search(r"enum fileType\s*{(.*?)}", src, re.S).group(1).replace(" ", "").replace("\n", "").split(",")
+version = int(re.search(r"PROJECT_FILE_VERSION = (\d+)", src).group(1))
+# what the firmware checks before it opens one (loadProjectFileFormFileStruct)
+check("project.mt", len(mt) == 2324 and mt[:2] == b"MT" and struct.unpack_from("<H", mt, 2)[0] == types.index("fileTypeProject")
+      and mt[8] == version and struct.unpack_from("<H", mt, 12)[0] == len(mt) and struct.unpack_from("<I", mt, 2320)[0] == zlib.crc32(mt[:2320]), mt[:16])
 check("the song is kept", 'd1 silence' in read(p + "/original/beat.txt"))
 
 # loops and slices of a sample: its own one-shot, at the page's tempo
