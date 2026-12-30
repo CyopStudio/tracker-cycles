@@ -18,7 +18,7 @@ pages are [Time](tidal_time.md) (Perform again) and [Launch](tidal_launch.md)
 | Song | Launch |
 | File, Config, Params, Master, the Sample keys | close it and do what they do from the code |
 | Screen 1-8, Shift + Screen 1-8 | d1-d8, m1-m8 in / out: the tracks the moves work on. Opens with the current block's track in |
-| Pad | the move: a tap leaves it on (again: off), held 0.3 s or longer it ends when you let go, and what was on in its column before comes back |
+| Pad | the move: a tap leaves it on (again: off), held 0.3 s (Config > Perform can change it) or longer it ends when you let go, and what was on in its column before comes back |
 | Note / Instrument / FX1 / FX2 | when the next moves work: always, fill (the last beat of the bar), every 4 bars, sometimes (50 %). Moves.txt can change them |
 | Wheel (Shift: 4 steps) | how much, for the last move pressed |
 | Shift + pad | prepare a move for the drop (orange frame) |

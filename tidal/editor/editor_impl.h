@@ -34,7 +34,7 @@ const char* perfCode(int col, const PerfMove& m, bool& suffix);  // both: valid 
 const char* perfLabel(int col, int row, const PerfMove* m);
 const char* perfColumn(int col);
 const char* perfWhenName(int when);
-const char* launchWhenName(int when);
+const char* launchWhenName(const Editor& ed, int when);
 int perfByOrder(const PerfMove* mv, int slot, int8_t* cols);
 bool timeFn(const TimePart& t, int i, Str<24>& out);  // editor_time.cpp
 const char* timeWhenName(const Editor& ed, int when);

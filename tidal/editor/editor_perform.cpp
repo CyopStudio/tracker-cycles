@@ -131,9 +131,12 @@ const char* perfWhenName(int w) {
     return own ? own : kPerfWhenName[w];
 }
 
-const char* launchWhenName(int w) {
-    static const char* const kName[kPerfWhens] = {"next bar", "2 bars", "4 bars", "8 bars"};
-    return kName[w];
+const char* launchWhenName(const Editor& ed, int w) {
+    static char r[12];
+    const int n = ed.launchBars(w);
+    if (n == 1) return "next bar";
+    snprintf(r, sizeof r, "%d bars", n);
+    return r;
 }
 
 const char* perfColumn(int col) {
@@ -402,7 +405,7 @@ void Editor::perfReset() {
     memset(timeHead_, -1, sizeof timeHead_);
     memset(timeNotes_, 0, sizeof timeNotes_);
     timeWhen_ = 0;
-    timeRoll_[0] = 4, timeRoll_[1] = 2;
+    memset(timeSet_, 0xFF, sizeof timeSet_);
     timeLast_ = 0;
     timeTop_ = 0;
     launchWhen_ = 0;
@@ -441,6 +444,8 @@ void Editor::perfToggle(PerfPage page) {
     perfOpen_ = true;
     perfPage_ = page;
     if (launch) return info("tap a pad: its block plays from the next bar on");
+    for (int w = 0; w < kPerfWhens; w++)
+        if (timeSet_[w] != perfKeys_[4 + w]) timeSet_[w] = perfKeys_[4 + w], timeRoll_[w] = kTimeHolds[timeSet_[w]];
     if (page == PerfPage::Time) return timeRows(), info("hold a pad: that part of the bar repeats. Two pads: from one to the other");
     if (!perfIn_ && slot_ < kSlots && slotPlays(slot_)) perfIn_ = 1u << slot_;
     info(perfIn_ ? "tap a pad: stays on. Hold it: only while held" : "pick the tracks with the screen keys, then tap or hold pads");
@@ -487,7 +492,7 @@ void Editor::perfRelease(int pad) {
     PerfHeld& h = perfHeld_[pad % kPerfCols];
     if (h.row != pad / kPerfCols) return;
     h.row = -1;
-    if (perfNow_ - h.at < kPerfHoldMs) return;  // a tap: it stays
+    if (perfNow_ - h.at < kPerfHolds[perfKeys_[8]] * 10u) return;  // a tap: it stays
     perfOn_[pad % kPerfCols] = h.under;
     perfFrom_ = 0;
     perfChanged();
