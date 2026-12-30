@@ -858,6 +858,35 @@ static std::string srcString(const char* code, int cycles = 1) {
     return out;
 }
 
+static std::string fnMarks(const std::string& code, int cycles);
+// slice and the like: the number that picks each piece lights with it
+static void testPieceSources() {
+#if TC_EVENT_SRC
+    const struct { const char* code; const char* want; } cases[] = {
+        {"slice 8 \"0 [2 3]\" $ s \"bd\"", "0/1:bd+0 1/2:bd+2 3/4:bd+3"},
+        {"slice 8 \"{0 1 2 1 0 [2 2]}%8\" $ s \"bd\"", "0/1:bd+0 1/8:bd+1 1/4:bd+2 3/8:bd+1 1/2:bd+0 5/8:bd+2 11/16:bd+2 3/4:bd+0 7/8:bd+1"},
+        {"slice \"<4 8>\" \"0 2\" $ s \"bd\"", "0/1:bd+0+4 1/2:bd+2+4"},
+        {"splice 8 \"0 2\" $ s \"bd\"", "0/1:bd+0 1/2:bd+2"},
+        {"slice 8 (every 2 rev \"0 2\") $ s \"bd\" # speed \"1 2\"", "0/1:bd+1+2 1/2:bd+2+0"},
+        {"randslice 8 $ s \"bd sd\"", "0/1:bd 1/2:sd"},
+        {"chop 2 $ s \"bd sd\"", "0/1:bd 1/4:bd 1/2:sd 3/4:sd"},
+        {"chop \"<2 4>\" $ s \"bd\"", "0/1:bd+2 1/2:bd+2"},
+        {"striate 2 $ s \"bd\"", "0/1:bd 1/2:bd"},
+        {"s \"bd*2\" # n \"0 2\"", "0/1:bd+0 1/2:bd+2"},
+        {"n \"0 2\" # s \"bd\"", "0/1:0+bd 1/2:2+bd"},
+        {"chew 4 \"0 1\" $ n \"0 1 2 3\" # s \"bd\"", "0/1:0+bd+0 1/2:1+bd+1"},
+        {"bite 4 \"0 2\" $ n \"0 1 2 3\" # s \"bd\"", "0/1:0+bd+0 1/2:2+bd+2"},
+        {"squeeze \"0 1\" [s \"bd\", s \"sd cp\"]", "0/1:bd+0 1/2:sd+1 3/4:cp+1"},
+        {"loopAt 1 $ slice 4 \"0 3\" $ s \"bd\"", "0/1:bd+0 1/2:bd+3"},
+    };
+    for (auto& c : cases) {
+        const std::string got = srcString(c.code);
+        EXPECT(got == c.want, "steps of %s:\n  got  %s\n  want %s", c.code, got.c_str(), c.want);
+    }
+    EXPECT(fnMarks("slice 8 (every 2 rev \"0 2\") $ s \"bd\"", 2) == "0:every! 0.5:every! 1:every 1.5:every", "slice's marks");
+#endif
+}
+
 // Function marks (Event::fn): "time:mark+mark" per onset over `cycles`; a mark
 // is the function's name, with ! where it was applied.
 static std::string fnMarks(const std::string& code, int cycles) {
@@ -1169,6 +1198,7 @@ int main() {
     testRefinement();
     testGolden();
     testEventSrc();
+    testPieceSources();
     testFnMarks();
     testTrigger();
     testScheduler(gPass, gFail);

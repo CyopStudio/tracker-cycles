@@ -249,6 +249,14 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
   the TrackerHead firmware that sends it.
 - Desktop: Ctrl+1-8 go to d1-d8, Ctrl+Shift+1-8 to m1-m8, as on the Tracker.
 
+### Slice patterns light up (1.2)
+
+- The numbers that pick the pieces light as each piece plays: `slice` and
+  `splice` (`slice 8 "0 [2 3]"`, and a patterned count, `"<4 8>"`), `bite`,
+  `chew` and `squeeze`. A function inside them (`slice 8 (every 2 rev "0 2")`)
+  lights too. On the Tracker and in the desktop app, also when it shows what
+  the Tracker plays.
+
 ### Flash room on the Original Tracker
 
 - The five built-in fonts are packed tighter (deflate, `util/pack_fonts.py`,
