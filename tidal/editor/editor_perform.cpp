@@ -5,13 +5,14 @@
 #include "editor_impl.h"
 #include "../core/scheduler.h"
 #include "cold.h"
+#include "templates.h"
 
 TC_COLD_BEGIN
 namespace tc {
 
 const uint32_t kPerfWhenColour[kPerfWhens] = {0x4FD1C5, 0xE6E29A, 0xC88BE0, 0x56CFE0};
 const char* const kPerfWhenName[kPerfWhens] = {"always", "fill (last beat)", "every 4 bars", "sometimes 50%"};
-const char* const kPerfColName[kPerfCols] = {"Repeat", "Loop", "Speed", "Turn", "Groove", "Thin",
+static const char* const kPerfColName[kPerfCols] = {"Repeat", "Loop", "Speed", "Turn", "Groove", "Thin",
                                              "Gate", "Echo", "Pitch", "Filter", "Crush", "Space"};
 
 namespace {
@@ -19,14 +20,8 @@ namespace {
 // how the wheel steps a move's number
 enum : uint8_t { kFixed, kCount, kEuclid, kShare, kAmount, kSemi, kTime, kRate, kCutoff };
 
-struct PerfCell {
-    const char* label;
-    const char* code;  // @ = the number; from # or |: an operator, else a function
-    int16_t v;         // the number: 1/10000 for the kinds with a point, else as it is
-    uint8_t step;
-};
 constexpr PerfCell cell(const char* label, const char* code, float v, uint8_t step) {
-    return PerfCell{label, code, (int16_t)(step >= kShare && step != kSemi && step != kCutoff ? v * 10000 + 0.5f : v), step};
+    return PerfCell{label, code, (int16_t)(step >= kShare && step != kSemi && step != kCutoff ? v * 10000 + 0.5f : v), step, (uint8_t)(code[0] == '#' ? 2 : 0)};
 }
 const PerfCell kPerfCell[kPerfRows][kPerfCols] = {
     {cell("ply 2", "ply @", 2, kCount), cell("1/2", "linger @", 0.5f, kTime), cell("fast 2", "fast @", 2, kRate),
@@ -51,14 +46,19 @@ const uint16_t kPerfTimes[] = {625, 1250, 1875, 2500, 3750, 5000, 7500, 10000};
 const uint16_t kPerfRates[] = {2500, 5000, 7500, 10000, 15000, 20000, 30000, 40000};
 const uint16_t kPerfCuts[] = {100, 200, 300, 450, 600, 900, 1200, 1600, 2000, 3000, 4000, 6000, 8000, 12000};
 
-const PerfCell& perfCell(int col, const PerfMove& m) { return kPerfCell[m.row][col]; }
+const MoveSet* gMoves = nullptr;  // the user's own
+const PerfCell& perfCellAt(int col, int row) {
+    const PerfCell* own = gMoves ? gMoves->cell(row * kPerfCols + col) : nullptr;
+    return own ? *own : kPerfCell[row][col];
+}
+const PerfCell& perfCell(int col, const PerfMove& m) { return perfCellAt(col, m.row); }
 // kShare, kAmount, kTime, kRate: 1/10000
 bool perfPoint(uint8_t step) { return step >= kShare && step != kSemi && step != kCutoff; }
 
+const struct {
+    int16_t step, lo, hi;
+} kLine[] = {{0, 0, 0}, {1, 1, 16}, {1, 1, 7}, {500, 500, 9500}, {500, 0, 10000}, {1, -36, 36}};
 int32_t perfStep(uint8_t kind, int32_t v, int dir) {
-    static const struct {
-        int16_t step, lo, hi;
-    } kLine[] = {{0, 0, 0}, {1, 1, 16}, {1, 1, 7}, {500, 500, 9500}, {500, 0, 10000}, {1, -36, 36}};
     if (kind == kFixed) return v;
     if (kind <= kSemi) {
         const auto& l = kLine[kind];
@@ -85,20 +85,18 @@ const char* perfNumber(const PerfCell& c, int32_t v) {
     return r;
 }
 
-}  // namespace
+// `@` that stands for the number: not mini-notation's (`bd@3`)
+bool perfSpot(const char* code, const char* t) { return *t == '@' && (t == code || strchr(" (,[<\"", t[-1])); }
 
-// The move as code: a function for `f $ x`, or (suffix) an operator with its
-// right side for `x # cutoff 900`.
-const char* perfCode(int col, const PerfMove& m, bool& suffix) {
-    static char out[64];
+const char* perfWrite(const PerfCell& c, const PerfMove& m, bool& suffix) {
+    static char out[80];
     static const char* const kWhen[] = {"", "within (0.75, 1) ", "every 4 ", "sometimes "};
-    const PerfCell& c = perfCell(col, m);
     const bool op = c.code[0] == '#' || c.code[0] == '|';
     suffix = op && !m.when;
-    const bool paren = m.when && (op || (c.code[0] != '(' && strchr(c.code, ' ')));
+    const bool paren = m.when && (op || (c.code[0] != '(' && strchr(c.code, ' ')) || strstr(c.code, " . "));
     int n = snprintf(out, sizeof out, "%s%s", kWhen[m.when], paren ? "(" : "");
     for (const char* t = c.code; *t; t++) {
-        if (*t == '@') n += snprintf(out + n, sizeof out - n, "%s", perfNumber(c, m.value));
+        if (perfSpot(c.code, t)) n += snprintf(out + n, sizeof out - n, "%s", perfNumber(c, m.value));
         else out[n++] = *t == '+' && m.value < 0 ? '-' : *t;
     }
     if (paren) out[n++] = ')';
@@ -106,8 +104,141 @@ const char* perfCode(int col, const PerfMove& m, bool& suffix) {
     return out;
 }
 
+}  // namespace
+
+// The move as code: a function for `f $ x`, or (suffix) an operator with its
+// right side for `x # cutoff 900`.
+const char* perfCode(int col, const PerfMove& m, bool& suffix) { return perfWrite(perfCell(col, m), m, suffix); }
+
+const char* perfColumn(int col) {
+    const char* own = gMoves ? gMoves->column(col) : nullptr;
+    return own ? own : kPerfColName[col];
+}
+
+void Editor::setMoves(const MoveSet* m) {
+    gMoves = m;
+    perfReset();
+}
+
+const char* MoveSet::add(const char* s, const char* end, Program& scratch) {
+    auto blanks = [&] {
+        while (s < end && (*s == ' ' || *s == '\t')) s++;
+    };
+    auto digits = [&] {
+        int n = 0;
+        for (; s < end && *s >= '0' && *s <= '9' && n < 100000; s++) n = n * 10 + *s - '0';
+        return n;
+    };
+    auto quoted = [&](char* to, int cap) {  // "a name"
+        blanks();
+        int n = 0;
+        if (s >= end || *s++ != '"') return false;
+        for (; s < end && *s != '"'; s++)
+            if (n < cap - 1) to[n++] = *s;
+        to[n] = 0;
+        return s++ < end && n > 0;
+    };
+    static const char kColumn[] = "column";
+    const bool column = end - s > 6 && !memcmp(s, kColumn, 6);
+    if (column) s += 6, blanks();
+    const int pad = digits() - 1;
+    if (pad < 0 || pad >= (column ? kPerfCols : kPerfCols * kPerfRows)) return column ? "a column is 1 to 12" : "a line starts with its pad, 1 to 48";
+    char name[10];
+    if (!quoted(name, sizeof name)) return "the name goes in \"quotes\" after the number";
+    if (column) return strcpy(col_[pad], name), nullptr;
+    PerfCell c;
+    c.step = kFixed;
+    c.v = 0;
+    blanks();
+    if (s < end && *s != '=') {  // where the number starts, and how the wheel steps it
+        const bool neg = *s == '-';
+        if (neg) s++;
+        int32_t v = digits(), unit = 10000;
+        const bool point = s < end && *s == '.';
+        v *= unit;
+        if (point)
+            for (s++; s < end && *s >= '0' && *s <= '9'; s++) v += (*s - '0') * (unit /= 10);
+        if (neg) v = -v;
+        blanks();
+        static const char* const kKinds[] = {"count", "steps", "chance", "amount", "note", "time", "speed", "cutoff"};
+        c.step = point ? kAmount : kCount;
+        if (s < end && *s != '=') {
+            const char* w = s;
+            while (s < end && *s >= 'a' && *s <= 'z') s++;
+            c.step = kFixed;
+            for (int k = 0; k < 8; k++)
+                if ((int)strlen(kKinds[k]) == s - w && !memcmp(w, kKinds[k], (size_t)(s - w))) c.step = (uint8_t)(kCount + k);
+            if (c.step == kFixed) return "count, steps, chance, amount, note, time, speed or cutoff after the number";
+        }
+        if (!perfPoint(c.step)) v /= 10000;
+        const int32_t lo = c.step <= kSemi ? kLine[c.step].lo : c.step == kTime ? 1 : c.step == kRate ? 2500 : 100;
+        const int32_t hi = c.step <= kSemi ? kLine[c.step].hi : c.step == kTime ? 10000 : c.step == kRate ? 30000 : 12000;
+        if (v < lo || v > hi) return "the number is too low or too high for the wheel";
+        c.v = (int16_t)v;
+        blanks();
+    }
+    if (s >= end || *s++ != '=') return "= goes between the name and the code";
+    blanks();
+    const int n = (int)(end - s), at = (int)strlen(name) + 1;
+    char code[sizeof text_[0] - sizeof name];
+    if (n <= 0 || n >= (int)sizeof code) return n > 0 ? "the code is over 45 characters" : "no code after the =";
+    memcpy(code, s, (size_t)n);
+    code[n] = 0;
+    int spots = 0;
+    for (const char* t = code; *t; t++) spots += perfSpot(code, t);
+    if (spots != (c.step != kFixed)) return spots ? "one @, and its number after the name" : "no @ in the code for the number";
+    if (strstr(code, "silence")) return "a move can't have silence in it";
+    // a track of each kind has to take it, also with a "when" around it
+    c.code = code;
+    c.skip = 0;
+    static char why[96];
+    for (int kind = 0; kind < 2; kind++)
+        for (int when = 0; when < 2; when++) {
+            PerfMove m;
+            m.when = (uint8_t)(when * (int)PerfWhen::Every4);
+            m.value = c.v;
+            bool suffix;
+            const char* f = perfWrite(c, m, suffix);
+            const char* x = kind ? "(n \"0\")" : "(s \"bd\" # n \"0\")";
+            char line[128];
+            const int len = snprintf(line, sizeof line, suffix ? "%c1 $ %s %s" : "%c1 $ %s $ %s", kind ? 'm' : 'd', suffix ? x : f, suffix ? f : x);
+            Error e;
+            scratch.clear();
+            const int slot = kind * kSampleSlots;
+            if (parseFile(scratch, line, len, e) && checkProgram(scratch, e) && trackerCheck(scratch, slot, e)) continue;
+            if (!c.skip) snprintf(why, sizeof why, "%s", e.msg);
+            c.skip |= (uint8_t)(1 << kind);
+        }
+    if (c.skip == 3) return why;
+    strcpy(text_[pad], name);
+    strcpy(text_[pad] + at, code);
+    c.label = text_[pad];
+    c.code = text_[pad] + at;
+    cell_[pad] = c;
+    return nullptr;
+}
+
+bool MoveSet::load(const char* t, int len, TemplateError& err, Program& scratch) {
+    err.line = 0;
+    const char* const end = t + len;
+    for (int line = 1; t < end; line++) {
+        const char* e = t;
+        while (e < end && *e != '\n') e++;
+        const char *a = t, *b = e;
+        while (a < b && (uint8_t)*a <= ' ') a++;
+        while (b > a && (uint8_t)b[-1] <= ' ') b--;
+        t = e + 1;
+        if (a == b || (*a == '-' && b - a > 1 && a[1] == '-')) continue;
+        const char* wrong = add(a, b, scratch);
+        if (!wrong || err.line) continue;
+        err.line = line;
+        snprintf(err.msg, sizeof err.msg, "%s", wrong);
+    }
+    return !err.line;
+}
+
 const char* perfLabel(int col, int row, const PerfMove* m) {  // the pad's name; m: with the wheel's number
-    const PerfCell& c = kPerfCell[row][col];
+    const PerfCell& c = perfCellAt(col, row);
     if (!m || m->value == c.v) return c.label;
     static char out[12];
     if (c.step == kShare && col == 5) snprintf(out, sizeof out, "%d%%", (int)(m->value / 100));
@@ -115,13 +246,13 @@ const char* perfLabel(int col, int row, const PerfMove* m) {  // the pad's name;
     return out;
 }
 
-// Columns a MIDI track leaves out: the Tracker's own filter and effects
-static bool perfForSlot(int col, int slot) { return slot < kSampleSlots || col < 9; }
+// MIDI tracks leave out the Tracker's own filter and effects
+static bool perfForSlot(const PerfCell& c, int slot) { return !(c.skip >> (slot >= kSampleSlots) & 1); }
 
 int perfByOrder(const PerfMove* mv, int slot, int8_t* cols) {  // the columns that are on, first pressed first
     int n = 0;
     for (int c = 0; c < kPerfCols; c++) {
-        if (!mv[c].on() || !perfForSlot(c, slot)) continue;
+        if (!mv[c].on() || !perfForSlot(perfCell(c, mv[c]), slot)) continue;
         int k = n++;
         for (; k > 0 && mv[cols[k - 1]].order > mv[c].order; k--) cols[k] = cols[k - 1];
         cols[k] = (int8_t)c;
@@ -141,7 +272,8 @@ static Text perfExpr(const PerfMove* mv, int slot, bool voices) {
         const char* f = perfCode(cols[i], mv[cols[i]], suffix);
         if (!suffix) out += f, out += " $ ";
         // echoes ring over the notes they repeat (an own `voices` wins)
-        const int c = cols[i], need = c == 7 && mv[c].row >= 2 ? 3 : c == 7 || (c == 8 && mv[c].row == 3) ? 2 : 0;
+        const char* code = perfCell(cols[i], mv[cols[i]]).code;
+        const int need = strstr(code, "echo") || strstr(code, "stut") ? 3 : !strncmp(code, "off ", 4) ? 2 : 0;
         if (need > ring) ring = need;
     }
     if (!n) return out;
@@ -244,7 +376,7 @@ void Editor::perfPad(int pad, bool shift) {
         for (int c = 0; c < kPerfCols; c++) n += mv[c].on();
         if (!m.on() && n >= kPerfMost) return error("6 moves at most: take one off first");
         static_assert(kPerfMost == 6, "the message above");
-        m = PerfMove{(int8_t)row, perfWhen_, ++perfOrder_, kPerfCell[row][col].v};
+        m = PerfMove{(int8_t)row, perfWhen_, ++perfOrder_, perfCellAt(col, row).v};
         perfLast_ = (int8_t)col;
         perfLastNext_ = shift;
     }

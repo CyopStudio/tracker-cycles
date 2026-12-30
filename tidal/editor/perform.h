@@ -6,10 +6,13 @@
 // small canvas the prototype and the device each have.
 #pragma once
 #include <stdint.h>
+#include <string.h>
 
 namespace tc {
 
 class Editor;
+class Program;
+struct TemplateError;
 
 constexpr int kPerfCols = 12, kPerfRows = 4;
 // Moves that are on at once: each nests the pattern two or three levels
@@ -23,7 +26,6 @@ enum class PerfWhen : uint8_t { Always, Fill, Every4, Sometimes };
 constexpr int kPerfWhens = 4;
 extern const uint32_t kPerfWhenColour[kPerfWhens];
 extern const char* const kPerfWhenName[kPerfWhens];
-extern const char* const kPerfColName[kPerfCols];
 
 // One column's move (one per column: another pad of the column replaces it)
 struct PerfMove {
@@ -33,6 +35,43 @@ struct PerfMove {
     uint16_t order;  // pressed later = further out
     int32_t value;   // the wheel's number, 1/10000
     bool on() const { return row >= 0; }
+};
+
+// One pad: a function or a control, and the number the wheel changes
+struct PerfCell {
+    const char* label;
+    const char* code;  // @ = the number; from # or |: an operator, else a function
+    int16_t v;         // the number: 1/10000 for the kinds with a point, else as it is
+    uint8_t step;      // how the wheel steps it
+    uint8_t skip;      // 1: not for sample tracks, 2: not for MIDI tracks
+};
+
+// The user's own moves (Moves.txt, docs/tidal_perform.md): a pad the file
+// names replaces the built-in one. One line per pad (1-48, from the top left),
+// and optional headings for the columns:
+//
+//   -- a comment
+//   column 8 "Echo"
+//   32 "echo 3" 0.125 time = echo 3 @ 0.7
+//   4 "rev" = rev
+//
+// No constructor, so it can live in SDRAM: call clear() first.
+class MoveSet {
+public:
+    void clear() { memset(this, 0, sizeof *this); }
+    // Adds a file's lines over what is there. A line with an error is skipped
+    // (the others count); the first error goes to `err`, the result is false.
+    // `scratch`: any Program with nothing in it that's needed (each move is
+    // tried on a pattern).
+    bool load(const char* text, int len, TemplateError& err, Program& scratch);
+    const PerfCell* cell(int pad) const { return cell_[pad].code ? &cell_[pad] : nullptr; }
+    const char* column(int col) const { return col_[col][0] ? col_[col] : nullptr; }
+
+private:
+    const char* add(const char* s, const char* end, Program& scratch);  // nullptr, or what is wrong
+    PerfCell cell_[kPerfCols * kPerfRows];
+    char text_[kPerfCols * kPerfRows][56];  // name, code
+    char col_[kPerfCols][10];
 };
 
 // What the Perform keys do (Command::key of a Command::Perf)

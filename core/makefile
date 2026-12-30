@@ -92,10 +92,11 @@ SIZE_OPT_DIRS = interface/fileBrowser interface/fileManager interface/infoViewer
 	interface/sampleImporter
 # Single files of the same kind: popups, the factory test, SD card housekeeping
 # (they wait for the card, not the CPU), and Tidal's glue around the engine.
-SIZE_OPT_OBJS = $(addprefix $(OBJ_DIR)/,interface/core/interfacePopups.o interface/core/interfaceMisc.o \
-	source/mtTest.o source/SdPaths.o source/FileBrowser.o source/mtConfig.o source/Themes.o \
+SIZE_OPT_OBJS = $(addprefix $(OBJ_DIR)/,interface/core/interfacePopups.o interface/core/interfaceMisc.o interface/core/interface.o \
+	source/mtTest.o source/SdPaths.o source/FileBrowser.o source/mtConfig.o source/Themes.o source/SdTextFile.o source/mtKeyboardManager.o \
 	FileManager/fileManager.o FileManager/fileManagerProject.o FileManager/fileManagerInstrument.o \
-	FileManager/ProjectSave.o FileManager/fileTransfer.o \
+	FileManager/ProjectSave.o FileManager/fileTransfer.o FileManager/SampleImport.o FileManager/BeatSliceImport.o \
+	interface/samplePlayback/gSamplePlay.o interface/sampleEditor/gSampleEdit.o \
 	tidal/tidal_player.o tidal/tidal_editor.o)
 ifneq ($(PLATFORM),IMX)
 ifndef DEBUG

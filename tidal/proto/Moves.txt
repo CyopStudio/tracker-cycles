@@ -1,0 +1,91 @@
+-- Moves.txt: the pads of perform mode. These are the built-in ones: change what
+-- you like. A pad that isn't in the file keeps its built-in move.
+--
+--   pad "name" number kind = code
+--
+-- pad:    1-12 the top row, 13-24, 25-36, 37-48 the bottom row. One pad of a
+--         column is on at a time.
+-- name:   what the pad shows, at most 9 characters.
+-- number: where the wheel starts; it goes where the @ is in the code. A move
+--         without a number has no @ and nothing for the wheel.
+-- kind:   how the wheel steps:
+--           count   1, 2 .. 16          note    -36 .. 36 semitones
+--           steps   1 .. 7              time    1/16 .. 1 cycle
+--           chance  0.05 .. 0.95        speed   0.25 .. 3 (to 4 by wheel)
+--           amount  0 .. 1              cutoff  100 .. 12000
+-- code:   a function ("rev", "every 4 (fast 2)", "rev . fast 2") goes in front of
+--         the track; an operator with a control ("# speed 2", "|+ n 12") behind it.
+--         Join two with a dot, not a $: "rev . ply 2", "(# crush 4) . (# room 0.3)".
+--         At most 45 characters.
+--
+-- /Tidal/Moves.txt on the card is for every project, Moves.txt in a project's
+-- folder for that one (it wins). Read when a project is opened.
+
+column 1 "Repeat"
+column 2 "Loop"
+column 3 "Speed"
+column 4 "Turn"
+column 5 "Groove"
+column 6 "Thin"
+column 7 "Gate"
+column 8 "Echo"
+column 9 "Pitch"
+column 10 "Filter"
+column 11 "Crush"
+column 12 "Space"
+
+-- pads 1-12
+1 "ply 2" 2 count = ply @
+2 "1/2" 0.5 time = linger @
+3 "fast 2" 2 speed = fast @
+4 "rev" = rev
+5 "swing" 0.33 chance = swingBy @ 4
+6 "25%" 0.25 chance = degradeBy @
+7 "1 0" = mask "1 0"
+8 "off 1/4" 0.25 time = off @ (|* gain 0.7)
+9 "+12" 12 note = |+ n @
+10 "4000" 4000 cutoff = # cutoff @
+11 "8 bit" 8 count = # crush @
+12 "room .3" 0.3 amount = # room @
+
+-- pads 13-24
+13 "ply 3" 3 count = ply @
+14 "1/4" 0.25 time = linger @
+15 "slow 2" 2 speed = slow @
+16 "palin." = palindrome
+17 "press" = press
+18 "50%" 0.5 chance = degradeBy @
+19 "1110" = mask "1 1 1 0"
+20 "off 1/8" 0.125 time = off @ (|* gain 0.7)
+21 "-12" -12 note = |+ n @
+22 "2000" 2000 cutoff = # cutoff @
+23 "6 bit" 6 count = # crush @
+24 "room .9" 0.9 amount = # room @
+
+-- pads 25-36
+25 "ply 4" 4 count = ply @
+26 "1/8" 0.125 time = linger @
+27 "hurry 2" 2 speed = hurry @
+28 "iter 4" 4 count = iter @
+29 "early" 0.125 time = (@ <~)
+30 "75%" 0.75 chance = degradeBy @
+31 "3 of 8" 3 steps = mask "1(@,8)"
+32 "echo 3" 0.125 time = echo 3 @ 0.7
+33 "+7" 7 note = |+ n @
+34 "900" 900 cutoff = # cutoff @
+35 "4 bit" 4 count = # crush @
+36 "delay .4" 0.4 amount = # delay @
+
+-- pads 37-48
+37 "ply 8" 8 count = ply @
+38 "1/16" 0.0625 time = linger @
+39 "hurry .5" 0.5 speed = hurry @
+40 "brak" = brak
+41 "late" 0.125 time = (@ ~>)
+42 "90%" 0.9 chance = degradeBy @
+43 "5 of 8" 5 steps = mask "1(@,8)"
+44 "stut 4" 0.0625 time = stut 4 0.7 @
+45 "oct echo" 0.125 time = off @ (|+ n 12)
+46 "300" 300 cutoff = # cutoff @
+47 "3 bit" 3 count = # crush @
+48 "delay .8" 0.8 amount = # delay @

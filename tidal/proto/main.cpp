@@ -40,6 +40,7 @@
 //                                 <project>/Midi: replace --midi's by name)
 //     --templates FILE            block templates (as /Tidal/Templates.txt;
 //                                 Shift+Instrument on an empty slot)
+//     --moves FILE                perform mode's pads (as /Tidal/Moves.txt; proto/Moves.txt)
 //     --project-templates FILE    a project's own (<project>/Templates.txt)
 #include <stdio.h>
 #include <stdlib.h>
@@ -224,7 +225,7 @@ static bool runKeys(Editor& ed, Framebuffer& fb, const std::string& keys) {
 }
 
 int main(int argc, char** argv) {
-    std::string backendName = "print", ghci = "ghci", boot = "proto/boot.ghci", keys, shot, file, instruments, midiDir, projectMidiDir, tplFile, projectTplFile;
+    std::string backendName = "print", ghci = "ghci", boot = "proto/boot.ghci", keys, shot, file, instruments, midiDir, projectMidiDir, tplFile, projectTplFile, movesFile;
     std::string osc = "127.0.0.1:57120";
     double latency = 0.1;
     std::vector<std::string> sends;
@@ -255,6 +256,7 @@ int main(int argc, char** argv) {
         else if (a == "--midi") midiDir = next();
         else if (a == "--project-midi") projectMidiDir = next();
         else if (a == "--templates") tplFile = next();
+        else if (a == "--moves") movesFile = next();
         else if (a == "--project-templates") projectTplFile = next();
         else if (a == "--panel") gPanelShots = true;
         else if (a == "--mode") cursorMode = next() != "tree";
@@ -367,6 +369,18 @@ int main(int argc, char** argv) {
                 fprintf(stderr, "%s:%d: %s\n", path.c_str(), err.line, err.msg);
         }
         ed.setTemplates(&tpl);
+    }
+    if (!movesFile.empty()) {
+        static tc::MoveSet moves;
+        static tc::Program scratch;
+        moves.clear();
+        FILE* f = fopen(movesFile.c_str(), "rb");
+        static char text[16384];
+        const int n = f ? (int)fread(text, 1, sizeof text, f) : 0;
+        if (f) fclose(f);
+        tc::TemplateError err;
+        if (!f || !moves.load(text, n, err, scratch)) fprintf(stderr, "%s:%d: %s\n", movesFile.c_str(), f ? err.line : 0, f ? err.msg : "can't open");
+        ed.setMoves(&moves);
     }
     if (!trackerMode) ed.act(Action::ToggleTrackerMode);
     ed.setCursorMode(cursorMode);  // cursor mode at boot (UI v3 D); Rec switches

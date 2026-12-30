@@ -31,6 +31,7 @@ uint16_t stepOf(const Program& p, uint16_t n);  // editor_pads.cpp (also used by
 // editor_perform.cpp
 const char* perfCode(int col, const PerfMove& m, bool& suffix);  // both: valid until the next call
 const char* perfLabel(int col, int row, const PerfMove* m);
+const char* perfColumn(int col);
 int perfByOrder(const PerfMove* mv, int slot, int8_t* cols);
 
 namespace ed {

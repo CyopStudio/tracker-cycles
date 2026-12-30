@@ -597,6 +597,10 @@ void handleControl(Control c, bool shift, uint8_t state)
         return;
     }
 #endif
+    if (state == buttonPress && tc::leavesPerform(*ed, c)) {  // closed, then what the key does anywhere else
+        ed->perfKey(tc::kPerfToggle, false);
+        tidalEditorSetDirty();
+    }
     if (c == Control::Master && shift) {  // the status view
         if (state == buttonPress) tidalEditorToggleStatus();
         return;

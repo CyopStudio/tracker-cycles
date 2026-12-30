@@ -340,6 +340,7 @@ public:
     const PerfMove* perfMoves() const { return perfOn_; }     // by column
     const PerfMove* perfPrepared() const { return perfNext_; }
     int perfWhen() const { return perfWhen_; }
+    void setMoves(const MoveSet* m);  // the user's own (nullptr: none); every editor's
     int perfBar() const { return perfBar_; }  // 0-3, -1 not known
     bool perfDropping() const { return perfDrop_ > 0; }
     uint32_t perfShown() const { return perfShown_; }  // counts what its screen shows

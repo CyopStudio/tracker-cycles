@@ -1096,6 +1096,7 @@ void Editor::playUp() {
         act(Action::Hush);
         return;
     }
+    if (perfOpen_) return perfToggle();  // back to the code
     // Pattern alone: from the lets page back to the code (1.1 notes); else nothing
     if (letsPage()) {
         act(Action::LetsPage);

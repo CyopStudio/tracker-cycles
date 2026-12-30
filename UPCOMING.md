@@ -15,6 +15,8 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
   works (always, the last beat, every 4 bars, sometimes), the **wheel** how much.
 - **Shift + pad** prepares moves and **Play** drops them on the next bar.
   **Insert** keeps what you hear as a new block of code.
+- **Your own moves**: `/Tidal/Moves.txt` on the card, or `Moves.txt` in a
+  project's folder, one line per pad. Start from tidal/proto/Moves.txt.
 - On a keyboard: Ctrl+E, then the letter rows are the pads. Details:
   docs/tidal_perform.md. The Tracker Mini doesn't have it yet.
 - Code nested too deeply for the Tracker's memory now shows an error instead of

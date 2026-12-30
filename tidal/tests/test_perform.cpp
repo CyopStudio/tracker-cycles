@@ -3,6 +3,7 @@
 // Perform mode, Moves (tidal/editor/perform.h): what each pad sends to the
 // player, tap and hold, prepare and drop, keep, and the keys.
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <string>
@@ -14,6 +15,7 @@
 #include "mapping.h"
 #include "parse.h"
 #include "perform.h"
+#include "templates.h"
 #include "typing.h"
 
 using namespace tc;
@@ -93,6 +95,8 @@ std::string fileOf(const Editor& ed) {
     ed.fileText(buf, sizeof buf);
     return buf;
 }
+
+std::string perfLabelOf(const Editor& ed, int pad) { return controlCommand(ed, padCtl(pad), false).label.c_str(); }
 
 // `code` with the pattern in its silence's place is a track the Tracker takes
 bool fits(int slot, std::string code, std::string& why) {
@@ -263,6 +267,84 @@ void testPerform(int& pass, int& fail) {
         EXPECT(!d.ed.perfDropping() && !d.ed.perfMoves()[0].on(), "Delete clears");
         type(27);
         EXPECT(!d.ed.performOpen() && fileOf(d.ed) == code, "Esc leaves, the code is as it was");
+    }
+    {  // keys that show something else leave the mode, as anywhere
+        Desk d;
+        for (Control c : {Control::Pattern, Control::Config, Control::File, Control::Song, Control::Params}) {
+            d.press(Control::Perform);
+            EXPECT(d.ed.performOpen(), "open");
+            d.press(c);
+            release(d.ed, c);
+            EXPECT(!d.ed.performOpen(), "%s leaves", ctlName(c));
+            if (d.ed.menuOpen()) d.ed.act(Action::Cancel);
+        }
+        d.press(Control::Perform);
+        d.press(Control::Pattern);
+        d.press(Control::Screen1);
+        release(d.ed, Control::Pattern);
+        EXPECT(d.ed.performOpen() && d.out.take() == "mute 2;", "Pattern held for a mute doesn't");
+    }
+    {  // Moves.txt
+        static MoveSet set;
+        static Program scratch;
+        static char text[16384];
+        TemplateError err;
+        FILE* f = fopen("proto/Moves.txt", "rb");
+        const int len = f ? (int)fread(text, 1, sizeof text, f) : 0;
+        if (f) fclose(f);
+        set.clear();
+        EXPECT(len && set.load(text, len, err, scratch), "proto/Moves.txt:%d: %s", err.line, err.msg);
+        {  // it is the built-in pads, all 48
+            Desk own, d;
+            for (int w = 0; w < 2; w++)
+                for (int s = 0; s < 2; s++)
+                    for (int pad = 0; pad < 48; pad++) {
+                        std::string was[2];
+                        for (int i = 0; i < 2; i++) {
+                            Desk& k = i ? own : d;
+                            k.ed.setMoves(i ? &set : nullptr);
+                            k.press(Control::Perform);
+                            if (s) k.press(Control::Screen0, true), k.press(Control::Screen0);
+                            k.press((Control)((int)Control::Note + 2 * w));
+                            k.tap(pad), k.press(Control::JogUp), k.poll(0.2);
+                            was[i] = std::string(perfLabelOf(k.ed, pad)) + ": " + k.out.take();
+                            k.press(Control::Delete), k.press(Control::Perform);
+                            k.ed.setMoves(nullptr);
+                            k.out.take();
+                        }
+                        EXPECT(was[0] == was[1], "pad %d: %s / %s", pad + 1, was[0].c_str(), was[1].c_str());
+                        EXPECT(set.cell(pad), "pad %d is in the file", pad + 1);
+                    }
+        }
+        auto load = [&](const char* t) {
+            set.clear();
+            return set.load(t, (int)strlen(t), err, scratch) ? std::string("ok") : std::to_string(err.line) + ": " + err.msg;
+        };
+        EXPECT(load("-- mine\r\n\r\ncolumn 3 \"Mess\"\r\n3 \"iter\" 8 count = iter @\r\n10 \"dirt\" 4 = (# shape 0.5) . (# crush @)\n"
+                    "15 \"skip\" 3 = mask \"1@3 0 1(@,8)\"\n4 \"half\" 0.5 = rev . degradeBy @") == "ok",
+               "%d %s", err.line, err.msg);
+        Desk d;
+        d.ed.setMoves(&set);
+        d.press(Control::Perform);
+        d.tap(2), d.press(Control::JogUp), d.poll(0.2);
+        d.tap(9);
+        std::string got = d.out.take();
+        EXPECT(got == "1 iter 8 $ silence;1 iter 9 $ silence;1 (# shape 0.5) . (# crush 4) $ iter 9 $ silence;", "%s", got.c_str());
+        d.tap(14);
+        got = d.out.take();
+        EXPECT(got == "1 mask \"1@3 0 1(3,8)\" $ (# shape 0.5) . (# crush 4) $ silence;", "%s", got.c_str());
+        d.tap(0);
+        EXPECT(d.out.take().find("ply 2") != std::string::npos, "a pad not in the file: built in");
+        EXPECT(!strcmp(set.column(2), "Mess") && !set.column(0), "the headings");
+        d.ed.setMoves(nullptr);
+        for (const char* bad : {"49 \"x\" = rev", "rev", "column 13 \"x\"", "1 x = rev", "1 \"x\" rev", "1 \"x\" =", "1 \"x\" = fast @", "1 \"x\" 2 = rev",
+                                "1 \"x\" 99 = fast @", "1 \"x\" 2 beats = fast @", "1 \"x\" = nonsense 3", "1 \"x\" = rev $ fast 2", "1 \"x\" = const silence",
+                                "1 \"x\" = every 4 (every 3 (every 2 (every 5 (fast 2 . rev))))", "1 \"x", "1 \"x\" 2", "1"}) {
+            const std::string line = std::string(bad) + "\n2 \"ok\" = rev";
+            const std::string r = load(line.c_str());
+            EXPECT(r[0] == '1' && !set.cell(0) && set.cell(1), "%s: %s", bad, r.c_str());
+            if (getenv("SHOW")) printf("%-34s %s\n", bad, r.c_str());
+        }
     }
     printf("perform: %s\n", fail == f0 ? "ok" : "FAILED");
 }

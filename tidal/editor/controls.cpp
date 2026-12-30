@@ -140,6 +140,10 @@ static Command performCommand(const Editor& ed, Control c, bool shift) {
     return k;
 }
 
+bool leavesPerform(const Editor& ed, Control c) {
+    return ed.performOpen() && !ed.playHeld() && c != Control::Perform && c >= Control::Params && c <= Control::Song;
+}
+
 Command controlCommand(const Editor& ed, Control c, bool shift) {
     const bool menu = ed.menuOpen();
     if (ed.keyboardOpen()) {
@@ -206,7 +210,7 @@ Command controlCommand(const Editor& ed, Control c, bool shift) {
         }
         return {};
     }
-    if (ed.performOpen()) return performCommand(ed, c, shift);
+    if (ed.performOpen() && !leavesPerform(ed, c)) return performCommand(ed, c, shift);
     if (isPad(c)) {
         int i = padIndex(c), row = i / kPadCols, col = i % kPadCols;
         if (!shift && ed.padInstruments()) {
@@ -385,6 +389,7 @@ bool press(Editor& ed, Control c, bool shift) {
         ed.playDown(shift);
         return true;
     }
+    if (leavesPerform(ed, c)) ed.perfKey(kPerfToggle, false);
     Command k = controlCommand(ed, c, shift);
     switch (k.type) {
         case Command::Act: ed.act(k.action); return true;

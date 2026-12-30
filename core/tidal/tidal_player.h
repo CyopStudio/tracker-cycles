@@ -70,6 +70,7 @@ void tidalPlayerSilence(int slot);
 // not before cycle fromCycle. `moved`: a slot's own code went from one live
 // root to another. Returns the slots that took it.
 uint32_t tidalPlayerPunch(uint32_t slots, const char* code, int32_t fromCycle, void (*moved)(int, uint16_t, uint16_t));
+tc::Program& tidalPlayerScratch();  // the program evaluating parses into: free between calls
 uint32_t tidalPlayerPunchFailed();  // slots whose code was too much since the last call
 uint16_t tidalPlayerPunchRoot(int slot);  // the live root with the moves, 0 = none
 bool tidalPlayerClock(int32_t& cycle, float& part, float& cps);

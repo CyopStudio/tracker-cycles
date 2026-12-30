@@ -13,6 +13,8 @@ the two other pages of the plan, are not built.
 | Control | Does |
 | :--- | :--- |
 | Perform | open / close. The moves that are on stay on when it closes |
+| Pattern (tapped) | back to the code |
+| File, Config, Song, Params, Master, the Sample keys | close it and do what they do from the code |
 | Screen 1-8, Shift + Screen 1-8 | d1-d8, m1-m8 in / out: the tracks the moves work on. Opens with the current block's track in |
 | Pad | the move: a tap leaves it on (again: off), held 0.3 s or longer it ends when you let go, and what was on in its column before comes back |
 | Note / Instrument / FX1 / FX2 | when the next moves work: always, fill (the last beat of the bar), every 4 bars, sometimes (50 %) |
@@ -21,7 +23,7 @@ the two other pages of the plan, are not built.
 | Play | the drop: at the next bar what is on ends and what is prepared starts; again: call it off |
 | Insert | keep: each track's code with its moves becomes a new block below the one that plays, and plays. Undo takes the code back |
 | Delete | all moves off, prepared ones too |
-| Pattern + Screen 1-8 | mute d1-d8 (pads: as in the code view) |
+| Pattern held + Screen 1-8 | mute d1-d8 (pads: as in the code view) |
 
 Keyboard (desktop app, TrackerHead): Ctrl+E opens, Ctrl+E or Esc closes. The
 letter rows are the pads by position (`1` = pad 1, `q` = 13, `a` = 25, `z` =
@@ -29,11 +31,33 @@ letter rows are the pads by position (`1` = pad 1, `q` = 13, `a` = 25, `z` =
 the "when"s, Space the drop, Insert keep, Delete clear, Up / Down the wheel.
 A TrackerHead box doesn't report keys let go, so its moves always stay on.
 
+## Your own moves: Moves.txt
+
+`/Tidal/Moves.txt` on the card is for every project, `Moves.txt` in a project's
+folder for that one (its pads win). It is read when a project is opened. The
+desktop app reads the same files. [tidal/proto/Moves.txt](../tidal/proto/Moves.txt)
+has all 48 built-in moves and explains the format: copy it and change the lines
+you like. A pad without a line keeps its built-in move.
+
+```
+column 8 "Echo"
+32 "echo 3" 0.125 time = echo 3 @ 0.7
+4 "rev" = rev
+34 "900" 900 cutoff = # cutoff @
+```
+
+That is: the pad (1-48 from the top left), its name, the number the wheel starts
+at and how it steps, and the code with `@` where the number goes (`bd@3` stays
+mini-notation). Every line is checked as the file loads, on a sample and a MIDI
+track, with and without a "when". A line that doesn't fit is skipped and the
+first one is reported with its number. A move only one kind of track can play is
+left out on the other. Join two functions with a dot, not a `$`.
+
 ## Rules
 
 - One move per column (another pad of the column replaces it), 6 at once.
   Later ones go further out.
-- MIDI tracks leave out Filter, Crush and Space (the Tracker's own effects).
+- MIDI tracks leave out moves that are a `#` control (the Tracker's own effects).
 - Echoes add `|< voices 2` / `3` while they play; keep writes `# voices`.
 - Evaluating or silencing a track, hush and loading a project take its moves off.
 - The change is heard 40 ms after the key.
@@ -41,7 +65,7 @@ A TrackerHead box doesn't report keys let go, so its moves always stay on.
 ## How it works
 
 - `tidal/editor/perform.h`, `editor_perform.cpp` (the state, the moves' table
-  `kPerfCell`, tap / hold / drop / keep), `perform_view.cpp` (the picture, on a
+  `kPerfCell`, tap / hold / drop / keep), `MoveSet` = Moves.txt), `perform_view.cpp` (the picture, on a
   small canvas that the prototype and the device each implement).
 - The editor sends one expression per kind of track with `silence` in the
   track's place: `EditorOutput::punch(slots, "rev $ ply 2 $ silence # cutoff

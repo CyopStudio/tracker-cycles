@@ -153,7 +153,7 @@ void drawPerform(const Editor& ed, PerfCanvas& cv, PerfPart part, int adv, int l
     }
     for (int c = 0; c < kPerfCols; c++) {
         const int x = kPvGridX + c * kPvColW + (kPvColW - 2) / 2;
-        small(cv, x, kPvHeadY + 9, kPerfColName[c], kPvText, PerfCanvas::Centre);
+        small(cv, x, kPvHeadY + 9, perfColumn(c), kPvText, PerfCanvas::Centre);
         for (int r = 0; r < kPerfRows; r++) {
             const bool is = on[c].row == r, soon = !is && next[c].row == r;
             const char* l = perfLabel(c, r, is ? on + c : soon ? next + c : nullptr);
