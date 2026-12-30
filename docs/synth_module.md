@@ -600,6 +600,19 @@ No tracker-cycles file, so its parameters have only numbers.
 | 118 |  | Dest 5 | 0 Osc1 Pitch, 1 Osc2 Pitch, 2 Osc1 XMod, 3 Osc1 YMod, 4 Osc2 XMod, 5 Osc2 YMod, 6 Osc Mix, 7 Filter Cutoff, 8 Env Amp S, 9 Env Filter S, 10 Env Aux S, 11 Env Filter D, 12 Osc1 Shape, 13 Osc2 Shape, 14 Volume |
 | 119 |  | Amt 5 | -4 to 4 |
 
+### drms
+
+DRMS is a drum kit plugin that isn't included: copy its `.psyn` file to `System/Synths` and choose it
+under More > Engine. Its parameters have no CC numbers.
+
+- **Its screen**: below are the nine drums, each with its sound and bars for tuning, decay and level (T, D, L),
+  and on the right what they share. The arrow keys move over them and the value buttons change them.
+- **The panels at the top** show the drum the cursor was on last: three values that depend on its sound, Thud, Attack,
+  Filter, Pitch Env, Pitch Decay and Pan. The Cutoff button changes that drum's Filter. The scope shows all that plays.
+- **Notes**: C-5, D-5, E-5, F-5, G-5, A-5, B-5 and C-6 play drums 1 to 8. The ninth is pitched and plays the notes below
+  and above them. The button for the test note plays the chosen drum.
+- The rest, such as chokes, velocity and pads, is in the patch editor.
+
 ### piano
 
 The piano of SuperDirt's `superpiano`, which is mda Piano by Paul Kellett. With the patch SuperPiano it sounds

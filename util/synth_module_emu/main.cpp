@@ -989,10 +989,28 @@ void testView(int s, int picture)
     dump = {};
     snprintf(dump.engine, sizeof(dump.engine), "%s", module.name(s));
     snprintf(dump.patch, sizeof(dump.patch), "%s", module.patchName(s).c_str());
+    if (view.kit)
+    {
+        // The picture has the cursor on the second drum, with something to see.
+        const auto choose = [&]
+        {
+            view.choose(View::kPadSpots + View::kPadParams + View::kTune);
+            view.read(module, s);
+        };
+        choose();
+        module.setParam(s, view.paramAt(View::kPadSpots + View::kPadParams + View::kTune), 0.2f);
+        module.setParam(s, view.paramAt(View::kKitDrumSpots + View::kPitchEnv), 0.6f);
+        module.setParam(s, view.paramAt(View::kPadSpots + 3 * View::kPadParams + View::kDrumDecay), 0.9f);
+        module.setParam(s, view.paramAt(View::kPadSpots + 6 * View::kPadParams + View::kTune), 0.8f);
+        module.setParam(s, view.paramAt(View::kMasterSpots + 1), 0.4f);
+        choose();
+    }
     dump.view = view;
     dump.level = module.level(s);
     const bool drums = view.drumCount > 0;
-    expect(drums ? view.drumCount == 6 : view.filter.cutoff.param >= 0 && (view.envelopes[0].shown || view.own != View::Own::kNone),
+    expect(drums ? view.drumCount == 6
+                 : view.filter.cutoff.param >= 0 &&
+                     (view.envelopes[0].shown || view.own != View::Own::kNone || view.kit),
            "nothing to show",
            s);
     if (!drums)
@@ -1056,11 +1074,66 @@ void testView(int s, int picture)
     module.watch(-1);
 }
 
+// Every drum of a kit: its note plays it, and it comes to the top with its own parameters.
+void testKit()
+{
+    using View = SynthModuleView;
+    static View view;
+    view = {};
+    view.read(module, 0);
+    expect(view.kit, "is a kit", 0);
+    module.setParam(0, view.filter.cutoff.param, 0.5f); // off, after testView()
+    for (int d = 0; d < View::kKitDrums; d++)
+    {
+        const int spot = View::kPadSpots + d * View::kPadParams;
+        view.choose(spot);
+        view.read(module, 0);
+        printf("  drum %d %s:", d + 1, view.pads[d].sound);
+        for (const auto& wave : view.waves)
+        {
+            printf(" %s %s,", wave.name, wave.value.text);
+        }
+        printf(" Filter %s\n", view.filter.cutoff.text);
+        expect(view.kitDrum == d && view.paramAt(View::kCutoffSpot) >= 0, "drum at the top", d);
+        expect(d == View::kPitchedDrum || View::drumOf(View::noteOf(d)) == d, "note of the drum", d);
+        const auto& patch = *module.patch(0);
+        for (int other = 0; other < View::kKitDrums; other++)
+        {
+            const int level = view.paramAt(View::kPadSpots + other * View::kPadParams + View::kDrumLevel);
+            module.setParam(0, level, other == d ? 1.0f : 0.0f);
+        }
+        play(400);
+        send(0, Message::kNoteOn, View::noteOf(d), 110);
+        const float peak = play(40).peak();
+        send(0, Message::kNoteOff, View::noteOf(d));
+        expect(peak > 0.003f, "its note plays it", d);
+        // Another sound gives the character other names.
+        const std::string name = view.waves[0].name;
+        const int sound = view.paramAt(spot);
+        const auto was = patch.getParamValueEditMapped(sound).value_or(0);
+        module.setParam(0, sound, 90.0f / 175.0f);
+        view.read(module, 0);
+        expect(name != view.waves[0].name && std::string("Yah") == view.pads[d].sound, "another sound", d);
+        module.setParam(0, sound, was);
+        view.read(module, 0);
+        expect(name == view.waves[0].name, "the first sound again", d);
+    }
+}
+
 void testViews()
 {
     for (int s = 0; s < SynthModule::kSlots; s++)
     {
         testView(s, s + 1);
+    }
+    // DRMS isn't in the repository: EXTRA=DRMS.psyn puts it on the card.
+    if (FILE* f = fopen("sd/Synths/DRMS.psyn", "rb"))
+    {
+        fclose(f);
+        module.loadSetup({ "slot 1 engine DRMS channel 8 voices 1 level 60 patch Init\n", "" });
+        play(40);
+        testView(0, 11);
+        testKit();
     }
     // The ninth picture. It has panels of its own.
     module.loadSetup({ "slot 1 engine TB303 channel 8 voices 1 level 60 patch Cyop 303\n", "" });

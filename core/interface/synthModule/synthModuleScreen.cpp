@@ -60,6 +60,9 @@ int pictureOf(const SynthModuleView& view, int spot)
     return spot < SynthModuleView::kTypeSpot        ? kWave
            : spot < SynthModuleView::kReverbSpot    ? kFilter
            : spot < SynthModuleView::kEnvelopeSpots ? kSendLevels
+           : spot >= SynthModuleView::kMasterSpots  ? kLfos
+           : spot >= SynthModuleView::kKitDrumSpots ? kFilter
+           : spot >= SynthModuleView::kPadSpots     ? kEnvelopes
            : (spot >= SynthModuleView::kLfoSpots && spot < SynthModuleView::kDrumSpots) ||
                  spot >= view.lastPanel()
              ? kLfos
@@ -410,6 +413,7 @@ void SynthModuleScreen::refreshSynth(bool all)
     };
 
     const uint32_t before = view.view.signature;
+    view.view.choose(spot);
     view.view.read(module, slot);
     if (view.view.signature != before)
     {
@@ -440,8 +444,11 @@ void SynthModuleScreen::refreshSynth(bool all)
     }
     set(view.muted, module.muted(slot), kWave);
     set(view.soloed, module.soloed(slot), kWave);
+    const auto lit = [&] { return view.view.kit && view.noteOn ? view.note : -1; };
+    const int litBefore = lit();
     set(view.note, module.noteCount(slot) > 0 ? module.lastNote(slot) : -1, kWave);
     set(view.noteOn, module.noteHeld(slot) || (notesSeen[slot] > 0 && refreshMs - noteMs[slot] < kNoteLightMs), kWave);
+    changed[kEnvelopes] = changed[kEnvelopes] || lit() != litBefore; // the pad that plays
     set(view.reverb, module.reverb(slot), kSendLevels);
     set(view.delay, module.delay(slot), kSendLevels);
     set(view.level, module.level(slot), kSendLevels);
@@ -707,7 +714,12 @@ void SynthModuleScreen::testButton(uint8_t state)
     if (state == buttonPress && !testHeld)
     {
         testHeld = true;
-        playTest(slot, synthModule().lastNote(slot));
+        const auto& view = synthView.view;
+        const int last = synthModule().lastNote(slot);
+        // Of a kit, the drum at the top. The pitched one keeps its note.
+        const bool other = oneSynth && view.kit &&
+                           (view.kitDrum != SynthModuleView::kPitchedDrum || SynthModuleView::drumOf(last) >= 0);
+        playTest(slot, other ? SynthModuleView::noteOf(view.kitDrum) : last);
     }
     else if (state == buttonRelease)
     {

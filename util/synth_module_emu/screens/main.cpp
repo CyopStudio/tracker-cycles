@@ -319,16 +319,22 @@ int main(int count, char** arguments)
     displayList::setFontMetrics([](uint8_t handle) -> const uint8_t* { return fonts[handle - 1].data; });
     synthModuleDraw::setTheme(themeDefault);
 
-    static ScreenDump dumps[10];
-    for (int s = 0; s < 10; s++)
+    static ScreenDump dumps[11];
+    int pictures = 0;
+    for (int s = 0; s < 11; s++)
     {
         FILE* f = fopen((from + "/screen" + std::to_string(s + 1) + ".bin").c_str(), "rb");
+        if (f == nullptr && s == 10)
+        {
+            break; // DRMS, only with EXTRA
+        }
         if (f == nullptr || fread(&dumps[s], sizeof(ScreenDump), 1, f) != 1)
         {
             fprintf(stderr, "no screen%d.bin: run ../run.sh with TESTS=6 first\n", s + 1);
             return 1;
         }
         fclose(f);
+        pictures++;
     }
 
     for (const bool sends : { false, true })
@@ -368,7 +374,7 @@ int main(int count, char** arguments)
         screen.draw(synthModuleDraw::buttons, &row);
     }
     bool good = true;
-    for (int s = 0; s < 10; s++)
+    for (int s = 0; s < pictures; s++)
     {
         Screen screen;
         screen.name = to + "/synth" + std::to_string(s + 1);
@@ -400,7 +406,8 @@ int main(int count, char** arguments)
                                           View::kDrumSpots + 7,    View::kLfoSpots,
                                           View::kLfoSpots + 3,     View::kNoSpot,
                                           View::kPanelSpots + View::kSlideTime,
-                                          View::kPanelSpots + View::kHardness };
+                                          View::kPanelSpots + View::kHardness,
+                                          View::kPadSpots + View::kPadParams + View::kTune };
         good = checkCursor(synth, dumps[s].engine) && good;
         synth.spot = kSpots[s];
         using namespace synthModuleDraw;

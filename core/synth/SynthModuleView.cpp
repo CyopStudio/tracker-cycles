@@ -28,6 +28,9 @@ constexpr PanelNames kAcidNames = {
 constexpr PanelNames kPianoNames = {
     "Decay", "Release", "Pedal", "Hardness", "Vel Hardness", "Dynamics", "Width", "Fine", "Random", "Stretch",
 };
+constexpr std::array<std::string_view, SynthModuleView::kMasters> kMasterNames = {
+    "Decay Scale", "Squash", "Drive", "Saturate", "Volume",
+};
 constexpr const char* kEnvelopeNames[] = { "Amp env", "Filter env", "Aux env" };
 
 using Section = Patch::Metadata::EditorLayout::EditorSection;
@@ -61,6 +64,21 @@ int paramNamed(const Patch::Metadata& metadata, const Section& section, std::str
         if (element.type == Element::Type::kParam && element.id >= 0 &&
             element.id < static_cast<int>(metadata.params.size()) &&
             std::string_view(metadata.params[element.id].displayName).ends_with(name))
+        {
+            return element.id;
+        }
+    }
+    return SynthModuleView::kNoParam;
+}
+
+// The first one of the section with exactly this name.
+int paramCalled(const Patch::Metadata& metadata, const Section& section, std::string_view name)
+{
+    for (const auto& element : section.elements)
+    {
+        if (element.type == Element::Type::kParam && element.id >= 0 &&
+            element.id < static_cast<int>(metadata.params.size()) &&
+            std::string_view(metadata.params[element.id].displayName) == name)
         {
             return element.id;
         }
@@ -111,6 +129,122 @@ float fraction(const Patch& patch, int param)
 }
 }
 
+void SynthModuleView::choose(int spot)
+{
+    const bool onPad = kit && spot >= kPadSpots && spot < kKitDrumSpots;
+    const int now = onPad ? spot : kNoSpot;
+    if (onPad)
+    {
+        kitDrum = (spot - kPadSpots) / kPadParams;
+    }
+    if (now != padSpot || (kit && kitDrum != foundDrum))
+    {
+        padSpot = now;
+        signature = 0;
+    }
+}
+
+// Nine sections, "Slot 1" to "Slot 9", and one that starts with their nine sounds.
+void SynthModuleView::findKit(const Patch::Metadata& metadata)
+{
+    const auto& sections = metadata.layoutFlat.sections;
+    if (sections.size() != kKitDrums + 1 || sections.back().elements.size() < kKitDrums)
+    {
+        return;
+    }
+    const auto& all = sections.back();
+    for (int d = 0; d < kKitDrums; d++)
+    {
+        const auto& sound = all.elements[d];
+        const auto& section = sections[d];
+        const int params[kPadParams] = {
+            sound.type == Element::Type::kParam ? sound.id : kNoParam,
+            paramCalled(metadata, section, "Tune"),
+            paramCalled(metadata, section, "Decay"),
+            paramCalled(metadata, section, "Level"),
+        };
+        for (int i = 0; i < kPadParams; i++)
+        {
+            if (params[i] < 0 || params[i] >= static_cast<int>(metadata.params.size()))
+            {
+                return;
+            }
+            padParams[d][i] = static_cast<int16_t>(params[i]);
+        }
+        if (!metadata.params[params[kSound]].isEnum || section.elements.size() < 3)
+        {
+            return;
+        }
+    }
+    for (int m = 0; m < kMasters; m++)
+    {
+        masters[m].param = paramCalled(metadata, all, kMasterNames[m]);
+    }
+    kit = true;
+}
+
+// The parameters of the drum at the top. The first three of each are its character. Their names
+// depend on its sound.
+void SynthModuleView::findKitDrum(const Patch::Metadata& metadata)
+{
+    foundDrum = kitDrum;
+    const auto& section = metadata.layoutFlat.sections[kitDrum];
+    attackParam = paramCalled(metadata, section, "Attack");
+    const int params[kWaves] = { section.elements[0].id,
+                                 section.elements[1].id,
+                                 section.elements[2].id,
+                                 paramCalled(metadata, section, "Thud"),
+                                 attackParam };
+    waves = {};
+    int wave = 0;
+    for (const int param : params)
+    {
+        if (param >= 0)
+        {
+            waves[wave++].value.param = param;
+        }
+    }
+    filter.cutoff.param = paramCalled(metadata, section, "Filter");
+    drumValues[kPitchEnv].param = paramCalled(metadata, section, "Pitch Env");
+    drumValues[kPitchDecay].param = paramCalled(metadata, section, "Pitch Decay");
+    drumValues[kDrumPan].param = paramCalled(metadata, section, "Pan");
+}
+
+void SynthModuleView::readKit(const Patch& patch)
+{
+    const auto& metadata = patch.getMetadata();
+    findKitDrum(metadata);
+    for (auto& wave : waves)
+    {
+        if (wave.value.param >= 0)
+        {
+            snprintf(wave.name,
+                     sizeof(wave.name),
+                     "%s",
+                     metadata.params[wave.value.param].displayName.c_str());
+        }
+    }
+    for (int d = 0; d < kKitDrums; d++)
+    {
+        textOf(pads[d].sound, patch, padParams[d][kSound]);
+        pads[d].tune = fraction(patch, padParams[d][kTune]);
+        pads[d].decay = fraction(patch, padParams[d][kDrumDecay]);
+        pads[d].level = fraction(patch, padParams[d][kDrumLevel]);
+    }
+    for (auto& value : drumValues)
+    {
+        readValue(value, patch);
+    }
+    for (auto& value : masters)
+    {
+        readValue(value, patch);
+    }
+    drumAttack = fraction(patch, attackParam);
+    pitchEnv = fraction(patch, drumValues[kPitchEnv].param);
+    pitchDecay = fraction(patch, drumValues[kPitchDecay].param);
+    textOf(padText, patch, paramAt(padSpot));
+}
+
 void SynthModuleView::find(const Patch& patch)
 {
     const auto& metadata = patch.getMetadata();
@@ -126,6 +260,17 @@ void SynthModuleView::find(const Patch& patch)
     drumCount = 0;
     own = Own::kNone;
     panelValues = {};
+    kit = false;
+    foundDrum = -1;
+    drumValues = {};
+    masters = {};
+
+    findKit(metadata);
+    if (kit)
+    {
+        findKitDrum(metadata);
+        return;
+    }
 
     if (metadata.rendersAuxSends)
     {
@@ -288,6 +433,10 @@ void SynthModuleView::read(const SynthModule& module, int slot)
         drums[d].reverb = fraction(*patch, drumParams[d].reverb);
     }
 
+    if (kit)
+    {
+        readKit(*patch);
+    }
     for (auto& wave : waves)
     {
         readValue(wave.value, *patch);
