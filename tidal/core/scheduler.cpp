@@ -78,6 +78,7 @@ void Scheduler::init(Program* live, Event* buf, int cap, Mapper* mapper, Entry* 
         ring_[i].head = 0;
         ring_[i].tail = 0;
     }
+    feedFrom();
     memset(off_, 0, sizeof off_);
     memset(nOff_, 0, sizeof nOff_);
     litSrc_ = nullptr;
@@ -169,6 +170,29 @@ void Scheduler::truncate(int slot, int64_t fromSample) {
     }
     r.tail = t;
     if (hooks_.unlock) hooks_.unlock();
+    if ((int32_t)(fed_[slot] - t) > 0) {  // the mirror has some of them
+        fed_[slot] = t;
+        if (!(cut_ >> slot & 1) || fromSample < cutFrom_[slot]) cutFrom_[slot] = fromSample;
+        cut_ |= (uint16_t)(1u << slot);
+    }
+}
+
+const Entry* Scheduler::takeQueued(int i) {
+    const Ring& r = ring_[i];
+    if (r.tail - fed_[i] > (uint32_t)kRingSize) fed_[i] = r.tail - kRingSize;
+    return fed_[i] == r.tail ? nullptr : &r.e[fed_[i]++ & (kRingSize - 1)];
+}
+
+bool Scheduler::takeCut(int i, int64_t& from) {
+    if (!(cut_ >> i & 1)) return false;
+    cut_ &= (uint16_t)~(1u << i);
+    from = cutFrom_[i];
+    return true;
+}
+
+void Scheduler::feedFrom() {
+    for (int i = 0; i < kSlots; i++) fed_[i] = ring_[i].head;
+    cut_ = 0;
 }
 
 void Scheduler::switchTo(int i, uint16_t root, Q at) {

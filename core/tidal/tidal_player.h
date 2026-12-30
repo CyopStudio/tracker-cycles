@@ -15,6 +15,7 @@
 class Platform;
 namespace tc {
 class Program;
+class Mirror;
 }
 
 #if (!defined(PLATFORM_IMX) || defined(TIDAL_EDITOR)) && !defined(TIDAL_TICK) && !defined(TIDAL_BENCH)
@@ -37,6 +38,7 @@ const char* tidalPlayerSlotError(int slot);  // evaluate / Tracker-mode error, o
 const char* tidalPlayerSlotWarning(int slot, char* buf, int len);  // mapping warnings, or nullptr
 float tidalPlayerCps();
 int tidalPlayerAudioLoad();            // smoothed audio load, %
+void tidalPlayerMirror(tc::Mirror& m, bool start, bool clock);  // the notes queued since, and where the music is
 // The words `s` names in what plays (and in a switch that is pending): `fn` for each.
 void tidalPlayerSounds(void (*fn)(void* ctx, const tc::Program& p, uint16_t node), void* ctx);
 // An instrument is called `to` from now on: the playing blocks that say `from` follow.
