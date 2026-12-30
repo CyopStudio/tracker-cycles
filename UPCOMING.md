@@ -270,6 +270,10 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
   (`kick:2`). On the Mini: hold Shift+Instrument and press + / - (10 slices
   at a time with +10 / -10). Shift with + / - is still the master volume.
 
+### Fixed: `slid` with a short `legato` (1.2)
+
+A MIDI step with `slid 1` now lasts until the next note, also in a line with `# legato 0.6`, so it slides. Steps without a slide keep their short length.
+
 ### Fixed: functions missing from the menus on MIDI blocks (was planned as 1.1.1)
 
 `off`, `echoWith`, `fix`, `unfix` and `contrast` are now in the function menus of MIDI blocks (m1-m8). They always worked there, but their ready-made arguments used `crush` or `speed`, which only sample tracks play, so the menus left them out. MIDI blocks now get arguments that work there, such as `off 0.25 (|+ n 12)`. Sample blocks are unchanged.

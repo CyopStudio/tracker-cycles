@@ -445,6 +445,7 @@ bool TrackerMapper::map(const Program& p, int slot, const Event& e, float, float
                                         : 127);
         out.voices = (uint8_t)((slid ? kEntrySlide : 0) | (tie ? kEntryTie : 0));  // MIDI: flags
         float len = hasLegato ? lenSamples * legato : hasSustain ? sustain * fs_ : lenSamples;
+        if (slid && len < lenSamples) len = lenSamples;  // a slide holds its whole step (short `legato`)
         out.dur = len > 1.0f ? (uint32_t)len : 1;
         // no n / note but MIDI controls (`ccv "0 64" # ccn 74`): just those
         // messages, as Tidal users send them; no note (an event with neither

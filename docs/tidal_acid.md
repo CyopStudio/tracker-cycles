@@ -103,7 +103,8 @@ Problems in today's scheduler (`tidal/core/scheduler.cpp`, `tick()`):
   `time` control, so other MIDI lines keep RC25's 127).
 - Flags in `Entry.voices` (sample-only today; MIDI entries don't use it):
   bit 0 **Slide** (`slid` 1), bit 1 **Tie** (`time` 0). Entry stays 48 B.
-- `dur` = the event's length as usual (legato 1). The overlap comes from
+- `dur` = the event's length as usual (legato 1). With `slid` 1 it is at least the
+  whole step, also with a shorter `legato`. The overlap comes from
   the interrupt's ordering, not a longer note, so a slide into a rest
   ends on time.
 
