@@ -30,7 +30,8 @@ bool KeyInput::pressCtl(Control c, bool shift, const std::string& via, uint32_t 
         // the chord window: a pad joins the held pads only if it went down
         // soon enough after the chord's first pad; otherwise those count as
         // released (a rolled-over key is the next step, not a chord)
-        if (!pads_.empty() && (chordMs <= 0 || ms - chordStart_ > (uint32_t)chordMs)) releasePads();
+        // (perform mode has no chords: each pad is held as long as its key)
+        if (!ed_.performOpen() && !pads_.empty() && (chordMs <= 0 || ms - chordStart_ > (uint32_t)chordMs)) releasePads();
         if (pads_.empty()) chordStart_ = ms;
         did = tc::press(ed_, c, shift);
         pads_.push_back({0, c});  // released on its key up (or by the chord window)
@@ -125,7 +126,9 @@ bool KeyInput::trackCommand(const std::string& app, const std::string& via, uint
     if (slot || app == "mute") {
         const int s = slot ? (app[0] == 'm' ? 8 : 0) + app[1] - '1' : ed_.slot();
         const std::string name = (s < 8 ? "d" : "m") + std::to_string(s % 8 + 1);
-        if (slot && !ed_.playHeld()) {
+        if (slot && !ed_.playHeld() && ed_.performOpen()) {
+            pressCtl((Control)((int)Control::Screen0 + s % 8), s >= 8, via, ms);
+        } else if (slot && !ed_.playHeld()) {
             ed_.gotoSlot(s);
             last = via + " -> " + name;
         } else {
@@ -167,9 +170,10 @@ static bool charKey(int sc) {
     return (sc >= 4 && sc <= 39) || (sc >= 44 && sc <= 56) || sc == 100;
 }
 
-bool KeyInput::typesText() const { return ed_.keyboardOpen() || (typing && !ed_.playHeld()); }
+bool KeyInput::typesText() const { return ed_.keyboardOpen() || (typing && !ed_.playHeld() && !ed_.performOpen()); }
 
 void KeyInput::keyDown(int sc, uint8_t mods, bool repeat, uint32_t ms) {
+    if (sc == 41 && !mods && !repeat && ed_.performOpen()) return void(pressCtl(Control::Perform, false, "key Esc", ms));
     if (numpadKey(sc) && typesText() && (!numpad || ed_.keyboardOpen()) && !(mods & (kModCtrl | kModAlt))) {
         const char s[2] = {sc < 88 ? "/*-+"[sc - 84] : "1234567890."[sc - 89], 0};  // whatever Num Lock says
         return text(s);

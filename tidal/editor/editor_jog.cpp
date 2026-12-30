@@ -7,6 +7,7 @@
 namespace tc {
 
 void Editor::jog(int n, bool fast) {
+    if (perfOpen_) return perfWheel(fast ? n * 4 : n);
     if (!n || !textLeave(false)) return;
     const int dir = n > 0 ? 1 : -1, count = n > 0 ? n : -n;
     const Action a = dir > 0 ? (fast ? Action::WheelUpFast : Action::WheelUp)

@@ -216,7 +216,10 @@ number (`|+ 12`); on the quotes themselves the bracket set applies, so use
 with a negative shift. Each wrap is type-checked; one that doesn't fit
 shows an error.
 
-Unused for now: Perform, Master (kept for the master settings), Smp
+Perform mode (the Perform button; the pads are moves on the playing tracks):
+[docs/tidal_perform.md](../docs/tidal_perform.md).
+
+Unused for now: Master (kept for the master settings), Smp
 Load/Play/Edit/Rec, pads outside the two slot rows. Purple text on a
 button is its Shift function, following the labels printed on the device
 (Paste, Home, Backspace). Pads light like on the device: green playing, amber edited, red

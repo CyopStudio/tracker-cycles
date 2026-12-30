@@ -176,6 +176,11 @@ public:
         return 0;
 #endif
     }
+    uint32_t punch(uint32_t slots, const char* code, int32_t from) override {
+        return tidalPlayerPunch(slots, code, from, tidalEditorRelinkPunch);
+    }
+    uint32_t punchFailed() override { return tidalPlayerPunchFailed(); }
+    bool clock(int32_t& cycle, float& part, float& cps) override { return tidalPlayerClock(cycle, part, cps); }
     void silence(int slot) override { tidalPlayerSilence(slot); }
     void hush() override { tidalPlayerHush(); }
     void mute(int slot, bool on) override { tidalPlayerMute(slot, on); }
@@ -454,6 +459,9 @@ uint32_t gNamesCheckMs = 0;
 // the message line (the status screen lists them all).
 // raw storage + placement-new: SDRAM isn't up when static constructors run
 __NOINIT(EXTERNAL_RAM) unsigned char gTplRaw[sizeof(tc::TemplateSet)] __attribute__((aligned(8)));
+#ifndef PLATFORM_IMX
+__NOINIT(EXTERNAL_RAM) unsigned char gMovesRaw[sizeof(tc::MoveSet)] __attribute__((aligned(8)));
+#endif
 tc::TemplateSet* gTpl = nullptr;
 tc::TemplateSet& templates() {
     if (!gTpl) {
@@ -477,14 +485,24 @@ void loadIdentities() {
     tidalPlayerSetIdentities(&ids);
     gEd->setIdentities(&ids);
     for (int i = 0; i < tc::kInstrumentSlots; i++) gEd->setMidiIdentity(i, i < ids.count() ? ids.at(i).name : "");
-    // block templates: /Tidal/Templates.txt, then the project's own (a name in both: the project's)
+    // block templates and perform mode's moves: /Tidal/Templates.txt, /Tidal/Moves.txt,
+    // then the project's own (a name / a pad in both: the project's)
     tc::TemplateSet& tpl = templates();
     tpl.clear();
-    for (int project = 0; project < 2; project++) {
+#ifndef PLATFORM_IMX  // (the Mini has no perform mode yet)
+    constexpr int kFiles = 4;
+    tc::MoveSet& moves = *reinterpret_cast<tc::MoveSet*>(gMovesRaw);
+    moves.clear();
+    gEd->setMoves(&moves);
+#else
+    constexpr int kFiles = 2;
+#endif
+    for (int i = 0; i < kFiles; i++) {
+        const bool project = i & 1;
+        const char* const name = i < 2 ? "Templates.txt" : "Moves.txt";
         char path[PATCH_SIZE + 16];
-        if (project && !saved) break;
-        if (project) snprintf(path, sizeof path, "%s/Templates.txt", dir);
-        else snprintf(path, sizeof path, "/Tidal/Templates.txt");
+        if (project && !saved) continue;
+        snprintf(path, sizeof path, "%s/%s", project ? dir : "/Tidal", name);
         const char* text = nullptr;
         int len = 0;
         char rmsg[96];
@@ -492,9 +510,14 @@ void loadIdentities() {
         tc::TemplateError te;
         if (!tidalPlayerReadText(path, text, len, rmsg, sizeof rmsg)) {
             if (!msg[0]) snprintf(msg, sizeof msg, "%s", rmsg);
-        } else if (!tpl.load(text, len, te, project != 0) && !msg[0]) {
-            snprintf(msg, sizeof msg, "%s:%d: %s", project ? "Templates.txt" : "/Tidal/Templates.txt", te.line, te.msg);
+            continue;
         }
+#ifndef PLATFORM_IMX
+        const bool ok = i < 2 ? tpl.load(text, len, te, project) : moves.load(text, len, te, tidalPlayerScratch());
+#else
+        const bool ok = tpl.load(text, len, te, project);
+#endif
+        if (!ok && !msg[0]) snprintf(msg, sizeof msg, "%s:%d: %s", project ? name : path, te.line, te.msg);
     }
     gEd->setTemplates(&tpl);
     if (msg[0]) gEd->showMessage(tc::Label(msg), true);
@@ -702,15 +725,17 @@ bool tidalTypingMidi(uint8_t channel, uint8_t cc, uint8_t value) { return gTypin
 void tidalEditorSetShown(bool shown) { gShown = shown; }
 #ifdef TIDAL_PUNCH_TEST
 bool tidalEditorShown() { return gShown; }
+#endif
 void tidalEditorRelinkPunch(int slot, uint16_t from, uint16_t to) {
     const tc::Program* live = tidalPlayerLive();
     if (!live) return;
+    if (const uint16_t root = tidalPlayerPunchRoot(slot))  // the moves' own steps light nothing
+        for (int k = tc::atomOrder(*live, root, gLiveSteps, kMaxSteps); k > 0; k--) gLiveToEd[gLiveSteps[k - 1]] = 0;
     const int n = tc::atomOrder(*live, from, gLiveSteps, kMaxSteps);
     const int m = tc::atomOrder(*live, to, gEdSteps, kMaxSteps);
     for (int k = 0; k < n && k < m; k++) gLiveToEd[gEdSteps[k]] = gLiveToEd[gLiveSteps[k]];
     gSlotLive[slot] = to;
 }
-#endif
 bool tidalEditorTakeDirty() {
     const bool d = gDirty;
     gDirty = false;
@@ -1090,5 +1115,10 @@ void tidalEditorUpdate(Platform* platform) {
         }
     }
     if (gEd->pollHighlights(nowSeconds())) gLitDirty = true;  // the code view alone, at a lower rate
+    static uint32_t perfShown = 0;
+    if (gEd->perfShown() != perfShown) {  // Perform mode: the bar, a drop
+        perfShown = gEd->perfShown();
+        gDirty = true;
+    }
 }
 #endif

@@ -44,6 +44,7 @@ void Editor::resetPages() {
     memset(pageNames_, 0, sizeof pageNames_);
     pageDefaultName(pageNames_[0], 1);
     for (int s = 0; s < kSlots; s++) playPage_[s] = -1;
+    perfReset();
 }
 
 bool Editor::pagePlaying(int i) const {

@@ -27,6 +27,9 @@ public:
     void setCps(const tc::Program& p) override;
     bool save(const tc::Program& p, tc::Label& msg) override;
     int litSteps(Lit* out, int cap) override;
+    uint32_t punch(uint32_t slots, const char* code, int32_t from) override;
+    uint32_t punchFailed() override { return backend_ ? backend_->punchFailed() : 0; }
+    bool clock(int32_t& cycle, float& part, float& cps) override { return backend_ && backend_->clock(cycle, part, cps); }
     // pages: the project's files kept in memory (page 0 starts as the loaded
     // file; Save writes the page shown, with the lets, to `path`)
     bool pageFiles() const override { return true; }
@@ -50,6 +53,7 @@ private:
         std::vector<uint16_t> atoms;  // its steps, atomOrder() of the block's expression
     };
     std::vector<Evaluated> evaluated_[tc::kSlots];  // newest last, a few kept
+    std::string sent_[tc::kSlots];  // each slot's last statement
     std::vector<Lit> pending_;
     std::map<int, std::string> files_;
     void send(const std::string& s) {

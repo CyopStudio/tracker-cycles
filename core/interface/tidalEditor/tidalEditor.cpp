@@ -165,8 +165,54 @@ class TcCodeView : public TcControl
     const tc::CodeScreen* scr_ = nullptr;
     bool bgLayer_;
 
+#pragma GCC push_options
+#pragma GCC optimize("Os")
+    // Perform mode in the same two controls: the rectangles below, the text's
+    // halves = the tracks' code, the pads. Within the frame's list like the code.
+    struct PerfDraw : tc::PerfCanvas {
+        int left;
+        uint32_t colour = 0xFFFFFFFE;
+        explicit PerfDraw(int budget) : left(budget) {}
+        void setColour(uint32_t c) {
+            if (c != colour) API_COLOR(colour = c);
+        }
+        void rect(int x, int y, int w, int h, uint32_t c) override {
+            if ((left -= 12) < 0) return;
+            setColour(c);
+            API_VERTEX2F(x, y);
+            API_VERTEX2F(x + w, y + h);
+        }
+        void text(int x, int y, const char* s, int n, uint32_t c, Style st) override {
+            if ((left -= 24 + 4 * n) < 0) return;
+            setColour(c);
+            if (st != Code) return API_CMD_TEXT(x, y, smallFont().handle, st == Centre ? OPT_CENTER : 0, s);
+            const strFont& f = codeFont();
+            API_BEGIN(BITMAPS);
+            API_BITMAP_HANDLE((uint8_t)f.handle);
+            const int tx = x >= 384 ? 384 : 0;  // VERTEX2II reaches x 511 (a run is shorter than the rest)
+            API_VERTEX_TRANSLATE_X((uint32_t)(tx * 16));
+            for (int i = 0, first = firstChar(f); i < n; i++, x += advance())
+                if (s[i] > ' ' && s[i] >= first && x - tx < 512) API_VERTEX2II((uint16_t)(x - tx), (uint16_t)y, (uint8_t)f.handle, (uint8_t)s[i]);
+            API_VERTEX_TRANSLATE_X(0);
+            API_END();
+        }
+    };
+    void drawMoves(const tc::Editor& ed, tc::PerfPart part)
+    {
+        PerfDraw d(part == tc::PerfPart::Rects ? 1200 : 3000);
+        API_SAVE_CONTEXT();
+        if (part == tc::PerfPart::Rects) API_BEGIN(RECTS);
+        tc::drawPerform(ed, d, part, advance(), lineH());
+        if (part == tc::PerfPart::Rects) API_END();
+        API_RESTORE_CONTEXT();
+    }
+#pragma GCC pop_options
+
     void draw(int half)  // -1: all lines (the background layer)
     {
+        const tc::Editor* const model = tidalEditorModel();
+        if (model && model->performOpen())
+            return drawMoves(*model, half < 0 ? tc::PerfPart::Rects : half ? tc::PerfPart::Grid : tc::PerfPart::Top);
         if (!scr_) return;
         const tc::CodeScreen& s = *scr_;
         const bool bgPart = bgLayer_;
@@ -551,6 +597,10 @@ void handleControl(Control c, bool shift, uint8_t state)
         return;
     }
 #endif
+    if (state == buttonPress && tc::leavesPerform(*ed, c)) {  // closed, then what the key does anywhere else
+        ed->perfKey(tc::kPerfToggle, false);
+        tidalEditorSetDirty();
+    }
     if (c == Control::Master && shift) {  // the status view
         if (state == buttonPress) tidalEditorToggleStatus();
         return;
@@ -558,7 +608,17 @@ void handleControl(Control c, bool shift, uint8_t state)
     // keys that leave the editor: Params (the instrument parameters), Perform,
     // Master, the Sample keys, Config and File (Shift+Config = the block's
     // comment, Shift+File saves)
-    const bool leave = c == Control::Params || c == Control::Perform || c == Control::Master ||
+#ifndef TRACKER_MINI
+    const bool perform = c == Control::Perform;  // (the Mini has no pads for it yet)
+#else
+    const bool perform = false;
+#endif
+    if (ed->performOpen() && c != Control::Shift && c != Control::Pattern) {  // no other screen from here
+        if (state == buttonPress) tc::press(*ed, c, shift);
+        tidalEditorSetDirty();
+        return;
+    }
+    const bool leave = c == Control::Params || (c == Control::Perform && !perform) || c == Control::Master ||
                        (c >= Control::SmpLoad && c <= Control::SmpRec) ||
                        (c == Control::Config && !shift) || (c == Control::File && !shift);
     if (leave) {
@@ -659,7 +719,8 @@ void functPads(uint8_t pad, uint8_t state, int16_t)
     tc::Editor* ed = tidalEditorModel();
     if (!ed || pad >= tc::kPadCols * tc::kPadRows) return;
     if (state == buttonRelease) {
-        tc::release(*ed, tc::padCtl(pad));  // ends a held chord
+        tc::release(*ed, tc::padCtl(pad));  // ends a held chord, a held move
+        if (ed->performOpen()) tidalEditorSetDirty();
         return;
     }
     if (state != buttonPress) return;
@@ -736,6 +797,7 @@ void cTidalEditorModule::update()
     // highlights only: just the code's background layer (a small list; the
     // text's list stays in RAM_G), at most ~25 times a second
     if (ms - lastLitMs_ >= 40 && tidalEditorTakeLitDirty()) {
+        if (tidalEditorModel() && tidalEditorModel()->performOpen()) return;  // it shows no highlights
         lastDrawMs_ = lastLitMs_ = ms;
         const tc::CodeScreen& scr = tidalEditorLayout(geometry());
         display.setControlData(code_, (void*)&scr);
@@ -782,7 +844,24 @@ void cTidalEditorModule::redraw()
         display.refreshControl(c);
         any = true;
     };
-    {  // the code view: text and backgrounds apart (budgets depend on an open overlay)
+    if (ed && ed->performOpen()) {
+        struct Hash : tc::PerfCanvas {
+            Fnv f;
+            void rect(int x, int y, int w, int h, uint32_t c) override {
+                f.num(x), f.num(y), f.num(w), f.num(h), f.num((int)c);
+            }
+            void text(int x, int y, const char* s, int n, uint32_t c, Style) override {
+                f.num(x), f.num(y), f.num((int)c), f.bytes(s, (size_t)n);
+            }
+        } t, b;
+        tc::drawPerform(*ed, b, tc::PerfPart::Rects, advance(), lineH());
+        tc::drawPerform(*ed, t, tc::PerfPart::Top, advance(), lineH());
+        tc::drawPerform(*ed, t, tc::PerfPart::Grid, advance(), lineH());
+        display.setControlShow(code_);
+        if (codeBg_ >= 0) display.setControlShow(codeBg_);
+        if (forceAll_ || t.f.h != codeHash_) codeHash_ = t.f.h, refresh(code_);
+        if (codeBg_ >= 0 && (forceAll_ || b.f.h != codeBgHash_)) codeBgHash_ = b.f.h, refresh(codeBg_);
+    } else {  // the code view: text and backgrounds apart (budgets depend on an open overlay)
         Fnv t, b;
         t.num(scr.n);
         t.num(scr.scroll);

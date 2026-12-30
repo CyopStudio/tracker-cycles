@@ -144,7 +144,7 @@ other keys.
 | Ctrl+M / Ctrl+Shift+M | Master / Shift+Master (status) | |
 | Ctrl+O / Ctrl+Shift+O | Smp Load (sample kit) / Shift+Smp Load (sample folders) | |
 | Ctrl+P | Params | reserved, as on the device |
-| Ctrl+E / Ctrl+Shift+E | Perform / Shift+Perform | open / close the performance display / move it to the next display (desktop only; Perform is free on the device) |
+| Ctrl+E | Perform | perform mode (docs/tidal_perform.md): the letter rows are its 48 moves. The performance display planned here before needs another key |
 | Tab / Shift+Tab | next / previous slot | there's no device control for this |
 | Ctrl+, | Settings (desktop only) | includes the mapping editor |
 | Ctrl+Q | quit | |
@@ -185,7 +185,8 @@ This is a second window for the audience. It shows only the code, its
 highlights and the cursor. There are no menus, soft-key bar, info box,
 status line, panel or error pop-ups.
 
-- **Opening it.** **Ctrl+E (Perform)** opens it fullscreen on the display
+- **Opening it.** (The key is open again: Ctrl+E is perform mode since 1.2.)
+  **Ctrl+E (Perform)** opens it fullscreen on the display
   chosen in Settings, and pressing it again closes it. The Tracker's Perform
   button is free, and the name fits. **Ctrl+Shift+E** moves it to the next
   display, for when the projector shows up as a different display than
