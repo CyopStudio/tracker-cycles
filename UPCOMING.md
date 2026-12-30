@@ -28,7 +28,7 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 - What is queued already follows too, so a new tempo is heard at once. While a clock
   comes in, setcps and the pages' tempos wait; if it goes away the music plays on.
 - **Clock sync correction** plays earlier or later than the clock.
-- docs/tidal_midi_clock.md. Not tested on a Tracker yet.
+- docs/tidal_midi_clock.md. Not tried on a Tracker Mini yet.
 
 ### Buttons that stopped working come back (1.2, Original Tracker)
 
