@@ -399,7 +399,7 @@ public:
     LaunchCell launchCell(int pad, Str<24>& name) const;
     int launchWait(int& queued) const;  // bars to the next switch, how many tracks
     uint32_t launchPages() const;  // the pages it shows (bits), 0: not open: their sounds are loaded
-    bool launchMidi() const { return launchMidi_; }  // the columns are m1-m8
+    bool launchMidi() const { return launchOpen() && launchMidi_; }  // the columns are m1-m8
     bool launchSaving() const { return launchSave_; }
     uint32_t perfShown() const { return perfShown_; }  // counts what its screen shows
 

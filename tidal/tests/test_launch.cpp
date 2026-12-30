@@ -171,6 +171,11 @@ void testLaunch(int& pass, int& fail) {
         EXPECT(d.ed.launchOpen(), "Song: Launch");
         d.press(Control::Right);
         EXPECT(d.ed.launchOpen(), "Right: still Launch");
+        d.press(Control::Rec);
+        EXPECT(controlCommand(d.ed, Control::Screen1, false).slot == kSampleSlots + 1, "Rec: the m tracks");
+        d.press(Control::Perform);
+        EXPECT(controlCommand(d.ed, Control::Screen1, false).slot == 1, "Moves: the Screen keys are the d tracks");
+        d.press(Control::Song), d.press(Control::Rec);
         d.press(Control::Perform);
         EXPECT(d.ed.performOpen() && !d.ed.launchOpen(), "Perform: Moves again");
         d.press(Control::Song), d.press(Control::Song);
