@@ -14,6 +14,7 @@
 #include "Platform.h"
 #include "cr_section_macros.h"
 #include "fileManager.h"
+#include "mtAudioEngine.h"
 #include "mtStructs.h"
 #include "tidal_banks.h"
 #include "tidal_config.h"
@@ -1064,6 +1065,7 @@ void tidalEditorUpdate(Platform* platform) {
         gOut = new (outRaw) DeviceOutput();
         gEd = new (edRaw) tc::Editor(*p, *cp, undoArena, (int)sizeof undoArena);
         gEd->setOutput(gOut);
+        tc::betweenWork = [] { engine.updateSdStream(); };
         gEd->setLazyMenus(true);  // menu items checked a few per pass (editor bench v1)
         gEd->setCursorMode(true);  // cursor mode at boot (UI v3 D, user); Rec switches
         memset(gLiveToEd, 0, sizeof gLiveToEd);
@@ -1159,6 +1161,7 @@ void tidalEditorUpdate(Platform* platform) {
     }
     // jog detents collected since the last pass: one edit, and only while the
     // scheduler is comfortably ahead (it queries on this main loop)
+    tc::pauseWork();
     if (gJog && tidalPlayerAheadSeconds() >= 0.15f) {
         const int n = gJog;
         gJog = 0;

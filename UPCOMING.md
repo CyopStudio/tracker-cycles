@@ -31,6 +31,12 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 - docs/tidal_instruments.md has the details. Loading times on a real card are
   not measured yet.
 
+### Long samples start on time while you scroll (1.2)
+
+- A long one-shot plays from the SD card, and a slice of one is silent until its
+  first read. That read waited for the screen, so scrolling or turning the
+  wheel quickly cut the start off slices. The reads now go on in between.
+
 ### USB mirror: the code on a projector, notes to visuals (1.2, Original Tracker and desktop app)
 
 - With a USB cable the desktop app shows the Tracker's code for an audience, with

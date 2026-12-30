@@ -522,7 +522,8 @@ static void refill() {
         seen = banks::version();
         mapper.instrumentsChanged();
     }
-    sched->update(clockUs, kUpdateBudgetUs);
+    // (the clock is read between the queries: the streams go on there)
+    sched->update([] { return engine.updateSdStream(), clockUs(); }, kUpdateBudgetUs);
 }
 void tidalPlayerRefill() {
     if (gStarted) refill();

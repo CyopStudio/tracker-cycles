@@ -24,6 +24,15 @@
 namespace tc {
 class IdentitySet;  // core/midi_ident.h
 struct Identity;
+
+// What the host wants done every few ms while the editor works (nullptr:
+// nothing). The Tracker reads the samples that stream from the SD card here:
+// a slice beyond a sample's start is silent until its first read is done.
+// It mustn't touch the editor.
+extern void (*betweenWork)();
+inline void pauseWork() {
+    if (betweenWork) betweenWork();
+}
 class TemplateSet;  // templates.h
 
 

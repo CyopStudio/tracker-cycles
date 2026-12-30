@@ -975,6 +975,7 @@ void cTidalEditorModule::redraw()
         if (forceAll_ || t.f.h != codeHash_) codeHash_ = t.f.h, refresh(code_);
         if (codeBg_ >= 0 && (forceAll_ || b.f.h != codeBgHash_)) codeBgHash_ = b.f.h, refresh(codeBg_);
     } else {  // the code view: text and backgrounds apart (budgets depend on an open overlay)
+        tc::pauseWork();
         Fnv t, b;
         t.num(scr.n);
         t.num(scr.scroll);
@@ -1017,6 +1018,7 @@ void cTidalEditorModule::redraw()
             if (bgApart) refresh(codeBg_);
         }
     }
+    tc::pauseWork();
     {  // the info box
         Fnv f;
         if (ed) {
@@ -1071,6 +1073,7 @@ void cTidalEditorModule::redraw()
 #ifndef TRACKER_MINI
     if (ed) updatePads(*ed, gShiftShown);
 #endif
+    tc::pauseWork();
     for (int i = 0; i < 8; i++) {
         gLabel[i][0] = 0;
         if (ed) {
