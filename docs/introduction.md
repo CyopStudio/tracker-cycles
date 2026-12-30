@@ -70,7 +70,7 @@ The Tracker runs the whole of Tidal's pattern model itself. Patterns are queried
 * The Tracker's sample engine replaces SuperDirt, so there are no SuperCollider synths. Playback speed is approximated with tuning, and the reverb and delay are shared by all tracks.
 * There are no lambdas, `let` or user-defined functions. Tuples are pairs only.
 * Random functions follow Tidal's probabilities but produce different values.
-* At most 48 instruments and about 7.5 MB of sample memory.
+* At most 48 instruments and about 7.5 MB of sample memory (1.2: 384 instruments in eight banks; the 7.5 MB hold what plays and what the page needs).
 
 ---
 

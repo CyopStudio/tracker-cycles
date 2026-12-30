@@ -709,7 +709,7 @@ void functPads(uint8_t pad, uint8_t state, int16_t)
 void functPot(int16_t value)
 {
     tc::Editor* ed = tidalEditorModel();
-    if (!ed || !value) return;
+    if (!ed || !value || ed->instrHeld()) return;
     // collected and applied once per main-loop pass (tidalEditorUpdate): a
     // fast spin ran up to 16 full edits per event and dropped audio
     // (1.0.0 device pass)

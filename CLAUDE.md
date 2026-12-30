@@ -70,6 +70,12 @@ past measurement.
   pacing, autosave, project hooks), tidal_device (DeviceHost / DeviceVoice:
   players, governor, MIDI out),
   test images (`-DTIDAL_TICK`, `-DTIDAL_BENCH`, ...: core/tidal/README.md).
+- **Instruments** (1.2, docs/tidal_instruments.md): eight banks of 48;
+  core/tidal/tidal_banks.* has the table of all 384, the engine's 48 slots
+  (`mtProject.instrument`) are a cache of it, loaded in the background. An
+  instrument is an id (bank * 48 + slot), not an engine slot: use
+  `banks::find / slotOf / held`, call `banks::changed()` after a name changes.
+  Anything that places samples itself calls `banks::settle()` first.
 - **core/interface/tidalEditor**: the FT812 view (bitmap-glyph code view,
   menus, info box, soft keys); module slot 2.
 - **core/AudioEngine/mtAudioTidal.cpp**: playerEngine::tidalNoteOn.
@@ -109,7 +115,8 @@ what's new). Main points:
 - Play = evaluate (Shift: silence); Pattern + pad = mute, Shift+Pattern +
   pad = solo, Pattern + Screen 8 = unmute all, Shift+Pattern = hush.
   Song = launch menu, Shift+Song = setcps. File = save, Config = Tracker
-  mode, Shift+Config = comment, Shift+Master = status. Sample
+  mode, Shift+Config = comment, Shift+Master = status. Instrument held:
+  Screen 1-8 = the instrument banks (it acts on release). Sample
   folders: Sample Loader, mark files with Select, Import = Beat Slice
   (core/FileManager/BeatSliceImport.*, a CE-side feature).
 - Screen 1-8: structure ($ # [] <> {} () | operators); Shift+Screen 1-8:

@@ -186,6 +186,22 @@ void drawEditor(const Editor& ed, Framebuffer& fb, bool shift) {
         }
     }
 
+    // Instrument held: the bank's slots, as the pads
+    if (ed.instrHeld()) {
+        const int top = 208, cellW = 66, cellH = 40;
+        fb.rect(0, top, kW, 405 - top, 0x101216);
+        const std::string t = std::string("Bank ") + bankLetter(ed.bank()) + ": Screen keys pick another, a pad puts its sound in";
+        fb.text(10, top + 6, t.c_str(), col::accent, FontId::Sans12);
+        for (int i = 0; i < kInstrumentSlots; i++) {
+            const std::string name = controlCommand(ed, padCtl(i), false).label.c_str();
+            if (name.empty()) continue;
+            const int x = 4 + i % kPadCols * cellW, y = top + 26 + i / kPadCols * (cellH + 2);
+            fb.rect(x, y, cellW - 2, cellH, i == ed.cursorInstrument() ? col::cursorTok : col::current);
+            for (size_t l = 0; l < 2 && l * 8 < name.size(); l++)
+                fb.text(x + 4, y + 5 + (int)l * 16, name.substr(l * 8, 8).c_str(), col::text, FontId::Sans12);
+        }
+    }
+
     // keyboard screen (the Tracker's naming keyboard, keyboard.h): the text
     // field, then the 42 keys laid out on the 12 x 4 pads
     if (ed.keyboardOpen()) {

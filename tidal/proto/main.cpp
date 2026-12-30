@@ -152,12 +152,13 @@ static bool runKeys(Editor& ed, Framebuffer& fb, const std::string& keys) {
                 }
                 continue;
             }
-            if (id.rfind("instr+", 0) == 0) {  // hw:instr+s2+pad3 = pressed in turn while Instrument is held
+            if (id.rfind("instr+", 0) == 0) {  // hw:instr+s2+pad3 = pressed in turn while Instrument is held (+hold: it stays held)
                 press(ed, Control::Instr, false);
                 for (size_t at = 6; at <= id.size();) {
                     size_t plus = id.find('+', at);
                     if (plus == std::string::npos) plus = id.size();
                     Control c2;
+                    if (id.compare(at, plus - at, "hold") == 0) break;
                     if (!ctlFromId(id.substr(at, plus - at).c_str(), c2)) {
                         fprintf(stderr, "unknown control '%s'\n", id.c_str());
                         return false;
@@ -166,7 +167,7 @@ static bool runKeys(Editor& ed, Framebuffer& fb, const std::string& keys) {
                     release(ed, c2);
                     at = plus + 1;
                 }
-                release(ed, Control::Instr);
+                if (id.find("+hold") == std::string::npos) release(ed, Control::Instr);
                 continue;
             }
             // hw:pad20+pad24+pad27 = pads pressed in turn and held together
@@ -318,14 +319,14 @@ int main(int argc, char** argv) {
         }
         std::vector<std::string> names;
         char line[256];
-        while (names.size() < 48 && fgets(line, sizeof line, f)) {
+        while (names.size() < tc::kBankSounds && fgets(line, sizeof line, f)) {
             std::string s = line;
             while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' ')) s.pop_back();
             while (!s.empty() && s[0] == ' ') s.erase(0, 1);
             names.push_back(s);
         }
         fclose(f);
-        for (int i = 0; i < tc::kInstrumentSlots; i++) ed.setInstrument(i, i < (int)names.size() ? names[i].c_str() : "");
+        for (int i = 0; i < tc::kBankSounds; i++) ed.setInstrument(i, i < (int)names.size() ? names[i].c_str() : "");
     }
     if (!midiDir.empty() || !projectMidiDir.empty()) {  // as the device: every DIR/*.txt, a file with errors skipped
         static tc::IdentitySet ids;

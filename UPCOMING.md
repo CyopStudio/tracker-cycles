@@ -6,6 +6,29 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+### Eight banks of instruments, loaded as you need them (1.2)
+
+- A project has eight banks, A to H, of 48 instruments: 384 sounds. Only what
+  plays and what the page you're on needs has to fit in the sample memory; the
+  Tracker loads the rest from the card in the background while the music goes
+  on. Old projects open as before, in bank A.
+- **Hold Instrument**: Screen 1-8 pick the bank, in the code editor and on the
+  sample screens. In the code each page remembers its bank; a pad pressed
+  while holding puts that sound in and the page keeps its bank. A short press
+  of Instrument does what it did, now when you let go.
+- A block is grey until its samples are loaded and can't be played until then.
+  Names the project doesn't have (or with no room beside what plays) are red,
+  and are silent. Instrument on a missing one offers "Find kick...", which opens
+  the Sample Loader in `/Instruments`, a folder on the card for sounds you
+  share between projects.
+- Sample Loader: dim names are only on the card (preview plays them all the
+  same). A second `kick` becomes `kick2`. Renaming a sound changes it in the
+  code of every page. Deleting says which pages use it.
+- Desktop app: reads and saves the banks; Ctrl + numpad `/` and `*` change the
+  page's bank, as on a keyboard at the TrackerHead box.
+- docs/tidal_instruments.md has the details. Loading times on a real card are
+  not measured yet.
+
 ### Functions light up while they do something (1.2)
 
 - `every`, `every'`, `whenmod`, `foldEvery`, `somecycles`, `someCyclesBy`,
@@ -163,6 +186,9 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 - The flash reserved for TrackerHead (`TC_FLASH_RESERVE`) goes from 16 KB to
   4 KB: its typing receiver is in the firmware since 1.1, only the encoders are
   still to come.
+
+- The Sample Loader, the popups and the file manager's steps are built for size:
+  6 KB less.
 
 ### Fixed: functions missing from the menus on MIDI blocks (was planned as 1.1.1)
 
