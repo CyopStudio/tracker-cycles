@@ -18,6 +18,10 @@ class Program;
 class Mirror;
 }
 
+// Messages of the outside MIDI clock (docs/tidal_midi_clock.md); beats: 1/16
+// notes, for Position.
+enum class TidalMidiIn : uint8_t { Clock, Start, Stop, Continue, Position };
+
 #if (!defined(PLATFORM_IMX) || defined(TIDAL_EDITOR)) && !defined(TIDAL_TICK) && !defined(TIDAL_BENCH)
 #define TC_TIDAL_PLAYER 1
 
@@ -25,6 +29,11 @@ class Mirror;
 void tidalPlayerUpdate(Platform* platform);
 // Audio interrupt, once per block (where sequencer.tick runs).
 void tidalPlayerTick();
+
+// Audio interrupt: what the outside MIDI clock sends
+void tidalPlayerMidiIn(TidalMidiIn what, int beats = 0);
+bool tidalPlayerFollows();  // the tempo is an outside clock's
+bool tidalPlayerWaits();    // stopped from outside: plays from the next Start on
 
 // For the editor's status view (main loop).
 constexpr const char* kTidalPlayerFile = "/project.tidal";
@@ -112,4 +121,5 @@ const tc::Program* tidalPlayerParse(const char* code);
 #else
 inline void tidalPlayerUpdate(Platform*) {}
 inline void tidalPlayerTick() {}
+inline void tidalPlayerMidiIn(TidalMidiIn, int = 0) {}
 #endif

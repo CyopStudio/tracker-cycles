@@ -1,5 +1,6 @@
 // Tracker Cycles. Copyright (C) 2026 CyopStudio and Tracker Cycles contributors.
 // GPL-3.0-or-later, with an additional permission for Polyend Tracker CE (tidal/LICENSE).
+#include "cold.h"
 #include "editor_impl.h"
 
 namespace tc {
@@ -1152,6 +1153,7 @@ void Editor::mutePad(int slot) {
     info(d + " solo");
 }
 
+TC_COLD_BEGIN
 // the rendered setcps expression ("" if none)
 static Text cpsText(const Program& p) {
     char buf[256];
@@ -1161,12 +1163,20 @@ static Text cpsText(const Program& p) {
     return Text(buf);
 }
 
+// (then the setcps on the page is sent again once the clock is gone)
+bool Editor::tempoFollows() {
+    if (!out_ || !out_->tempoFollows()) return false;
+    lastCps_.clear();
+    return true;
+}
+
 void Editor::evaluate() {
     if (letsPage()) return evaluateLet();
     if (cps_) {
         if (!prog_->cpsExpr) return error("no setcps");
         Error e;
         if (!checkCps(*prog_, e)) return error(e.msg);
+        if (tempoFollows()) return error("the tempo follows the MIDI clock");
         lastCps_ = cpsText(*prog_);
         if (out_) out_->setCps(*prog_);
         return info("tempo sent: setcps (" + lastCps_ + ")");
@@ -1182,7 +1192,7 @@ void Editor::evaluate() {
     }
     if (holes) return flash(b, false), error("fill in the ?? first");
     if (trackerMode_ && !trackerCheck(*prog_, slot_, e)) return flash(b, false), error(e.msg);
-    if (prog_->cpsExpr && out_) {  // a changed setcps goes first
+    if (prog_->cpsExpr && out_ && !tempoFollows()) {  // a changed setcps goes first
         const Text cps = cpsText(*prog_);
         if (cps != lastCps_) {
             out_->setCps(*prog_);
@@ -1197,8 +1207,9 @@ void Editor::evaluate() {
     playPage_[slot_] = -1;  // this page's block now (not another page's)
     clearFnLits(slot_);
     flash(b, true);
-    info(slotName(slot_) + " evaluated");
+    info(slotName(slot_) + (out_ && out_->waitsForStart() ? " waits for MIDI Start" : " evaluated"));
 }
+TC_COLD_END
 
 void Editor::clearFnLits(int slot) {
     for (int i = fnLit_.size() - 1; i >= 0; i--)

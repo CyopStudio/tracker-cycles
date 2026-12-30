@@ -20,6 +20,16 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
   channel. Copy the new `System/Text/config_hints.txt` to the card for the
   descriptions.
 
+### MIDI clock sync (1.2)
+
+- **Clock in** and **Transport in** (Config > MIDI) work: the Tracker follows the tempo
+  of an outside clock from USB or the MIDI jack, and its Start, Stop, Continue and
+  song position. Start plays from the first bar on the clock's first pulse.
+- What is queued already follows too, so a new tempo is heard at once. While a clock
+  comes in, setcps and the pages' tempos wait; if it goes away the music plays on.
+- **Clock sync correction** plays earlier or later than the clock.
+- docs/tidal_midi_clock.md. Not tested on a Tracker yet.
+
 ### Eight banks of instruments, loaded as you need them (1.2)
 
 - A project has eight banks, A to H, of 48 instruments: 384 sounds. Only what

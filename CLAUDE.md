@@ -134,6 +134,9 @@ what's new). Main points:
   editor_launch.cpp): a quick press of Song on the device, held = the launch
   menu.
 
+- MIDI clock in (docs/tidal_midi_clock.md): tidal/core/clock_follow.* decides in
+  the audio interrupt how many scheduler blocks to play (0-2), so
+  `sched->block()` isn't real time while a clock is followed or MIDI Stop holds it.
 - The USB mirror (docs/tidal_mirror.md): tidal/editor/usb_mirror.* makes the
   stream (Tracker and app), apps/desktop/visuals.* reads it. A change to
   `Entry` or to its messages changes the stream: raise `kMirrorVersion`.
