@@ -80,10 +80,17 @@ class Keys
     uint32_t holdTimeMs[BUTTON_MAX];
     uint8_t holdFactor[BUTTON_MAX] = { 0 };
 
-    uint8_t getKeyEvent();
-    uint8_t getKeyEventCount();
+    static constexpr uint8_t kKeysCount = 80; // convertTable's size
+    static constexpr uint32_t kCheckMs = 1000;
+    static constexpr uint32_t kRetryMs = 20;
+    uint32_t lastCheckMs = 0;
+    bool failed = false;
 
-    void writeByte(uint8_t reg, uint8_t data, bool ignoreError = false);
+    bool readEvents();
+    bool checkConfig();
+    void restoreConfig();
+
+    bool writeByte(uint8_t reg, uint8_t data, bool ignoreError = false);
     bool readByte(uint8_t reg, uint8_t* data, bool ignoreError = false);
 
     void refreshConfig();

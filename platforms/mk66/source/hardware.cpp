@@ -45,10 +45,14 @@ void initHardware(PlatformImpl* platform,
 
     Serial.begin(9600);
 
+    // the power button leaves the chips on the bus powered: one can still be
+    // in the middle of a byte from before the restart
+    i2cBusControllerNXP0.unblockBus();
     i2cBusControllerNXP0.init();
     i2cBusControllerNXP0.setTimeout(1000);
 
 #ifndef TRACKER_MINI
+    i2cBusControllerNXP2.unblockBus();
     i2cBusControllerNXP2.init();
     i2cBusControllerNXP2.setTimeout(1000);
 #endif
