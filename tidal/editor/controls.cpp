@@ -133,21 +133,20 @@ static Command performCommand(const Editor& ed, Control c, bool shift) {
                      {Control::Delete, kPerfClear, "clear all"}, {Control::Perform, kPerfToggle, "exit"},
                      {Control::JogUp, kPerfMore, "more"},        {Control::JogDown, kPerfLess, "less"},
                      {Control::Rec, kPerfMute, "mute"},          {Control::Song, kPerfLaunch, "Launch"},
-                     {Control::Left, kPerfLaunch, "Launch"},     {Control::Right, kPerfLaunch, "Launch"},
                      // from here on: Launch
                      {Control::Play, kPerfDrop, "now"},          {Control::Insert, kPerfKeep, "save"},
                      {Control::Copy, kPerfKeep, "save"},         {Control::Delete, kPerfClear, "cancel"},
                      {Control::JogUp, kPerfMore, "down"},        {Control::JogDown, kPerfLess, "up"},
                      {Control::Down, kPerfMore, "down"},         {Control::Up, kPerfLess, "up"},
                      {Control::Rec, kPerfMute, "m tracks"},      {Control::Song, kPerfLaunch, "exit"},
-                     {Control::Left, kPerfToggle, "Moves"},      {Control::Right, kPerfToggle, "Moves"},
                      {Control::Perform, kPerfToggle, "Moves"}};
-        constexpr int kLaunchFrom = 10, kKeyCount = sizeof kKeys / sizeof *kKeys;
+        constexpr int kLaunchFrom = 8, kKeyCount = sizeof kKeys / sizeof *kKeys;
         const bool launch = ed.launchOpen();
         for (int i = launch ? kLaunchFrom : 0; i < (launch ? kKeyCount : kLaunchFrom); i++)
             if (kKeys[i].c == c) k.key = kKeys[i].key, l = kKeys[i].label;
         if (c == Control::Rec && ed.perfMuting()) l = "tracks";
         if (c == Control::Rec && ed.launchMidi()) l = "d tracks";
+        if (c == Control::Perform && shift) k.key = kPerfClose, l = "exit";  // (what a keyboard's Esc is)
         if (c >= Control::Note && c <= Control::Fx2) {
             const int w = (int)c - (int)Control::Note;
             k.key = kPerfWhen0 + w;

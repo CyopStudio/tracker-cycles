@@ -22,8 +22,8 @@ sample is still being loaded, or an empty snapshot.
 
 | Control | Does |
 | :--- | :--- |
-| Song | a quick press opens and closes Launch; held 0.35 s it is the launch menu. Shift + Song: setcps |
-| Left / Right, Perform | Launch <-> Moves. Shift + Perform opens Launch too |
+| Song | a quick press opens and closes Launch, also from another screen; held 0.35 s it is the launch menu. Shift + Song: setcps |
+| Perform | Moves. Shift + Perform opens Launch from the code, and closes it |
 | Pad | queue it |
 | Shift + pad | stop the track (column 9: every track) |
 | Note / Instrument / FX1 / FX2 | when: the next bar, or the next multiple of 2, 4, 8 bars. A block's own jumpIn / jumpMod doesn't count here |
@@ -35,9 +35,9 @@ sample is still being loaded, or an empty snapshot.
 | Screen 1-8 (Shift: the other eight) | mute the columns' tracks |
 | Pattern | back to the code |
 
-Keyboard (desktop app, TrackerHead): Ctrl+E, then Left or Right. A keyboard's
-Song key (Ctrl+L) still opens the launch menu, because a TrackerHead box
-doesn't report keys let go. The letter rows are the pads, F1-F8 mute, F9-F12
+Keyboard (desktop app, TrackerHead): Ctrl+E, then Ctrl+L (Song). In the code
+Ctrl+L still opens the launch menu, because a TrackerHead box doesn't report
+keys let go. The letter rows are the pads, F1-F8 mute, F9-F12
 are the "when"s, Space is now, Insert saves, Esc goes back.
 
 ## Good to know

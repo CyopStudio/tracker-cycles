@@ -165,9 +165,14 @@ void testLaunch(int& pass, int& fail) {
         d.press(Control::Perform);
         EXPECT(d.ed.performOpen() && !d.ed.launchOpen(), "Moves");
         d.press(Control::Right);
-        EXPECT(d.ed.launchOpen(), "Right: Launch");
         d.press(Control::Left);
-        EXPECT(d.ed.performOpen() && !d.ed.launchOpen(), "Left: Moves again");
+        EXPECT(d.ed.performOpen() && !d.ed.launchOpen(), "Left / Right: still Moves");
+        d.press(Control::Song);
+        EXPECT(d.ed.launchOpen(), "Song: Launch");
+        d.press(Control::Right);
+        EXPECT(d.ed.launchOpen(), "Right: still Launch");
+        d.press(Control::Perform);
+        EXPECT(d.ed.performOpen() && !d.ed.launchOpen(), "Perform: Moves again");
         d.press(Control::Song), d.press(Control::Song);
         EXPECT(!d.ed.performOpen() && !d.ed.menuOpen(), "Song, Song: Launch, then the code");
         d.press(Control::Perform, true);

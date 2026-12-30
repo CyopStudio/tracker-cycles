@@ -1,4 +1,4 @@
-last: key Right -> Right -> Launch
+last: key Ctrl+L -> Song -> Launch
 msg: tap a pad: its block plays from the next bar on
 last: key F11 -> FX1 -> 4 bars
 > jumpMod 1 4 $ every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1
@@ -13,7 +13,7 @@ msg: d1: next bar
 last: key Del -> Delete -> cancel
 last: key Down -> Down -> down
 last: key Ctrl+R -> Rec -> m tracks
-last: key Esc -> Song -> exit
+last: key Esc -> Shift+Perform -> exit
 msg: back to the code
 setcps (120/60/4)
 

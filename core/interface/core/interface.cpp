@@ -57,6 +57,12 @@ extern uint8_t isAudioOutMuted();
 //=======================================================================
 //=======================================================================
 
+// Tracker Cycles: Song and Perform are pages of the Tidal editor (the Mini has
+// no pads for them), opened by its start options
+#if defined(TIDAL_EDITOR) && !defined(TRACKER_MINI)
+#define TC_PERFORM_PAGES 1
+#endif
+
 const uint8_t Interface::modulesCount = 14;
 const hModule Interface::modules[modulesCount] = {
     &projectEditor,    // 0
@@ -67,12 +73,20 @@ const hModule Interface::modules[modulesCount] = {
     &tidalPlaceholder,       // 2 (test images without the editor)
 #endif
     &samplePlayback,   // 3
-    &songPlaceholder,        // 4 (was the song editor)
+#ifdef TC_PERFORM_PAGES
+    &tidalEditorModule,      // 4 (was the song editor)
+#else
+    &songPlaceholder,        // 4
+#endif
     &instrumentEditor, // 5
     &sampleEditor,     // 6
     &configEditor,     // 7
     &recorderPlaceholder,    // 8 (was the sample recorder)
-    &performancePlaceholder, // 9 (was performance mode)
+#ifdef TC_PERFORM_PAGES
+    &tidalEditorModule,      // 9 (was performance mode)
+#else
+    &performancePlaceholder, // 9
+#endif
     &infoViewer,        // 10
     &globalFileBrowser, // 11
     &masterParams,      // 12
@@ -81,7 +95,7 @@ const hModule Interface::modules[modulesCount] = {
 
 const uint8_t Interface::modulesButtonsCount = 11;
 const uint32_t Interface::modulesButtons[modulesButtonsCount][3] = {
-    { interfaceButtonPerformance, 9, 0 },
+    { interfaceButtonPerformance, 9, 1 },  // (the Tidal editor's options, cTidalEditorModule::start)
     { interfaceButtonMaster, 12, 0 },
     { interfaceButtonParams, 5, mtInstEditModeParams },
     { interfaceButtonFile, 0, 0 },
@@ -90,7 +104,7 @@ const uint32_t Interface::modulesButtons[modulesButtonsCount][3] = {
     { interfaceButtonSampleEdit, 6, 0 },
     { interfaceButtonSampleRec, 8, 0 },
     { interfaceButtonSampleLoad, 1, 0 },
-    { interfaceButtonSong, 4, 0 },
+    { interfaceButtonSong, 4, 2 },
     { interfaceButtonConfig, 7, 0 },
 };
 
@@ -530,7 +544,7 @@ void Interface::activateModule(hModule module, uint32_t options)
     module->initDisplayControls();
 
     module->start(options);
-    lastOptions = options;
+    lastOptions = module == modules[2] ? 0 : options;  // going back to the editor: to the code
 }
 
 void Interface::deactivateModule(hModule module)

@@ -179,7 +179,7 @@ static bool charKey(int sc) {
 bool KeyInput::typesText() const { return ed_.keyboardOpen() || (typing && !ed_.playHeld() && !ed_.performOpen()); }
 
 void KeyInput::keyDown(int sc, uint8_t mods, bool repeat, uint32_t ms) {
-    if (sc == 41 && !mods && !repeat && ed_.performOpen()) return void(pressCtl(ed_.launchOpen() ? Control::Song : Control::Perform, false, "key Esc", ms));
+    if (sc == 41 && !mods && !repeat && ed_.performOpen()) return void(pressCtl(Control::Perform, true, "key Esc", ms));
     if (numpadKey(sc) && typesText() && (!numpad || ed_.keyboardOpen()) && !(mods & (kModCtrl | kModAlt))) {
         const char s[2] = {sc < 88 ? "/*-+"[sc - 84] : "1234567890."[sc - 89], 0};  // whatever Num Lock says
         return text(s);

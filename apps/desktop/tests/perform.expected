@@ -17,7 +17,7 @@ last: key Space -> Play -> DROP
 > d1 $ every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1
 msg: all moves off
 msg: back to the code
-last: key Esc -> Perform -> exit
+last: key Esc -> Shift+Perform -> exit
 setcps (120/60/4)
 
 -- kick and snare

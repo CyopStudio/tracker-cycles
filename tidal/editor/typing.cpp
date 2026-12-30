@@ -330,11 +330,11 @@ TypedAction performKey(const Editor& ed, const TypedKey& k) {
         if (v >= kNavF1 + 8 && v < kNavF1 + 12) return typedPress((Control)((int)Control::Note + (v - kNavF1 - 8)));
         if (v == kNavUp || v == kNavPageUp) return typedPress(Control::JogUp, ctrl);
         if (v == kNavDown || v == kNavPageDown) return typedPress(Control::JogDown, ctrl);
-        if (v == kNavLeft || v == kNavRight) return typedPress(Control::Left);  // Moves <-> Launch
         return v == kNavInsert ? typedPress(Control::Insert) : TypedAction();
     }
     const char c = (char)k.value;
-    if (c == kEscCh || (ctrl && (c == 'e' || c == 'E'))) return typedPress(ed.launchOpen() ? Control::Song : Control::Perform);
+    if (c == kEscCh) return typedPress(Control::Perform, true);  // back to the code
+    if (ctrl && (c == 'e' || c == 'l')) return typedPress(c == 'e' ? Control::Perform : Control::Song);
     if (ctrl) return ctrlKey(ed, c == '.' ? c : 0);
     if (c == ' ') return typedPress(Control::Play);
     if (c == kTabCh) return typedPress(Control::Rec);
