@@ -811,13 +811,11 @@ void functPot(int16_t value)
 
 }  // namespace
 
-void cTidalEditorModule::start(uint32_t from)  // 1 / 2: Perform / Song was pressed on another screen
+void cTidalEditorModule::start([[maybe_unused]] uint32_t from)  // 1 / 2: Perform / Song was pressed on another screen
 {
     moduleRefresh = 1;
     tidalEditorSetShown(true);
-#ifdef TRACKER_MINI
-    (void)from;
-#else
+#ifndef TRACKER_MINI
     if (tc::Editor* ed = tidalEditorModel(); ed && from) {
         if (ed->menuOpen()) ed->act(tc::Action::Cancel);  // (left open by a key that shows another screen)
         // Song still down: a quick press or held, as in the code
