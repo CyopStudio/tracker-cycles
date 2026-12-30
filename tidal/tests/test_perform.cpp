@@ -202,6 +202,15 @@ void testPerform(int& pass, int& fail) {
         EXPECT(d.out.take() == "1 ply 2 $ silence # cutoff 4000;", "a control goes behind the code");
         d.hold(12, 1);
         EXPECT(d.out.take() == "1 ply 3 $ silence # cutoff 4000;1 ply 2 $ silence # cutoff 4000;", "held: the tapped one of the column comes back");
+        uint8_t keys[kPerfKeys];  // Config: held means 0.8 s
+        memcpy(keys, kPerfKeyDefault, sizeof keys);
+        keys[8] = 3;
+        d.ed.setPerfKeys(keys);
+        d.hold(12, 0.5), d.tap(12);  // (a tap yet: it stays, until the next)
+        EXPECT(d.out.take() == "1 ply 3 $ silence # cutoff 4000;1 silence # cutoff 4000;", "0.5 s is a tap");
+        d.ed.setPerfKeys(kPerfKeyDefault);
+        d.tap(0);
+        d.out.take();
         d.tap(3);
         EXPECT(d.out.take() == "1 rev $ ply 2 $ silence # cutoff 4000;", "pressed later: further out");
         d.tap(0);

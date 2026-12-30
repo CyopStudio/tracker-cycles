@@ -176,6 +176,25 @@ void testTime(int& pass, int& fail) {
         EXPECT(d.tap(2, 1) == "3 linger 0.03125 $ silence;3 ;", "roll 1/32");
         d.press(Control::JogDown);
         EXPECT(d.tap(2, 1) == "3 linger 0.015625 $ silence;3 ;" && d.ed.timeRoll(2) == 1, "the wheel makes it shorter");
+        uint8_t keys[kPerfKeys];  // other holds on the buttons (the Config menu)
+        memcpy(keys, kPerfKeyDefault, sizeof keys);
+        d.ed.setPerfKeys(keys);
+        d.press(Control::Perform), d.press(Control::Perform);
+        EXPECT(d.ed.timeOpen() && d.ed.timeRoll(2) == 1, "nothing set: the wheel's roll stays");
+        keys[4] = 2, keys[7] = 0;  // Note: a roll of 1/4, FX2: the loop
+        d.press(Control::Perform), d.press(Control::Perform);
+        EXPECT(d.ed.timeOpen() && d.ed.timeRoll(0) == 16 && d.ed.timeRoll(2) == 1 && d.ed.timeRoll(3) == 0, "set: only those change");
+        d.out.take();
+        d.press(Control::Note);
+        EXPECT(d.tap(2, 1) == "3 linger 0.25 $ silence;3 ;", "Note is a roll now");
+        d.press(Control::Fx2);
+        d.down(0, 3), d.down(0, 6);
+        d.out.take();
+        EXPECT(d.lit(0, 4), "FX2 loops from one pad to the other");
+        d.up(0, 3), d.up(0, 6);
+        d.ed.setPerfKeys(kPerfKeyDefault);
+        d.press(Control::Perform), d.press(Control::Perform);
+        d.out.take();
         d.press(Control::Fx2);
         d.out.at = 9.26;  // in eighth 3
         d.poll();
