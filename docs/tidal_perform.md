@@ -107,7 +107,7 @@ now as large as the call needs (they took 3-5 KB each).
 locals went out of the frames every nested function has on the stack
 (`query` / `queryMore`, `qNode` / `qMini`, `callLib` / `callLib1-3`, and
 `qEvery` for `every` / `every'`). Bytes, ARM code in an emulator; the notes are
-the same and so is the amount of code run (within 0.4 %):
+the same and slightly less code runs (up to 0.8 %):
 
 | | before | after |
 | :--- | ---: | ---: |
