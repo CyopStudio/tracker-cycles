@@ -1,7 +1,8 @@
 # MIDI clock sync
 
 The Tracker follows the clock of a drum machine, a DAW or another sequencer, or
-sends its own. Original Tracker and Tracker Mini. Not tested on a device yet.
+sends its own. Original Tracker and Tracker Mini. Works on an
+Original Tracker (user, 2026-12-30); not tried on a Mini yet.
 
 ## Settings (Config > MIDI)
 
@@ -57,5 +58,5 @@ of the worst one, none lost or doubled in 20 s; after a jump of up to 50 BPM wit
 1.9 blocks (5.5 ms) again 1.5 s later.
 
 Flash, Original: 1,152 B (1,064 B free above the TrackerHead reserve), with
-mtMidi.cpp and Editor::evaluate at -Os for it. Not measured on a Tracker yet: the delay
+mtMidi.cpp and Editor::evaluate at -Os for it. Not measured yet: the delay
 from the jack or USB to the sound, and computers' USB clocks.
