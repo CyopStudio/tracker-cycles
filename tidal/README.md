@@ -218,7 +218,8 @@ with a negative shift. Each wrap is type-checked; one that doesn't fit
 shows an error.
 
 Perform mode (the Perform button; the pads are moves on the playing tracks):
-[docs/tidal_perform.md](../docs/tidal_perform.md).
+[docs/tidal_perform.md](../docs/tidal_perform.md); its Launch page (every
+page's blocks as pads): [docs/tidal_launch.md](../docs/tidal_launch.md).
 
 Unused for now: Master (kept for the master settings), Smp
 Load/Play/Edit/Rec, pads outside the two slot rows. Purple text on a

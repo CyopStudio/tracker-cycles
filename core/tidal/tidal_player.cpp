@@ -262,6 +262,28 @@ const tc::Program* tidalPlayerParse(const char* code) {
 // Perform mode's moves (EditorOutput::punch). The numbers are the punch-in
 // test's (core/tidal/README.md): the change is 40 ms after the key, and 150 ms
 // from there are queued before anything else runs.
+static void fillAhead(uint32_t slots, uint32_t t0) {
+    const int64_t enough = (int64_t)sched->block() * tc::kBlockSamples + (uint32_t)kTidalSampleRate * 190 / 1000;
+    for (bool full = !slots; !full && clockUs() - t0 < 150000;) {
+        sched->update(clockUs, 100);  // a query takes longer: one or a few cheap ones, then look again
+        engine.updateSdStream();
+        full = true;
+        for (int s = 0; s < tc::kSlots; s++)
+            if ((slots >> s & 1) && sched->playing(s) && sched->sampleAt(sched->horizon(s)) < enough) full = false;
+    }
+}
+
+uint32_t tidalPlayerRequeue(uint32_t slots, bool now) {
+    const uint32_t t0 = clockUs();
+    for (int s = 0; s < tc::kSlots; s++)
+        if ((slots >> s & 1) && !(now ? sched->switchNow(s, (uint32_t)kTidalSampleRate * 40 / 1000) : sched->cancelSwitch(s)))
+            slots &= ~(1u << s);
+    if (now) fillAhead(slots, t0);
+    return slots;
+}
+
+uint16_t tidalPlayerPlainRoot(int slot) { return sched->plainRoot(slot); }
+
 uint32_t tidalPlayerPunch(uint32_t slots, const char* code, int32_t fromCycle, void (*moved)(int, uint16_t, uint16_t)) {
     if (!gStarted) return slots;
     constexpr uint32_t kHz = (uint32_t)kTidalSampleRate;
@@ -281,14 +303,7 @@ uint32_t tidalPlayerPunch(uint32_t slots, const char* code, int32_t fromCycle, v
         moved(s, from, to);
         done |= 1u << s;
     }
-    const int64_t enough = (int64_t)sched->block() * tc::kBlockSamples + kHz * 190 / 1000;
-    for (bool full = !done; !full && clockUs() - t0 < 150000;) {
-        sched->update(clockUs, 100);  // a query takes longer: one or a few cheap ones, then look again
-        engine.updateSdStream();
-        full = true;
-        for (int s = 0; s < tc::kSlots; s++)
-            if ((done >> s & 1) && sched->playing(s) && sched->sampleAt(sched->horizon(s)) < enough) full = false;
-    }
+    fillAhead(done, t0);
     return done;
 }
 

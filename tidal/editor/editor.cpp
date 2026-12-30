@@ -652,6 +652,7 @@ bool Editor::tryWrapOp(const char* op, const Text& rhs, bool xOnLeft, uint16_t& 
 }
 
 Label Editor::cursorInfo() const {
+    if (launchOpen()) return "wheel: pages. Shift + pad: stop. Play: now. Delete: cancel. Copy: save";
     if (perfOpen_) return "wheel: how much. Shift + pad: prepare, Play drops it on the bar. Insert: into the code";
     if (gapSeq_ && listGap()) {
         const int count = prog_->childCount(gapSeq_);

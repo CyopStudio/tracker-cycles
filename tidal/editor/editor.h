@@ -111,6 +111,12 @@ public:
     virtual void findSound(const char* name) { (void)name; }
     // room for another page's code (Editor::pageSounds / renameSound), nullptr: none
     virtual Program* spareProgram() { return nullptr; }
+    // Launch (docs/tidal_launch.md): the switches of the mask's slots that are
+    // still to come (a block evaluated with jumpMod) don't, or do now. Returns
+    // the slots it worked for (not: the notes are already on their way).
+    // Done: they have happened (nothing to do for most outputs).
+    enum class Requeue : uint8_t { Cancel, Now, Done };
+    virtual uint32_t requeue(uint32_t slots, Requeue how) { return (void)how, slots; }
     virtual void betweenPages() {}  // between two pages of those: the music goes on
 };
 
@@ -383,11 +389,18 @@ public:
     bool perfIn(int s) const { return perfIn_ >> s & 1; }
     const PerfMove* perfMoves() const { return perfOn_; }     // by column
     const PerfMove* perfPrepared() const { return perfNext_; }
-    int perfWhen() const { return perfWhen_; }
+    int perfWhen() const { return launchOpen() ? launchWhen_ : perfWhen_; }
     bool perfMuting() const { return perfMute_; }  // Rec: the Screen keys mute
     void setMoves(const MoveSet* m);  // the user's own (nullptr: none); every editor's
     int perfBar() const { return perfBar_; }  // 0-3, -1 not known
     bool perfDropping() const { return perfDrop_ > 0; }
+    // its other page, Launch (editor_launch.cpp)
+    bool launchOpen() const { return perfOpen_ && perfLaunch_; }
+    LaunchCell launchCell(int pad, Str<24>& name) const;
+    int launchWait(int& queued) const;  // bars to the next switch, how many tracks
+    uint32_t launchPages() const;  // the pages it shows (bits), 0: not open: their sounds are loaded
+    bool launchMidi() const { return launchOpen() && launchMidi_; }  // the columns are m1-m8
+    bool launchSaving() const { return launchSave_; }
     uint32_t perfShown() const { return perfShown_; }  // counts what its screen shows
 
     // state for the view
@@ -960,13 +973,54 @@ private:
     void perfChanged();
     void perfForget(int s);
     void perfReset();
-    void perfToggle();
+    void perfToggle(bool launch);
+    void perfClose();
     void perfPad(int pad, bool shift);
     void perfTrack(int s);
     void perfOff(bool prepared);
     void perfSwap(int32_t at);
     void perfKeep();
     bool perfPoll(double now);
+    // ---- Launch ----
+    static constexpr int kLaunchRows = 64;
+    enum : int8_t { kClipKeep = -1, kClipStop = -2 };
+    struct Clip {
+        int8_t page;
+        uint8_t idx;  // its place among the page's blocks
+        bool operator==(const Clip& o) const { return page == o.page && (page < 0 || idx == o.idx); }
+    };
+    struct LaunchRow {
+        int8_t page;
+        uint8_t version;        // 0: the page's first row
+        uint8_t block[kSlots];  // Clip::idx + 1, 0 none
+        char name[kSlots][16];
+    };
+    struct LaunchSnap {
+        Clip clip[kSlots];
+        uint16_t muted, in;
+        bool used;
+        PerfMove on[kPerfCols];
+    };
+    bool perfLaunch_, launchMidi_, launchSave_;  // (set by perfReset)
+    uint8_t launchWhen_;
+    int8_t snapOn_, snapNext_;
+    int launchRows_, launchTop_;
+    int32_t launchCycle_, snapAt_;
+    int32_t launchAt_[kSlots];  // the cycle its switch is at, 0: none to come
+    Clip launchNext_[kSlots];
+    LaunchSnap launchSnap_[12];
+    LaunchRow launchRow_[kLaunchRows];
+    Clip playingClip(int s) const;
+    void linkPlaying(int s);
+    bool launchScan();
+    void launchScroll(int n);
+    bool launch(const Clip* c);
+    void launchDone(int s);
+    void launchPoll(bool clock, int32_t cycle);
+    void launchRequeue(EditorOutput::Requeue how);
+    void launchSnapKey(int i);
+    void launchPad(int pad, bool shift);
+    void launchKey(int key, bool shift);
     // ---- lets (editor_lets.cpp) ----
     int codeSlot_ = 0;  // the slot to go back to from the lets page
     void toggleLets();

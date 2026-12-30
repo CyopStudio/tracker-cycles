@@ -92,7 +92,12 @@ enum : int {
     kPerfMore,         // the wheel
     kPerfLess,
     kPerfMute,         // the Screen keys mute / are the tracks again
+    kPerfLaunch,       // Song: Launch, open / close
+    kPerfClose,        // back to the code
 };
+
+// A pad of the Launch page (docs/tidal_launch.md)
+enum class LaunchCell : uint8_t { None, Off, Loading, Ready, Queued, Playing };
 
 class PerfCanvas {
 public:

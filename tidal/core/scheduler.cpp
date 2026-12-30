@@ -280,6 +280,30 @@ bool Scheduler::evaluate(const Program& edit, int i, Error& err, uint16_t* liveR
 
 void Scheduler::silence(int i) { switchTo(i, 0, launchTime(Launch::Now, 0, nowCycle())); }
 
+bool Scheduler::cancelSwitch(int i) {
+    Slot& s = slot_[i];
+    if (!s.pending) return false;
+    if (s.next) live_->freeTree(s.next);
+    s.next = 0;
+    s.pending = false;
+    idleValid_ = false;
+    return true;
+}
+
+bool Scheduler::switchNow(int i, uint32_t lead) {
+    Slot& s = slot_[i];
+    if (!s.pending) return false;
+    const Q at = cycleAt((int64_t)block_ * kBlockSamples + lead);
+    if (!(at < s.at)) return true;
+    idleValid_ = false;
+    if (s.h > at) {
+        truncate(i, sampleAt(at));
+        s.h = at;
+    }
+    s.at = at;
+    return true;
+}
+
 void Scheduler::hush() {
     idleValid_ = false;
     int64_t now = (int64_t)block_ * kBlockSamples;

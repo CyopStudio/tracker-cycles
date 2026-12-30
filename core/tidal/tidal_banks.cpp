@@ -244,6 +244,9 @@ void look() {
 #endif
 #ifdef TIDAL_EDITOR
     tidalEditorPageSounds(addName, &page);
+    if (const uint32_t pages = tidalEditorLaunchPages())  // the pages Launch shows as well
+        for (int id = 0; id < tc::kBankSounds; id++)
+            if (const PageWord* w = active(id) ? pageWord(id) : nullptr; w && (w->pages & pages)) page.set(id);
 #endif
     if (memcmp(&play, &gPlay, sizeof play) || memcmp(&page, &gPage, sizeof page)) {
         gPlay = play;
@@ -483,6 +486,14 @@ void next() {
                 begin(id, false);
                 return;
             }
+#ifdef TIDAL_EDITOR
+    if (tidalEditorLaunchPages())  // Launch: the other pages, into free room
+        for (int id = 0; id < tc::kBankSounds; id++)
+            if (wants(id) && !gSkip.has(id) && pageWord(id)) {
+                begin(id, true);
+                return;
+            }
+#endif
     // then the pads' bank, only into free room
     for (int k = 0; k < tc::kBankSlots; k++) {
         const int id = tc::soundId(gBank, k);

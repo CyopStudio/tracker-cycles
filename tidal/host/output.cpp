@@ -76,6 +76,11 @@ bool BackendOutput::evaluate(const Program& p, int slot, Label& msg) {
         msg = gBackend->failed.c_str();
         return false;
     }
+    if (!text.compare(0, 8, "jumpMod ")) {  // may be cancelled
+        if (before_[slot].empty()) before_[slot] = sent_[slot].empty() ? "d" + std::to_string(slot + 1) + " silence" : sent_[slot];
+    } else {
+        before_[slot].clear();
+    }
     sent_[slot] = text;
     // remember its steps for highlighting (the old statement's events keep
     // sounding until the switch, so a few are kept)
@@ -101,6 +106,24 @@ uint32_t BackendOutput::punch(uint32_t slots, const char* code, int32_t from) {
         send("d" + std::to_string(s + 1) + " $ " + x);
     }
     return slots;
+}
+
+// Real Tidal and print: the statement again, or the one before it
+uint32_t BackendOutput::requeue(uint32_t slots, Requeue how) {
+    uint32_t done = slots;
+    const bool can = how == Requeue::Done || !backend_ || backend_->requeue(slots, how == Requeue::Now, done);
+    for (int s = 0; s < kSlots; s++) {
+        if (!(done >> s & 1)) continue;
+        std::string x = how == Requeue::Cancel ? before_[s] : sent_[s];
+        before_[s].clear();
+        if (how == Requeue::Cancel) {
+            sent_[s] = x;
+            if (evaluated_[s].size() > 1) evaluated_[s].pop_back();
+        }
+        const size_t at = x.find(" $ ");
+        if (!can) send("d" + std::to_string(s + 1) + (at == std::string::npos ? " silence" : x.substr(at)));
+    }
+    return done;
 }
 
 void BackendOutput::silence(int slot) { send("d" + std::to_string(slot + 1) + " silence"); }

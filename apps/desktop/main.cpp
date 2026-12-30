@@ -320,6 +320,7 @@ bool runKeys(tc::Editor& ed, KeyInput& in, Framebuffer& screen, const std::strin
             for (int t = 0; t < atoi(tok.c_str() + 5); t += 50) {
                 if (appBackend()) appBackend()->poll();
                 gSounds.poll(ed);
+                ed.pollHighlights(steadySeconds());
                 usleep(50000);
             }
         } else if (tok.rfind("text:", 0) == 0) {

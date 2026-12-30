@@ -99,7 +99,8 @@ SIZE_OPT_OBJS = $(addprefix $(OBJ_DIR)/,interface/core/interfacePopups.o interfa
 	FileManager/ProjectSave.o FileManager/fileTransfer.o FileManager/SampleImport.o FileManager/BeatSliceImport.o FileManager/InstrumentCopy.o \
 	interface/samplePlayback/gSamplePlay.o interface/sampleEditor/gSampleEdit.o \
 	interface/samplePlayback/fSamplePlay.o interface/sampleEditor/fSampleEdit.o tidal/tc_parse.o \
-	tidal/tidal_player.o tidal/tidal_editor.o)
+	tidal/tidal_player.o tidal/tidal_editor.o \
+	$(addprefix libs/NewDisplay/,bar.o battery.o bgLabel.o boxMenu.o edit.o frame.o horizontalBar.o img.o imgGrid.o keyboard.o label.o list.o multiLabel.o newList.o notePopout.o notesKeyboard.o paramValueList.o points.o simpleBox.o simpleTextControl.o startScreen.o textBox.o textPopup.o))
 ifneq ($(PLATFORM),IMX)
 ifndef DEBUG
 $(foreach d,$(SIZE_OPT_DIRS),$(OBJ_DIR)/$(d)/%.o) $(OBJ_DIR)/source/ThemeManager.o \

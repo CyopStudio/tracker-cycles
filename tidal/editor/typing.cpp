@@ -333,7 +333,8 @@ TypedAction performKey(const Editor& ed, const TypedKey& k) {
         return v == kNavInsert ? typedPress(Control::Insert) : TypedAction();
     }
     const char c = (char)k.value;
-    if (c == kEscCh || (ctrl && (c == 'e' || c == 'E'))) return typedPress(Control::Perform);
+    if (c == kEscCh) return typedPress(Control::Perform, true);  // back to the code
+    if (ctrl && (c == 'e' || c == 'l')) return typedPress(c == 'e' ? Control::Perform : Control::Song);
     if (ctrl) return ctrlKey(ed, c == '.' ? c : 0);
     if (c == ' ') return typedPress(Control::Play);
     if (c == kTabCh) return typedPress(Control::Rec);

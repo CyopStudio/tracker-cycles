@@ -201,7 +201,8 @@ class TcCodeView : public TcControl
     };
     void drawMoves(const tc::Editor& ed, tc::PerfPart part)
     {
-        PerfDraw d(part == tc::PerfPart::Rects ? 1200 : 3000);
+        // Launch: hardly anything above its pads, but up to 48 names in them
+        PerfDraw d(part == tc::PerfPart::Rects ? 1200 : !ed.launchOpen() ? 3000 : part == tc::PerfPart::Grid ? 4800 : 1200);
         API_SAVE_CONTEXT();
         if (part == tc::PerfPart::Rects) API_BEGIN(RECTS);
         tc::drawPerform(ed, d, part, advance(), lineH());
@@ -610,6 +611,7 @@ void clearPads()
 bool shiftHeld() { return mtInterface.getPlatform()->getButtons()->isButtonPressed(interfaceButtonShift); }
 
 uint32_t gInstrMs = 0;  // Instrument went down
+uint32_t gSongMs = 0;   // Song went down (0: it isn't, or has acted)
 
 // ---- input --------------------------------------------------------------------------------
 // An Original Tracker control (the Control enum is the firmware's button
@@ -630,7 +632,7 @@ void handleControl(Control c, bool shift, uint8_t state)
     }
 #endif
     if (state == buttonPress && tc::leavesPerform(*ed, c)) {  // closed, then what the key does anywhere else
-        ed->perfKey(tc::kPerfToggle, false);
+        ed->perfKey(tc::kPerfClose, false);
         tidalEditorSetDirty();
     }
     if (c == Control::Master && shift) {  // the status view
@@ -674,6 +676,15 @@ void handleControl(Control c, bool shift, uint8_t state)
         tidalEditorSetDirty();
         return;
     }
+#ifndef TRACKER_MINI
+    // Song: a quick press is Launch, held it is the launch menu (update())
+    if (c == Control::Song && !shift && !ed->menuOpen() && !ed->keyboardOpen() && !ed->playHeld()) {
+        if (state == buttonPress) gSongMs = mtInterface.getPlatform()->getTimer()->millis() | 1;
+        else if (state == buttonRelease && gSongMs) gSongMs = 0, ed->perfKey(tc::kPerfLaunch, false);
+        tidalEditorSetDirty();
+        return;
+    }
+#endif
     if (state != buttonPress) return;
     tc::press(*ed, c, shift);
     tidalEditorSetDirty();
@@ -800,11 +811,18 @@ void functPot(int16_t value)
 
 }  // namespace
 
-void cTidalEditorModule::start(uint32_t)
+void cTidalEditorModule::start([[maybe_unused]] uint32_t from)  // 1 / 2: Perform / Song was pressed on another screen
 {
     moduleRefresh = 1;
     tidalEditorSetShown(true);
 #ifndef TRACKER_MINI
+    if (tc::Editor* ed = tidalEditorModel(); ed && from) {
+        if (ed->menuOpen()) ed->act(tc::Action::Cancel);  // (left open by a key that shows another screen)
+        // Song still down: a quick press or held, as in the code
+        if (from == 2 && mtInterface.getPlatform()->getButtons()->isButtonPressed(interfaceButtonSong))
+            gSongMs = mtInterface.getPlatform()->getTimer()->millis() | 1;
+        else ed->perfKey(from == 2 ? tc::kPerfLaunch : tc::kPerfToggle, false);
+    }
     for (uint8_t b = 0; b <= (uint8_t)Control::Right; b++) ip->setButtonObj(b, functButton);
     ip->setPadsGlobal(functPads);
 #else
@@ -831,6 +849,7 @@ void cTidalEditorModule::stop()
     moduleRefresh = 0;
     tidalEditorSetShown(false);
     if (tc::Editor* ed = tidalEditorModel()) ed->instrCancel();
+    gSongMs = 0;
 #ifdef TRACKER_MINI
     mtInterface.initSpecialMiniTrackerButtons();  // the stock Fn / +-1 / +-10 keys for the other modules
 #endif
@@ -853,6 +872,11 @@ void cTidalEditorModule::update()
     }
     tc::Editor* held = tidalEditorModel();
     if (held && held->instrHeld() && ms - gInstrMs >= 400) held->instrLooked();  // letting go does nothing then
+    if (gSongMs && ms - gSongMs >= 350 && ms - gSongMs < 0x80000000) {
+        gSongMs = 0;
+        if (held) tc::press(*held, Control::Song, false);
+        tidalEditorSetDirty();
+    }
     if (tidalEditorTakeFindSound()) {
         uint8_t button = (uint8_t)Control::SmpLoad;
         eventFunct(eventSwitchModule, this, &button, 0);
