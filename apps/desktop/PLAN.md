@@ -144,6 +144,8 @@ other keys.
 | Ctrl+M / Ctrl+Shift+M | Master / Shift+Master (status) | |
 | Ctrl+O / Ctrl+Shift+O | Smp Load (sample kit) / Shift+Smp Load (sample folders) | |
 | Ctrl+P | Params | reserved, as on the device |
+| Ctrl+N | Open Tidal song | a song written for SuperDirt as a new project (apps/convert): pick it, its sample folders and where projects go. Unsaved code is saved first, after a second Enter; what plays stops |
+| Ctrl+I | Import Tidal song | the same, as new pages of the open project; what the project has stays as it is |
 | Ctrl+E | Perform | perform mode (docs/tidal_perform.md): the letter rows are its 48 moves. Ctrl+Shift+E: projector, Spout and OSC (docs/tidal_mirror.md) |
 | Tab / Shift+Tab | next / previous slot | there's no device control for this |
 | Ctrl+, | Settings (desktop only) | includes the mapping editor |

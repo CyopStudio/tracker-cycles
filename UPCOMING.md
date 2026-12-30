@@ -14,6 +14,9 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 - Synths become MIDI blocks for the Tracker Synths engines on a Mini or
   Tracker+. Every note is compared with the original, and what can't be
   converted is listed. apps/convert/README.md has the details.
+- In the desktop app: Ctrl+N opens a Tidal song as a new project, Ctrl+I imports
+  one as new pages of the open project. The project's own pages, instruments and
+  MIDI files stay as they are, and a sound it has already is used again.
 
 ### Eight banks of instruments, loaded as you need them (1.2)
 

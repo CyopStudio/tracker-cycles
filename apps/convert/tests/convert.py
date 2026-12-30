@@ -162,5 +162,90 @@ open(tmp + "/songs/mine.tidal", "w").write('d1 $ s "kick"\n')
 r = subprocess.run([tool, "--samples", tmp + "/samples", "--out", tmp + "/out", "--force", tmp + "/songs/mine.tidal"], capture_output=True, text=True)
 check("someone's folder is left alone", r.returncode == 1 and os.listdir(tmp + "/out/mine") == ["keep.txt"], r.stderr)
 
+# --- adding to a project that is there already ---
+
+
+def tree(d):
+    return {os.path.relpath(os.path.join(r, f), d): open(os.path.join(r, f), "rb").read() for r, _, fs in os.walk(d) for f in fs}
+
+
+def add(project, name, song, *options):
+    path = tmp + "/songs/" + name + ".tidal"
+    open(path, "w").write(song)
+    return subprocess.run([tool, "--samples", tmp + "/samples", "--add-to", project, *options, path], capture_output=True, text=True)
+
+
+def kept(old, new, but=()):
+    return [f for f in old if f not in but and old[f] != new.get(f)]
+
+
+run("mine", 'd1 $ s "kick kit"\n', "--into", "edited")
+home = tmp + "/out/edited"
+os.remove(home + "/conversion.txt")
+open(home + "/lets.tidal", "w").write('let fill = "x*4"\n')
+open(home + "/Pages/02-verse.tidal", "w").write('d1 $ s "kick*8"\n')
+kit = [n for n in os.listdir(home + "/instruments") if n.endswith(" kit.pti")][0]
+b = bytearray(open(home + "/instruments/" + kit, "rb").read())
+b[272] ^= 1  # an edited sound: a new one of this name can't stand in for it
+open(home + "/instruments/" + kit, "wb").write(b)
+os.makedirs(home + "/Midi")
+open(home + "/Midi/acd.txt", "wb").write(open(os.path.dirname(tool) + "/../midi/acd.txt", "rb").read() + b"\n-- my own\n")
+before = tree(home)
+r = add(home, "extra", 'setcps 0.7\n\nd1 $ s "kick kit loop:1"\n\nd2 $ n "0 3" # s "tb303"\n\nd3 $ note "0" # s "superpiano"\n')
+after = tree(home)
+check("add: works", r.returncode == 0 and "page: 3" in r.stdout, r.stdout + r.stderr)
+check("add: nothing there is changed", not kept(before, after), kept(before, after))
+fresh = sorted(set(after) - set(before))
+check("add: the new page", "Pages/03-extra.tidal" in fresh, fresh)
+check("add: the same sound is used again", not any(f.endswith(" kick.pti") for f in fresh), fresh)
+check("add: an edited one is not", any(f.endswith(" kit2.pti") for f in fresh) and b'kit2' in after["Pages/03-extra.tidal"], fresh)
+check("add: only the missing engine file", "Midi/wtfm.txt" in fresh and "Midi/acd.txt" not in fresh, fresh)
+check("add: the song and the report", "original/extra.txt" in fresh and "original/extra-conversion.txt" in fresh and "conversion.txt" not in after, fresh)
+check("add: the report says what was there", "the project has it already" in after["original/extra-conversion.txt"].decode())
+
+before = after
+r = add(home, "extra", 'd1 $ s "kit"\n')
+after = tree(home)
+fresh = sorted(set(after) - set(before))
+check("add: again is another page", fresh == ["Pages/04-extra.tidal", "original/extra 2-conversion.txt", "original/extra 2.txt"] and not kept(before, after), fresh)
+
+# a full bank A: the next goes to B, and the pages say so
+for i in range(48):
+    if not any(n.startswith("%d " % (i + 1)) for n in os.listdir(home + "/instruments")):
+        open(home + "/instruments/%d x%d.pti" % (i + 1, i), "w").write("not one")  # even an unreadable one keeps its slot
+before = tree(home)
+r = add(home, "banked", 'd1 $ s "many"\n')
+after = tree(home)
+check("add: bank B", "instruments/B/1 many.pti" in after and not kept(before, after), r.stderr)
+check("add: banks.txt", after.get("banks.txt") == b"AAAAB\n", after.get("banks.txt"))
+r = add(home, "third", 'd1 $ s "kick"\n')
+check("add: banks.txt grows", tree(home).get("banks.txt") == b"AAAABA\n", tree(home).get("banks.txt"))
+
+# what can't be done leaves the project as it was
+before = tree(home)
+r = add(home, "nothing", 'd1 $ foo bar\n')
+check("add: nothing to convert", r.returncode == 1 and tree(home) == before, r.stdout + r.stderr)
+r = add(tmp + "/samples", "wrong", 'd1 $ s "kick"\n')
+check("add: not a project", r.returncode == 1 and "isn't a Tracker project" in r.stderr, r.stderr)
+for i in range(7, 33):
+    open(home + "/Pages/%02d-p.tidal" % i, "w").write('d1 $ s "kick"\n')
+before = tree(home)
+r = add(home, "full", 'd1 $ s "kick"\n')
+check("add: 32 pages are the most", r.returncode == 1 and "32 pages" in r.stderr and tree(home) == before, r.stderr)
+old = tmp + "/out/old"
+os.makedirs(old + "/instruments")
+open(old + "/song.tidal", "w").write('d1 $ s "kick"\n')
+r = add(old, "late", 'd1 $ s "kick"\n')
+check("add: an earlier layout", r.returncode == 1 and "earlier version" in r.stderr and os.listdir(old + "/instruments") == [], r.stderr)
+
+# a new project beside the one of the same name; the card's own engine files count
+card = tmp + "/card/Midi"
+os.makedirs(card)
+open(card + "/acd.txt", "wb").write(open(os.path.dirname(tool) + "/../midi/acd.txt", "rb").read())
+path = tmp + "/songs/synth.tidal"
+r = subprocess.run([tool, "--samples", tmp + "/samples", "--out", tmp + "/out", "--new-name", "--tidal", tmp + "/card", path], capture_output=True, text=True)
+check("new name", r.returncode == 0 and "project: " + tmp + "/out/synth 2\n" in r.stdout, r.stdout + r.stderr)
+check("the card's engine file isn't copied", os.listdir(tmp + "/out/synth 2/Midi") == ["wtfm.txt"])
+
 print("%d passed, %d failed" % (passed, failed))
 sys.exit(failed > 0)

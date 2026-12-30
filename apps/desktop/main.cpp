@@ -40,6 +40,11 @@
 //                                 shot:FILE.png, wait:MS (real time),
 //                                 log (backend output)
 //     --shot FILE.png             screenshot (with the panel) after --keys
+//     --samples FOLDER            for Tidal songs (Ctrl+N opens one as a new project,
+//                                 Ctrl+I adds one to this project): a folder of
+//                                 sample folders (repeat for more; kept once set
+//                                 on their page)
+//     --songs FOLDER, --projects FOLDER   where the songs are, where new projects go
 //   For the audience (docs/tidal_mirror.md), together or alone, of what the
 //   app plays, or of what a Tracker on a USB cable does:
 //     --tracker                   a Tracker on USB instead of the editor: a page
@@ -79,7 +84,9 @@
 #include "output.h"
 #include "panel.h"
 #include "project.h"
+#include "render.h"
 #include "show_page.h"
+#include "song_page.h"
 #include "templates.h"
 #include "tracker_port.h"
 #include "view.h"
@@ -166,6 +173,28 @@ Sounds gSounds;
 
 // What others see (show_page.h), and the editor's own stream for it (not with --tracker)
 Shows gShows;
+
+// A plain .tidal file. Save as it was; with `dry` it only looks for changes
+class FileOutput : public BackendOutput {
+public:
+    explicit FileOutput(Backend* b) : BackendOutput(b) {}
+    bool dry = false, unsaved = false;
+    void saved(const tc::Program& p) { saved_ = textOf(p); }
+    bool save(const tc::Program& p, tc::Label& msg) override {
+        unsaved = textOf(p) != saved_;
+        if (dry) return true;
+        if (!BackendOutput::save(p, msg)) return false;
+        saved(p);
+        return true;
+    }
+private:
+    std::string saved_;
+    static std::string textOf(const tc::Program& p) {
+        std::vector<char> b(65536);
+        tc::Renderer r(b.data(), (int)b.size());
+        return std::string(b.data(), (size_t)r.file(p));
+    }
+};
 std::unique_ptr<AppMirror> gAppMirror;
 BackendOutput* gOutput = nullptr;
 int gCols = 0;
@@ -317,6 +346,169 @@ bool writeShot(const tc::Editor& ed, Framebuffer& screen, const std::string& pat
     return panel->savePng(path.c_str());
 }
 
+// MIDI devices and templates: the card's shared ones (/Tidal), then the
+// project's own, as on the Tracker (tidal_editor.cpp, loadIdentities)
+bool gHaveShared = false;
+std::string gShared;  // the /Tidal folder in use, "" = none
+void loadShared(tc::Editor& ed, std::string shared, const std::string& project) {
+    if (shared.empty() && !project.empty()) {  // on the card: /Tidal beside /Projects/.../<project>
+        std::string d = project;
+        for (int up = 0; up < 4 && shared.empty(); up++) {
+            const size_t slash = d.find_last_of('/');
+            if (slash == std::string::npos) break;
+            d = d.substr(0, slash);
+            const std::string t = findIn(d.empty() ? "/" : d, "Tidal");
+            if (!t.empty() && (!findIn(d + "/" + t, "Midi").empty() || !findIn(d + "/" + t, "Templates.txt").empty() ||
+                               !findIn(d + "/" + t, "Moves.txt").empty()))
+                shared = d + "/" + t;
+        }
+    }
+    gHaveShared = !shared.empty();
+    gShared = shared;
+    static tc::IdentitySet ids;
+    static tc::TemplateSet tpl;
+    static tc::MoveSet moves;
+    static tc::Program scratch;
+    ids.clear();
+    moves.clear();
+    tpl.clear();
+    for (int own = 0; own < 2; own++) {
+        const std::string& dir = own ? project : shared;
+        if (dir.empty()) continue;
+        const std::string midi = findIn(dir, "Midi"), t = findIn(dir, "Templates.txt"), mv = findIn(dir, "Moves.txt");
+        std::string text;
+        if (!midi.empty())
+            for (const auto& n : listDir(dir + "/" + midi)) {
+                const std::string path = dir + "/" + midi + "/" + n;
+                tc::IdentError err;
+                if (n.size() < 5 || strcasecmp(n.c_str() + n.size() - 4, ".txt") || !readText(path, text)) continue;
+                if (!ids.load(text.data(), (int)text.size(), err, own != 0))
+                    fprintf(stderr, "%s:%d: %s\n", path.c_str(), err.line, err.msg);
+            }
+        tc::TemplateError te;
+        if (!t.empty() && readText(dir + "/" + t, text) && !tpl.load(text.data(), (int)text.size(), te, own != 0))
+            fprintf(stderr, "%s/%s:%d: %s\n", dir.c_str(), t.c_str(), te.line, te.msg);
+        if (!mv.empty() && readText(dir + "/" + mv, text) && !moves.load(text.data(), (int)text.size(), te, scratch))
+            fprintf(stderr, "%s/%s:%d: %s\n", dir.c_str(), mv.c_str(), te.line, te.msg);
+    }
+    ids.registerParams();  // names the code may use: before it is parsed
+    for (int i = 0; i < tc::kInstrumentSlots; i++) ed.setMidiIdentity(i, i < ids.count() ? ids.at(i).name : "");
+    ed.setIdentities(&ids);
+    if (appBackend()) appBackend()->setIdentities(&ids);
+    ed.setTemplates(&tpl);
+    ed.setMoves(&moves);
+}
+
+// ---- projects --------------------------------------------------------------------
+
+struct App {
+    tc::Editor* ed = nullptr;
+    ProjectOutput* project = nullptr;
+    FileOutput* file = nullptr;
+    bool isProject = false;
+    std::string path;  // the open file, or the project's folder
+    std::string tidalDir, mirrorDir, host, converter;
+    int port = 0;
+    bool wsl = false, link = false;
+} gApp;
+
+SongPage gSongs;
+SongJob gSongJob;
+SDL_Window* gWindow = nullptr;
+
+// The pads' names, and the copy for SuperCollider
+void startSounds(const std::string& from) {
+    std::string err;
+    gSounds.mirror.reset();
+    if (!gApp.mirrorDir.empty()) {
+        gSounds.mirror.reset(new desk::Mirror(gApp.mirrorDir, from.substr(from.find_last_of('/') + 1), from));
+        gSounds.scFolder = superColliderPath(gSounds.mirror->dir(), gApp.wsl);
+        if (gApp.link && !gSounds.link) gSounds.link.reset(new SuperColliderLink(gApp.host, gApp.port));
+    }
+    if (!gSounds.update(*gApp.ed, err)) fprintf(stderr, "%s\n", err.c_str());
+    fprintf(stderr, "%s\n", gSounds.ins.report().c_str());
+    for (const auto& p : gSounds.ins.problems()) fprintf(stderr, "%s\n", p.c_str());
+}
+
+// Another project, or this one again after an import: what plays stops
+bool switchProject(const std::string& dir, int page, std::string& err) {
+    tc::Editor& ed = *gApp.ed;
+    ed.act(tc::Action::Hush);
+    if (!gApp.project->open(dir, err)) return false;
+    if (!gApp.isProject) {
+        gApp.isProject = true;
+        gApp.project->mirror = gApp.file->mirror;
+        ed.setOutput(gApp.project);
+        gOutput = gApp.project;
+        if (!ed.trackerMode()) ed.act(tc::Action::ToggleTrackerMode);
+    }
+    gApp.path = gApp.project->dir();
+    gSounds.ins = Instruments();
+    gSounds.ins.addProject(gApp.path);
+    gApp.project->instruments = &gSounds.ins;
+    gSounds.project = gApp.project;
+    startSounds(gApp.path);
+    if (appBackend()) appBackend()->setIdentities(nullptr);  // (loadShared fills the same set again)
+    loadShared(ed, gApp.tidalDir, gApp.path);
+    tc::Label e;
+    if (!ed.loadProject(e)) return err = e.c_str(), false;
+    if (page > 1) ed.gotoPage(page - 1);
+    if (gWindow) SDL_SetWindowTitle(gWindow, ("Tracker Cycles - " + gApp.path).c_str());
+    return true;
+}
+
+// ---- Tidal songs (song_page.h) -----------------------------------------------------
+
+// Saves what isn't saved, once the page has said so. "" or what it says
+std::string saveFirst(bool sure) {
+    tc::Editor& ed = *gApp.ed;
+    if (ed.menuOpen()) ed.act(tc::Action::Cancel);
+    bool& dry = gApp.isProject ? gApp.project->dry : gApp.file->dry;
+    bool& unsaved = gApp.isProject ? gApp.project->unsaved : gApp.file->unsaved;
+    dry = true, unsaved = false;
+    ed.act(tc::Action::Save);
+    dry = false;
+    if (ed.messageIsError()) return std::string("The open code can't be saved: ") + ed.message().c_str();
+    if (!unsaved) return "";
+    if (!sure) return "The open code has changes that aren't saved. Enter again saves them and goes on.";
+    ed.act(tc::Action::Save);
+    return ed.messageIsError() ? std::string("The open code isn't saved: ") + ed.message().c_str() : "";
+}
+
+std::string startSong(const std::string& song, bool import, bool again) {
+    if (gSongJob.running()) return "Still converting the last one.";
+    if (import && !gApp.isProject) return "No project is open.";
+    const std::string bad = saveFirst(again);
+    if (!bad.empty()) return bad;
+    if (!import && !makeDirs(gSongs.set.projects)) return "Can't make the folder " + gSongs.set.projects;
+    std::string card = gShared;  // of the open project
+    if (!import) {
+        card = gApp.tidalDir;
+        std::string d = gSongs.set.projects;  // beside where the new one goes, as loadShared looks
+        for (int up = 0; up < 4 && card.empty() && !d.empty(); up++) {
+            const std::string t = findIn(d, "Tidal");
+            if (!t.empty() && !findIn(d + "/" + t, "Midi").empty()) card = d + "/" + t;
+            d = d.substr(0, d.find_last_of('/'));
+        }
+    }
+    if (!gSongJob.start(gApp.converter, song, gSongs.set, import ? gApp.path : "", card)) return "Can't start " + gApp.converter;
+    return "";
+}
+
+// true: the project changed
+bool pollSong() {
+    SongJob::Result r;
+    if (!gSongJob.poll(r)) return false;
+    std::string err;
+    if (r.ok && !switchProject(r.project, r.page, err)) {
+        r.ok = false;
+        r.text = r.project + " doesn't open: " + err;
+    }
+    gSongs.done(r);
+    gApp.ed->showMessage(tc::Label(r.ok ? ("converted: " + r.text.substr(0, r.text.find('\n'))).c_str() : r.text.c_str()), !r.ok);
+    return true;
+}
+
 bool runKeys(tc::Editor& ed, KeyInput& in, Framebuffer& screen, const std::string& keys) {
     std::istringstream ss(keys);
     std::string tok;
@@ -367,6 +559,20 @@ bool runKeys(tc::Editor& ed, KeyInput& in, Framebuffer& screen, const std::strin
             Image im;
             gShows.drawPage(im, 1200, 960, "Showing what this app plays", true);
             if (!shotOf(im, tok.substr(5))) fprintf(stderr, "can't write %s\n", tok.c_str() + 5);
+        } else if (tok == "opensong" || tok == "importsong") {  // the page, without a window; songkey:Down its keys, songpage:FILE.png
+            gSongs.open(tok == "importsong", gApp.isProject ? gApp.path : "", false);
+        } else if (tok.rfind("songkey:", 0) == 0) {
+            const int k = SDL_GetKeyFromName(tok.substr(8).c_str());
+            if (k == SDLK_TAB) {  // its buttons are known once it is drawn
+                Image im;
+                gSongs.draw(im, 800, 640);
+            }
+            gSongs.key(k);
+            while (gSongJob.running()) pollSong(), usleep(10000);
+        } else if (tok.rfind("songpage:", 0) == 0) {
+            Image im;
+            gSongs.draw(im, 1600, 1280);
+            if (!shotOf(im, tok.substr(9))) fprintf(stderr, "can't write %s\n", tok.c_str() + 9);
         } else if (tok == "log") {  // the backend's output (GHCi replies)
             if (appBackend())
                 for (const auto& l : appBackend()->log) printf("| %s\n", l.c_str());
@@ -425,6 +631,7 @@ int runWindow(tc::Editor& ed, KeyInput& in, Framebuffer& screen, bool withPanel,
         fprintf(stderr, "SDL window: %s\n", SDL_GetError());
         return 1;
     }
+    gWindow = win;
     SDL_StopTextInput();  // on while typing, or on the keyboard screen
     bool textOn = false;
     std::unique_ptr<Framebuffer> panel(new Framebuffer(withPanel ? kPanelW : 1, withPanel ? kPanelH : 1));
@@ -436,6 +643,8 @@ int runWindow(tc::Editor& ed, KeyInput& in, Framebuffer& screen, bool withPanel,
             running = false;
             return true;
         }
+        if (app == "opensong" || app == "importsong")
+            return gSongJob.running() || gSongs.open(app == "importsong", gApp.isProject ? gApp.path : "");
         if (app == "projector") return gShows.openPage("Tracker Cycles: projector, Spout, OSC", false);
         return false;  // settings, type: later milestones
     };
@@ -444,7 +653,7 @@ int runWindow(tc::Editor& ed, KeyInput& in, Framebuffer& screen, bool withPanel,
         if (SDL_WaitEventTimeout(&e, 16)) {
             do {
                 const bool kbd = ed.keyboardOpen();
-                if (gShows.event(e)) continue;
+                if (gShows.event(e) || gSongs.event(e)) continue;
                 if (e.type == SDL_QUIT || (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_CLOSE)) {
                     running = false;
                 } else if (e.type == SDL_TEXTINPUT && in.typesText()) {
@@ -506,7 +715,8 @@ int runWindow(tc::Editor& ed, KeyInput& in, Framebuffer& screen, bool withPanel,
             appBackend()->poll();
             if (appBackend()->log.size() != before) dirty = true;
         }
-        if (gSounds.poll(ed)) dirty = true;
+        if (gSounds.poll(ed) | pollSong()) dirty = true;
+        gSongs.update();
         if (ed.pollHighlights(steadySeconds())) dirty = true;
         ed.textSync();
         updateShows(ed);
@@ -525,6 +735,8 @@ int runWindow(tc::Editor& ed, KeyInput& in, Framebuffer& screen, bool withPanel,
         }
     }
     gShows.close();
+    gSongs.close();
+    gWindow = nullptr;
     SDL_DestroyTexture(tex);
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
@@ -551,67 +763,16 @@ int runTracker(const std::string& port, bool wsl, bool window, const std::string
     return 0;
 }
 
-// MIDI devices and templates: the card's shared ones (/Tidal), then the
-// project's own, as on the Tracker (tidal_editor.cpp, loadIdentities)
-bool gHaveShared = false;
-void loadShared(tc::Editor& ed, std::string shared, const std::string& project) {
-    if (shared.empty() && !project.empty()) {  // on the card: /Tidal beside /Projects/.../<project>
-        std::string d = project;
-        for (int up = 0; up < 4 && shared.empty(); up++) {
-            const size_t slash = d.find_last_of('/');
-            if (slash == std::string::npos) break;
-            d = d.substr(0, slash);
-            const std::string t = findIn(d.empty() ? "/" : d, "Tidal");
-            if (!t.empty() && (!findIn(d + "/" + t, "Midi").empty() || !findIn(d + "/" + t, "Templates.txt").empty() ||
-                               !findIn(d + "/" + t, "Moves.txt").empty()))
-                shared = d + "/" + t;
-        }
-    }
-    gHaveShared = !shared.empty();
-    static tc::IdentitySet ids;
-    static tc::TemplateSet tpl;
-    static tc::MoveSet moves;
-    static tc::Program scratch;
-    ids.clear();
-    moves.clear();
-    tpl.clear();
-    for (int own = 0; own < 2; own++) {
-        const std::string& dir = own ? project : shared;
-        if (dir.empty()) continue;
-        const std::string midi = findIn(dir, "Midi"), t = findIn(dir, "Templates.txt"), mv = findIn(dir, "Moves.txt");
-        std::string text;
-        if (!midi.empty())
-            for (const auto& n : listDir(dir + "/" + midi)) {
-                const std::string path = dir + "/" + midi + "/" + n;
-                tc::IdentError err;
-                if (n.size() < 5 || strcasecmp(n.c_str() + n.size() - 4, ".txt") || !readText(path, text)) continue;
-                if (!ids.load(text.data(), (int)text.size(), err, own != 0))
-                    fprintf(stderr, "%s:%d: %s\n", path.c_str(), err.line, err.msg);
-            }
-        tc::TemplateError te;
-        if (!t.empty() && readText(dir + "/" + t, text) && !tpl.load(text.data(), (int)text.size(), te, own != 0))
-            fprintf(stderr, "%s/%s:%d: %s\n", dir.c_str(), t.c_str(), te.line, te.msg);
-        if (!mv.empty() && readText(dir + "/" + mv, text) && !moves.load(text.data(), (int)text.size(), te, scratch))
-            fprintf(stderr, "%s/%s:%d: %s\n", dir.c_str(), mv.c_str(), te.line, te.msg);
-    }
-    ids.registerParams();  // names the code may use: before it is parsed
-    for (int i = 0; i < tc::kInstrumentSlots; i++) ed.setMidiIdentity(i, i < ids.count() ? ids.at(i).name : "");
-    ed.setIdentities(&ids);
-    if (appBackend()) appBackend()->setIdentities(&ids);
-    ed.setTemplates(&tpl);
-    ed.setMoves(&moves);
-}
-
 }  // namespace
 
 int main(int argc, char** argv) {
     std::string backendName = "engine", ghci = "ghci", boot, superdirt, keymapPath = "default", keys, shot, file,
-                instruments, keyboard, tidalDir, mirrorDir, trackerPort, osc;
+                instruments, keyboard, tidalDir, mirrorDir, trackerPort, osc, songDir, projectsDir;
     bool tracker = false, spout = false;
     int projector = -1;  // 0 no, 1 yes, -1 not said
     ShowSettings& show = gShows.set;
     if (SDL_Init(0) == 0) show.load(gShows.settingsPath = prefDir() + "projector");  // options go over it
-    std::vector<std::string> ptis;
+    std::vector<std::string> ptis, songSamples;
     bool panel = true;
     int chordMs = 40;
     for (int i = 1; i < argc; i++) {
@@ -635,6 +796,9 @@ int main(int argc, char** argv) {
         else if (a == "--pti") ptis.push_back(next());
         else if (a == "--tidal") tidalDir = next();
         else if (a == "--mirror") mirrorDir = next();
+        else if (a == "--samples") songSamples.push_back(next());
+        else if (a == "--songs") songDir = next();
+        else if (a == "--projects") projectsDir = next();
         else if (a == "--tracker") tracker = true;
         else if (a == "--tracker-port") tracker = true, trackerPort = next();
         else if (a == "--projector") projector = 1;
@@ -666,8 +830,9 @@ int main(int argc, char** argv) {
     if (backendName == "tidal") backendName = "ghci";
     const bool wsl = runningInWsl();
     if (wsl) {
-        for (std::string* p : {&file, &tidalDir, &mirrorDir}) *p = fromWindows(*p);
+        for (std::string* p : {&file, &tidalDir, &mirrorDir, &songDir, &projectsDir}) *p = fromWindows(*p);
         for (std::string& p : ptis) p = fromWindows(p);
+        for (std::string& p : songSamples) p = fromWindows(p);
     }
     if (!file.empty() && !canOpen(file)) {
         fprintf(stderr, "%s: no such file or folder\n", file.c_str());
@@ -765,10 +930,19 @@ int main(int argc, char** argv) {
     static tc::Editor ed(prog, checkpoint, undoArena, (int)sizeof undoArena);
     setAppBackend(backend.get());
     static ProjectOutput project(backend.get());
-    static BackendOutput fileOut(backend.get());
+    static FileOutput fileOut(backend.get());
     const bool isProject = !file.empty() && isDir(file);
-    BackendOutput& out = isProject ? project : fileOut;
+    BackendOutput& out = isProject ? (BackendOutput&)project : fileOut;
     ed.setOutput(&out);
+    gApp.ed = &ed, gApp.project = &project, gApp.file = &fileOut, gApp.isProject = isProject;
+    gApp.tidalDir = tidalDir, gApp.wsl = wsl, gApp.link = link, gApp.host = host, gApp.port = port;
+    if (char* base = SDL_GetBasePath()) gApp.converter = std::string(base) + "tidal2tracker", SDL_free(base);
+    gSongs.wsl = wsl;
+    gSongs.onSong = startSong;
+    if (!headless) gSongs.set.load(gSongs.settingsPath = prefDir() + "songs");
+    if (!songSamples.empty()) gSongs.set.samples = songSamples;  // options go over the settings
+    if (!songDir.empty()) gSongs.set.songs = songDir;
+    if (!projectsDir.empty()) gSongs.set.projects = projectsDir;
     if (!instruments.empty()) {
         std::string text;
         if (!readFile(instruments, text)) {
@@ -801,6 +975,7 @@ int main(int argc, char** argv) {
             fprintf(stderr, "To hear the instruments, run this line in SuperCollider once SuperDirt is running:\n  \"%s\".load\n",
                     gSounds.scdPath.c_str());
     }
+    gApp.mirrorDir = mirrorDir;
     if (sounds) {
         std::string err;
         if (isProject) {
@@ -818,15 +993,7 @@ int main(int argc, char** argv) {
                 fprintf(stderr, "%s\n", err.c_str());
                 return 1;
             }
-        if (!mirrorDir.empty()) {
-            const std::string from = isProject ? file : ptis[0];
-            gSounds.mirror.reset(new desk::Mirror(mirrorDir, from.substr(from.find_last_of('/') + 1), from));
-            gSounds.scFolder = superColliderPath(gSounds.mirror->dir(), wsl);
-            if (link) gSounds.link.reset(new SuperColliderLink(host, port));
-        }
-        if (!gSounds.update(ed, err)) fprintf(stderr, "%s\n", err.c_str());
-        fprintf(stderr, "%s\n", gSounds.ins.report().c_str());
-        for (const auto& p : gSounds.ins.problems()) fprintf(stderr, "%s\n", p.c_str());
+        startSounds(isProject ? file : ptis[0]);
     }
     if (isProject || !tidalDir.empty()) loadShared(ed, tidalDir, isProject ? file : "");
     if (isProject) {
@@ -846,6 +1013,8 @@ int main(int argc, char** argv) {
         }
         out.path = file;
     }
+    gApp.path = file;
+    fileOut.saved(ed.prog());
 
     KeyInput input(ed, keymap);
     input.chordMs = chordMs;
@@ -867,7 +1036,7 @@ int main(int argc, char** argv) {
         if (gAppMirror) gAppMirror->mirror.key((uint8_t)c, shift, n);
     };
     if (projector == 1 && !headless) gShows.setProjector(true);
-    if (backend) backend->editorSteps = [&out](int s, uint32_t h, const uint16_t* a, int n, uint16_t* o) { return out.editorSteps(s, h, a, n, o); };
+    if (backend) backend->editorSteps = [](int s, uint32_t h, const uint16_t* a, int n, uint16_t* o) { return gOutput->editorSteps(s, h, a, n, o); };
     ed.setWrapCols(codeCols(*screen));  // Up / Down go by the rows on screen
     ed.textSync();
     if (!keys.empty() && !runKeys(ed, input, *screen, keys)) return 1;

@@ -27,6 +27,8 @@ struct Instrument {
 // Bytes of sample memory it takes on an Original Tracker
 uint32_t memoryOf(const Instrument& in);
 bool writePti(const std::string& path, const Instrument& in, std::string& err);
+// true: the file is this instrument, as writePti() makes it
+bool samePti(const std::string& path, const Instrument& in);
 bool writeProjectFile(const std::string& path, const std::string& name, double bpm);
 
 }  // namespace conv

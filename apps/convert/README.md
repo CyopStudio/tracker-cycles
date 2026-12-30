@@ -21,9 +21,16 @@ That makes a project per song. Copy the folders to `/Projects` on the card.
 | `--synth NAME=ENGINE` | which engine plays a synth: `acd chip dirt fat perc phz vap wtfm` |
 | `--used-only` | only the samples the code plays, not all of a small folder |
 | `--cycles N` | how many cycles are read and compared (128) |
+| `--add-to PROJECT` | new pages in a project you have already. Its pages, instruments, lets and `Midi` files aren't changed; a sound that is there just the same is used again, and an edited one is left alone (the song's gets a number: `kit2`). The song and its report go in the project's `original` folder |
+| `--tidal DIR` | the card's `Tidal` folder: its MIDI files are used before the ones here |
+| `--new-name` | if the project's folder exists, a number after the name |
 | `--force` | write a converted project again (only one this tool made) |
 
-Several songs in one project is this tool's job: run it again with `--into`.
+The desktop app has this built in: Ctrl+N opens a Tidal song as a new project,
+Ctrl+I imports one as new pages of the open project (apps/desktop).
+
+Several songs in one project is this tool's job: run it again with `--into`, or
+add them to a project with `--add-to`.
 
 ## What it makes
 

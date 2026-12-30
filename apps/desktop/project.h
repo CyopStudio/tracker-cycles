@@ -55,6 +55,8 @@ public:
     bool evaluate(const tc::Program& p, int slot, tc::Label& msg) override;
     Sound sound(const char* name) override;  // names that aren't instruments here show red
     bool save(const tc::Program& p, tc::Label& msg) override;
+    // save() only looks: is there something to write?
+    bool dry = false, unsaved = false;
     bool readFile(int id, const char*& text, int& len, tc::Label& msg) override;
     bool writeFile(int id, const tc::Program* p, const char* text, int len, tc::Label& msg) override;
 

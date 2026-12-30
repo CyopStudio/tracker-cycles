@@ -224,7 +224,7 @@ uint32_t memoryOf(const Instrument& in) {
     return (uint32_t)(n >= kStreamFrames ? kStreamCache : n) * 2;
 }
 
-bool writePti(const std::string& path, const Instrument& in, std::string& err) {
+static bool ptiBytes(const Instrument& in, std::vector<uint8_t>& out, std::string& err) {
     Layout l;
     if (in.clips.empty() || in.clips.size() > (in.sliced ? kMaxSlices : 1)) return err = "bad number of samples", false;
     if (in.sliced) {
@@ -266,7 +266,25 @@ bool writePti(const std::string& path, const Instrument& in, std::string& err) {
     d.u32(388, crc32(d.b.data(), 388));
     for (size_t i = 0; i < in.clips.size(); i++)
         for (size_t k = 0; k < in.clips[i].size(); k++) d.u16(392 + 2 * (l.starts[i] + k), (uint16_t)in.clips[i][k]);
-    return writeAll(path, d.b) || (err = "can't write " + path, false);
+    out.swap(d.b);
+    return true;
+}
+
+bool writePti(const std::string& path, const Instrument& in, std::string& err) {
+    std::vector<uint8_t> b;
+    if (!ptiBytes(in, b, err)) return false;
+    return writeAll(path, b) || (err = "can't write " + path, false);
+}
+
+bool samePti(const std::string& path, const Instrument& in) {
+    std::vector<uint8_t> b;
+    std::string err;
+    std::ifstream f(path, std::ios::binary | std::ios::ate);
+    if (!f || !ptiBytes(in, b, err) || (size_t)f.tellg() != b.size()) return false;
+    std::vector<uint8_t> have(b.size());
+    f.seekg(0);
+    f.read((char*)have.data(), (std::streamsize)have.size());
+    return f && have == b;
 }
 
 bool writeProjectFile(const std::string& path, const std::string& name, double bpm) {

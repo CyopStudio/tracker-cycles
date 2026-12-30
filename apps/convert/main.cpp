@@ -20,6 +20,7 @@
 #include <set>
 #include <sstream>
 
+#include "../desktop/pti.h"
 #include "audio.h"
 #include "check.h"
 #include "engine.h"
@@ -46,9 +47,9 @@ constexpr double kPageMemory = 7.5 * 1024 * 1024;
 
 struct Options {
     vector<string> songs, samples;
-    string out = ".", into, midi;
+    string out = ".", into, addTo, midi, tidal;
     int cycles = 128;
-    bool force = false, usedOnly = false;
+    bool force = false, usedOnly = false, newName = false;
     std::map<string, string> synths;
 } opt;
 
@@ -218,6 +219,7 @@ struct Made {  // an instrument of the project
     Instrument in;
     vector<string> from;     // the file in each slice
     int id = 0;
+    bool there = false;      // the project had it already (Existing): not written
     string what;
 };
 
@@ -228,8 +230,19 @@ struct Use {  // one name in one block
     bool points = false, unitC = false, one = false;
 };
 
+// --add-to: what the project has already. None of it is changed, only banks.txt
+// may get letters for the new pages
+struct Existing {
+    string pages = "Pages", instruments = "instruments", midi = "Midi";  // its folders, however they are written
+    string lets, banks;
+    int count = 0, next = 1;  // pages, and the number of the first new one
+    std::map<string, std::pair<int, string>> sounds;  // name -> id, file
+    bool used[tc::kBankSounds] = {};
+};
+
 struct Project {
     string name, dir;
+    std::unique_ptr<Existing> old;
     vector<Song> songs;
     vector<Page> pages;
     vector<std::unique_ptr<Block>> blocks;
@@ -239,8 +252,11 @@ struct Project {
     std::map<string, string> swaps;                  // synth -> engine
     std::set<string> missing;
     vector<string> warnings;
+    bool noRoom = false;
     int compared = 0, differ = 0;
 };
+
+std::set<string> gOurEngines;  // MIDI files that neither the project nor the card has
 
 tc::IdentitySet& idents() {
     static std::unique_ptr<tc::IdentitySet> s(new tc::IdentitySet);
@@ -677,19 +693,31 @@ void classifySounds(Project& pr) {
         else if (!engines.empty() && samples) b->failed = "mixes samples and synths in one pattern";
         else if (engines.size() == 1) b->engine = *engines.begin();
         else if (engines.size() > 1) b->engine = "*";
+        for (const auto& e : engines)
+            if (b->failed.empty() && !idents().find(e.c_str())) b->failed = "no MIDI file for the synth " + e;
         if (none && b->failed.empty()) b->remark("some notes name no sound and are silent");
     }
 }
 
-string uniqueName(std::map<string, string>& taken, const string& base, const string& key, const string& tail = "") {
+// Gives the instrument its name: base + tail, or with a number where another
+// sound has that. One the project already has just like this is used as it is.
+void nameIt(Project& pr, std::map<string, string>& taken, Made& m, const string& base, const string& key, const string& tail = "") {
     string t = sameToken(base);
     t = t.substr(0, 15 - tail.size()) + tail;
-    for (int k = 2; taken.count(t) && taken[t] != key; k++) {
+    const string first = t;
+    for (int k = 2;; k++) {
+        const auto old = pr.old ? pr.old->sounds.find(t) : std::map<string, std::pair<int, string>>::iterator();
+        const bool here = pr.old && old != pr.old->sounds.end();
+        m.in.name = t;
+        if (here && samePti(old->second.second, m.in)) {
+            m.there = true, m.id = old->second.first;
+            break;
+        }
+        if (!here && (!taken.count(t) || taken[t] == key)) break;
         const string n = std::to_string(k);
-        t = t.substr(0, 15 - n.size()) + n;
+        t = first.substr(0, 15 - n.size()) + n;
     }
     taken[t] = key;
-    return t;
 }
 
 void planSamples(Project& pr, vector<Use>& uses) {
@@ -768,7 +796,6 @@ void planSamples(Project& pr, vector<Use>& uses) {
         const bool whole = count <= kMaxSlices && bytes <= kWholeFolderBytes && !opt.usedOnly;
         Made m;
         m.in.sliced = true;
-        m.in.name = uniqueName(taken, s, s);
         int used = 0;
         for (int i = 0; i < slices; i++) {
             const int k = whole ? i : at.count(i) ? at[i] : -1;
@@ -788,6 +815,7 @@ void planSamples(Project& pr, vector<Use>& uses) {
             used++;
         }
         m.what = s + (whole ? ": all " + std::to_string(count) + " samples" : ": " + std::to_string(used) + " of " + std::to_string(count) + " samples (the ones the code plays)") + ", one per slice";
+        nameIt(pr, taken, m, s, s);
         pr.sliced[s] = (int)pr.made.size();
         pr.made.push_back(m);
     };
@@ -797,13 +825,13 @@ void planSamples(Project& pr, vector<Use>& uses) {
         const string path = f.dir + "/" + f.files[(size_t)k];
         Made m;
         const bool plain = k == 0 && !cut.count(s) && singles[s].size() == 1;
-        m.in.name = uniqueName(taken, s, path, plain ? "" : std::to_string(k));
         const Sound& snd = sound(path);
         if (!snd.err.empty()) pr.warnings.push_back(path + ": " + snd.err);
         m.in.clips.push_back(snd.pcm);
         if (m.in.clips[0].empty()) m.in.clips[0].push_back(0);
         m.from = {path};
         m.what = s + ":" + std::to_string(k) + "  " + f.files[(size_t)k];
+        nameIt(pr, taken, m, s, path, plain ? "" : std::to_string(k));
         pr.oneShots[{s, k}] = (int)pr.made.size();
         pr.made.push_back(m);
     };
@@ -1106,8 +1134,14 @@ bool writeText(const string& path, const string& text) {
 void placeInstruments(Project& pr) {
     // a page's sounds in one bank where they fit
     std::map<string, int> byName;
-    for (size_t i = 0; i < pr.made.size(); i++) byName[pr.made[i].in.name] = (int)i, pr.made[i].id = -1;
+    for (size_t i = 0; i < pr.made.size(); i++) {
+        byName[pr.made[i].in.name] = (int)i;
+        if (!pr.made[i].there) pr.made[i].id = -1;
+    }
+    bool taken[tc::kBankSounds] = {};
     int used[tc::kBanks] = {};
+    for (int i = 0; i < tc::kBankSounds; i++)
+        if (pr.old && pr.old->used[i]) taken[i] = true, used[tc::bankOf(i)]++;
     for (size_t pi = 0; pi < pr.pages.size(); pi++) {
         Page& pg = pr.pages[pi];
         vector<int> mine;
@@ -1132,16 +1166,134 @@ void placeInstruments(Project& pr) {
             if (m.id >= 0) continue;
             while (bank < tc::kBanks && used[bank] == tc::kBankSlots) bank++;
             if (bank == tc::kBanks) {
-                pr.warnings.push_back("no room for " + m.in.name + ": a project has 384 instruments");
+                pr.noRoom = true, pr.warnings.push_back("no room for " + m.in.name + ": a project has 384 instruments");
                 break;
             }
-            m.id = tc::soundId(bank, used[bank]++);
+            int slot = 0;
+            while (taken[tc::soundId(bank, slot)]) slot++;
+            m.id = tc::soundId(bank, slot), taken[m.id] = true, used[bank]++;
         }
         pg.bank = mine.empty() ? 0 : std::max(0, tc::bankOf(std::max(0, pr.made[(size_t)mine[0]].id)));
         if (pg.memory > kPageMemory)
             pr.warnings.push_back("page " + pg.name + " names " + fmt(pg.memory / 1048576, 1) +
                                   " MB of sounds; an Original Tracker holds 7.5 MB at a time. Split the page, or use --used-only");
     }
+}
+
+string caseless(const string& dir, const string& name) {  // as the card's file system finds it; name if it isn't there
+    std::error_code ec;
+    if (fs::exists(dir + "/" + name, ec)) return name;
+    for (const auto& n : sortedFiles(dir))
+        if (!strcasecmp(n.c_str(), name.c_str())) return n;
+    return name;
+}
+
+bool isType(const string& file, const char* ext) { return !strcasecmp(fs::path(file).extension().string().c_str(), ext); }
+
+string readText(const string& path) {
+    std::ifstream f(path, std::ios::binary);
+    std::ostringstream ss;
+    ss << f.rdbuf();
+    return ss.str();
+}
+
+bool readExisting(const string& dir, Existing& o, string& err) {
+    if (!fs::is_directory(dir)) return err = "no such folder", false;
+    o.pages = caseless(dir, "Pages"), o.instruments = caseless(dir, "instruments"), o.midi = caseless(dir, "Midi");
+    const bool hasPages = fs::is_directory(dir + "/" + o.pages);
+    if (!hasPages && !fs::is_directory(dir + "/" + o.instruments) && !fs::exists(dir + "/" + caseless(dir, "project.mt")))
+        return err = "isn't a Tracker project (no Pages, instruments or project.mt in it)", false;
+    for (const auto& n : sortedFiles(dir))
+        if ((isType(n, ".tidal") && strcasecmp(n.c_str(), "lets.tidal")) || !strcasecmp(n.c_str(), "pages.txt"))
+            return err = "has the layout of an earlier version (" + n + "). Change something in it, save it, and import again", false;
+    if (hasPages)
+        for (const auto& n : sortedFiles(dir + "/" + o.pages)) {
+            if (n[0] == '.' || !isType(n, ".tidal")) continue;
+            if (!isdigit((unsigned char)n[0]) || !isdigit((unsigned char)n[1])) return err = "a page without a two-digit number: " + n, false;
+            o.count++, o.next = std::max(o.next, atoi(n.c_str()) + 1);
+        }
+    o.lets = readText(dir + "/" + caseless(dir, "lets.tidal"));
+    for (char c : readText(dir + "/" + caseless(dir, "banks.txt")))
+        if (isalpha((unsigned char)c)) o.banks += c;
+    for (int bank = 0; bank < tc::kBanks; bank++) {
+        string d = dir + "/" + o.instruments;
+        if (bank) d += "/" + caseless(d, string(1, tc::bankLetter(bank)));
+        for (const auto& n : sortedFiles(d)) {  // "N <name>.pti"
+            if (!isType(n, ".pti") || !isdigit((unsigned char)n[0])) continue;
+            const size_t digits = isdigit((unsigned char)n[1]) ? 2 : 1;
+            const int at = atoi(n.substr(0, digits).c_str()) - 1;
+            if (n[digits] != ' ' || at < 0 || at >= tc::kBankSlots) continue;
+            const int id = tc::soundId(bank, at);
+            o.used[id] = true;
+            desk::Pti p;
+            string e;
+            if (desk::readPti(d + "/" + n, p, e, false)) o.sounds.emplace(p.token, std::make_pair(id, d + "/" + n));
+        }
+    }
+    return true;
+}
+
+// Only new files; on an error they go again
+bool addToProject(Project& pr, const string& rep, string& reportPath) {
+    const Existing& o = *pr.old;
+    vector<string> made;
+    std::error_code ec;
+    string err;
+    auto fail = [&](const string& what) {
+        for (const auto& f : made) fs::remove(f, ec);
+        fprintf(stderr, "can't write %s\n", what.c_str());
+        return false;
+    };
+    auto fresh = [&](const string& path, const std::function<bool()>& write) {
+        if (fs::exists(path)) return false;  // never over a file that is there
+        made.push_back(path);
+        return write();
+    };
+    for (const auto& m : pr.made) {
+        if (m.id < 0 || m.there) continue;
+        string dir = pr.dir + "/" + o.instruments;
+        if (tc::bankOf(m.id)) dir += "/" + caseless(dir, string(1, tc::bankLetter(tc::bankOf(m.id))));
+        fs::create_directories(dir, ec);
+        const string path = dir + "/" + std::to_string(tc::bankSlot(m.id) + 1) + " " + m.in.name + ".pti";
+        if (!fresh(path, [&] { return writePti(path, m.in, err); })) return fail(path);
+    }
+    for (const auto& s : pr.swaps) {
+        const string path = pr.dir + "/" + o.midi + "/" + s.second + ".txt";
+        if (!gOurEngines.count(s.second) || std::find(made.begin(), made.end(), path) != made.end()) continue;
+        if (fs::exists(pr.dir + "/" + o.midi + "/" + caseless(pr.dir + "/" + o.midi, s.second + ".txt"))) continue;  // unreadable, but the project's
+        fs::create_directories(pr.dir + "/" + o.midi, ec);
+        if (!fresh(path, [&] { return fs::copy_file(opt.midi + "/" + s.second + ".txt", path, ec); })) return fail(path);
+    }
+    const string kept = pr.dir + "/original";
+    fs::create_directories(kept, ec);
+    for (size_t i = 0; i < pr.songs.size(); i++) {
+        string n = pr.songs[i].name;
+        for (int k = 2; fs::exists(kept + "/" + n + ".txt") || fs::exists(kept + "/" + n + "-conversion.txt"); k++) n = pr.songs[i].name + " " + std::to_string(k);
+        const string path = kept + "/" + n + ".txt", rp = kept + "/" + n + "-conversion.txt";
+        if (!fresh(path, [&] { return writeText(path, pr.songs[i].text); })) return fail(path);
+        if (!i) {
+            if (!fresh(rp, [&] { return writeText(rp, rep); })) return fail(rp);
+            reportPath = rp;
+        }
+    }
+    fs::create_directories(pr.dir + "/" + o.pages, ec);
+    string banks = o.banks.substr(0, (size_t)o.count);
+    banks.resize((size_t)o.count, 'A');
+    const bool hadBanks = !o.banks.empty();
+    for (size_t i = 0; i < pr.pages.size(); i++) {
+        char num[16];
+        snprintf(num, sizeof num, "%02d-", o.next + (int)i);
+        const string path = pr.dir + "/" + o.pages + "/" + num + pr.pages[i].name + ".tidal";
+        if (!fresh(path, [&] { return writeText(path, pr.pages[i].text); })) return fail(path);
+        banks += tc::bankLetter(pr.pages[i].bank);
+    }
+    if (hadBanks || banks.find_first_not_of('A') != string::npos) {
+        const string path = pr.dir + "/" + caseless(pr.dir, "banks.txt"), tmp = path + ".tmp";
+        if (!writeText(tmp, banks + "\n")) return fs::remove(tmp, ec), fail(path);
+        fs::rename(tmp, path, ec);
+        if (ec) return fs::remove(tmp, ec), fail(path);
+    }
+    return true;
 }
 
 bool writeProject(Project& pr) {
@@ -1182,6 +1334,7 @@ bool writeProject(Project& pr) {
     std::set<string> engines;
     for (const auto& s : pr.swaps) engines.insert(s.second);
     for (const auto& e : engines) {
+        if (!gOurEngines.count(e)) continue;  // the card's /Tidal has it, maybe with your changes
         fs::create_directories(pr.dir + "/Midi", ec);
         fs::copy_file(opt.midi + "/" + e + ".txt", pr.dir + "/Midi/" + e + ".txt", fs::copy_options::overwrite_existing, ec);
     }
@@ -1236,7 +1389,7 @@ string report(const Project& pr) {
     if (ins) {
         r += "\nInstruments\n-----------\n";
         for (const auto& m : pr.made)
-            if (m.id >= 0) r += string(1, tc::bankLetter(tc::bankOf(m.id))) + std::to_string(tc::bankSlot(m.id) + 1) + " " + m.in.name + "  <-  " + m.what + "\n";
+            if (m.id >= 0) r += string(1, tc::bankLetter(tc::bankOf(m.id))) + std::to_string(tc::bankSlot(m.id) + 1) + " " + m.in.name + "  <-  " + m.what + (m.there ? " (the project has it already)" : "") + "\n";
     }
     return r;
 }
@@ -1245,10 +1398,26 @@ bool convert(const vector<string>& songs, const string& name) {
     Project pr;
     pr.name = name;
     pr.dir = opt.out + "/" + name;
+    if (!opt.addTo.empty()) {
+        pr.dir = opt.addTo;
+        while (pr.dir.size() > 1 && pr.dir.back() == '/') pr.dir.pop_back();
+        pr.old.reset(new Existing);
+        string err;
+        if (!readExisting(pr.dir, *pr.old, err)) return fprintf(stderr, "%s: %s\n", pr.dir.c_str(), err.c_str()), false;
+    } else if (opt.newName) {
+        for (int k = 2; fs::exists(pr.dir); k++) pr.name = name + " " + std::to_string(k), pr.dir = opt.out + "/" + pr.name;
+    }
     tc::libClearDeviceParams();
     idents().registerParams();
     for (const auto& s : songs) readSong(pr, s);
-    if (pr.pages.size() > 32) return fprintf(stderr, "%s: more than 32 pages\n", name.c_str()), false;
+    if (pr.pages.size() + (pr.old ? (size_t)pr.old->count : 0) > 32 || (pr.old && pr.old->next + pr.pages.size() > 100))
+        return fprintf(stderr, "%s: more than 32 pages\n", name.c_str()), false;
+    if (pr.pages.empty() && (pr.old || opt.newName)) {  // (without them the project still says what is wrong)
+        fprintf(stderr, "%s: nothing in it could be converted\n", name.c_str());
+        for (const auto& s : pr.songs)
+            for (const auto& l : s.left) fprintf(stderr, "  %s\n", l.c_str());
+        return false;
+    }
     classifySounds(pr);
     for (size_t i = 0; i < pr.songs.size(); i++) assignSlots(pr, (int)i);
     vector<Use> uses;
@@ -1281,7 +1450,9 @@ bool convert(const vector<string>& songs, const string& name) {
         tc::Error e;
         vector<char> buf(65536);
         tc::Renderer r(buf.data(), (int)buf.size());
-        if (!tc::parseFile(*p, t.c_str(), (int)t.size(), e)) {
+        const string lets = pr.old ? pr.old->lets : "";  // a page shares its room with them
+        if ((!lets.empty() && !tc::parseFile(*p, lets.c_str(), (int)lets.size(), e)) || !tc::parseFile(*p, t.c_str(), (int)t.size(), e, !lets.empty())) {
+            if (pr.old) return fprintf(stderr, "page %s doesn't fit with the project's lets: %s\n", pg.name.c_str(), e.msg), false;
             pr.warnings.push_back("page " + pg.name + " won't load: " + e.msg);
             pg.text = t;
             continue;
@@ -1290,14 +1461,22 @@ bool convert(const vector<string>& songs, const string& name) {
         pg.text = string(buf.data(), len);
         if (len > 16000) pr.warnings.push_back("page " + pg.name + " is longer than the Tracker's 16 KB");
     }
-    if (!writeProject(pr)) return false;
     const string rep = report(pr);
-    writeText(pr.dir + "/conversion.txt", rep);
+    string reportPath = pr.dir + "/conversion.txt";
+    if (pr.old) {
+        if (pr.noRoom) return fprintf(stderr, "no room: a project has %d instruments\n", tc::kBankSounds), false;
+        if (!addToProject(pr, rep, reportPath)) return false;
+    } else {
+        if (!writeProject(pr)) return false;
+        writeText(reportPath, report(pr));  // (writing may have found more to say)
+    }
     int blocks = 0, left = 0;
     for (const auto& b : pr.blocks) blocks += b->failed.empty();
     for (const auto& s : pr.songs) left += (int)s.left.size();
     printf("%-18s %2d pages %3d blocks %3d instruments %6d notes compared, %d differ, %d pieces not converted\n", name.c_str(), (int)pr.pages.size(), blocks,
            (int)std::count_if(pr.made.begin(), pr.made.end(), [](const Made& m) { return m.id >= 0; }), pr.compared, pr.differ, left);
+    if (pr.old || opt.newName)  // for the desktop app
+        printf("project: %s\npage: %d\nreport: %s\n", pr.dir.c_str(), pr.old ? pr.old->count + 1 : 1, reportPath.c_str());
     return true;
 }
 
@@ -1307,10 +1486,13 @@ void usage() {
           "  --out DIR         where the project folders go (default: here)\n"
           "  --into NAME       all songs in one project of that name, a page or more each\n"
           "                    (without it: a project per song)\n"
+          "  --add-to PROJECT  new pages in this project; what it has stays as it is\n"
           "  --synth NAME=ENG  play a synth with this engine: acd chip dirt fat perc phz vap wtfm\n"
           "  --used-only       take only the samples the code plays, not whole small folders\n"
           "  --cycles N        how many cycles to read and compare (default 128)\n"
           "  --midi DIR        the engines' MIDI files (default: beside the program)\n"
+          "  --tidal DIR       the card's Tidal folder: its MIDI files come before those\n"
+          "  --new-name        a number after the project's name if the folder exists\n"
           "  --force           write a converted project again\n", stderr);
 }
 
@@ -1327,6 +1509,9 @@ int main(int argc, char** argv) {
         else if (a == "--out") opt.out = next();
         else if (a == "--into") opt.into = next();
         else if (a == "--midi") opt.midi = next();
+        else if (a == "--add-to") opt.addTo = next();
+        else if (a == "--tidal") opt.tidal = next();
+        else if (a == "--new-name") opt.newName = true;
         else if (a == "--force") opt.force = true;
         else if (a == "--used-only") opt.usedOnly = true;
         else if (a == "--cycles") opt.cycles = std::max(1, std::min(1000, atoi(next().c_str())));
@@ -1348,13 +1533,24 @@ int main(int argc, char** argv) {
         for (const fs::path& d : {exe.parent_path() / "midi", exe.parent_path().parent_path() / "midi"})
             if (opt.midi.empty() && fs::is_directory(d)) opt.midi = d.string();
     }
-    for (const auto& f : sortedFiles(opt.midi)) {
-        std::ifstream in(opt.midi + "/" + f, std::ios::binary);
-        std::ostringstream ss;
-        ss << in.rdbuf();
-        tc::IdentError e;
-        if (!idents().load(ss.str().c_str(), (int)ss.str().size(), e)) fprintf(stderr, "%s:%d: %s\n", f.c_str(), e.line, e.msg);
-    }
+    // the project's own MIDI files, the card's, then ours: the first of a name counts, as on the Tracker
+    auto midiFiles = [&](const string& dir, bool ours) {
+        for (const auto& f : sortedFiles(dir)) {
+            if (f[0] == '.' || !isType(f, ".txt")) continue;
+            const string text = readText(dir + "/" + f), name = fs::path(f).stem().string();
+            if (ours && idents().find(name.c_str())) continue;
+            const int before = idents().count();
+            tc::IdentError e;
+            if (idents().load(text.c_str(), (int)text.size(), e)) {
+                if (ours && idents().count() > before) gOurEngines.insert(name);
+            } else if (!idents().find(name.c_str())) {  // (else: an earlier one goes before it)
+                fprintf(stderr, "%s:%d: %s\n", f.c_str(), e.line, e.msg);
+            }
+        }
+    };
+    if (!opt.addTo.empty()) midiFiles(opt.addTo + "/" + caseless(opt.addTo, "Midi"), false);
+    if (!opt.tidal.empty()) midiFiles(opt.tidal + "/" + caseless(opt.tidal, "Midi"), false);
+    midiFiles(opt.midi, true);
     for (const auto& s : gSynths)
         if (!idents().find(s.second.c_str())) return fprintf(stderr, "no engine %s (for %s) in %s\n", s.second.c_str(), s.first.c_str(), opt.midi.c_str()), 1;
     for (const auto& d : opt.samples) {
@@ -1364,7 +1560,8 @@ int main(int argc, char** argv) {
     for (const auto& s : opt.songs)
         if (!std::ifstream(s)) return fprintf(stderr, "can't open %s\n", s.c_str()), 1;
     bool ok = true;
-    if (!opt.into.empty()) ok = convert(opt.songs, opt.into);
+    if (!opt.addTo.empty()) ok = convert(opt.songs, pageName(fs::path(opt.songs[0]).stem().string()));
+    else if (!opt.into.empty()) ok = convert(opt.songs, opt.into);
     else
         for (const auto& s : opt.songs) ok &= convert({s}, pageName(fs::path(s).stem().string()));
     return ok ? 0 : 1;
