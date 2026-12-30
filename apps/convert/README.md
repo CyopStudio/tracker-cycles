@@ -43,6 +43,9 @@ add them to a project with `--add-to`.
   an instrument of its own: `A-Z:8` is `a-z8`. The Tracker's `loopAt` doesn't
   know how long a sample is, so `# speed` gives that at the page's tempo:
   change it along with `setcps`.
+- A Tracker track plays one note at a time, so a block whose notes overlap
+  (`jux`, `off`, `superimpose`, `stack`, chords) gets `# voices 2` or `3`. One
+  with `cut` doesn't, and neither do a loop's slices running into each other.
 - Synths become MIDI blocks (`m1` to `m8`) for the Tracker Synths engines, which
   run on a Mini or Tracker+: `tb303` is `acd` with its cutoff, resonance,
   envelope, accent and slide; `superfm` and `superpiano` are `wtfm`. The rest

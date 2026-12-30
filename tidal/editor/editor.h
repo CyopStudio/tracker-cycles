@@ -187,6 +187,10 @@ const char* actionName(Action a);
 int jogFitTrials();  // trial checks the last function / operator jog list took
 bool actionFromName(const char* s, Action& out);
 
+// How many notes the code under node n layers at once, 1 to kMaxVoices (jux,
+// off, stack, chords...): what `# voices` should be. editor.cpp
+int voicesNeeded(const Program& p, uint16_t n);
+
 enum class SlotState { Empty, Edited, Playing, Error };
 
 // One edit, as data: what a menu item does when it is applied. The editor

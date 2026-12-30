@@ -22,6 +22,7 @@
 
 #include "../desktop/pti.h"
 #include "audio.h"
+#include "../../tidal/editor/editor.h"
 #include "check.h"
 #include "engine.h"
 #include "library.h"
@@ -975,12 +976,17 @@ void convertNames(Block& b, Project& pr, const vector<Use>& uses) {
     }
 }
 
-// Notes sounding together, 1 to 3 (a sample track plays one unless told)
+// Notes sounding together, 1 to 3 (a sample track plays one unless told). A
+// cut-up loop's slices overlap a little by themselves (their length is the
+// slice's, not the note's): there only code that layers notes counts (jux, off, stack...)
 void addVoices(Block& b) {
     if (!b.engine.empty()) return;
     vector<Note> v = b.notes;
-    for (const auto& n : v)
-        if (n.cut || n.voices || n.unitC) return;
+    bool loop = false;
+    for (const auto& n : v) {
+        if (n.cut || n.voices) return;
+        loop |= n.unitC;
+    }
     std::sort(v.begin(), v.end(), [](const Note& x, const Note& y) { return x.at < y.at; });
     size_t most = 1;
     vector<double> ends;
@@ -989,6 +995,7 @@ void addVoices(Block& b) {
         ends.push_back(n.end);
         most = std::max(most, ends.size());
     }
+    if (loop) most = std::min<size_t>(most, (size_t)tc::voicesNeeded(*b.prog, rootOf(b)));
     if (most < 2) return;
     tc::Program& p = *b.prog;
     uint16_t at = rootOf(b);

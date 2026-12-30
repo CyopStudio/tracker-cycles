@@ -113,6 +113,18 @@ check("a loop is a one-shot", ins["loop1"][0] == "mode=0" and near(pitches(ins["
 check("a long one streams", ins["loop1"][1] == "streamed=1" and ins["loop0"][1] == "streamed=0", ins)
 check("3 s at 0.5 cycles a second", '"loop1" # speed 1.5' in pg, pg)
 
+# layered notes sound together; a cut, or slices that just run into each other, don't
+def voices(name, code):
+    return read(run(name, "setcps 0.5\n\nd1 $ " + code + "\n") + "/Pages/01-" + name + ".tidal")
+LOOP = 'slice 8 "0 1 2 <3 [0 0/2]>" $ s "loop"'
+check("a plain loop: one voice", "voices" not in voices("vloop", "loopAt 1 $ " + LOOP))
+check("jux in a loop", "# voices 2" in voices("vjux", "loopAt 1 $ every 3 (jux rev) $ " + LOOP))
+check("off in a loop", "# voices 2" in voices("voff", "loopAt 1 $ off 0.0625 (# gain 0.6) $ " + LOOP))
+check("superimpose", "# voices 2" in voices("vsup", 'superimpose (# up 7) $ s "bd*4"'))
+check("stack", "# voices 3" in voices("vstack", 'stack [s "bd*4", s "bd*2" # up 5, s "bd" # up 7]'))
+check("jux with cut: as it was", "voices" not in voices("vcut", "loopAt 1 $ jux rev $ " + LOOP + " # cut 1"))
+check("cut without a loop", "voices" not in voices("vcut2", 'superimpose (# up 7) $ s "bd*4" # cut 1'))
+
 # more files than an instrument has slices
 p = run("lots", 'd1 $ n "0 47 48 59" # s "many"\n')
 r, ins = read(p + "/conversion.txt"), instruments(p)
