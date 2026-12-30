@@ -11,6 +11,9 @@
 #include "elapsedMillis.h"
 #include "log.h"
 
+#include "../../tidal/core/sample_pool.h"
+#include "../tidal/tidal_banks.h"
+
 #include "interruptsControl.h"
 
 #include <algorithm>
@@ -35,7 +38,13 @@ bool cFileManager::saveSampleDataToWorkspace(int idx)
         return true;
     }
 
-    sprintf(currentCopyDestPath, cWorkspaceInstrumentFileFormatNew, idx + 1);
+    if (mtProject.sampleMemory[idx].address[strSampleMemory::Channel::kLeft] == nullptr)
+    {
+        return true; // not in memory, so nothing in it is newer than the file
+    }
+    banks::audioChanged(banks::held(idx));
+
+    sprintf(currentCopyDestPath, cWorkspaceInstrumentFileFormatNew, banks::fileNumber(idx));
 
     uint8_t* dataSourceAddress = (uint8_t*)mtProject.instrument[idx].sample.address;
     uint32_t dataSizeBytes = 0;
@@ -154,197 +163,138 @@ bool cFileManager::saveSampleDataToWorkspace(int idx)
 //-----------------------------------------     XXXX
 //-----------------------------------------------------------
 //------------------------------------------------------------------------------------------------------------------
-void cFileManager::moveSampleMemory(int firstSlotToMoveInMemory, int32_t memory_offset)
+// Tracker Cycles: a sample can lie anywhere in sample memory (the stock code kept them packed
+// in slot order). An instrument whose address is null has nothing in memory.
+
+// Stops the notes that sound from [from, to).
+void cFileManager::stopNotesFromMemory(const uint8_t* from, const uint8_t* to)
 {
-    if (firstSlotToMoveInMemory < 0 ||
-        firstSlotToMoveInMemory >= kSampleInstrumentsCount) // nie ma sampli do przesuniecia w pamieci
+    for (playerEngine& track : instrumentPlayer)
     {
-        return;
-    }
-
-    // jak nic sie nie przesuwa to kończ
-    if (memory_offset == 0)
-        return;
-
-    uint8_t last_instrument_to_move = firstSlotToMoveInMemory;
-    uint8_t instr = firstSlotToMoveInMemory;
-
-    // znajdz ostatni instrument do przesuniecia
-    // wycisz tez przesuwane instrumenty
-    while (instr < kSampleInstrumentsCount)
-    {
-        if (mtProject.instrument[instr].isActive == 1)
+        for (uint8_t player = 0; player < playerEngine::kTidalPlayers; player++)
         {
-            engine.setBlockedInstrument(instr);
-            last_instrument_to_move = instr;
-        }
-
-        instr++;
-    }
-
-#ifdef FILEMANAGER_DEBUGLOG
-    LOGF("first slot: %d adress: %d \n",
-         firstSlotToMoveInMemory,
-         (uint8_t*)mtProject.instrument[firstSlotToMoveInMemory].sample.address);
-    LOGF("last slot: %d adress: %d length: %d \n",
-         last_instrument_to_move,
-         (uint8_t*)mtProject.instrument[last_instrument_to_move].sample.address,
-         mtProject.instrument[last_instrument_to_move].sample.length * 2);
-#endif
-
-    // wyznacz blok pamieci do przesuniecia
-    uint8_t* begining_address =
-      (uint8_t*)mtProject.instrument[firstSlotToMoveInMemory].sample.address;
-
-    uint32_t lastRamFrames =
-      mtProject.sampleMemory[last_instrument_to_move].isStreamed
-        ? mtProject.sampleMemory[last_instrument_to_move].ramFrames
-        : (mtProject.sampleMemory[last_instrument_to_move].ramFrames > 0
-             ? mtProject.sampleMemory[last_instrument_to_move].ramFrames
-             : mtProject.instrument[last_instrument_to_move].sample.length);
-
-    uint8_t* end_address = (uint8_t*)mtProject.instrument[last_instrument_to_move].sample.address +
-                           lastRamFrames * 2 *
-                             (isInstrumentStereo(last_instrument_to_move) ? 2 : 1);
-
-#ifdef FILEMANAGER_DEBUGLOG
-    LOGF("Move memory: %d ", memory_offset);
-    LOGF("begin: %d ", begining_address);
-    LOGF("end: %d \n", end_address);
-#endif
-
-    // przesuń sample w pamięci
-    moveMemory(begining_address, end_address, memory_offset);
-
-    // zmien adresy przesunietch instrumentów
-    // odcisz przesuniete instrumenty
-    for (uint8_t idx = firstSlotToMoveInMemory; idx <= last_instrument_to_move; idx++)
-    {
-        if (mtProject.instrument[idx].isActive)
-        {
-            bool stereo = isInstrumentStereo(idx);
-            uint32_t ramFrames =
-              mtProject.sampleMemory[idx].isStreamed
-                ? mtProject.sampleMemory[idx].ramFrames
-                : (mtProject.sampleMemory[idx].ramFrames > 0
-                     ? mtProject.sampleMemory[idx].ramFrames
-                     : mtProject.instrument[idx].sample.length);
-
-            mtProject.instrument[idx].sample.address =
-              (int16_t*)(((uint8_t*)mtProject.instrument[idx].sample.address) + memory_offset);
-
-            mtProject.sampleMemory[idx].address[strSampleMemory::Channel::kLeft] =
-              mtProject.instrument[idx].sample.address;
-
-            if (stereo)
+            const uint8_t* address =
+              reinterpret_cast<const uint8_t*>(track.tidalSampleAddress(player));
+            if (address != nullptr && address >= from && address < to)
             {
-                assert(mtProject.sampleMemory[idx].address[strSampleMemory::Channel::kLeft] +
-                         ramFrames <
-                       externalRamSampleMemory + SAMPLE_MEMORY_SIZE / 2);
-
-                mtProject.sampleMemory[idx].address[strSampleMemory::Channel::kRight] =
-                  mtProject.sampleMemory[idx].address[strSampleMemory::Channel::kLeft] + ramFrames;
-            }
-            else
-            {
-                mtProject.sampleMemory[idx].address[strSampleMemory::Channel::kRight] =
-                  mtProject.sampleMemory[idx].address[strSampleMemory::Channel::kLeft];
+                AudioNoInterrupts();
+                track.tidalStop(player);
+                AudioInterrupts();
             }
         }
-
-        engine.clearBlockedInstrument(idx);
     }
 }
 
-void cFileManager::moveMemory(uint8_t* memoryStart, uint8_t* memoryEnd, int32_t memoryOffset)
+void cFileManager::setSampleAddress(int idx, uint8_t* address, bool stereo)
 {
-    assert(memoryEnd > memoryStart);
+    int16_t* const left = reinterpret_cast<int16_t*>(address);
+    int16_t* const right =
+      (stereo && left != nullptr) ? left + mtProject.sampleMemory[idx].ramFrames : left;
 
-#ifdef FILEMANAGER_DEBUGLOG
-    elapsedMillis startTime = 0;
-#endif
+    AudioNoInterrupts();
+    mtProject.instrument[idx].sample.address = left;
+    mtProject.sampleMemory[idx].address[strSampleMemory::Channel::kLeft] = left;
+    mtProject.sampleMemory[idx].address[strSampleMemory::Channel::kRight] = right;
+    AudioInterrupts();
+}
 
-    // DISABLE_AUDIO_INTERRUPTS();
-    memmove(memoryStart + memoryOffset, memoryStart, memoryEnd - memoryStart);
-    // ENABLE_AUDIO_INTERRUPTS();
-/*
-    volatile int32_t memory_size = memoryEnd - memoryStart;
-    int32_t stepSize = READ_WRITE_BUFOR_SIZE;
+void cFileManager::releaseSampleMemory(int idx)
+{
+    uint8_t* const address = reinterpret_cast<uint8_t*>(
+      mtProject.sampleMemory[idx].address[strSampleMemory::Channel::kLeft]);
+    const uint32_t size = getSampleMemorySize(idx, idx);
 
-    if (memoryOffset > 0)
+    setSampleAddress(idx, nullptr, false); // no new notes from here on
+    if (address != nullptr)
     {
-        if (stepSize > memoryOffset)
-            stepSize = memoryOffset;
-
-        int stepCount = memory_size / stepSize;
-
-        // przesuń do góry
-        do
-        {
-#ifdef FILEMANAGER_DEBUGLOG
-            LOGF("Moving mem up: %d / %d\n", stepCount - (memory_size / stepSize), stepCount);
-#endif
-
-            if (memory_size >= stepSize)
-            {
-                memcpy(
-                  externalRamFileManagerSrcBuff, (memoryStart + memory_size) - stepSize, stepSize);
-                memcpy((memoryStart + memory_size + memoryOffset) - stepSize,
-                       externalRamFileManagerSrcBuff,
-                       stepSize);
-                memory_size -= stepSize;
-            }
-            else
-            {
-                stepSize = memory_size;
-                memcpy(
-                  externalRamFileManagerSrcBuff, (memoryStart + memory_size) - stepSize, stepSize);
-                memcpy((memoryStart + memoryOffset + memory_size) - stepSize,
-                       externalRamFileManagerSrcBuff,
-                       stepSize);
-                memory_size -= stepSize;
-            }
-        } while (memory_size > 0);
+        stopNotesFromMemory(address, address + size);
     }
-    else if (memoryOffset < 0)
+    refreshUsedMemory();
+}
+
+void cFileManager::releaseAllSampleMemory()
+{
+    for (int idx = 0; idx < kSampleInstrumentsCount; idx++)
     {
-        if (stepSize > -memoryOffset)
-            stepSize = -memoryOffset;
-
-        int stepCount = memory_size / stepSize;
-        int32_t total_moved = 0;
-        // przesuń w dól
-        do
-        {
-#ifdef FILEMANAGER_DEBUGLOG
-            LOGF("Moving mem down: %d / %d\n", total_moved / stepSize, stepCount);
-#endif
-
-            if (memory_size - total_moved >= stepSize)
-            {
-                memcpy(externalRamFileManagerSrcBuff, memoryStart + total_moved, stepSize);
-                memcpy(memoryStart + memoryOffset + total_moved,
-                       externalRamFileManagerSrcBuff,
-                       stepSize);
-                total_moved += stepSize;
-            }
-            else
-            {
-                stepSize = memory_size - total_moved;
-                memcpy(externalRamFileManagerSrcBuff, memoryStart + total_moved, stepSize);
-                memcpy(memoryStart + memoryOffset + total_moved,
-                       externalRamFileManagerSrcBuff,
-                       stepSize);
-                total_moved += stepSize;
-            }
-        } while (total_moved < memory_size);
+        setSampleAddress(idx, nullptr, false);
     }
-*/
-#ifdef FILEMANAGER_DEBUGLOG
-    LOGF("Moving mem: %.3f bytes, time: %.2f \n",
-         ((float)(memoryEnd - memoryStart)) / (1024 * 1024),
-         (float)startTime / 1000.0);
-#endif
+    uint8_t* const pool = reinterpret_cast<uint8_t*>(externalRamSampleMemory);
+    stopNotesFromMemory(pool, pool + SAMPLE_MEMORY_SIZE);
+    mtProject.used_memory = 0;
+}
+
+void cFileManager::refreshUsedMemory()
+{
+    mtProject.used_memory = getSampleMemorySize(0, kSampleInstrumentsCount - 1);
+}
+
+// Gives the instrument a place in sample memory for sampleMemory[idx].ramFrames frames. Closes
+// gaps when no free one is large enough, which stops the notes of the samples that are moved,
+// and unloads what neither plays nor is on the page (banks::stays).
+bool cFileManager::placeSample(int idx, bool stereo)
+{
+    uint8_t* const pool = reinterpret_cast<uint8_t*>(externalRamSampleMemory);
+    const uint32_t size =
+      mtProject.sampleMemory[idx].ramFrames * sizeof(int16_t) * (stereo ? 2 : 1);
+
+    if (mtProject.sampleMemory[idx].address[strSampleMemory::Channel::kLeft] != nullptr)
+    {
+        releaseSampleMemory(idx);
+    }
+
+    banks::settle();
+    bool stays[kSampleInstrumentsCount];
+    for (int i = 0; i < kSampleInstrumentsCount; i++)
+    {
+        stays[i] = banks::stays(i);
+    }
+
+    while (true)
+    {
+        tc::PoolBlock blocks[kSampleInstrumentsCount];
+        for (int i = 0; i < kSampleInstrumentsCount; i++)
+        {
+            blocks[i].size = getSampleMemorySize(i, i);
+            blocks[i].needed = stays[i];
+            blocks[i].used = banks::lastUsed(i);
+            if (blocks[i].size > 0)
+            {
+                blocks[i].at = reinterpret_cast<uint8_t*>(
+                                 mtProject.sampleMemory[i].address[strSampleMemory::Channel::kLeft]) -
+                               pool;
+            }
+        }
+
+        const tc::PoolStep step =
+          tc::poolStep(blocks, kSampleInstrumentsCount, mtProject.max_memory, size);
+        if (step.what == tc::PoolDo::Load)
+        {
+            setSampleAddress(idx, pool + step.at, stereo);
+            refreshUsedMemory();
+            return true;
+        }
+        if (step.what == tc::PoolDo::Evict)
+        {
+            banks::unload(step.block);
+            continue;
+        }
+        if (step.what != tc::PoolDo::Copy && step.what != tc::PoolDo::Shift)
+        {
+            return false;
+        }
+
+        const tc::PoolBlock& moved = blocks[step.block];
+        const bool movedStereo = isInstrumentStereo(step.block);
+        const bool wasBlocked = isBlockedNoteOn[step.block];
+        engine.setBlockedNoteOnFromInstrument(step.block);
+        stopNotesFromMemory(pool + moved.at, pool + moved.at + moved.size);
+        memmove(pool + step.at, pool + moved.at, moved.size);
+        setSampleAddress(step.block, pool + step.at, movedStereo);
+        if (!wasBlocked)
+        {
+            engine.clearBlockedNoteOnFromInstrument(step.block);
+        }
+    }
 }
 
 //------------------------------------------------------------------------------------------------------------------
@@ -355,11 +305,13 @@ void cFileManager::completeLoadedInstrumentStruct(int idx, bool success, uint32_
 {
     if (success == false || samplesCount == 0)
     {
+        releaseSampleMemory(idx);
         voiceStreamManager.clearInstrumentMetadata(idx);
         memset(mtProject.instrument[idx].sample.file_name, 0, SAMPLE_NAME_SIZE);
         mtProject.instrument[idx].isActive = 0;
         mtProject.instrument[idx].sample.length = 0;
         mtProject.instrument[idx].sample.wavetable_window_size = 0;
+        refreshUsedMemory();
 
         return;
     }
@@ -436,7 +388,8 @@ uint32_t cFileManager::getSampleMemorySize(int fromSlot, int toSlot)
 
     for (int instrSlot = fromSlot; instrSlot <= toSlot; instrSlot++)
     {
-        if (mtProject.instrument[instrSlot].isActive == 1)
+        if (mtProject.instrument[instrSlot].isActive == 1 &&
+            mtProject.sampleMemory[instrSlot].address[strSampleMemory::Channel::kLeft] != nullptr)
         {
             uint32_t ramFrames =
               mtProject.sampleMemory[instrSlot].isStreamed
@@ -445,16 +398,7 @@ uint32_t cFileManager::getSampleMemorySize(int fromSlot, int toSlot)
                      ? mtProject.sampleMemory[instrSlot].ramFrames
                      : mtProject.instrument[instrSlot].sample.length);
 
-            if (isInstrumentStereo(instrSlot))
-            {
-                // stereo sample
-                samplesSize += ramFrames * 2 * 2;
-            }
-            else
-            {
-                // mono sample
-                samplesSize += ramFrames * 2;
-            }
+            samplesSize += tc::poolRound(ramFrames * 2 * (isInstrumentStereo(instrSlot) ? 2 : 1));
         }
     }
 

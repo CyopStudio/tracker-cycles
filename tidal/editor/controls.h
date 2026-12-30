@@ -39,13 +39,13 @@ const char* ctlFwName(Control c);  // firmware enum, e.g. "interfaceButtonSample
 bool ctlFromId(const char* s, Control& out);
 
 struct Command {
-    enum Type { None, Act, Slot, Number, Instrument, Mute, Key, Page, Perf } type = None;
+    enum Type { None, Act, Slot, Number, Instrument, Mute, Key, Page, Bank, Perf } type = None;
     Action action = Action::Cancel;
     int slot = -1;
     int number = 0;  // Type::Number: value a pad enters
     bool rest = false;  // Type::Number: the rest pad (~)
     int instrument = -1;  // Type::Instrument: slot 0..47
-    int key = -1;         // Type::Key: keyboard screen key (keyboard.h); Type::Page: Editor::pageKey(); Type::Perf: kPerfPad0 ...
+    int key = -1;         // Type::Key: keyboard screen key (keyboard.h); Type::Page: Editor::pageKey(); Type::Bank: the bank; Type::Perf: kPerfPad0 ...
     Str<24> label;  // short, for the panel / screen soft-key bar
 };
 
@@ -65,7 +65,7 @@ bool controlFor(const Editor& ed, Action a, Control& c, bool& shift);
 bool press(Editor& ed, Control c, bool shift);
 // Perform mode is open and `c` is a key that shows something else: it closes first.
 bool leavesPerform(const Editor& ed, Control c);
-// Release of a control that acts on release (Play: the modifier, v2; pads:
+// Release of a control that acts on release (Pattern, Instrument: modifiers; pads:
 // the end of a held chord). Every pad press needs its release.
 void release(Editor& ed, Control c);
 // Pad lights (the Tracker's pads: one colour, a back and a brighter front

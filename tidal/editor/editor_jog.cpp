@@ -205,6 +205,12 @@ void Editor::wheel(int dir, bool fast) {
         if (endEdit(cursor_)) info(m.printf("!%d", v));
         return;
     }
+    if (prog_->at(cursor_).kind == Kind::MWord && prog_->stringCount() >= kMaxStrings) {
+        // the wheel went through hundreds of sounds: only the words in use stay
+        abortEdit();
+        prog_->dropUnusedStrings();
+        undoBytes_ = undoCount_ = 0;  // its steps know the words by their old ids
+    }
     if (!beginEdit()) return;
     Program* p = prog_;
     Node& n = prog_->at(cursor_);
@@ -252,18 +258,24 @@ void Editor::wheel(int dir, bool fast) {
                 m.b = idx < 0 ? 0 : (uint32_t)idx + 1;
             } else {
                 const char* cur = p->str((int)m.a);
-                const char(*names)[16] = sounds();
-                int i = 0;
-                for (; i < kInstrumentSlots; i++)
-                    if (!strcmp(names[i], cur)) break;
-                const int ns = kInstrumentSlots;
-                int k = i < ns ? i : 0;
+                // MIDI identities; else every sound of the project, from bank to bank
+                const bool midi = midiSlot();
+                const int ns = midi ? kInstrumentSlots : kBankSounds;
+                auto name = [&](int i) { return midi ? midiNames_[i] : bankSound(i); };
+                int k = 0;
+                if (midi) {
+                    while (k < ns && strcmp(name(k), cur)) k++;
+                    k %= ns;
+                } else {
+                    k = findSound(cur);
+                    if (k < 0) k = soundId(bank_, 0);  // not in the project: the page's bank
+                }
                 for (int t = 0; t < ns; t++) {  // next non-empty slot
                     k = ((k + dir) % ns + ns) % ns;
-                    if (names[k][0]) break;
+                    if (name(k)[0]) break;
                 }
-                if (!names[k][0]) return abortEdit(), error(midiSlot() ? "no MIDI identities" : "no instruments");
-                int id = p->intern(names[k], (int)strlen(names[k]));
+                if (!name(k)[0]) return abortEdit(), error(midi ? "no MIDI identities" : "no instruments");
+                int id = p->intern(name(k), (int)strlen(name(k)));
                 if (id < 0) return abortEdit(), error("too many words");
                 m.a = (uint32_t)id;
             }
@@ -273,6 +285,9 @@ void Editor::wheel(int dir, bool fast) {
     }
     if (!endEdit(cursor_)) return;
     state_[slot_] = SlotState::Edited;
+    const char* snd = fast ? nullptr : cursorSound();
+    const int id = snd ? findSound(snd) : -1;
+    if (id >= 0 && bankOf(id) != bank_) return info(cursorInfo());  // from another bank: which
     info(renderNode(*prog_, cursor_));
 }
 

@@ -1,3 +1,4 @@
+#include "../tidal/tidal_banks.h"
 #include "ampLogarythmicValues.h"
 #include "core/interfacePopups.h"
 #include "math.h"
@@ -202,9 +203,7 @@ void cSampleImporter::showDefaultScreen()
     display.setControlText(explorerLabelControl, "SD Card");
     display.setControlShow(explorerLabelControl);
     display.refreshControl(explorerLabelControl);
-    display.setControlText(instrumentLabelControl, "Instruments");
-    display.setControlShow(instrumentLabelControl);
-    display.refreshControl(instrumentLabelControl);
+    showBankTitle();
 
     keyboardManager.deactivateKeyboard();
 
@@ -275,6 +274,19 @@ void cSampleImporter::showPreviewVolume()
 
     display.setControlText2(label[6], previewVolumeText);
     display.refreshControl(label[6]);
+}
+
+void cSampleImporter::showBankTitle()
+{
+    snprintf(bankTitle, sizeof(bankTitle), "Bank %c", tc::bankLetter(bank));
+    display.setControlText(instrumentLabelControl, bankTitle);
+    display.setControlShow(instrumentLabelControl);
+    display.refreshControl(instrumentLabelControl);
+}
+
+void cSampleImporter::showBankKeys()
+{
+    mtPopups.showBankKeys(label, bank);
 }
 
 void cSampleImporter::showMemoryUsage()
@@ -448,17 +460,8 @@ void cSampleImporter::showActualInstrument()
 {
     static char actualInstrName[SAMPLE_NAME_SIZE + 4];
 
-    uint8_t i = mtProject.values.lastUsedInstrument;
-
-    if (i < kSampleInstrumentsCount)
-    {
-        sprintf(actualInstrName, "%d.", i + 1);
-        strncat(actualInstrName, mtProject.instrument[i].sample.file_name, 25);
-    }
-    else
-    {
-        sprintf(actualInstrName, "%d. MIDI Channel %d", i + 3, i);
-    }
+    sprintf(actualInstrName, "%d.", selectedSlot + 1);
+    strncat(actualInstrName, soundAt(selectedSlot).sample.file_name, 25);
 
     display.setControlText(instrumentLabel, actualInstrName);
     display.refreshControl(instrumentLabel);
@@ -545,7 +548,7 @@ void cSampleImporter::previewColorControl()
     }
     else
     {
-        if (mtProject.instrument[selectedSlot].isActive != 1)
+        if (!isSound(selectedSlot))
         {
             colors = display.getTheme().inactiveButtonLabelsColors;
         }
@@ -570,7 +573,7 @@ void cSampleImporter::renameColorControl()
     }
     else
     {
-        if (selectedPlace == 1 && mtProject.instrument[selectedSlot].isActive == 1)
+        if (selectedPlace == 1 && isSound(selectedSlot))
         {
             colors = display.getTheme().activeButtonLabelsColors;
         }
@@ -613,7 +616,7 @@ void cSampleImporter::deleteColorControl()
         }
         else
         {
-            if (mtProject.instrument[selectedSlot].isActive != 1)
+            if (!isSound(selectedSlot))
             {
                 colors = display.getTheme().inactiveButtonLabelsColors;
             }
@@ -675,6 +678,7 @@ void cSampleImporter::setSelect()
 {
     explorerList.selectTab = fileSelectionTab;
     instrumentList.selectTab = instrumentSelectionTab;
+    instrumentList.dimTab = instrumentDimTab;
 }
 
 void cSampleImporter::frameSelectMode(uint8_t place, uint8_t mode)
@@ -1028,11 +1032,11 @@ void cSampleImporter::showImportApplyButtonStyle()
 void cSampleImporter::updateMemoryButtonLabel()
 {
     if (selectedPlace == 1 && selectedSlot < kSampleInstrumentsCount &&
-        mtProject.instrument[selectedSlot].isActive)
+        isSound(selectedSlot))
     {
-        bool streamed = mtProject.sampleMemory[selectedSlot].isStreamed;
-        bool canStream = (mtProject.instrument[selectedSlot].sample.length > kStreamPreCacheFrames) &&
-                         isPlayModeStreamable(mtProject.instrument[selectedSlot].playMode);
+        bool streamed = isStreamed(selectedSlot);
+        bool canStream = (soundAt(selectedSlot).sample.length > kStreamPreCacheFrames) &&
+                         isPlayModeStreamable(soundAt(selectedSlot).playMode);
         display.setControlText(label[7], streamed ? "Mode: [S]" : "Mode: RAM");
         display.setControlColors(
           label[7],

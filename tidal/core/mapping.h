@@ -76,6 +76,12 @@ public:
     // Volume step 0..100 that plays `ratio` x the amplitude of instrument
     // i's own volume (ratio 1 = the instrument's volume).
     virtual uint8_t volumeStep(int i, float ratio) const = 0;
+    // The instrument an `s` name plays: 0.. or -1 for none, or -2 (default):
+    // the mapper looks through instrument(0) up to instrumentCount().
+    virtual int findInstrument(const char* name) const {
+        (void)name;
+        return -2;
+    }
     // An `s` name no instrument file matches: an instrument to use instead,
     // or -1 to skip the event (default). Test builds use it for aliases.
     virtual int fallbackInstrument(const char* name) const {

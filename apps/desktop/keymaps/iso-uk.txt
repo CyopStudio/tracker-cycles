@@ -177,6 +177,8 @@ Keypad + = jog+
 Keypad - = jog-
 Keypad / = app pageprev
 Keypad * = app pagenext
+ctrl Keypad / = app bankprev   # the instrument bank of the page
+ctrl Keypad * = app banknext
 Numlock = app numpad
 
 # ---- menus, slots, desktop -----------------------------------------------

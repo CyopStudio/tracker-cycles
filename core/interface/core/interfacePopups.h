@@ -129,6 +129,11 @@ class InterfacePopups
 
     int listInstruments(enumStepPopups mode);
 
+    // "Bank A" ... with the slots used, on the eight labels under the screen
+    void showBankKeys(hControl* labels, int bank);
+    void showPopupBank(int bank);
+    bool isInfoPopupShown() const { return infoPopupShown; }
+
     // master volume
     void showMasterVolumePopup();
 
@@ -157,6 +162,12 @@ class InterfacePopups
     void refreshStepPopupDescription();
     void refreshFxDescription();
 
+    // Tracker Cycles: the banks (core/tidal/tidal_banks.h)
+    void setPopupInstrument(int listPos);
+    hControl bankLabels[8];
+    uint8_t instrDimTab[kSampleInstrumentsCount + kMidiInstrumentsCount + kSynthInstrumentsCount];
+    char bankTexts[8][2][8];
+
     int convertInstrumentIdxToPopupListPos(enumStepPopups stepPopupType, int instrIdx);
 
     hControl popupListControl;
@@ -183,6 +194,7 @@ class InterfacePopups
 
     enumStepPopups stepPopupState = stepPopupNone;
     bool noteKeyboardPopupActive = false;
+    bool infoPopupShown = false;
     int miniKeyboardFirstPadIdx = 12 * 3;
     bool miniKeyboardEditButtonsActive = false;
 

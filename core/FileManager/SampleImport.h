@@ -16,7 +16,7 @@ class SampleImport : public FileManagerOperation
                                 char* const* sourceFileList,
                                 uint16_t fileFrom,
                                 uint16_t fileTo,
-                                uint8_t instrumentSlot,
+                                int instrument,
                                 uint16_t dataFrom,
                                 uint16_t dataTo,
                                 bool isLofi,
@@ -24,14 +24,14 @@ class SampleImport : public FileManagerOperation
                                 SampleLoadMode loadMode = SampleLoadMode::kRam);
     bool importSampleToProject(char* filePath,
                                char* fileName,
-                               uint8_t instrumentSlot,
+                               int instrument,
                                SampleChannelMode sampleMode);
 
   private:
     enum SampleImportStep
     {
         initStep,
-        moveMemory,
+        prepareFile,
         loadSampleData,
         saveInstrumentStructToWorkspace,
         saveInstrumentSampleToWorkspace,
@@ -41,38 +41,32 @@ class SampleImport : public FileManagerOperation
     SampleImportStep operationStep;
     SampleLoadMode importLoadMode = SampleLoadMode::kRam;
 
-    uint32_t currentInstrumentFileStructSize;
     int currentInstrument;
-    uint8_t sampleLoadState;
 
     const char* importSourcePath = nullptr;
     char* const* importSourceList = nullptr;
 
-    uint16_t importCurrentFileIdx;
     uint16_t importExplorerSlotFrom;
     uint16_t importExplorerSlotTo;
 
-    int8_t importStartSlot;
-    int8_t importEndSlot;
-    uint8_t firstSlotToMoveInMemory;
+    // ids (core/tidal/tidal_banks.h); currentInstrument is the engine slot of currentId
+    int importStartSlot;
+    int importEndSlot;
+    int currentId;
 
     uint16_t importDataFrom;
     uint16_t importDataTo;
     bool importIsLofi;
     SampleChannelMode sampleChannelMode;
 
-    uint32_t oldSamplesSize = 0;
 
-    uint32_t memoryToImportTotal;
-    uint32_t memoryToImportDone;
 
-    void importSamplesToWorkspaceInit();
-    void importSamplesToWorkspaceFinish();
-
-    void loadImportingSamplesData(FileManagerOperation::SampleLoadData* sampleImportData,
-                                  const char* sourceFilePath,
-                                  char* const* sourceFileNameList);
-    void fillImportStruct(int idx,
+    void nextFile();
+    void finishCurrentFile();
+    void dropCurrent();
+    bool prepareCurrentFile(FileManagerOperation::SampleLoadData* sampleImportData);
+    bool placeImportedSample(FileManagerOperation::SampleLoadData* sampleImportData, uint32_t fullFrames, bool isStereo);
+    void fillImportStruct(
                           FileManagerOperation::SampleLoadData* sampleImportData,
                           strWavFileHeader* sampleHead,
                           uint32_t fileWaveDataSize,

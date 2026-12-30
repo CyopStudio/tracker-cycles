@@ -22,6 +22,7 @@
 #include "../core/midi_ident.h"
 #include "../core/parse.h"
 #include "../core/render.h"
+#include "../core/sample_pool.h"
 #include "editor.h"
 #include "keyboard.h"
 

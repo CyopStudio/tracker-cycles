@@ -2,7 +2,8 @@
 // GPL-3.0-or-later, with an additional permission for Polyend Tracker CE (tidal/LICENSE).
 // A Tracker project folder in the desktop app: the same files the Tracker
 // reads and writes (docs/tidal_pages.md): Pages/NN-<name>.tidal, lets.tidal
-// and instruments/N <name>.pti. Saving writes only what was changed here.
+// instruments/N <name>.pti (bank A; B to H in instruments/B ...) and
+// banks.txt (the pages' banks). Saving writes only what was changed here.
 #pragma once
 #include <map>
 #include <string>
@@ -22,7 +23,7 @@ std::vector<std::string> listDir(const std::string& dir);          // sorted, no
 std::string findIn(const std::string& dir, const std::string& name);
 
 struct Instrument {
-    int slot;  // 0..47
+    int slot;  // bank * 48 + slot (tidal/core/sound_banks.h)
     std::string path;
     Pti pti;  // without the audio
     std::string error;
@@ -36,7 +37,7 @@ public:
     bool add(const std::string& path, std::string& err);  // a .pti, or a folder of them, in the next slots
     bool refresh();  // reads changed files again; true if there were any
     const Instrument* find(const std::string& token) const;  // the first slot with that name, as on the Tracker
-    std::string report() const;  // "12 instruments, 3.1 of 7.5 MB"
+    std::string report() const;  // "12 instruments, 3.1 MB"
     std::vector<std::string> problems() const;
 private:
     void put(int slot, const std::string& path);
@@ -52,6 +53,7 @@ public:
     std::string takeMissing();
 
     bool evaluate(const tc::Program& p, int slot, tc::Label& msg) override;
+    Sound sound(const char* name) override;  // names that aren't instruments here show red
     bool save(const tc::Program& p, tc::Label& msg) override;
     bool readFile(int id, const char*& text, int& len, tc::Label& msg) override;
     bool writeFile(int id, const tc::Program* p, const char* text, int len, tc::Label& msg) override;

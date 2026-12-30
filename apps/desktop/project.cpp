@@ -120,6 +120,12 @@ std::string sameCase(std::string s) {
 
 // ---- instruments -----------------------------------------------------------------
 
+// "3", in bank B "B3"
+static std::string slotName(int slot) {
+    const std::string n = std::to_string(tc::bankSlot(slot) + 1);
+    return tc::bankOf(slot) ? tc::bankLetter(tc::bankOf(slot)) + n : n;
+}
+
 void Instruments::put(int slot, const std::string& path) {
     Instrument in{slot, path, Pti(), "", stampOf(path)};
     readPti(path, in.pti, in.error, false);
@@ -129,15 +135,22 @@ void Instruments::put(int slot, const std::string& path) {
 void Instruments::addProject(const std::string& projectDir) {
     const std::string sub = findIn(projectDir, "instruments");
     if (sub.empty()) return;
-    const std::string dir = projectDir + "/" + sub;
-    for (const auto& n : listDir(dir)) {  // "N <name>.pti", N = 1..48 in one or two digits
-        if (!hasExt(n, ".pti") || !isdigit((unsigned char)n[0])) continue;
-        const size_t digits = isdigit((unsigned char)n[1]) ? 2 : 1;
-        const int slot = atoi(n.substr(0, digits).c_str()) - 1;
-        if (n[digits] != ' ' || slot < 0 || slot >= tc::kInstrumentSlots) continue;
-        bool taken = false;
-        for (const auto& in : list) taken |= in.slot == slot;
-        if (!taken) put(slot, dir + "/" + n);
+    for (int bank = 0; bank < tc::kBanks; bank++) {  // bank A in the folder itself, B to H in their own
+        std::string dir = projectDir + "/" + sub;
+        if (bank) {
+            const std::string b = findIn(dir, std::string(1, tc::bankLetter(bank)));
+            if (b.empty()) continue;
+            dir += "/" + b;
+        }
+        for (const auto& n : listDir(dir)) {  // "N <name>.pti", N = 1..48 in one or two digits
+            if (!hasExt(n, ".pti") || !isdigit((unsigned char)n[0])) continue;
+            const size_t digits = isdigit((unsigned char)n[1]) ? 2 : 1;
+            const int at = atoi(n.substr(0, digits).c_str()) - 1, slot = tc::soundId(bank, at);
+            if (n[digits] != ' ' || at < 0 || at >= tc::kBankSlots) continue;
+            bool taken = false;
+            for (const auto& in : list) taken |= in.slot == slot;
+            if (!taken) put(slot, dir + "/" + n);
+        }
     }
     std::sort(list.begin(), list.end(), [](const Instrument& a, const Instrument& b) { return a.slot < b.slot; });
 }
@@ -153,7 +166,7 @@ bool Instruments::add(const std::string& path, std::string& err) {
     }
     for (const auto& f : files) {
         const int slot = list.empty() ? 0 : list.back().slot + 1;
-        if (slot >= tc::kInstrumentSlots) return err = "more than 48 instruments", false;
+        if (slot >= tc::kBankSounds) return err = "more than " + std::to_string(tc::kBankSounds) + " instruments", false;
         put(slot, f);
         if (files.size() == 1 && !list.back().error.empty()) return err = f + ": " + list.back().error, false;
     }
@@ -183,21 +196,20 @@ const Instrument* Instruments::find(const std::string& token) const {
 }
 
 std::string Instruments::report() const {
-    constexpr double kPool = 7.5 * 1024 * 1024;  // the Original's sample memory (CLAUDE.md, budgets)
     double bytes = 0;
     int n = 0;
     for (const auto& in : list)
         if (in.error.empty()) bytes += in.pti.trackerBytes(), n++;
     char b[128];
-    snprintf(b, sizeof b, "%d instrument%s, %.1f of 7.5 MB%s", n, n == 1 ? "" : "s", bytes / (1024 * 1024),
-             bytes > kPool ? ": too much for an Original Tracker" : "");
+    // (an Original Tracker holds 7.5 MB at a time: what plays and what the page names)
+    snprintf(b, sizeof b, "%d instrument%s, %.1f MB", n, n == 1 ? "" : "s", bytes / (1024 * 1024));
     return b;
 }
 
 std::vector<std::string> Instruments::problems() const {
     std::vector<std::string> v;
     for (const auto& in : list) {
-        const std::string slot = "instrument " + std::to_string(in.slot + 1) + " ";
+        const std::string slot = "instrument " + slotName(in.slot) + " ";
         if (!in.error.empty()) {
             v.push_back(slot + in.path + ": " + in.error);
             continue;
@@ -207,7 +219,7 @@ std::vector<std::string> Instruments::problems() const {
                         " instruments are silent on the PC for now");
         const Instrument* first = find(in.pti.token);
         if (first && first->slot != in.slot)
-            v.push_back(slot + in.pti.token + ": instrument " + std::to_string(first->slot + 1) +
+            v.push_back(slot + in.pti.token + ": instrument " + slotName(first->slot) +
                         " has the same name, so that one plays");
     }
     return v;
@@ -284,6 +296,8 @@ bool ProjectOutput::open(const std::string& dir, std::string& err) {
     }
     if (names_.empty()) names_.push_back("page1");  // no code yet
     else files_[tc::kPageListFile].text = list;
+    f = findIn(dir_, "banks.txt");
+    if (!f.empty() && load(f)) files_[tc::kPageBanksFile].text = disk_[f];
     f = findIn(dir_, "lets.tidal");
     if (!f.empty()) {
         if (!load(f)) return err = "can't read lets.tidal", false;
@@ -315,7 +329,7 @@ bool ProjectOutput::readFile(int id, const char*& text, int& len, tc::Label& msg
     msg = "";
     const auto it = files_.find(id);
     if (it == files_.end()) return false;
-    if (id != tc::kPageListFile) {
+    if (id != tc::kPageListFile && id != tc::kPageBanksFile) {
         it->second.canon = canonical(id, it->second.text);
         it->second.known = true;
     }
@@ -367,8 +381,13 @@ bool ProjectOutput::save(const tc::Program&, tc::Label& msg) {
     const std::string lets = textOf(tc::kLetsFile);
     const bool hadLets = disk_.count(letsPath) != 0;
     const bool renamed = names != names_;
+    // the pages' banks: no file while all have bank A, as before 1.2
+    const std::string banksFound = findIn(dir_, "banks.txt");
+    const std::string banksPath = banksFound.empty() ? "banks.txt" : banksFound;
+    const std::string banks = textOf(tc::kPageBanksFile);
+    const bool wantBanks = disk_.count(banksPath) || banks.find_first_not_of("A\n") != std::string::npos;
     const bool blank = pagePath_.empty() && names.size() == 1 && textOf(0).empty();
-    bool any = renamed || (hadLets ? disk_[letsPath] != lets : !lets.empty());
+    bool any = renamed || (wantBanks && disk_[banksPath] != banks) || (hadLets ? disk_[letsPath] != lets : !lets.empty());
     if (!blank)
         for (size_t i = 0; i < names.size(); i++)
             any |= i >= pagePath_.size() || disk_[pagePath_[i]] != textOf((int)i);
@@ -386,6 +405,7 @@ bool ProjectOutput::save(const tc::Program&, tc::Label& msg) {
             want[paths[i]] = textOf((int)i);
         }
     if (!lets.empty() || (hadLets && disk_[letsPath].empty())) want[letsPath] = lets;
+    if (wantBanks) want[banksPath] = banks;
 
     std::vector<std::string> writes, removes;
     std::set<std::string> kept;
@@ -463,6 +483,10 @@ bool ProjectOutput::evaluate(const tc::Program& p, int slot, tc::Label& msg) {
     missing_.clear();
     for (const auto& s : seen) missing_ += (missing_.empty() ? "" : ", ") + s;
     return true;
+}
+
+tc::EditorOutput::Sound ProjectOutput::sound(const char* name) {
+    return !instruments || instruments->find(name) ? Sound::Ready : Sound::Missing;
 }
 
 std::string ProjectOutput::takeMissing() {

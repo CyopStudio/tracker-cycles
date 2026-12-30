@@ -10,7 +10,7 @@ class InstrumentDelete : public FileManagerOperation
   public:
     virtual void update() override;
 
-    bool deleteInstruments(uint8_t instrumentSlotFrom, uint8_t instrumentSlotTo);
+    bool deleteInstruments(int instrumentSlotFrom, int instrumentSlotTo);
 
   private:
     enum InstrumentDeleteStep
@@ -23,8 +23,8 @@ class InstrumentDelete : public FileManagerOperation
 
     InstrumentDeleteStep operationStep;
 
-    uint8_t deleteStartIdx;
-    uint8_t deleteEndIdx;
+    int deleteStartIdx;
+    int deleteEndIdx;
 
     void deleteInstrumentInit();
     void deleteSamples();

@@ -1,5 +1,6 @@
 #include "WorkspaceProjectSave.h"
 
+#include "../tidal/tidal_banks.h"
 #include "fileManager.h"
 #include "fileManagerDefs.h"
 #include "fileTransfer.h"

@@ -49,6 +49,8 @@ static SliceCacheEntry s_instrumentSliceCache[VoiceStreamManager::kMaxInstrument
 
 static bool s_instrumentSliceCacheValid[VoiceStreamManager::kMaxInstruments];
 
+static uint16_t s_peaksFrom[VoiceStreamManager::kMaxInstruments]; // points built so far
+
 void VoiceStreamManager::init(FileSystem* fileSystem)
 {
     if (fileSystem != nullptr)
@@ -236,11 +238,142 @@ void VoiceStreamManager::buildWaveformPeaksFromRam(int instrIdx,
     mtProject.sampleMemory[instrIdx].hasWaveformPeaks = true;
 }
 
+// Points [from, to) of the waveform, for both channels.
+bool VoiceStreamManager::buildWaveformPeaks(int instrIdx, void* fh, uint32_t from, uint32_t to)
+{
+    auto& mem = mtProject.sampleMemory[instrIdx];
+    const uint32_t totalFrames = mtProject.instrument[instrIdx].sample.length;
+    const uint32_t preCacheFrames = mem.preCacheFrames;
+    const uint32_t dataOffset = mem.fileDataOffset;
+    const int numChannels = mem.isStereo ? 2 : 1;
+
+    int16_t windowBuf[64];
+    for (int ch = 0; ch < numChannels; ++ch)
+    {
+        const int16_t* ramBase = mem.address[ch];
+        WaveformPeakPoint* peaks = s_instrumentWaveformPeaks[instrIdx][ch];
+        uint32_t chOffset = dataOffset + (ch == 1 ? (totalFrames * sizeof(int16_t)) : 0);
+
+        for (uint32_t p = from; p < to; ++p)
+        {
+            uint32_t start = (uint32_t)(((uint64_t)p * totalFrames) / kWaveformPeakPoints);
+            uint32_t end = (uint32_t)(((uint64_t)(p + 1) * totalFrames) / kWaveformPeakPoints);
+            if (end <= start)
+            {
+                end = start + 1;
+            }
+            if (end > totalFrames)
+            {
+                end = totalFrames;
+            }
+
+            int16_t low = 0;
+            int16_t up = 0;
+            int16_t firstSample = 0;
+
+            if (end <= preCacheFrames && ramBase != nullptr)
+            {
+                uint32_t count = end - start;
+                if (count > 200)
+                {
+                    count = 200;
+                }
+                firstSample = ramBase[start];
+                for (uint32_t i = 0; i < count; ++i)
+                {
+                    int16_t v = ramBase[start + i];
+                    if (v > up)
+                        up = v;
+                    else if (v < low)
+                        low = v;
+                }
+            }
+            else
+            {
+                uint32_t count = end - start;
+                if (count > 64)
+                {
+                    count = 64;
+                }
+                if (fs->seekFile(chOffset + start * sizeof(int16_t), fh))
+                {
+                    int32_t rd = fs->readFile(windowBuf, count * sizeof(int16_t), fh);
+                    if (rd < 0)
+                    {
+                        return false;
+                    }
+                    uint32_t samplesRead = static_cast<uint32_t>(rd) / sizeof(int16_t);
+                    if (samplesRead > 0)
+                    {
+                        firstSample = windowBuf[0];
+                    }
+                    for (uint32_t i = 0; i < samplesRead; ++i)
+                    {
+                        int16_t v = windowBuf[i];
+                        if (v > up)
+                            up = v;
+                        else if (v < low)
+                            low = v;
+                    }
+                }
+            }
+
+            if (totalFrames < kWaveformPeakPoints)
+            {
+                int8_t val = (int8_t)(firstSample / 300);
+                peaks[p].minVal = val;
+                peaks[p].maxVal = val;
+            }
+            else
+            {
+                peaks[p].minVal = (int8_t)(low / 300);
+                peaks[p].maxVal = (int8_t)(up / 300);
+            }
+        }
+    }
+
+    if (numChannels == 1 && kMaxChannels > 1)
+    {
+        memcpy(s_instrumentWaveformPeaks[instrIdx][1],
+               s_instrumentWaveformPeaks[instrIdx][0],
+               sizeof(s_instrumentWaveformPeaks[0][0]));
+    }
+
+    mem.hasWaveformPeaks = to >= kWaveformPeakPoints;
+    return true;
+}
+
+void VoiceStreamManager::readWaveformPeaks(int instrIdx, uint32_t count)
+{
+    auto& mem = mtProject.sampleMemory[instrIdx];
+    const uint32_t from = s_peaksFrom[instrIdx];
+    const uint32_t to = from + count < kWaveformPeakPoints ? from + count : kWaveformPeakPoints;
+    auto [isOpen, fh] = fs->openFile(s_instrumentStreamPaths[instrIdx], FileSystem::kRead);
+    if (isOpen && fh != nullptr)
+    {
+        uint32_t dbSector = 0;
+        uint32_t csize = 0;
+        if (mem.hasValidClmt)
+        {
+            s_instrumentClmt[instrIdx][0] = kClmtElementCount;
+            fs->enableFastSeek(fh, s_instrumentClmt[instrIdx], kClmtElementCount, &dbSector, &csize);
+        }
+        buildWaveformPeaks(instrIdx, fh, from, to);
+        fs->closeFile(fh);
+        s_peaksFrom[instrIdx] = to;
+    }
+    else
+    {
+        mem.hasWaveformPeaks = true; // nothing to draw it from
+    }
+}
+
 bool VoiceStreamManager::setupInstrumentStream(int instrIdx,
                                                const char* filePath,
                                                uint32_t dataOffset,
                                                uint32_t totalFrames,
-                                               bool isStereo)
+                                               bool isStereo,
+                                               bool withPeaks)
 {
     if (fs == nullptr || instrIdx < 0 || instrIdx >= kMaxInstruments || filePath == nullptr ||
         filePath[0] == '\0' || totalFrames == 0)
@@ -334,100 +467,12 @@ bool VoiceStreamManager::setupInstrumentStream(int instrIdx,
     mem.sampleHash = hash;
 
     // 2. Build 600-point Waveform Peak Cache per channel
-    int16_t windowBuf[64];
-    for (int ch = 0; ch < numChannels; ++ch)
+    s_peaksFrom[instrIdx] = 0;
+    if (withPeaks && !buildWaveformPeaks(instrIdx, fh, 0, kWaveformPeakPoints))
     {
-        const int16_t* ramBase = mem.address[ch];
-        WaveformPeakPoint* peaks = s_instrumentWaveformPeaks[instrIdx][ch];
-        uint32_t chOffset = dataOffset + (ch == 1 ? (totalFrames * sizeof(int16_t)) : 0);
-
-        for (uint32_t p = 0; p < kWaveformPeakPoints; ++p)
-        {
-            uint32_t start = (uint32_t)(((uint64_t)p * totalFrames) / kWaveformPeakPoints);
-            uint32_t end = (uint32_t)(((uint64_t)(p + 1) * totalFrames) / kWaveformPeakPoints);
-            if (end <= start)
-            {
-                end = start + 1;
-            }
-            if (end > totalFrames)
-            {
-                end = totalFrames;
-            }
-
-            int16_t low = 0;
-            int16_t up = 0;
-            int16_t firstSample = 0;
-
-            if (end <= preCacheFrames && ramBase != nullptr)
-            {
-                uint32_t count = end - start;
-                if (count > 200)
-                {
-                    count = 200;
-                }
-                firstSample = ramBase[start];
-                for (uint32_t i = 0; i < count; ++i)
-                {
-                    int16_t v = ramBase[start + i];
-                    if (v > up)
-                        up = v;
-                    else if (v < low)
-                        low = v;
-                }
-            }
-            else
-            {
-                uint32_t count = end - start;
-                if (count > 64)
-                {
-                    count = 64;
-                }
-                if (fs->seekFile(chOffset + start * sizeof(int16_t), fh))
-                {
-                    int32_t rd = fs->readFile(windowBuf, count * sizeof(int16_t), fh);
-                    if (rd < 0)
-                    {
-                        fs->closeFile(fh);
-                        return false;
-                    }
-                    uint32_t samplesRead = static_cast<uint32_t>(rd) / sizeof(int16_t);
-                    if (samplesRead > 0)
-                    {
-                        firstSample = windowBuf[0];
-                    }
-                    for (uint32_t i = 0; i < samplesRead; ++i)
-                    {
-                        int16_t v = windowBuf[i];
-                        if (v > up)
-                            up = v;
-                        else if (v < low)
-                            low = v;
-                    }
-                }
-            }
-
-            if (totalFrames < kWaveformPeakPoints)
-            {
-                int8_t val = (int8_t)(firstSample / 300);
-                peaks[p].minVal = val;
-                peaks[p].maxVal = val;
-            }
-            else
-            {
-                peaks[p].minVal = (int8_t)(low / 300);
-                peaks[p].maxVal = (int8_t)(up / 300);
-            }
-        }
+        fs->closeFile(fh);
+        return false;
     }
-
-    if (numChannels == 1 && kMaxChannels > 1)
-    {
-        memcpy(s_instrumentWaveformPeaks[instrIdx][1],
-               s_instrumentWaveformPeaks[instrIdx][0],
-               sizeof(s_instrumentWaveformPeaks[0][0]));
-    }
-
-    mem.hasWaveformPeaks = true;
     fs->closeFile(fh);
 
     s_instrumentSliceCacheValid[instrIdx] = false;

@@ -34,7 +34,7 @@ the track pad, as in the desktop app:
 | `1`-`8` | go to d1-d8, with Ctrl m1-m8; with Alt mute / unmute them |
 | `0`, `.` | Play, mute the block the cursor is in; with Ctrl: Insert, Delete |
 | `+`, `-` | the jog wheel (with Shift or Ctrl: Shift + jog) |
-| `/`, `*` | the previous, next page |
+| `/`, `*` | the previous, next page; with Ctrl the page's instrument bank (1.2) |
 | Enter | Enter |
 
 * **In a menu** typing filters it; Up / Down, PgUp / PgDn, Enter (OK), Esc

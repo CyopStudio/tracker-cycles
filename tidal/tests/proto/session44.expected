@@ -1,33 +1,12 @@
-> setcps (120/60/4)
-> d2 $ s "hh*8" # gain 0.8 # pan sine
-> d1 $ every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1
-msg: tap a pad: stays on. Hold it: only while held
-> d1 $ ply 2 $ (every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1)
-msg: ply 2
-> d2 $ ply 2 $ (s "hh*8" # gain 0.8 # pan sine)
-msg: d2 in
-> d1 $ ply 2 $ (every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1) # cutoff 4000
-> d2 $ ply 2 $ (s "hh*8" # gain 0.8 # pan sine) # cutoff 4000
-msg: # cutoff 4000
-> d1 $ within (0.75, 1) (slow 2) $ ply 2 $ (every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1) # cutoff 4000
-> d2 $ within (0.75, 1) (slow 2) $ ply 2 $ (s "hh*8" # gain 0.8 # pan sine) # cutoff 4000
-msg: within (0.75, 1) (slow 2)
-msg: within (0.75, 1) (slow 3)
-msg: prepared: within (0.75, 1) rev (Play: on the next bar)
-> d2 $ s "hh*8" # gain 0.8 # pan sine
-> d1 $ within (0.75, 1) (slow 3) $ ply 2 $ (every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1) # cutoff 4000
-msg: d2 out
-> d1 $ within (0.75, 1) rev $ (every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1)
-msg: dropped
-> d1 $ within (0.75, 1) rev $ every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1
-msg: kept: new blocks below play now (undo takes them back)
-msg: back to the code
+msg: App : ControlPattern
+msg: bank B: 0 of 48 slots used
+msg: bank A: 48 of 48 slots used
+msg: App : ControlPattern
+msg: = hh  (gap: more pads insert more)
 setcps (120/60/4)
 
 -- kick and snare
-d1 $ every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1
-
-d1 $ within (0.75, 1) rev $ every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1
+d1 $ every 4 (fast 2) $ s "hh*2 [~ sd] bd sd" # gain 1
 
 -- hats
 d2 $ s "hh*8" # gain 0.8 # pan sine
@@ -36,5 +15,5 @@ d3 $ n "0 .. 7" # s "arpy" # speed "<1 2>"
 
 -- MIDI channel 1
 m1 $ n "c'maj e'min" # legato 0.5
-msg: tracker mode off
-msg: Pattern: hold it and press a pad to mute, pad 12 to unmute all, a Screen key for a page
+msg: s pattern: pads pick instruments
+msg: App : ControlPattern

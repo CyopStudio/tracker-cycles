@@ -148,7 +148,7 @@ static void drawCode(const Editor& ed, Framebuffer& fb) {
             else if (lit || (c.flags & kCellFade)) fb.rect(px, yy - 1, adv, lineH, lit ? col::lit : col::litFade);
             if (c.flags & kCellGap) fb.rect(px - 3, yy - 1, 3, lineH, col::accent);  // gap cursor
             char ch[2] = {c.ch, 0};
-            fb.text(px, yy, ch, c.flags & kCellHold ? col::bg : sel ? 0xFFFFFF : (c.flags & (kCellField | kCellDim)) || (code && L.dim) ? col::dim : kStyle[(int)c.style]);
+            fb.text(px, yy, ch, c.flags & kCellHold ? col::bg : sel ? 0xFFFFFF : (c.flags & (kCellField | kCellDim)) || (code && L.dim && c.style != CodeStyle::SlotErr) ? col::dim : kStyle[(int)c.style]);
         }
     }
 
@@ -220,6 +220,22 @@ static void drawKeys(const Editor& ed, Framebuffer& fb, bool shift) {
             if (idx == ed.menuSel()) fb.rect(mx + 2, yy - 2, mw - 4, rh, col::cursor);
             fb.text(mx + 10, yy, m[idx].label.c_str(), idx == ed.menuSel() ? 0xFFFFFF : col::text,
                     FontId::Mono14, (mw - 20) / adv);
+        }
+    }
+
+    // Instrument held: the bank's slots, as the pads
+    if (ed.instrHeld()) {
+        const int top = 208, cellW = 66, cellH = 40;
+        fb.rect(0, top, kW, 405 - top, 0x101216);
+        const std::string t = std::string("Bank ") + bankLetter(ed.bank()) + ": Screen keys pick another, a pad puts its sound in";
+        fb.text(10, top + 6, t.c_str(), col::accent, FontId::Sans12);
+        for (int i = 0; i < kInstrumentSlots; i++) {
+            const std::string name = controlCommand(ed, padCtl(i), false).label.c_str();
+            if (name.empty()) continue;
+            const int x = 4 + i % kPadCols * cellW, y = top + 26 + i / kPadCols * (cellH + 2);
+            fb.rect(x, y, cellW - 2, cellH, i == ed.cursorInstrument() ? col::cursorTok : col::current);
+            for (size_t l = 0; l < 2 && l * 8 < name.size(); l++)
+                fb.text(x + 4, y + 5 + (int)l * 16, name.substr(l * 8, 8).c_str(), col::text, FontId::Sans12);
         }
     }
 

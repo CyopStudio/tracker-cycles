@@ -8,11 +8,12 @@
 #if !defined(PLATFORM_IMX) || defined(TIDAL_EDITOR)
 #include "../../tidal/core/mapping.h"
 
-// mtProject's 48 sample instruments.
+// The engine's 48 slots, by the names of the project's instruments (tidal_banks.h).
 class DeviceHost : public tc::TrackerHost {
 public:
     int instrumentCount() const override;
     tc::InstrumentInfo instrument(int i) const override;
+    int findInstrument(const char* name) const override;  // its engine slot, if it is loaded
     // nearest step of the Tracker's volume curve (ampLogValues) to ratio x
     // the instrument's own volume
     uint8_t volumeStep(int i, float ratio) const override;

@@ -1,5 +1,6 @@
 #include "SampleMemoryReload.h"
 
+#include "../tidal/tidal_banks.h"
 #include "fileManager.h"
 #include "fileManagerDefs.h"
 #include "fileTransfer.h"
@@ -20,40 +21,17 @@ void SampleMemoryReload::update()
         }
         case SampleMemoryReloadStep::loadInstrumentStruct:
         {
-            bool result = loadInstrStruct(currentInstrument, currentInstrumentFileDataOffset);
-            if (result)
+            if (banks::held(currentInstrument) >= 0)
             {
-                nextStep = SampleMemoryReloadStep::loadInstrumentSample;
+                loadInstrStruct(currentInstrument);
+            }
+            if (currentInstrument < kSampleInstrumentsCount - 1)
+            {
+                currentInstrument++;
             }
             else
             {
-                if (currentInstrument < kSampleInstrumentsCount - 1)
-                {
-                    currentInstrument++;
-                }
-                else
-                {
-                    nextStep = SampleMemoryReloadStep::finishStep;
-                }
-            }
-            break;
-        }
-        case SampleMemoryReloadStep::loadInstrumentSample:
-        {
-            bool result = newFileManager.loadSampleData(
-              currentInstrument, sampleLoadStep, currentInstrumentFileDataOffset, true);
-            if (result)
-            {
-                if (currentInstrument < kSampleInstrumentsCount - 1)
-                {
-                    currentInstrument++;
-                    sampleLoadStep = 0;
-                    nextStep = SampleMemoryReloadStep::loadInstrumentStruct;
-                }
-                else
-                {
-                    nextStep = SampleMemoryReloadStep::finishStep;
-                }
+                nextStep = SampleMemoryReloadStep::finishStep;
             }
             break;
         }
@@ -73,23 +51,28 @@ void SampleMemoryReload::update()
 void SampleMemoryReload::sampleMemoryReloadInit()
 {
     currentInstrument = 0;
-    sampleLoadStep = 0;
 
-    mtProject.used_memory = 0;
+    // The samples themselves are read again in the background, what plays first (banks::update).
+    newFileManager.releaseAllSampleMemory();
+    for (int slot = 0; slot < kSampleInstrumentsCount; slot++)
+    {
+        banks::unload(slot);
+    }
 }
 
 // return value: true = success, false = fail
-bool SampleMemoryReload::loadInstrStruct(int idx, uint32_t& instrumentFileDataOffsetOut)
+bool SampleMemoryReload::loadInstrStruct(int idx)
 {
     if (idx >= kSampleInstrumentsCount)
     {
         return false;
     }
 
+    uint32_t dataOffset = 0;
     char instrumentFilePath[WORKSPACE_INSTRUMENTS_FORMAT_MAX_LENGTH];
     volatile int pathSize = sizeof(instrumentFilePath);
 
-    snprintf(instrumentFilePath, pathSize, cWorkspaceInstrumentFileFormatNew, idx + 1);
+    snprintf(instrumentFilePath, pathSize, cWorkspaceInstrumentFileFormatNew, banks::fileNumber(idx));
 
     strInstrumentFile fileManagerInstrumentBuffer;
     uint32_t instrumentFileSize = fileSystem->getFileSize(instrumentFilePath);
@@ -104,10 +87,11 @@ bool SampleMemoryReload::loadInstrStruct(int idx, uint32_t& instrumentFileDataOf
         if (newFileManager.loadInstrumentFormFileStruct(&mtProject.instrument[idx],
                                                         &fileManagerInstrumentBuffer,
                                                         instrumentFileSize,
-                                                        instrumentFileDataOffsetOut))
+                                                        dataOffset))
         {
             newFileManager.removeWavExtensionFromName(mtProject.instrument[idx].sample.file_name);
             mtProject.instrument[idx].isActive = 1;
+            mtProject.instrument[idx].sample.address = nullptr;
             return true;
         }
     }
@@ -118,6 +102,7 @@ bool SampleMemoryReload::loadInstrStruct(int idx, uint32_t& instrumentFileDataOf
 
 void SampleMemoryReload::sampleMemoryReloadFinish()
 {
+    banks::changed();
     newFileManager.setStatus(fmReloadSamplesEnd);
     newFileManager.setCurrentOperation(fmNoOperation);
 }

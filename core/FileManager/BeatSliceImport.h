@@ -31,7 +31,7 @@ class BeatSliceImport : public FileManagerOperation
                char* const* sourceFileList,
                uint16_t fileFrom,
                uint16_t fileTo,
-               uint8_t instrumentSlot);
+               int instrument);
 
     Result getResult() const { return result; }
     uint8_t getSliceCount() const { return usedFilesCount; }
@@ -56,7 +56,8 @@ class BeatSliceImport : public FileManagerOperation
     uint8_t listedFilesCount = 0;
     uint8_t usedFilesCount = 0;
     uint8_t currentFile = 0;
-    uint8_t slot = 0;
+    int id = 0;
+    int slot = 0;
 
     bool stereo = false;
     uint32_t totalFrames = 0;

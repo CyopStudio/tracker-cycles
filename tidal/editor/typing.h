@@ -66,6 +66,7 @@ struct TypedAction {
         Act,      // `act`: no Tracker control does it here
         Slot,     // to block `ch` (0-15)
         Page,     // the next page (`shift`: the previous one)
+        Bank,     // the next instrument bank (`shift`: the previous one)
     } type = None;
     Control ctl = Control::Count;
     bool shift = false;

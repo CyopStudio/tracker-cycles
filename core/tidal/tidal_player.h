@@ -13,6 +13,9 @@
 #include <stdint.h>
 
 class Platform;
+namespace tc {
+class Program;
+}
 
 #if (!defined(PLATFORM_IMX) || defined(TIDAL_EDITOR)) && !defined(TIDAL_TICK) && !defined(TIDAL_BENCH)
 #define TC_TIDAL_PLAYER 1
@@ -34,6 +37,15 @@ const char* tidalPlayerSlotError(int slot);  // evaluate / Tracker-mode error, o
 const char* tidalPlayerSlotWarning(int slot, char* buf, int len);  // mapping warnings, or nullptr
 float tidalPlayerCps();
 int tidalPlayerAudioLoad();            // smoothed audio load, %
+// The words `s` names in what plays (and in a switch that is pending): `fn` for each.
+void tidalPlayerSounds(void (*fn)(void* ctx, const tc::Program& p, uint16_t node), void* ctx);
+// An instrument is called `to` from now on: the playing blocks that say `from` follow.
+void tidalPlayerRenameSound(const char* from, const char* to);
+// A program to read other code into on the main loop (nullptr before the player starts)
+tc::Program* tidalPlayerSpare();
+// us until the queued note of an engine slot that comes first; false: none is queued
+bool tidalPlayerNextStart(int slot, uint32_t& inUs);
+void tidalPlayerRefill();  // one round of queries, for a wait on the main loop
 float tidalPlayerAheadSeconds();       // music queued beyond now (least over playing slots; large if none)
 int tidalPlayerSounding();             // sample players sounding now
 int tidalPlayerCap();                  // the load-driven polyphony cap now

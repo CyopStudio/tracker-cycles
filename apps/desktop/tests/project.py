@@ -110,10 +110,26 @@ try:
 
     code, out, err = run("--mirror", mirror, song, keys="ctrl+S msg Keypad_* msg Keypad_/ ctrl+S msg")
     check("opens", code == 0, err)
-    check("reports memory and problems", "4 instruments, 0.0 of 7.5 MB" in err and "wt: wavetable" in err
+    check("reports memory and problems", "4 instruments, 0.0 MB" in err and "wt: wavetable" in err
           and "bad.pti: not a Tracker instrument" in err, err)
     check("page 2 opens", "page drop (2 of 2)" in out, out)
     check("saving untouched pages writes nothing", tree(song) == before and out.count("nothing changed") == 2, out)
+
+    # ---- instrument banks: B to H in folders, the pages' banks in banks.txt
+    put(top + "/banks/Pages/01-a.tidal", 'd1 $ s "kick low"\n')
+    put(top + "/banks/Pages/02-b.tidal", 'd1 $ s "low"\n')
+    put(top + "/banks/instruments/1 Kick.pti", pti("Kick"))
+    put(top + "/banks/instruments/B/2 Low.pti", pti("Low"))
+    put(top + "/banks/instruments/H/48 Last.pti", pti("Last"))
+    code, out, err = run("--mirror", mirror + "2", top + "/banks", keys="ctrl+Right ctrl+Right msg ctrl+S last")
+    check("banks open", code == 0 and "3 instruments" in err, err)
+    check("no banks.txt while every page has bank A", not os.path.exists(top + "/banks/banks.txt"), tree(top + "/banks"))
+    code, out, err = run("--mirror", mirror + "2", top + "/banks", keys="Keypad_* ctrl+Keypad_* ctrl+S msg")
+    check("the page's bank is saved", os.path.exists(top + "/banks/banks.txt") and
+          open(top + "/banks/banks.txt").read() == "AB\n", out + err)
+    m = mirror + "2/instruments/" + os.listdir(mirror + "2/instruments")[0]
+    check("the mirror has every bank", open(m + "/instruments.txt").read() == "01 kick\n50 low\n384 last\n",
+          open(m + "/instruments.txt").read())
 
     # ---- the mirror
     m = mirror + "/instruments/" + os.listdir(mirror + "/instruments")[0]

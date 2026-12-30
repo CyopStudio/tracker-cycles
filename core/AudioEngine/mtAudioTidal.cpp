@@ -55,6 +55,8 @@ AUDIO_CORE_RAM uint8_t playerEngine::tidalNoteOn(uint8_t player,
         return 0;
     if (isBlockedNoteOn[instr_idx])
         return 0;
+    if (mtProject.sampleMemory[instr_idx].address[0] == nullptr) // Tracker Cycles: not loaded
+        return 0;
     if (player >= kTidalPlayers)
         player = 0;
 

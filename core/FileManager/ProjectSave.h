@@ -2,6 +2,7 @@
 #define FILEMANAGER_PROJECTSAVE_H_
 
 #include "FileManagerOperation.h"
+#include "mtStructs.h"
 
 #include <stdint.h>
 
@@ -29,8 +30,9 @@ class ProjectSave : public FileManagerOperation
     int currentPattern;
     uint8_t copyStep;
 
-    uint32_t instrumentsSizeTotal;
-    uint32_t instrumentsSizeCopied;
+    // the project that was open when the save began (empty: never saved)
+    char sourcePath[PATCH_SIZE] = { 0 };
+    char sourceName[PROJECT_NAME_SIZE] = { 0 };
 
     bool isIncrementalSave = false;
     char** existingInstrumentsList = nullptr;
@@ -42,11 +44,10 @@ class ProjectSave : public FileManagerOperation
     bool copyInstruments(int idx, uint8_t& copyState);
     void saveProjectFinish();
 
-    void listProjectExistingInstruments();
+    void listProjectExistingInstruments(const char* folder);
     void clearExistingInstrumentList();
     void operationError();
 
-    uint32_t calcWorkspaceInstrumentsSize();
 };
 
 #endif /* FILEMANAGER_PROJECTSAVE_H_ */

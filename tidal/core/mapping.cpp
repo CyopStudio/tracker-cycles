@@ -254,8 +254,9 @@ int TrackerMapper::findInstrument(const char* name) {
             if (!strcmp(c.name, name)) return c.instr;
         }
     }
-    int found = -1;
-    const int n = host_->instrumentCount();
+    int found = host_->findInstrument(name);
+    const int n = found == -2 ? host_->instrumentCount() : 0;
+    if (found == -2) found = -1;
     for (int i = 0; i < n && found < 0; i++) {
         InstrumentInfo info = host_->instrument(i);
         if (info.active && stemMatches(name, info.name)) found = i;

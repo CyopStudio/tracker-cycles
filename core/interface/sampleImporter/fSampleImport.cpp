@@ -1,3 +1,5 @@
+#include "../tidal/tidal_banks.h"
+#include "../../tidal/core/mapping.h"
 #include "fileManager.h"
 #include "fileManagerDefs.h"
 #include "sampleImporter/sampleImporter.h"
@@ -105,6 +107,7 @@ static void functImportEnd();
 static void functImportEncoder(int16_t value);
 
 static void functDelete(uint8_t state);
+static void functBank(uint8_t state);
 
 static void functLeft();
 static void functRight();
@@ -197,6 +200,12 @@ void cSampleImporter::update()
     }
     else if (managerStatus == fmCopyingInstrumentsEnd)
     {
+        newFileManager.clearStatus();
+        if (pasteNext())
+        {
+            return;
+        }
+
         listInstrumentSlots();
         refreshInstrumentsList();
 
@@ -243,11 +252,25 @@ void cSampleImporter::update()
         }
     }
 
+    // Something got a number: added, pasted or renamed
+    if (managerStatus == 0 && !beatSliceMessagePending)
+    {
+        showNumberedName();
+    }
+
     // The progress popup shares its text with this one, so it has to be gone first.
     if (beatSliceMessagePending && beatSliceMessageDelay > 100)
     {
         beatSliceMessagePending = false;
-        mtPopups.show(0, beatSliceMessage);
+        if (messageLine2[0] != 0)
+        {
+            mtPopups.show(0, beatSliceMessage, messageLine2);
+        }
+        else
+        {
+            mtPopups.show(0, beatSliceMessage);
+        }
+        messageLine2[0] = 0;
     }
 
     if (refreshProgressCalc && refreshPlayProgressValue > 10)
@@ -289,6 +312,19 @@ void cSampleImporter::update()
     {
         importWithDelay = false;
         importPartOfSample();
+    }
+
+    if (shownVersion != banks::version() && versionDelay > 300 && !currentCopyStatusFlag)
+    {
+        versionDelay = 0;
+        if (listLoaded())
+        {
+            display.refreshControl(instrumentListControl);
+        }
+        if (!bankKeysShown && !keyboardManager.getState() && !refreshProgressCalc)
+        {
+            handleMemoryBar();
+        }
     }
 
     if (delayRefreshGUI && guiRefreshDelay > 300)
@@ -383,15 +419,9 @@ void cSampleImporter::start(uint32_t options)
 {
     moduleRefresh = 1;
 
-    if (mtProject.values.lastUsedInstrument >= kSampleInstrumentsCount)
-    {
-        // mtProject.values.lastUsedInstrument = 0;
-        selectedSlot = 0;
-    }
-    else
-    {
-        selectedSlot = mtProject.values.lastUsedInstrument;
-    }
+    // Tracker Cycles: the bank and the slot of the instrument used last
+    bank = tc::bankOf(banks::current());
+    selectedSlot = tc::bankSlot(banks::current());
 
     // focus na wybranym insturmencie
     if (options & 0xff)
@@ -404,12 +434,21 @@ void cSampleImporter::start(uint32_t options)
         if (selectedSlot >= kSampleInstrumentsCount)
             selectedSlot = 0;
 
-        mtProject.values.lastUsedInstrument = selectedSlot;
+        banks::setCurrent(idOf(selectedSlot));
     }
 
     interfaceGlobals.refreshFileExplorer = false;
     bindExplorerScratch();
-    refreshExplorerList(true);
+    char wanted[16];
+    const bool looking = banks::takeWanted(wanted, sizeof(wanted));
+    if (looking)
+    {
+        openLibrary(wanted);
+    }
+    else
+    {
+        refreshExplorerList(true);
+    }
 
     setSelect();
     showFilesTree();
@@ -433,17 +472,65 @@ void cSampleImporter::start(uint32_t options)
     ip->setButtonObj(interfaceButtonGame, buttonPress, functSwitchModule);
 
     ip->setButtonObj(interfaceButtonMiniMenu, functMenu);
+    ip->setButtonObj(interfaceButtonInstr, functBank);
+    bankKeysShown = false;
 
     showDefaultScreen();
     setDefaultScreenFunct();
 
     beatSliceMessagePending = false;
+    if (looking)
+    {
+        showLookingFor(wanted);
+    }
     cancelSelect(listFiles);
     cancelSelect(listInstruments);
 
     updateSelection();
     resetInstrSel();
     setSelect();
+}
+
+// "Find kick..." in the code editor: the shared sounds on the card, the
+// cursor on a file that would be called that, and an empty slot to put it in.
+void cSampleImporter::openLibrary(const char* wanted)
+{
+    if (newFileManager.getFileSystem()->exists(kLibraryPath))
+    {
+        snprintf(browserData().currentPath, sizeof(browserData().currentPath), "%s", kLibraryPath);
+    }
+    refreshExplorerList(false);
+    for (uint16_t row = 0; row < locationExplorerCount; row++)
+    {
+        char token[16];
+        if (!isFileRow(row))
+        {
+            continue;
+        }
+        tc::sampleToken(explorerRowName(row), token, sizeof(token));
+        if (strcasecmp(token, wanted) == 0)
+        {
+            selectedFile = row;
+            browserData().browserListPosition = row;
+            break;
+        }
+    }
+    selectedPlace = 0;
+    bank = banks::pageBank();
+    selectedSlot = getFirstEmptyInstrumentSlot().value_or(0);
+    banks::setCurrent(idOf(selectedSlot));
+}
+
+void cSampleImporter::showLookingFor(const char* wanted)
+{
+    snprintf(beatSliceMessage, sizeof(beatSliceMessage), "Looking for %s", wanted);
+    messageLine2[0] = '\0';
+    if (strcmp(browserData().currentPath, kLibraryPath) != 0)
+    {
+        snprintf(messageLine2, sizeof(messageLine2), "(no %s folder on the card)", kLibraryPath);
+    }
+    beatSliceMessagePending = true;
+    beatSliceMessageDelay = 0;
 }
 
 void cSampleImporter::stop()
@@ -536,7 +623,7 @@ static void instrumentAdd(bool addNext)
     uint8_t instrToReplaceCount = 0;
     for (uint8_t i = replaceStart; i <= replaceEnd; i++)
     {
-        if (mtProject.instrument[i].isActive)
+        if (SI->isSound(i))
         {
             instrToReplaceCount++;
         }
@@ -618,7 +705,7 @@ static void functInstrumentDelete()
     uint8_t instrToDeleteCount = 0;
     for (uint8_t i = deleteStart; i <= deleteEnd; i++)
     {
-        if (mtProject.instrument[i].isActive)
+        if (SI->isSound(i))
         {
             instrToDeleteCount++;
         }
@@ -633,6 +720,7 @@ static void functInstrumentDelete()
         else
             SI->firstLineDeleteInfoPopup =
               SI->firstLineDeletePopupOptions[cSampleImporter::oneInstrumentInfoPupupFirstLineText];
+        SI->warnUsed(deleteStart, deleteEnd);
         SI->setDeleteInstrumentHandlerFunctions();
         SI->showInfoPopupDeleteInstrument();
     }
@@ -681,7 +769,7 @@ static void functInstrumentImport()
 
     uint8_t instrToReplace = SI->selectedSlot;
 
-    if (instrToReplace < kSampleInstrumentsCount && mtProject.instrument[instrToReplace].isActive)
+    if (instrToReplace < kSampleInstrumentsCount && SI->isSound(instrToReplace))
     {
         SI->replaceSource = 1;
         SI->firstLineReplaceInfoPopup =
@@ -699,7 +787,7 @@ static void functImportBeatSlices()
 {
     SI->playFromPads(INTERFACE_BUTTON_PREVIEW, buttonRelease, -1);
 
-    if (mtProject.instrument[SI->selectedSlot].isActive)
+    if (SI->isSound(SI->selectedSlot))
     {
         SI->replaceSource = 2;
         SI->firstLineReplaceInfoPopup =
@@ -861,7 +949,7 @@ void cSampleImporter::importPartOfSample()
                                                         explorerNames,
                                                         selStart,
                                                         selStart,
-                                                        selectedSlot,
+                                                        idOf(selectedSlot),
                                                         importStartPoint,
                                                         importEndPoint,
                                                         importIsLoFi == 1,
@@ -1011,17 +1099,9 @@ void cSampleImporter::stopPreviewRefresh()
 
 void cSampleImporter::calcImportFreeMem()
 {
-    importMemoryFree = 0;
-
-    if (mtProject.instrument[selectedSlot].isActive)
-    {
-        importMemoryFree = newFileManager.getSampleMemorySize(selectedSlot, selectedSlot);
-    }
-
-    if (mtProject.max_memory > mtProject.used_memory)
-    {
-        importMemoryFree += mtProject.max_memory - mtProject.used_memory;
-    }
+    // everything that isn't playing or on the page can make room
+    const uint32_t stays = banks::staysBytes(banks::slotOf(idOf(selectedSlot)));
+    importMemoryFree = mtProject.max_memory > stays ? mtProject.max_memory - stays : 0;
 }
 
 bool cSampleImporter::calcImportIsEnoughMemoryNormal()
@@ -1114,14 +1194,14 @@ static void functRename()
     {
         return;
     }
-    if (mtProject.instrument[SI->selectedSlot].isActive != 1)
+    if (!SI->isSound(SI->selectedSlot))
     {
         return;
     }
 
     SI->playFromPads(INTERFACE_BUTTON_PREVIEW, buttonRelease, -1);
 
-    SI->keyboardManager.fillName(mtProject.instrument[SI->selectedSlot].sample.file_name);
+    SI->keyboardManager.fillName(SI->soundAt(SI->selectedSlot).sample.file_name);
     SI->keyboardManager.activateKeyboard(SAMPLE_NAME_SIZE);
 
     SI->ip->clearButtonsRange(interfaceButton0, interfaceButton7);
@@ -1167,8 +1247,7 @@ static void functConfirmRename()
 
         if (allow)
         {
-            strncpy(
-              mtProject.instrument[SI->selectedSlot].sample.file_name, localName, SAMPLE_NAME_SIZE);
+            banks::rename(SI->idOf(SI->selectedSlot), localName);
 
             SI->showFileList();
 
@@ -1185,7 +1264,6 @@ static void functConfirmRename()
             // SI->displayDelete(SI->selectedPlace);
 
             //	fileManager.setInstrumentChangeFlag(mtProject.values.lastUsedInstrument);
-            newFileManager.setInstrumentStructChanged(SI->selectedSlot);
 
             SI->keyboardManager.deactivateKeyboard();
         }
@@ -1258,7 +1336,7 @@ void cSampleImporter::copyInstruments()
 {
     if (SI->selectedPlace == 1)
     {
-        SI->instrCopyStart = SI->getSelectionStart(listInstruments);
+        SI->instrCopyStart = SI->idOf(SI->getSelectionStart(listInstruments));
         SI->copyElementsCount =
           SI->selectionLength[listInstruments] > 0 ? SI->selectionLength[listInstruments] : 1;
     }
@@ -1266,51 +1344,34 @@ void cSampleImporter::copyInstruments()
 
 void cSampleImporter::pasteInstruments()
 {
-    if (!copyElementsCount || instrCopyStart == selectedSlot)
+    // One at a time (update() starts the next one), from the end that isn't written over.
+    const int dest = idOf(selectedSlot);
+    if (!copyElementsCount || instrCopyStart == dest || !getActiveInstrInSelection())
     {
         return;
     }
-
-    uint8_t willFit = 0;
-    uint8_t selectOverMax = 0;
-
-    uint8_t instrActiveInSel = SI->getActiveInstrInSelection();
-
-    SI->copyElement = 0;
-
-    if (!instrActiveInSel)
-        return;
-
-    while (SI->selectedSlot + SI->copyElementsCount > 48)
+    copyElementsCount = std::min<int>(copyElementsCount, kSampleInstrumentsCount - selectedSlot);
+    pasteStart = dest;
+    pasteLeft = copyElementsCount;
+    if (pasteNext())
     {
-        SI->copyElementsCount--;
-        selectOverMax++;
+        SI->ip->blockAllInputs();
     }
+}
 
-    for (int i = (SI->copyElementsCount - selectOverMax); i > 0; i--)
+bool cSampleImporter::pasteNext()
+{
+    while (pasteLeft > 0)
     {
-        willFit = SI->willCopyInstrFit(i);
-
-        if (willFit)
+        const int i = pasteStart > instrCopyStart ? pasteLeft - 1 : copyElementsCount - pasteLeft;
+        pasteLeft--;
+        if (banks::active(instrCopyStart + i) &&
+            newFileManager.copyInstrument(instrCopyStart + i, pasteStart + i))
         {
-            break;
-        }
-        else
-        {
-            SI->copyElementsCount--;
-            instrActiveInSel--;
-            // TODO: popout ze kopiowanie zostalo uciete
+            return true;
         }
     }
-
-    if (willFit)
-    {
-        if (newFileManager.copyInstrumentsInWorkspace(
-              instrCopyStart, copyElementsCount, selectedSlot))
-        {
-            SI->ip->blockAllInputs();
-        }
-    }
+    return false;
 }
 
 static void functShift(uint8_t state)
@@ -1587,7 +1648,7 @@ uint8_t cSampleImporter::changeInstrumentSelection(int16_t value)
         selectionLength[listInstruments] = 0;
     }
 
-    mtProject.values.lastUsedInstrument = selectedSlot;
+    banks::setCurrent(idOf(selectedSlot));
 
     display.setControlValue(instrumentListControl, selectedSlot);
     display.refreshControl(instrumentListControl);
@@ -1694,13 +1755,13 @@ void cSampleImporter::BrowseOrAdd()
 
             if (!firstEmptyInstrumentSlot)
             {
-                mtPopups.show(0, "No empty instrument slots");
+                mtPopups.show(0, "This bank is full");
                 return;
             }
 
             SI->cancelSelect(listInstruments);
             SI->selectedSlot = *firstEmptyInstrumentSlot;
-            mtProject.values.lastUsedInstrument = SI->selectedSlot;
+            banks::setCurrent(SI->idOf(SI->selectedSlot));
             SI->refreshInstrumentsList();
             SI->handleMemoryBar();
         }
@@ -1720,7 +1781,7 @@ void cSampleImporter::importSamples()
           fileOrderNames,
           0,
           filesCount - 1,
-          selectedSlot,
+          idOf(selectedSlot),
           0,
           MAX_16BIT,
           false,
@@ -1998,7 +2059,7 @@ void cSampleImporter::importBeatSlices()
 {
     addNextFlag = 0;
     isBeatSliceImport = newFileManager.importBeatSlicesToProject(
-      getImportDirectory(), fileOrderNames, 0, collectFilesToImport() - 1, selectedSlot);
+      getImportDirectory(), fileOrderNames, 0, collectFilesToImport() - 1, idOf(selectedSlot));
 
     if (isBeatSliceImport)
     {
@@ -2044,42 +2105,106 @@ void cSampleImporter::listInstrumentSlots()
 {
     for (uint8_t i = 0; i < kSampleInstrumentsCount; i++)
     {
-        if (mtProject.instrument[i].isActive)
-        {
-            if (mtProject.sampleMemory[i].isStreamed)
-            {
-                snprintf(&interfaceGlobals.intrumentsNames[i][0],
-                         sizeof(interfaceGlobals.intrumentsNames[i]),
-                         "%d.[S] %s",
-                         i + 1,
-                         mtProject.instrument[i].sample.file_name);
-            }
-            else
-            {
-                snprintf(&interfaceGlobals.intrumentsNames[i][0],
-                         sizeof(interfaceGlobals.intrumentsNames[i]),
-                         "%d.%s",
-                         i + 1,
-                         mtProject.instrument[i].sample.file_name);
-            }
-        }
-        else
-        {
-            snprintf(&interfaceGlobals.intrumentsNames[i][0],
-                     sizeof(interfaceGlobals.intrumentsNames[i]),
-                     "%d.",
-                     i + 1);
-        }
-
+        const bool used = isSound(i);
+        snprintf(&interfaceGlobals.intrumentsNames[i][0],
+                 sizeof(interfaceGlobals.intrumentsNames[i]),
+                 "%d.%s%s",
+                 i + 1,
+                 used && isStreamed(i) ? "[S] " : "",
+                 used ? soundAt(i).sample.file_name : "");
         interfaceGlobals.ptrIntrumentsNames[i] = &interfaceGlobals.intrumentsNames[i][0];
     }
+    listLoaded();
+}
+
+// The instruments whose audio is only on the card are drawn dim. True if the list changed.
+bool cSampleImporter::listLoaded()
+{
+    bool changed = false;
+    for (uint8_t i = 0; i < kSampleInstrumentsCount; i++)
+    {
+        const uint8_t dim = isSound(i) && !banks::loaded(idOf(i));
+        changed |= dim != instrumentDimTab[i];
+        instrumentDimTab[i] = dim;
+    }
+    shownVersion = banks::version();
+    return changed;
+}
+
+int cSampleImporter::idOf(int slot) const
+{
+    return tc::soundId(bank, slot);
+}
+
+bool cSampleImporter::isSound(int slot) const
+{
+    return slot < kSampleInstrumentsCount && banks::active(idOf(slot));
+}
+
+const strInstrument& cSampleImporter::soundAt(int slot) const
+{
+    return banks::info(idOf(slot));
+}
+
+bool cSampleImporter::isStreamed(int slot) const
+{
+    const int id = idOf(slot);
+    return banks::loaded(id) ? mtProject.sampleMemory[banks::slotOf(id)].isStreamed
+                             : soundAt(slot).isStreamPreferred();
+}
+
+void cSampleImporter::showBank(int newBank)
+{
+    bank = newBank;
+    banks::setCurrent(idOf(selectedSlot));
+    cancelSelect(listInstruments);
+    listInstrumentSlots();
+    showInstrumentsList();
+    showBankTitle();
+    handleMemoryBar();
+}
+
+// The question before deleting says which pages use the sounds.
+void cSampleImporter::warnUsed(uint8_t from, uint8_t to)
+{
+    for (int slot = from; slot <= to; slot++)
+    {
+        char pages[48];
+        if (!isSound(slot) || !banks::pagesNaming(idOf(slot), pages, sizeof(pages)))
+        {
+            continue;
+        }
+        snprintf(usedOnPages, sizeof(usedOnPages), "%s is used on: %s", banks::name(idOf(slot)), pages);
+        firstLineDeleteInfoPopup = usedOnPages;
+        return;
+    }
+}
+
+// A second sound with a name gets a number: the name is what the code calls it by.
+void cSampleImporter::showNumberedName()
+{
+    char token[16];
+    const int id = banks::takeNumbered(token, sizeof(token));
+    const int other = id < 0 ? -1 : banks::find(token);
+    if (other < 0 || !banks::active(id))
+    {
+        return;
+    }
+    snprintf(beatSliceMessage,
+             sizeof(beatSliceMessage),
+             "%s is in bank %c",
+             token,
+             tc::bankLetter(tc::bankOf(other)));
+    snprintf(messageLine2, sizeof(messageLine2), "this one is %s", banks::name(id));
+    beatSliceMessagePending = true;
+    beatSliceMessageDelay = 0;
 }
 
 std::optional<uint8_t> cSampleImporter::getFirstEmptyInstrumentSlot()
 {
     for (uint8_t i = 0; i < kSampleInstrumentsCount; i++)
     {
-        if (mtProject.instrument[i].isActive == 0)
+        if (!isSound(i))
         {
             return i;
         }
@@ -2108,7 +2233,7 @@ void cSampleImporter::handleMemoryBar()
 void cSampleImporter::calculateFileMemUsage()
 {
     uint32_t tempSelectMemorySize = 0;
-    uint32_t tempInstrumentMemorySize = 0;
+    uint32_t largest = 0; // the files are added one by one, so each has to fit alone
     uint8_t tempSelectionLength;
 
     auto estimateFileRamUsage = [this](uint32_t rawBytes, bool isStereo) -> uint32_t {
@@ -2148,64 +2273,35 @@ void cSampleImporter::calculateFileMemUsage()
                                                                         &fileOrderIsStereo[i])
                               : getEntryMemoryUsage(fileOrder[i], &fileOrderIsStereo[i]);
             }
-            tempSelectMemorySize += estimateFileRamUsage(fileOrderMemory[i], fileOrderIsStereo[i]);
+            const uint32_t size = estimateFileRamUsage(fileOrderMemory[i], fileOrderIsStereo[i]);
+            tempSelectMemorySize += size;
+            largest = std::max(largest, size);
         }
 
-        // get size when pasted on current isntrument slot
-        for (uint32_t i = selectedSlot; i < (selectedSlot + tempSelectionLength); i++)
-        {
-            if (mtProject.instrument[i].isActive)
-            {
-                tempInstrumentMemorySize += newFileManager.getSampleMemorySize(i, i);
-            }
-        }
-
-        currentSelectMemorySize = tempSelectMemorySize - tempInstrumentMemorySize;
+        currentSelectMemorySize = tempSelectMemorySize;
     }
     else
     {
         bool entryStereo = false;
         uint32_t rawBytes = getEntryMemoryUsage(selectedFile, &entryStereo);
-        currentSelectMemorySize = estimateFileRamUsage(rawBytes, entryStereo);
-
-        if (mtProject.instrument[selectedSlot].isActive)
-        {
-            currentSelectMemorySize -=
-              newFileManager.getSampleMemorySize(selectedSlot, selectedSlot);
-        }
+        largest = estimateFileRamUsage(rawBytes, entryStereo);
+        currentSelectMemorySize = largest;
     }
+    fullMemoryFlag =
+      largest > 0 && banks::staysBytes(banks::slotOf(idOf(selectedSlot))) + largest > mtProject.max_memory;
 }
 
+// White: what plays and what the page names. Grey: loaded, but it can make room. The rest: the
+// files to add.
 void cSampleImporter::calculateMemUsage()
 {
-    int32_t memoryUsageAddCurrentSelect = 0;
+    const auto percent = [](uint32_t bytes)
+    { return (int)std::min<uint64_t>(100, (uint64_t)bytes * 100 / mtProject.max_memory); };
+    const uint32_t stays = banks::staysBytes();
 
-    if (mtProject.used_memory > mtProject.max_memory)
-    {
-        memoryUsage = 100;
-    }
-    else
-    {
-        memoryUsage = (mtProject.used_memory * 100.0) / mtProject.max_memory;
-    }
-
-    memoryUsageAddCurrentSelect = mtProject.used_memory + currentSelectMemorySize;
-
-    if (memoryUsageAddCurrentSelect < 0)
-    {
-        memoryUsageAddCurrentSelect = 0;
-    }
-
-    if ((uint32_t)memoryUsageAddCurrentSelect > mtProject.max_memory)
-    {
-        memoryUsageAdd.value = 100;
-        fullMemoryFlag = 1;
-    }
-    else
-    {
-        memoryUsageAdd.value = (memoryUsageAddCurrentSelect * 100.0) / mtProject.max_memory;
-        fullMemoryFlag = 0;
-    }
+    memoryUsage = percent(stays);
+    memoryUsageAdd.loaded = percent(mtProject.used_memory);
+    memoryUsageAdd.value = percent(stays + currentSelectMemorySize);
 }
 
 /*void cSampleImporter::calculateCurrentSelectMemorySize()
@@ -2219,7 +2315,7 @@ void cSampleImporter::calculateMemUsage()
     strcat(file_path, &locationExplorerList[selectedFile][0]);
 
     currentSelectMemorySize = 2* fileManager.samplesLoader.waveLoader.getInfoAboutWave(file_path);
-    if(mtProject.instrument[selectedSlot].isActive) currentSelectMemorySize -=
+    if(isSound(selectedSlot)) currentSelectMemorySize -=
 2*mtProject.instrument[selectedSlot].sample.length;
 }*/
 
@@ -2266,7 +2362,7 @@ void cSampleImporter::playSampleFromBank(uint8_t pad, uint8_t state, int16_t vel
 {
     if (currentCopyStatusFlag || currentLoadStatusFlag)
         return;
-    if (!mtProject.instrument[selectedSlot].isActive)
+    if (!isSound(selectedSlot))
         return;
 
     //	if(sequencer.getSeqState() != Sequencer::SEQ_STATE_STOP)
@@ -2279,7 +2375,23 @@ void cSampleImporter::playSampleFromBank(uint8_t pad, uint8_t state, int16_t vel
     //
     //	stopPlaying();
 
-    mtProject.values.lastUsedInstrument = SI->selectedSlot;
+    const int id = idOf(selectedSlot);
+    banks::setCurrent(id);
+    if (!banks::loaded(id))
+    {
+        // its audio is only on the card
+        char filePath[PATCH_SIZE];
+        uint32_t offset = 0;
+        uint32_t bytes = 0;
+        stopPlayingAll();
+        if (banks::audioFile(id, filePath, sizeof(filePath), offset, bytes))
+        {
+            newFileManager.previevSamplefromSD(filePath, 0, MAX_16BIT);
+            playMode = playModeSdFile;
+        }
+        return;
+    }
+    mtProject.values.lastUsedInstrument = banks::slotOf(id);
     playMode = playModeSampleBank;
 
     uint8_t noteFromPad = mtPadBoard.getNoteFromPad(pad);
@@ -2457,7 +2569,7 @@ bool cSampleImporter::checkIfAnyInstrActive()
 
     for (uint32_t i = selectionStart; i < (selectionStart + selectionLength[listInstruments]); i++)
     {
-        if (mtProject.instrument[i].isActive == 1)
+        if (isSound(i))
         {
             isActive = true;
             break;
@@ -2630,52 +2742,15 @@ uint8_t cSampleImporter::getActiveInstrInSelection()
 {
     uint8_t activeInstr = 0;
 
-    for (uint8_t instr = instrCopyStart; instr < (instrCopyStart + copyElementsCount); instr++)
+    for (int instr = instrCopyStart; instr < (instrCopyStart + copyElementsCount); instr++)
     {
-        if (mtProject.instrument[instr].isActive == 1)
+        if (banks::active(instr))
         {
             activeInstr++;
         }
     }
 
     return activeInstr;
-}
-
-uint8_t cSampleImporter::willCopyInstrFit(uint8_t length)
-{
-    int32_t memoryUsedBySelection = 0;
-    int32_t pasteLocationMemUsage = 0;
-    int32_t memoryUsageEstimate = 0;
-    uint8_t retValue;
-
-    for (int i = instrCopyStart; i < (length + instrCopyStart); i++)
-    {
-        if (mtProject.instrument[i].isActive)
-        {
-            memoryUsedBySelection += newFileManager.getSampleMemorySize(i, i);
-        }
-    }
-
-    for (int i = selectedSlot; i < (length + selectedSlot); i++)
-    {
-        if (mtProject.instrument[i].isActive)
-        {
-            pasteLocationMemUsage += newFileManager.getSampleMemorySize(i, i);
-        }
-    }
-
-    memoryUsageEstimate = memoryUsedBySelection - pasteLocationMemUsage;
-
-    if ((int32_t)mtProject.used_memory + memoryUsageEstimate < (int32_t)mtProject.max_memory)
-    {
-        retValue = 1;
-    }
-    else
-    {
-        retValue = 0;
-    }
-
-    return retValue;
 }
 
 void cSampleImporter::resetInstrSel()
@@ -2767,7 +2842,7 @@ static void functMemoryModeOrToggle()
 void cSampleImporter::handleMemoryModeOrToggle()
 {
     if (selectedPlace == 1 && selectedSlot < kSampleInstrumentsCount &&
-        mtProject.instrument[selectedSlot].isActive)
+        isSound(selectedSlot))
     {
         playFromPads(INTERFACE_BUTTON_PREVIEW, buttonRelease, -1);
 
@@ -2780,20 +2855,26 @@ void cSampleImporter::handleMemoryModeOrToggle()
             selEnd = selectedSlot;
         }
 
-        bool targetStream = !mtProject.sampleMemory[selectedSlot].isStreamed;
+        bool targetStream = !isStreamed(selectedSlot);
         bool anyChanged = false;
 
-        for (uint8_t idx = selStart; idx <= selEnd; idx++)
+        for (uint8_t i = selStart; i <= selEnd; i++)
         {
-            if (!mtProject.instrument[idx].isActive)
+            if (!isSound(i))
             {
                 continue;
             }
+            if (!banks::loadNow(idOf(i)))
+            {
+                mtPopups.show(0, "Not enough sample memory");
+                break;
+            }
+            const int idx = banks::slotOf(idOf(i));
 
             if (targetStream && !mtProject.sampleMemory[idx].isStreamed)
             {
                 char instrPath[PATCH_SIZE];
-                snprintf(instrPath, sizeof(instrPath), cWorkspaceInstrumentFileFormatNew, idx + 1);
+                snprintf(instrPath, sizeof(instrPath), cWorkspaceInstrumentFileFormatNew, idOf(i) + 1);
                 if (newFileManager.demoteRamInstrumentToStream(
                       idx, instrPath, sizeof(strInstrumentFile), true))
                 {
@@ -2884,6 +2965,13 @@ static void functPads(uint8_t pad, uint8_t state, int16_t velo)
     {
         SI->keyboardManager.onPadChange(pad, state);
     }
+    else if (SI->bankKeysShown)
+    {
+        if (state == buttonPress && pad < kSampleInstrumentsCount)
+        {
+            SI->jumpToSlot(pad);
+        }
+    }
     else
     {
         // xxx playback wylaczony na zlecenie Piotrka - 1.1.17
@@ -2938,7 +3026,7 @@ static void functDeleteInstrumentConfirm()
     uint8_t instrToDeleteCount = 0;
     for (uint8_t i = deleteStart; i <= deleteEnd; i++)
     {
-        if (mtProject.instrument[i].isActive)
+        if (SI->isSound(i))
         {
             instrToDeleteCount++;
         }
@@ -2946,8 +3034,7 @@ static void functDeleteInstrumentConfirm()
 
     if (instrToDeleteCount > 0)
     {
-        if (newFileManager.deleteInstruments(SI->getSelectionStart(listInstruments),
-                                             SI->getSelectionEnd(listInstruments)))
+        if (newFileManager.deleteInstruments(SI->idOf(deleteStart), SI->idOf(deleteEnd)))
         {
             SI->ip->blockAllInputs();
         }
@@ -2958,10 +3045,11 @@ static void functDeleteInstrumentConfirm()
 
 void cSampleImporter::initDeleteUnusedInstruments()
 {
-    // Tracker Cycles (plan 4a): "used" came from the patterns, which are
-    // gone; until it comes from the .tidal program (4e), every instrument
-    // counts as used, so nothing is deleted
-    memset(instrUseMap, 1, sizeof(instrUseMap));
+    // the instruments of this bank that no page's code names
+    for (int i = 0; i < kSampleInstrumentsCount; i++)
+    {
+        instrUseMap[i] = banks::named(idOf(i));
+    }
 
     stepDelete = true;
 }
@@ -2971,10 +3059,10 @@ bool cSampleImporter::stepDeleteUnusedInstruments()
     int8_t unusedInstrIdx = -1;
     for (int instrIdx = 0; instrIdx < kSampleInstrumentsCount; instrIdx++)
     {
-        if (!instrUseMap[instrIdx] && mtProject.instrument[instrIdx].isActive)
+        if (!instrUseMap[instrIdx] && isSound(instrIdx))
         {
             unusedInstrIdx = instrIdx;
-            newFileManager.deleteInstruments(instrIdx, instrIdx);
+            newFileManager.deleteInstruments(idOf(instrIdx), idOf(instrIdx));
             break; // only delete one at a time
         }
     }
@@ -3039,6 +3127,48 @@ static void functMenu(uint8_t state)
     {
         mtMenuPopup.hideModulePopup(SI);
     }
+}
+
+static void functBankKey(uint8_t button)
+{
+    SI->showBank(button);
+    SI->showBankKeys();
+}
+
+// Held: the screen keys pick the bank, a pad jumps to its slot.
+static void functBank(uint8_t state)
+{
+    if (SI->keyboardManager.getState() || mtPopups.isInfoPopupShown())
+    {
+        return;
+    }
+    if (state == buttonPress)
+    {
+        SI->playFromPads(INTERFACE_BUTTON_PREVIEW, buttonRelease, -1);
+        SI->bankKeysShown = true;
+        SI->showBankKeys();
+        for (uint8_t i = 0; i < tc::kBanks; i++)
+        {
+            SI->ip->setButtonObj(interfaceButton0 + i, buttonPress, functBankKey);
+        }
+    }
+    else if (state == buttonRelease && SI->bankKeysShown)
+    {
+        SI->bankKeysShown = false;
+        SI->setDefaultScreenFunct();
+        SI->showDefaultScreen();
+        SI->handleMemoryBar();
+    }
+}
+
+void cSampleImporter::jumpToSlot(uint8_t slot)
+{
+    selectedSlot = slot;
+    selectedPlace = 1;
+    banks::setCurrent(idOf(slot));
+    cancelSelect(listInstruments);
+    showInstrumentsList();
+    activateLabelsBorder();
 }
 
 static void functSelectPreviewVolume(uint8_t state)

@@ -16,6 +16,7 @@
 #include "../../tidal/editor/editor_fields.cpp"
 #include "../../tidal/editor/editor_text.cpp"
 #include "../../tidal/editor/editor_pages.cpp"
+#include "../../tidal/editor/editor_banks.cpp"
 #include "../../tidal/editor/editor_perform.cpp"
 #include "../../tidal/editor/perform_view.cpp"
 #include "../../tidal/editor/cursor.cpp"

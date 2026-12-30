@@ -1294,6 +1294,8 @@ void Editor::offerStart(int a, int b, int most, bool pin) {
             for (int i = 0; i < bi->ndrums; i++) name(bi->drums[i].name);
         } else if (ctl == "s" || ctl == "sound") {
             for (int i = 0; i < kInstrumentSlots; i++) name(midiSlot() ? midiNames_[i] : samples_[i]);
+            for (int id = 0; id < kBankSounds && !midiSlot(); id++)  // then the other banks'
+                if (bankOf(id) != bank_) name(banks_[bankOf(id)][bankSlot(id)]);
         }
         if (n) return;
         // the marks for the step before, a rest

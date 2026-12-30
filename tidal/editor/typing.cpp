@@ -310,7 +310,7 @@ TypedAction padKey(const Editor& ed, uint8_t v, uint8_t mods) {
         case kNavPadMinus: return typedPress(Control::JogDown, ctrl || shift);
         case kNavPadSlash:
         case kNavPadStar: {
-            TypedAction a = typed(TypedAction::Page);
+            TypedAction a = typed(ctrl ? TypedAction::Bank : TypedAction::Page);
             a.shift = v == kNavPadSlash;
             return a;
         }
@@ -386,6 +386,10 @@ bool runTyped(Editor& ed, const TypedAction& a) {
             else if (n > 1) ed.gotoPage((ed.page() + (a.shift ? n - 1 : 1)) % n);
             return true;
         }
+        case TypedAction::Bank:
+            if (ed.menuOpen()) ed.act(Action::Cancel);
+            ed.stepBank(a.shift ? -1 : 1);
+            return true;
         case TypedAction::Mute: {
             if (ed.menuOpen()) ed.act(Action::Cancel);
             press(ed, Control::Pattern, false);
