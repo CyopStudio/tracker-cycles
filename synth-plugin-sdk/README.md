@@ -10,7 +10,7 @@ All `.psyn` binaries target **ARMv7E-M (`Cortex-M7`), Thumb-2, VFPv5 hard-float*
 
 ```text
 synth-plugin-sdk/
-├── Makefile                    # Builds reference CHIP.psyn & OXIDE.psyn using arm-none-eabi-g++
+├── Makefile                    # Builds CHIP.psyn, OXIDE.psyn & TB303.psyn using arm-none-eabi-g++
 ├── include/psyn/
 │   ├── psyn_plugin.h           # Pure C plugin ABI (PsynHeader, PsynHostApi, PsynPluginApi)
 │   └── psyn_cpp_bridge.h       # C++20 bridge (PSYN_REGISTER_CPP_VOICE) for PolySynth/sdk/
@@ -19,7 +19,10 @@ synth-plugin-sdk/
 │   └── psyn.ld                 # Linker script linked at 0x00000000 with --emit-relocs
 ├── engines/
 │   ├── chip.cpp                # Reference C++20 engine (CHIP / ChiptuneSynthVoice)
-│   └── oxide.cpp               # Reference sample-slot C++20 engine (OXIDE / OxideSynthVoice)
+│   ├── oxide.cpp               # Reference sample-slot C++20 engine (OXIDE / OxideSynthVoice)
+│   ├── tb303.cpp               # 303 bass engine (TB303 / Tb303Voice)
+│   └── tb303_dsp.h             # Its sound, without the SDK, so that it also builds on a PC
+├── tests/tb303/                # Compares TB303 with the SuperCollider synth, and makes its patches
 └── examples/
     └── simple_sine.c           # Reference pure C engine (PSYN_PLUGIN_ENTRY example)
 ```

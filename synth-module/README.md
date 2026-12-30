@@ -63,9 +63,17 @@ Everything else, with the CC numbers: [docs/synth_module.md](../docs/synth_modul
 - The `*` for unsaved changes doesn't notice the reverb, delay, limiter and EQ settings.
 - A note can come up to about 12 ms late when many start at once.
 
+## The TB303 engine
+
+A ninth engine, a 303 with slides and accents. It isn't one of the first eight: open a synth, then More >
+Engine > TB303. How to play it: [docs/synth_module.md](../docs/synth_module.md#tb303).
+
 ## Licence and credits
 
 Built on [Polyend Tracker Community Edition](https://github.com/polyend/tracker-ce) by Polyend and
 contributors, under its [licence](../LICENSE): free to use, also on stage; don't sell builds. The
 factory engines (`ACD`, `DIRT`, `FAT`, `PERC`, `PHZ`, `VAP`, `WTFM`) are Polyend's, unmodified, with
 [their own licence](../synth/prebuilt/LICENSE-PROPRIETARY.txt). Not affiliated with Polyend.
+
+The diode ladder of `TB303` was matched by measuring TBFF, a SuperCollider plugin by M. Josiah Sytsma
+(GPL-3). None of its code is used.

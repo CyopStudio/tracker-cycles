@@ -12,11 +12,18 @@ namespace
 {
 constexpr uint8_t kCutoffCC = 74;
 constexpr uint8_t kResonanceCC = 71;
+constexpr uint8_t kFilterEnvCC = 77;
 constexpr uint8_t kLfoRateCC = 54;
 // Attack, decay, sustain, release
 constexpr uint8_t kEnvelopeCCs[SynthModuleView::kEnvelopes][4] = { { 75, 72, 76, 73 },
                                                                     { 80, 81, 82, 83 },
                                                                     { 46, 47, 48, 49 } };
+// In the order of the numbers in SynthModuleView
+constexpr std::array<std::string_view, SynthModuleView::kAcids> kAcidNames = {
+    "Attack",     "Decay", "Accent",    "Accent Build", "Accent From",
+    "Slide Time", "Drive", "Asymmetry", "Diode Drive",  "Diode Res Limit",
+    "Unit",       "Quirk", "Drift",
+};
 constexpr const char* kEnvelopeNames[] = { "Amp env", "Filter env", "Aux env" };
 
 using Section = Patch::Metadata::EditorLayout::EditorSection;
@@ -105,6 +112,7 @@ void SynthModuleView::find(const Patch& patch)
     const auto& metadata = patch.getMetadata();
     const auto& sections = metadata.layoutFlat.sections;
 
+    waves = {};
     filter = {};
     filterType = kNoParam;
     filterMorph = kNoParam;
@@ -112,6 +120,8 @@ void SynthModuleView::find(const Patch& patch)
     lfoParams = {};
     drumParams = {};
     drumCount = 0;
+    acid = false;
+    acidValues = {};
 
     if (metadata.rendersAuxSends)
     {
@@ -145,8 +155,24 @@ void SynthModuleView::find(const Patch& patch)
         return;
     }
 
+    if (!sections.empty())
+    {
+        int wave = 0;
+        for (const auto& element : sections[0].elements)
+        {
+            if (element.type == Element::Type::kParam && wave < kWaves)
+            {
+                snprintf(waves[wave].name,
+                         sizeof(waves[wave].name),
+                         "%s",
+                         metadata.params[element.id].displayName.c_str());
+                waves[wave++].value.param = element.id;
+            }
+        }
+    }
     filter.cutoff.param = paramOnCC(metadata, kCutoffCC);
     filter.resonance.param = paramOnCC(metadata, kResonanceCC);
+    filter.envelope.param = paramOnCC(metadata, kFilterEnvCC);
     for (const auto& section : sections)
     {
         if (filter.cutoff.param >= 0 && has(section, filter.cutoff.param))
@@ -161,6 +187,27 @@ void SynthModuleView::find(const Patch& patch)
         {
             envelopeParams[e].ids[i] = paramOnCC(metadata, kEnvelopeCCs[e][i]);
         }
+    }
+    for (int i = 0; i < static_cast<int>(metadata.params.size()); i++)
+    {
+        const auto at = std::ranges::find(kAcidNames, std::string_view(metadata.params[i].displayName));
+        if (at != kAcidNames.end())
+        {
+            acidValues[at - kAcidNames.begin()].param = i;
+        }
+    }
+    acid = std::ranges::all_of(acidValues, [](const auto& v) { return v.param >= 0; });
+    if (acid)
+    {
+        for (auto& wave : waves)
+        {
+            const std::string name = wave.name;
+            if (name.starts_with("Square "))
+            {
+                snprintf(wave.name, sizeof(wave.name), "Sq %s", name.c_str() + 7);
+            }
+        }
+        return;
     }
     int lfo = 0;
     for (const auto& section : sections)
@@ -226,8 +273,25 @@ void SynthModuleView::read(const SynthModule& module, int slot)
         drums[d].reverb = fraction(*patch, drumParams[d].reverb);
     }
 
+    for (auto& wave : waves)
+    {
+        readValue(wave.value, *patch);
+    }
+    for (int i = 0; acid && i < kAcids; i++)
+    {
+        readValue(acidValues[i], *patch);
+        acidNumbers[i] = valueOf(*patch, acidValues[i].param);
+    }
+    if (acid)
+    {
+        // Its own text is too long for the panel.
+        auto& from = acidValues[kAccentFrom];
+        const int velocity = static_cast<int>(acidNumbers[kAccentFrom] + 0.5f);
+        snprintf(from.text, sizeof(from.text), velocity > 127 ? "Off" : "%d", velocity);
+    }
     readValue(filter.cutoff, *patch);
     readValue(filter.resonance, *patch);
+    readValue(filter.envelope, *patch);
     filter.hz = valueOf(*patch, filter.cutoff.param);
     filter.amount = fraction(*patch, filter.resonance.param);
     filter.type = FilterType::kLowPass;
@@ -269,6 +333,7 @@ void SynthModuleView::read(const SynthModule& module, int slot)
             continue;
         }
         textOf(lfo.rate, *patch, params.rate);
+        textOf(lfo.shape, *patch, params.wave);
         lfo.wave = static_cast<Wave>(
           std::clamp(static_cast<int>(valueOf(*patch, params.wave) + 0.5f), 0, 5));
         lfo.hz = valueOf(*patch, params.rate);
