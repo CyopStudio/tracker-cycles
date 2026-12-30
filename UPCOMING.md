@@ -31,6 +31,19 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 - docs/tidal_instruments.md has the details. Loading times on a real card are
   not measured yet.
 
+### USB mirror: the code on a projector, notes to visuals (1.2, Original Tracker and desktop app)
+
+- With a USB cable the desktop app shows the Tracker's code full screen, with
+  the cursor and the steps lighting up: `tidal-desktop --tracker`. No menus.
+- `--osc 7000` sends every note as it sounds, with its effects, the clock, the
+  code, moves, buttons and the wheel, for TouchDesigner and other visuals.
+- `--spout` sends the same view as live video with a see-through background
+  (Windows, also from WSL).
+- The desktop app does all three for what it plays itself, with the same
+  messages. Ctrl+Shift+E opens the projector view.
+- docs/tidal_mirror.md. The Tracker Mini doesn't have it. Not measured on a real
+  Tracker yet.
+
 ### Launch: play blocks from any page (1.2, Original Tracker and desktop app)
 
 - A quick press of **Song** shows every page's blocks as pads, tracks across and
