@@ -613,8 +613,10 @@ its tracker-cycles file. It also runs in the normal Community Edition firmware.
 - **Type**: 0 is a transistor ladder, 1 a diode ladder. Diode Drive and Diode Res Limit only do something on 1.
 - **By step, on the Tracker itself**: in a pattern of the normal Community Edition firmware (Mini, Tracker+),
   FX `a` to `f` are the patch's macros: `a` Cutoff, `b` Resonance, `c` Env Mod, `d` Slide, `e` Accent and
-  `f` Octave. Slide and Accent are off at 0 and on at 127. Octave: 0 is -2, 32 is -1, 64 is 0, 96 is +1, 127 is
-  +2. A value stays until the next one in that column, so put a 0 (Octave: 64) on the step after it.
+  `f` Octave. Slide and Accent are on from 64. Octave snaps to the nearest of
+  0 (-2), 32 (-1), 64 (none), 96 (+1) and 127 (+2). That is with the macro's Amount at 1. The macros can
+  be given other parameters in the patch editor.
+  A value stays until the next one in that column, so put a 0 (Octave: 64) on the step after it.
   Slide goes on the note that is slid *to*; `slid` in tracker-cycles goes on the note before it.
   Other instruments' MIDI can use CC 105 to 107, or 88 to 90.
 - **Its screen**: a filter sweep with and without an accent, three accents in a row, the slide, what the drive does
