@@ -3,9 +3,6 @@
 #include "fsl_gpio.h"
 #include "i2cBusController.h"
 #include "pin_mux.h"
-#include <map>
-
-#define ENABLE_DEBUG_LOG 0
 
 const uint16_t Keys::holdTimeStepDiff[Keys::holdTimeStepsCount] = { 0, 100, 190, 235, 255, 270 };
 
@@ -76,36 +73,36 @@ uint16_t Keys::getColumnMask(int columnIdx)
     return 1 << columnIdx;
 }
 
-void Keys::writeByte(uint8_t reg, uint8_t data, bool ignoreError)
+bool Keys::writeByte(uint8_t reg, uint8_t data, bool ignoreError)
 {
-    I2cBusController::OperationResult status =
-      i2cBusController->sendData(i2cAddress, (uint32_t)reg, 1, &data, 1);
+    if (i2cBusController->sendData(i2cAddress, (uint32_t)reg, 1, &data, 1) ==
+        I2cBusController::OperationResult::kOK)
+        return true;
 
-    if (!ignoreError && status == I2cBusController::OperationResult::kError)
-    {
+    if (!ignoreError)
         refreshConfig();
-    }
+    return false;
 }
 
+// false: *data is as it was
 bool Keys::readByte(uint8_t reg, uint8_t* data, bool ignoreError)
 {
-    I2cBusController::OperationResult status =
-      i2cBusController->receiveData(i2cAddress, (uint32_t)reg, 1, data, 1);
-
-    if (status == I2cBusController::OperationResult::kError)
+    uint8_t value = 0;
+    if (i2cBusController->receiveData(i2cAddress, (uint32_t)reg, 1, &value, 1) ==
+        I2cBusController::OperationResult::kOK)
     {
-        if (!ignoreError)
-        {
-            refreshConfig();
-        }
-        return false;
+        *data = value;
+        return true;
     }
 
-    return true;
+    if (!ignoreError)
+        refreshConfig();
+    return false;
 }
 
 void Keys::enableInterrupt(void (*selfCheckFunction)(void), KeyType keyType)
 {
+    this->keyType = keyType;
     if (keyType == KeyType::kButtons)
     {
         buttonsInterruptHandler = selfCheckFunction;
@@ -128,75 +125,32 @@ void Keys::disableInterrupt(KeyType keyType)
     }
 }
 
-uint8_t Keys::getKeyEvent()
+bool Keys::lineLow()
 {
-    uint8_t event = 0;
-    if (!readByte(KEY_EVENT_A, &event))
-        return 0;
-    return (event);
+    if (keyType == KeyType::kButtons)
+        return !GPIO_PinRead(BOARD_INITPINS_BUTTONS_INTERRUPT_GPIO,
+                             BOARD_INITPINS_BUTTONS_INTERRUPT_GPIO_PIN);
+    return !GPIO_PinRead(BOARD_INITPINS_PADS_INTERRUPT_GPIO, BOARD_INITPINS_PADS_INTERRUPT_GPIO_PIN);
 }
 
-uint8_t Keys::getKeyEventCount()
-{
-    uint8_t count = 0;
-    if (!readByte(KEY_LCK_EC, &count))
-        return 0;
-    return (count & 0x0F);
-}
-
-#if defined(ENABLE_DEBUG_LOG) && ENABLE_DEBUG_LOG == 1
-uint32_t checkTimer = 0;
-uint8_t read = 0;
-uint8_t read2 = 0;
-#endif
-
+// Tracker Cycles: the chip's INT line only makes an edge when it goes low. If
+// clearing it failed once, it stayed low, no edge came again and every button
+// was dead. So the level counts too, a failed read or clear is tried again, and
+// once a second the chip is asked if it still has its settings. (The same as
+// platforms/mk66/3rdparty/Buttons.)
 bool Keys::update()
 {
-#if defined(ENABLE_DEBUG_LOG) && ENABLE_DEBUG_LOG == 1
-    if (checkTimer + 1000 < millis())
-    {
-        readByte(CFG, &read, true);
-        readByte(INT_STAT, &read2, true);
-        printf("cfg: %d, int: %d\n", read, read2);
-        checkTimer = millis();
-    }
-#endif
-
     bool result = false;
+    const uint32_t now = millis();
+    const bool wanted = keyInt || lineLow();
 
-    if (keyInt)
+    if ((keyInt && !failed) || now - lastCheckMs >= (wanted ? kRetryMs : kCheckMs))
     {
         result = true;
-        uint8_t eventCount = getKeyEventCount();
-        if (eventCount > 0)
-        {
-            for (uint8_t i = 0; i < eventCount; i++)
-            {
-                uint8_t key = getKeyEvent();
-                if (key > 0)
-                {
-                    uint8_t keyNumber = key & 0x7F;
-                    uint8_t keyState = key & 0x80;
-
-                    uint8_t button = convertTable[keyNumber - 1];
-
-                    if (keyState)
-                    {
-                        holdTimeMs[button] = millis();
-                        holdFactor[button] = 0;
-                        onPush(button);
-                        buttonPush[button] = 1;
-                    }
-                    else
-                    {
-                        onRelease(button);
-                        buttonPush[button] = 0;
-                    }
-                }
-            }
-        }
-        keyInt = 0;
-        writeByte(INT_STAT, 0x0F); // clear interrupt
+        lastCheckMs = now;
+        failed = !(wanted ? readEvents() : checkConfig());
+        if (failed)
+            keyInt = 1;
     }
 
     for (uint8_t i = 0; i < BUTTON_MAX; i++)
@@ -215,6 +169,51 @@ bool Keys::update()
     }
 
     return result;
+}
+
+bool Keys::readEvents()
+{
+    keyInt = 0; // before reading: an event from here on sets it again
+    uint8_t count = 0;
+    if (!readByte(KEY_LCK_EC, &count))
+        return false;
+
+    for (count &= 0x0F; count > 0; count--)
+    {
+        uint8_t key = 0;
+        if (!readByte(KEY_EVENT_A, &key))
+            return false;
+        const uint8_t keyNumber = key & 0x7F;
+        if (keyNumber == 0 || keyNumber > kKeysCount)
+            continue;
+        const uint8_t button = convertTable[keyNumber - 1];
+        if (button >= BUTTON_MAX)
+            continue;
+
+        if (key & 0x80)
+        {
+            holdTimeMs[button] = millis();
+            holdFactor[button] = 0;
+            onPush(button);
+            buttonPush[button] = 1;
+        }
+        else
+        {
+            onRelease(button);
+            buttonPush[button] = 0;
+        }
+    }
+    return writeByte(INT_STAT, 0x0F); // clear interrupt; events left make a new edge
+}
+
+bool Keys::checkConfig()
+{
+    uint8_t cfg = 0;
+    if (!readByte(CFG, &cfg))
+        return false;
+    if (cfg != currentConfig)
+        restoreConfig();
+    return true;
 }
 
 void Keys::setOnPush(void (*funct)(uint8_t))
@@ -241,26 +240,21 @@ void Keys::refreshConfig()
     i2cBusController->init();
 
     uint8_t cfg = 0;
-    readByte(CFG, &cfg, true);
-    //	cppserial_print_val(cfg);
-    //	cppserial_print(" - ");
-    //	cppserial_print_val(currentConfig);
+    if (readByte(CFG, &cfg, true) && cfg != currentConfig)
+        restoreConfig();
+}
 
-    if (cfg != currentConfig)
+// The chip lost its settings (and the releases of what was held)
+void Keys::restoreConfig()
+{
+    for (int button = 0; button < BUTTON_MAX; button++)
     {
-        for (int button = 0; button < BUTTON_MAX; button++)
+        if (buttonPush[button])
         {
-            if (buttonPush[button])
-            {
-                onRelease(button);
-                buttonPush[button] = 0;
-            }
+            onRelease(button);
+            buttonPush[button] = 0;
         }
-
-        setupKeys(rows, cols, config, true);
-
-        //		 cppserial_print(" setup keys ");
     }
-    //
-    //	cppserial_println("");
+
+    setupKeys(rows, cols, config, true);
 }

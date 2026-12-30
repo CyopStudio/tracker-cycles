@@ -84,7 +84,7 @@ void I2cBusControllerImpl4::init()
 
 void I2cBusControllerImpl4::unblockBus()
 {
-    int kForcedEdgesCount = 16;
+    int kForcedEdgesCount = 20; // 10 clocks: a chip stuck in a byte needs up to 9
 
     gpio_pin_config_t gpio_config;
     gpio_config.direction = kGPIO_DigitalOutput;
@@ -121,7 +121,7 @@ void I2cBusControllerImpl2::init()
 
 void I2cBusControllerImpl2::unblockBus()
 {
-    int kForcedEdgesCount = 16;
+    int kForcedEdgesCount = 20; // 10 clocks: a chip stuck in a byte needs up to 9
 
     gpio_pin_config_t gpio_config;
     gpio_config.direction = kGPIO_DigitalOutput;

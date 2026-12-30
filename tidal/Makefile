@@ -108,8 +108,8 @@ $(BUILD)/tests/%.o: tests/%.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) -Icore -Ieditor -MMD -MP -c -o $@ $<
 
-# the Original's button chip driver, on a made-up chip
-$(BUILD)/tests/test_keys.o: CXXFLAGS += -Wno-sign-compare -Itests/stubs -I../platforms/mk66/3rdparty/I2C
+# the button chip drivers, on a made-up chip
+$(BUILD)/tests/test_keys.o $(BUILD)/tests/test_keys_imx.o: CXXFLAGS += -Wno-sign-compare -Itests/stubs -I../platforms/mk66/3rdparty/I2C
 
 $(BUILD)/proto/%.o: proto/%.cpp
 	@mkdir -p $(dir $@)
