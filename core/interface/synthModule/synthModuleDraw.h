@@ -62,6 +62,7 @@ struct Buttons
 struct Synth
 {
     SynthModuleView view;
+    int spot = SynthModuleView::kNoSpot; // the cursor's
     std::array<int8_t, SynthModule::kScopePoints> wave{};
     bool hasWave = false;
     bool muted = false;
@@ -95,6 +96,20 @@ void filter(const void* view);
 void sends(const void* view);
 void envelopes(const void* view); // or the drums
 void lfos(const void* view);      // or the engines
+
+struct Rect
+{
+    int x = 0;
+    int y = 0;
+    int w = 0;
+    int h = 0;
+};
+// Where a SynthModuleView::Spot is. Empty when this engine doesn't have it.
+Rect spotRect(const Synth& synth, int spot);
+// The button's frame, for going up from it.
+Rect buttonRect(int button);
+// From `from` one spot to the right (x = 1), left (-1), up (y = 1) or down (-1); or kNoSpot.
+int nextSpot(const Synth& synth, const Rect& from, int x, int y);
 
 // "C-4", as in the pattern editor: 60 is C-5.
 void noteName(char (&text)[5], int note);

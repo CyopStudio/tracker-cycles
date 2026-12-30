@@ -136,6 +136,8 @@ class SynthModule
     void selectPatch(int slot, int patch);
     // 0..1 along the range that the patch editor shows.
     void setParam(int slot, int param, float position);
+    // By hundredths of its range, or by options or semitones when it has those.
+    void changeParam(int slot, int param, int by);
     void playNote(int slot, int note, bool on);
     void silenceSlot(int slot);
     void allNotesOff();

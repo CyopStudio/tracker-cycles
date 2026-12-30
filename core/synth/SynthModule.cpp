@@ -625,6 +625,33 @@ void SynthModule::setParam(int i, int param, float position)
     slot.edited = true;
 }
 
+void SynthModule::changeParam(int i, int param, int by)
+{
+    const Patch* now = patch(i);
+    if (now == nullptr || param < 0 || param >= static_cast<int>(now->getMetadata().params.size()))
+    {
+        return;
+    }
+    const auto& info = now->getMetadata().params[param];
+    const float min = info.minValue;
+    const float range = static_cast<float>(info.maxValue) - min;
+    constexpr float kLongList = 20;
+    constexpr float kTuning = 48; // the smallest one, two octaves up and down
+    float steps = 100;
+    if (info.isEnum && range > 0)
+    {
+        steps = range;
+        by = range > kLongList ? by : std::clamp(by, -1, 1);
+    }
+    else if (min < 0 && range >= kTuning)
+    {
+        steps = range;
+    }
+    setParam(i,
+             param,
+             now->getParamValueEditMapped(param).value_or(0) + static_cast<float>(by) / steps);
+}
+
 void SynthModule::selectPatch(int i, int patch)
 {
     auto& slot = slots[i];

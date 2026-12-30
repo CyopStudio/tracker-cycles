@@ -38,7 +38,8 @@ engines and patches are loaded from there. To go back, flash any other firmware 
 | `wtfm` | 16 | Scanner Darkly | FM |
 
 That is how it starts. Every slot can have any engine of the SD card, also one that another slot
-has. OXIDE isn't among the first eight, because it plays samples.
+has. OXIDE isn't among the first eight, because it plays samples, and neither is
+[TB303](#tb303).
 
 ## From tracker-cycles
 
@@ -109,7 +110,21 @@ The waveform of what it plays now, its filter, its sends and level, its envelope
 `perc`: the level and the sends of each drum, in place of the filter, envelopes and LFOs. Everything
 follows the controls that come in over MIDI.
 
-A screen button or Left / Right chooses a value, and Up / Down and the value buttons change it.
+The arrow keys move a red frame over the screen, and the value buttons change what is in it: `+` and
+`-` by one step, `++` and `--` by ten (short lists always by one). **Shift + Up / Down** changes it as well. The frame goes to:
+
+- the waveform: the first five parameters of the engine's oscillators
+- the filter: its type, cutoff, resonance and envelope amount
+- the reverb send, the delay send and the level
+- attack, decay, sustain and release of each envelope
+- the wave and the rate of each LFO: the picture and the number (for CHIP's vibrato, the depth and
+  the rate)
+- for `perc`: the level, reverb send and delay send of each drum
+- the row of buttons at the bottom, where Left / Right goes on to the other page
+
+It skips what an engine doesn't have, and stays where it is when you go to another synth that has the
+same. A screen button goes straight to its value in the bottom row. All other parameters, such as the
+modulation slots, are in the patch editor.
 
 | | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -584,6 +599,63 @@ No tracker-cycles file, so its parameters have only numbers.
 | 117 |  | Src 5 | 0 Env Amp, 1 Env Filter, 2 Env Aux, 3 LFO 1, 4 LFO 2 |
 | 118 |  | Dest 5 | 0 Osc1 Pitch, 1 Osc2 Pitch, 2 Osc1 XMod, 3 Osc1 YMod, 4 Osc2 XMod, 5 Osc2 YMod, 6 Osc Mix, 7 Filter Cutoff, 8 Env Amp S, 9 Env Filter S, 10 Env Aux S, 11 Env Filter D, 12 Osc1 Shape, 13 Osc2 Shape, 14 Volume |
 | 119 |  | Amt 5 | -4 to 4 |
+
+### tb303
+
+A 303 with one voice, made to sound like the SuperCollider synth `tb303` it is named after. It isn't in
+the first setup: give it to a synth under More > Engine, and set the channel to 8, which is the one in
+its tracker-cycles file. It also runs in the normal Community Edition firmware.
+
+- **Slide**: play the next note before the last one ends (`slid`).
+- **Accent**: a velocity of Accent From or more (`acc`). It starts at 101, so that notes without
+  an accent, which are often 100, stay normal. 128 turns accents off.
+- **Accent Build**: accents in a row get stronger, as on the hardware.
+- **Type**: 0 is a transistor ladder, 1 a diode ladder. Diode Drive and Diode Res Limit only do something on 1.
+- **By step, on the Tracker itself**: in a pattern of the normal Community Edition firmware (Mini, Tracker+),
+  FX `a` to `f` are the patch's macros: `a` Cutoff, `b` Resonance, `c` Env Mod, `d` Slide, `e` Accent and
+  `f` Octave. Slide and Accent are on from 64. Octave snaps to the nearest of
+  0 (-2), 32 (-1), 64 (none), 96 (+1) and 127 (+2). That is with the macro's Amount at 1. The macros can
+  be given other parameters in the patch editor.
+  A value stays until the next one in that column, so put a 0 (Octave: 64) on the step after it.
+  Slide goes on the note that is slid *to*; `slid` in tracker-cycles goes on the note before it.
+  Other instruments' MIDI can use CC 105 to 107, or 88 to 90.
+- **Its screen**: a filter sweep with and without an accent, three accents in a row, the slide, what the drive does
+  to a sine, and the unit. The arrow keys and the value buttons change the values below them.
+- **Slides from tracker-cycles** need the note to last its whole step. Up to version 1.2 a `legato` below 1
+  ends it before the next one, also with `slid`: leave `legato` out, or make it 1 on those steps.
+- **Unit** and **Quirk**: eight slightly different units, and how much of the difference to use.
+
+In the tracker-cycles file the values are the real ones (`# dec 0.4`), except the cutoff: 40 is 100 Hz,
+54 is 200, 67 is 400, 85 is 1000 and 101 is 2400.
+
+| CC | Name | Parameter | Values |
+| --- | --- | --- | --- |
+| 20 | `wave` | Wave (oscillator) | 0 saw, 1 square |
+| 21 | `sawcurve` | Saw Curve (oscillator) | 0 to 0.5 |
+| 22 | `sqbias` | Square Bias (oscillator) | -0.5 to 0.5 |
+| 23 | `sqslope` | Square Slope (oscillator) | 0 to 0.5 |
+| 24 |  | Tune (oscillator) | -24 to 24 |
+| 74 | `cutoff` | Cutoff (filter) | 20 to 10000 |
+| 71 | `res` | Resonance (filter) | 0 to 1 |
+| 77 | `env` | Env Mod (filter) | 0 to 1 |
+| 81 | `dec` | Decay (filter) | 0.02 to 2 |
+| 80 | `fatk` | Attack (filter) | 0 to 0.05 |
+| 70 | `ftype` | Type (filter) | 0 Ladder, 1 Diode |
+| 30 | `fdrive` | Diode Drive (filter) | 0.1 to 10 |
+| 31 | `resmax` | Diode Res Limit (filter) | 0.03 to 0.4 |
+| 25 | `accamt` | Accent | 0 to 1 |
+| 26 | `accbuild` | Accent Build | 0 to 1 |
+| 87 |  | Accent From | 1 to 128 |
+| 27 | `slidetime` | Slide Time | 0.001 to 0.5 |
+| 28 | `drive` | Drive | 0.1 to 10 |
+| 29 | `asym` | Asymmetry | 0 to 0.6 |
+| 54 | `drift` | Drift | 0 to 1 |
+| 85 | `quirk` | Quirk | 0 to 1 |
+| 86 | `unitnr` | Unit | 0 to 7 (0 is No. 1) |
+| 88 |  | Step Slide | 0 Off, 1 On |
+| 89 |  | Step Accent | 0 Off, 1 On |
+| 90 |  | Step Octave | -2 to 2 |
+| 84 |  | Volume | 0 to 2 |
 
 ### vap
 
