@@ -23,23 +23,26 @@
 namespace tc {
 
 constexpr uint8_t kMirrorSync = 0xA7;
-constexpr uint8_t kMirrorVersion = 1;
+constexpr uint8_t kMirrorVersion = 2;
 constexpr int kMirrorHead = 4, kMirrorTail = 1;
 
 enum class MirrorMsg : uint8_t {
     Hello = 'H',   // u8 version, u8 device (0 Original, 1 desktop app), f32 sample rate: first after a start
-    Note = 'N',    // u8 slot, then the Entry as it is (48 bytes): sent up to 0.25 s before it sounds
+    Note = 'N',    // u8 slot, then the Entry as it is (48 bytes), then up to 6 u16: the editor's
+                   // nodes that are its steps. Sent up to 0.25 s before it sounds
     Cut = 'X',     // u8 slot, u8 sample, u32 block: its notes sent so far from there on won't sound
     Clock = 'C',   // MirrorClock
     State = 'T',   // MirrorState
     Line = 'L',    // u8 index, u8 LineKind, u8 LineBar, u8 dim, i16 y, u8 n, u8 runs; n characters; runs
                    // of { u8 cells, u8 first column, u16 flags | style << 12 }
     Screen = 'S',  // MirrorScreen, after its lines: a frame is complete
-    Block = 'B',   // u8 slot, the text of its block on the page shown ("" = none)
+    Block = 'B',   // u8 slot, the text of its block (what plays, if the page shown has it; "" = none), 0, then a u16 per
+                   // step in it (atomOrder): its node, as in Note
     Page = 'P',    // u8 page, u8 pages, its name
     Sound = 'I',   // u8 engine slot (Entry::chan of d1-d8), u8 its volume 0-100, the instrument's name
     Eval = 'E',    // u8 slot, u8 accepted
-    Move = 'M',    // u16 slots, i32 cycle it starts at (0 = at once; else a drop), its code ("" = off)
+    Move = 'M',    // u16 slots, i32 cycle it starts at (0 = at once; -1 = it is on already, told
+                   // to a new listener; else a drop), its code ("" = off)
     Key = 'K',     // u8 Control, u8 Shift held, i8 1 down / 0 up / the wheel's clicks
     Menu = 'U',    // u16 selected, u16 items, u16 first shown, title, 0, the items shown, each with a 0; empty: closed
     Info = 'i',    // u8 it is an error, the message line
@@ -76,10 +79,12 @@ public:
     void init(uint8_t* buf, int cap, uint8_t* scratch);
     // Someone listens from now on: what was not read yet goes, everything is sent anew.
     void start(uint8_t device, float sampleRate);
+    void moves(const Editor& ed);  // then: Perform mode's that are on already
 
     // ---- what happens ----
-    void feed(Scheduler& s);  // the notes queued since the last call, and those taken back
-    void note(int slot, const Entry& e);
+    // the notes queued since the last call, and those taken back; toEd: live node -> the editor's
+    void feed(Scheduler& s, const uint16_t* toEd = nullptr);
+    void note(int slot, const Entry& e, const uint16_t* steps = nullptr, int n = 0);
     void cut(int slot, int64_t fromSample);
     void clock(const MirrorClock& c) { put(MirrorMsg::Clock, &c, sizeof c); }
     void eval(int slot, bool ok);

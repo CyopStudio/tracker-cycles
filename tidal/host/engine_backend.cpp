@@ -566,7 +566,10 @@ bool EngineBackend::feed(Mirror& out, bool start) {
             const int64_t at = (int64_t)q->block * kBlockSamples + q->offset + late;
             e.block = (uint32_t)(at / kBlockSamples);
             e.offset = (uint8_t)(at % kBlockSamples);
-            out.note(i, e);
+            uint16_t steps[kMaxSrc];
+            const Msg& src = m.side[i][q->modVal[0] % kSide];
+            const int n = editorSteps ? editorSteps(i, src.stmt, src.atom, src.nsrc, steps) : 0;
+            out.note(i, e, steps, n < kLitSrc ? n : kLitSrc);
         }
     }
     MirrorClock c{};

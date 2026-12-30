@@ -68,10 +68,13 @@ socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"end", sock.getsockname
 reader.join()
 
 status = 0
-for want in (["/tc/note/d1", "bd", 60.0], ["/tc/fx/d1/room", 0.25], ["/tc/note/d2", "nosuchsound"], ["/tc/eval", "d2", 1],
-             ["/tc/track/d1", 1, 0, 0], ["/tc/code/d1", 'd1 $ s "bd*4" # room 0.25'], ["/tc/lit", "d1"], ["/tc/clock", 1],
-             ["/tc/button", "perform", 1, 0], ["/tc/pad", 13, 1, 0], ["/tc/perform", 1], ["/tc/move", "ply 3 $ silence", "d2"]):
+for want in (["/tc/sound/d1", "bd"], ["/tc/note/d1", 60.0], ["/tc/trig/d1", 1], ["/tc/trig/d1", 0], ["/tc/fx/d1/room", 0.25], ["/tc/sound/d2", "nosuchsound"],
+             ["/tc/eval/d2", 1], ["/tc/playing/d1", 1], ["/tc/muted/d1", 0], ["/tc/code/d1", 'd1 $ s "bd*4" # room 0.25'], ["/tc/lit/d1", "bd"], ["/tc/cycle", 1],
+             ["/tc/button/perform", 1], ["/tc/pad/13", 1], ["/tc/perform", 1], ["/tc/move/code", "ply 3 $ silence"], ["/tc/move/tracks", "d2"],
+             ["/tc/moves/d2", "ply 3 $ silence"], ["/tc/line/2", 'd2 $ ply 3 $ s "nosuchsound*4" # legato 0.5']):
     ok = any(m[:len(want)] == want for m in got)
     print("ok  " if ok else "FAIL", "osc", *want)
     status |= not ok
-sys.exit(status)
+several = sorted({m[0] for m in got if len(m) != 2})
+print("FAIL" if several else "ok  ", "osc one value per message", *several)
+sys.exit(status or bool(several))

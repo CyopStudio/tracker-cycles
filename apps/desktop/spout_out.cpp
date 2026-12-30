@@ -17,7 +17,8 @@ SpoutOut::SpoutOut(const std::string& program, const std::string& sender, int wi
     signal(SIGPIPE, SIG_IGN);  // it may be closed
     int fd[2];
     if (access(program_.c_str(), F_OK) != 0) {
-        fprintf(stderr, "Spout: %s isn't there. It is made by `make -C apps/desktop spout` (needs mingw-w64)\n", program_.c_str());
+        problem_ = "Spout needs tc-spout.exe: make -C apps/desktop spout (docs/tidal_mirror.md)";
+        fprintf(stderr, "%s\n", problem_.c_str());
         return;
     }
     if (pipe(fd) != 0) return;
@@ -58,6 +59,11 @@ SpoutOut::~SpoutOut() {
     if (child_ > 0) kill(child_, SIGTERM), waitpid(child_, nullptr, 0);
 }
 
+std::string SpoutOut::problem() const {
+    std::lock_guard<std::mutex> g(mu_);
+    return problem_;
+}
+
 void SpoutOut::show(const MirrorFrame& f) {
     std::lock_guard<std::mutex> g(mu_);
     next_ = f;
@@ -92,7 +98,9 @@ void SpoutOut::run() {
         for (size_t left = out.size() * 4; left > 0;) {
             const ssize_t n = write(in_, b, left);
             if (n <= 0) {
-                fprintf(stderr, "Spout: the sender has stopped\n");
+                std::lock_guard<std::mutex> g(mu_);
+                problem_ = "The Spout sender has stopped";
+                fprintf(stderr, "%s\n", problem_.c_str());
                 return;
             }
             b += n;

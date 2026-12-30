@@ -17,6 +17,8 @@ namespace proto {
 class BackendOutput : public tc::EditorOutput {
 public:
     explicit BackendOutput(Backend* b) : backend_(b) {}
+    // Backend::editorSteps
+    int editorSteps(int slot, uint32_t stmt, const uint16_t* atom, int n, uint16_t* out) const;
     tc::Mirror* mirror = nullptr;  // told of what is evaluated and of moves
     std::string path;  // where Save writes ("" = nowhere yet)
 

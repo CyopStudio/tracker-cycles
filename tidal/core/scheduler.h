@@ -242,6 +242,9 @@ public:
     // until the next update()). takeCut first: true if some it gave won't play
     // after all, those from sample `from` on. feedFrom(): forget the past.
     const Entry* takeQueued(int slot);
+    const uint16_t* takenLit(int slot) const {  // its steps: kLitSrc live nodes, 0 = no more; nullptr: not kept
+        return litSrc_ ? litSrc_ + (slot * kRingSize + ((fed_[slot] - 1) & (kRingSize - 1))) * kLitRow : nullptr;
+    }
     bool takeCut(int slot, int64_t& from);
     void feedFrom();
     // The first entry not played yet of the sample slots that starts

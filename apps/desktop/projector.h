@@ -19,24 +19,27 @@ struct Image {
     std::vector<uint32_t> px;  // 0xAARRGGBB, the colours multiplied by the alpha
 };
 
+// In the projector's typeface, for the start page (show_page.cpp)
+void paintRect(Image& im, float x, float y, float w, float h, uint32_t colour);
+float paintText(Image& im, float x, float y, float size, const std::string& text, uint32_t colour);  // -> its width
+float textWidth(float size, const std::string& text);
+
 constexpr uint32_t kProjectorBg = 0xFF0E1013;
 
 // background: kProjectorBg, or 0 = see-through (Spout). hint: a line shown
 // small at the bottom (e.g. no Tracker found), "" = none.
 void drawProjector(const MirrorFrame& f, int w, int h, uint32_t background, const std::string& hint, Image& out);
 
-// Its window: full screen on a second display when there is one, else a
-// window (a double click or F11: full screen and back).
+// Its window (a double click or F11: full screen and back).
 class ProjectorWindow {
 public:
     ~ProjectorWindow() { close(); }
-    bool open(const char* title);
+    bool open(const char* title, int display, bool full);
     void close();
     bool isOpen() const { return win_ != nullptr; }
     // true: the event was this window's own (its size, close, a double click)
     bool event(const SDL_Event& e);
     void toggleFull();
-    void nextDisplay();
     void draw(const MirrorFrame& f, const std::string& hint, bool fresh);  // only if something changed
 private:
     SDL_Window* win_ = nullptr;

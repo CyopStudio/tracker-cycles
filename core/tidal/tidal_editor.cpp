@@ -1028,10 +1028,10 @@ static void updateMirror() {
     const bool start = listener != gListener;
     gListener = listener;
     if (!listener) return;
-    if (start) gMirror.start(0, (float)kTidalSampleRate);
+    if (start) gMirror.start(0, (float)kTidalSampleRate), gMirror.moves(*gEd);
     const bool clock = start || ms - clockMs >= 40;
     if (clock) clockMs = ms;
-    tidalPlayerMirror(gMirror, start, clock);
+    tidalPlayerMirror(gMirror, gLiveToEd, start, clock);
     if (tidalPlayerAheadSeconds() >= 0.15f && gGeometry.cols) {
         if (ms - checkMs >= 2000) checkMs = ms, gMirror.recheck();
         // another screen is up, or perform mode: nobody else lays the code out

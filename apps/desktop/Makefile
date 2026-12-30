@@ -15,7 +15,7 @@ SDL_CFLAGS := $(shell sdl2-config --cflags 2>/dev/null || echo -I/usr/include/SD
 SDL_LIBS   := $(shell sdl2-config --libs 2>/dev/null || echo -lSDL2)
 
 SRC  := main.cpp keymap.cpp input.cpp pti.cpp project.cpp mirror.cpp \
-        visuals.cpp projector.cpp spout_out.cpp tracker_port.cpp
+        visuals.cpp show_page.cpp projector.cpp spout_out.cpp tracker_port.cpp
 OBJ  := $(SRC:%.cpp=$(BUILD)/%.o) $(BUILD)/embed.o
 LIBS := $(TBUILD)/libtidal_host.a $(TBUILD)/libtidal.a
 INC  := -I$(TIDAL)/core -I$(TIDAL)/editor -I$(TIDAL)/host -I$(TIDAL)/../core/libs -I.

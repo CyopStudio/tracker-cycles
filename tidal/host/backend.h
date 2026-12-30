@@ -74,6 +74,8 @@ public:
     // the time they are heard, and the clock. start: forget the past. False:
     // this backend doesn't know its notes (real Tidal).
     virtual bool feed(tc::Mirror& m, bool start) { return (void)m, (void)start, false; }
+    // of those notes: the editor's nodes for steps of a statement (Highlight), how many
+    std::function<int(int slot, uint32_t stmt, const uint16_t* atom, int n, uint16_t* out)> editorSteps;
     virtual const char* mirrorName(int slot) { return (void)slot, ""; }  // inside exclusive(): a note's Entry::chan
     virtual void setIdentities(const tc::IdentitySet* ids) { (void)ids; }  // for the mirror's MIDI notes
     // Runs f while nothing else uses the engine (queryPattern's working set is

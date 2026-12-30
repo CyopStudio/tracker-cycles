@@ -202,6 +202,17 @@ void BackendOutput::relink(const Program& p, int slot) {
     atomOrder(p, p.at(p.block[slot]).first, evaluated_[slot].back().atoms, true);
 }
 
+int BackendOutput::editorSteps(int slot, uint32_t stmt, const uint16_t* atom, int n, uint16_t* out) const {
+    int k = 0;
+    for (auto it = evaluated_[slot].rbegin(); it != evaluated_[slot].rend(); ++it) {
+        if (it->stmt != stmt) continue;
+        for (int i = 0; i < n; i++)
+            if (atom[i] < it->atoms.size()) out[k++] = it->atoms[atom[i]];
+        break;
+    }
+    return k;
+}
+
 int BackendOutput::litSteps(Lit* out, int cap) {
     if (backend_) {
         std::vector<Highlight> hs;

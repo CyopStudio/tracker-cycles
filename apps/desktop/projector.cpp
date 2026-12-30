@@ -7,6 +7,8 @@
 #include <stdio.h>
 
 #include <algorithm>
+#include <map>
+#include <memory>
 
 #define STB_TRUETYPE_IMPLEMENTATION
 #define STBTT_STATIC
@@ -40,7 +42,6 @@ struct Face {
     } glyph[128];
     Face() { ok = stbtt_InitFont(&info, kProjectorFont, 0) != 0; }
     void size(float to) {
-        if (to == px) return;
         px = to;
         scale = stbtt_ScaleForMappingEmToPixels(&info, px);
         int asc, desc, gap, adv, lsb;
@@ -89,30 +90,49 @@ struct Painter {
     }
 };
 
+// The typeface at a size, kept: the page and the view take turns
+Face& faceAt(float size) {
+    thread_local std::map<int, std::unique_ptr<Face>> faces;  // (Spout draws on its own thread)
+    const int key = std::max(4, (int)(size * 4));
+    if (faces.size() > 24 && !faces.count(key)) faces.clear();
+    auto& f = faces[key];
+    if (!f) f.reset(new Face), f->ok ? f->size(key / 4.0f) : void();
+    return *f;
+}
+
 }  // namespace
 
+void paintRect(Image& im, float x, float y, float w, float h, uint32_t colour) { Painter{im, faceAt(12)}.rect(x, y, w, h, colour); }
+
+float textWidth(float size, const std::string& text) { return faceAt(size).advance * (float)text.size(); }
+
+float paintText(Image& im, float x, float y, float size, const std::string& text, uint32_t colour) {
+    Face& f = faceAt(size);
+    if (!f.ok) return 0;
+    Painter p{im, f};
+    for (size_t i = 0; i < text.size(); i++) p.character(x + (float)i * f.advance, y, text[i], colour);
+    return f.advance * (float)text.size();
+}
+
 void drawProjector(const MirrorFrame& f, int w, int h, uint32_t background, const std::string& hint, Image& out) {
-    thread_local Face face;  // (Spout draws on its own thread)
     out.w = w;
     out.h = h;
     out.px.assign((size_t)w * h, background);
-    if (!face.ok || w < 40 || h < 30) return;
-    Painter p{out, face};
+    if (w < 40 || h < 30 || !faceAt(12).ok) return;
     if (!hint.empty()) {
-        face.size(std::max(12.0f, h / 45.0f));
-        for (size_t i = 0; i < hint.size(); i++)
-            p.character(h / 40.0f + i * face.advance, h - 2.2f * face.px, hint[i], kDim);
+        const float size = std::max(12.0f, h / 45.0f);
+        paintText(out, h / 40.0f, h - 2.2f * size, size, hint, kDim);
     }
     const MirrorScreen& s = f.screen;
     if (!s.cols || !s.lineH) return;
 
     // the sender's columns over the width, or its lines over the height,
     // whichever is tighter; its pixels between lines keep their proportion
-    face.size(100);
-    const float perEm = face.advance / 100, kLine = 1.36f;  // of the size: an advance, a line
+    const float perEm = faceAt(100).advance / 100, kLine = 1.36f;  // of the size: an advance, a line
     const float rows = (float)s.areaH / s.lineH;
     const float size = std::min(w / ((s.cols + 3) * perEm), h / ((rows + 1) * kLine));
-    face.size(floorf(size * 4) / 4);
+    Face& face = faceAt(size);
+    Painter p{out, face};
     const float adv = face.advance, lineH = face.px * kLine, unit = lineH / s.lineH;
     const float x0 = (w - s.cols * adv) / 2, y0 = (h - s.areaH * unit) / 2, x1 = x0 + s.cols * adv;
     const float textY = (lineH - face.px * 1.32f) / 2;
@@ -133,6 +153,7 @@ void drawProjector(const MirrorFrame& f, int w, int h, uint32_t background, cons
             else if (r.flags & kCellHold) back = kAccent;
             else if (r.flags & kCellPair) back = lit ? 0x553810 : 0x2E2440;
             else if (lit || (r.flags & kCellFade)) back = lit ? 0x553810 : 0x35260F;
+            else if (r.flags & kCellMove) back = 0x14343A;  // Perform mode's
             const int n = std::min(r.n, s.cols - r.col);
             if (n <= 0) continue;
             if (back) p.rect(x, y, n * adv, lineH, back);
@@ -147,11 +168,10 @@ void drawProjector(const MirrorFrame& f, int w, int h, uint32_t background, cons
 }
 
 // ---- the window -------------------------------------------------------------------
-bool ProjectorWindow::open(const char* title) {
-    if (win_) return true;
-    int at = SDL_WINDOWPOS_CENTERED;
-    uint32_t flags = SDL_WINDOW_RESIZABLE;
-    if (SDL_GetNumVideoDisplays() > 1) at = SDL_WINDOWPOS_CENTERED_DISPLAY(1), flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
+bool ProjectorWindow::open(const char* title, int display, bool full) {
+    close();
+    const int at = (int)SDL_WINDOWPOS_CENTERED_DISPLAY((unsigned)std::max(0, std::min(display, SDL_GetNumVideoDisplays() - 1)));
+    const uint32_t flags = SDL_WINDOW_RESIZABLE | (full ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
     win_ = SDL_CreateWindow(title, at, at, 1280, 720, flags);
     ren_ = win_ ? SDL_CreateRenderer(win_, -1, 0) : nullptr;
     if (!ren_) {
@@ -176,16 +196,6 @@ void ProjectorWindow::close() {
 void ProjectorWindow::toggleFull() {
     if (!win_) return;
     SDL_SetWindowFullscreen(win_, SDL_GetWindowFlags(win_) & SDL_WINDOW_FULLSCREEN_DESKTOP ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
-    dirty_ = true;
-}
-
-void ProjectorWindow::nextDisplay() {
-    const int n = SDL_GetNumVideoDisplays();
-    if (!win_ || n < 2) return;
-    const int to = (SDL_GetWindowDisplayIndex(win_) + 1) % n;
-    SDL_SetWindowFullscreen(win_, 0);
-    SDL_SetWindowPosition(win_, SDL_WINDOWPOS_CENTERED_DISPLAY(to), SDL_WINDOWPOS_CENTERED_DISPLAY(to));
-    SDL_SetWindowFullscreen(win_, SDL_WINDOW_FULLSCREEN_DESKTOP);
     dirty_ = true;
 }
 

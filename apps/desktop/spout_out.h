@@ -19,10 +19,12 @@ public:
     ~SpoutOut();
     void show(const MirrorFrame& f);
     const int w, h;
+    std::string problem() const;  // why nothing is sent, "" = it works
 private:
     void run();
     std::string program_, sender_;
-    std::mutex mu_;
+    mutable std::mutex mu_;
+    std::string problem_;
     std::condition_variable wake_;
     MirrorFrame next_;
     bool have_ = true, quit_ = false;  // (an empty picture first: the sender is there from the start)

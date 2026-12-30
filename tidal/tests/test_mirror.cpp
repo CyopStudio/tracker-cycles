@@ -97,7 +97,7 @@ struct Reader {
         const std::string s((const char*)d, n);
         if (t == MirrorMsg::Hello) hellos++;
         if (t == MirrorMsg::Line) line[d[0]] = s;
-        if (t == MirrorMsg::Block) block[d[0]] = s.substr(1);
+        if (t == MirrorMsg::Block) block[d[0]] = std::string(s.c_str() + 1);
         if (t == MirrorMsg::Sound) sound[d[0]] = s.substr(2);
         if (t == MirrorMsg::Screen) memcpy(&screen, d, sizeof screen), screens++;
         if (t == MirrorMsg::Note) {

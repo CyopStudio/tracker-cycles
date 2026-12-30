@@ -21,6 +21,8 @@
 
 namespace desk {
 
+constexpr uint16_t kCellMove = 1024;  // the projector's own: from Perform mode
+
 // What the code view shows: the lines of tc::CodeScreen, as sent.
 struct MirrorFrame {
     struct Run {
@@ -57,14 +59,18 @@ class Visuals {
 public:
     Visuals();
     ~Visuals();
-    // Where the OSC goes ("" = nowhere). delay: seconds later (or, up to about
-    // 0.2, earlier) than the notes are heard, to line visuals up by eye.
-    bool setOsc(const std::string& host, int port, double delay, std::string& err);
+    // Where the OSC goes ("" = nowhere).
+    bool setOsc(const std::string& host, int port, std::string& err);
+    // Seconds before a note is heard (up to about 0.15; less than 0: after it)
+    // that its OSC goes and that its steps light, for what is slow behind it.
+    void setLead(double osc, double steps);
+    int notes();  // OSC notes sent so far
     void push(const uint8_t* data, int n);
     void lost();  // the connection is gone: nothing plays any more
-    // The code as it is now; false: as it was at the last call.
+    // The code as it is now; false: as it was at the last call. The steps light
+    // by the notes' own times: the Tracker's screen shows them later.
     bool frame(MirrorFrame& out);
-    // Tests: OSC messages go here too, as text ("/tc/note/d1 bd 60 0.5 0.1")
+    // Tests: OSC messages go here too, as text ("/tc/note/d1 60")
     void (*onOsc)(const std::string& text, double t) = nullptr;
 
 private:
@@ -72,7 +78,36 @@ private:
         int64_t at;  // samples of the sender's clock
         int slot;
         tc::Entry e;
+        std::vector<uint16_t> steps;  // the nodes it lights (Step::node)
+        bool known;                   // all of them are in the block shown
     };
+    struct Step {
+        uint16_t node;
+        int start, end;  // characters of the block's text
+    };
+    struct Block {
+        std::string raw;             // as the sender has it, and the node of each of its steps
+        std::vector<uint16_t> ids;
+        std::string move;            // Perform mode's code around it, `silence` in its place; "" = none
+        std::string next;            // from cycle nextAt on
+        int32_t nextAt = 0;          // 0 = nothing to come
+        std::string text;            // raw with the move: what plays
+        std::vector<int> from;       // of its characters, blanks aside: the one of raw (blanks aside), -1 the move's
+        std::vector<Step> step;      // in text
+        bool timed = false;  // its last note told its steps: they light by the clock
+    };
+    struct Glow {
+        int slot;
+        double on, off;
+        std::vector<uint16_t> steps;
+    };
+    void build(Block& b);  // text, from, step
+    bool setMove(int slot, const std::string& code);  // true: it changed
+    void movesDue(double now);
+    void compose();  // front_: screen_ with the moves in the code
+    double position(double now) const { return clock_.cycle + (double)clock_.part + std::min(now - clockAt_, 1.0) * clock_.cps; }
+    bool light(double now);  // front_ with the steps lit at `now`, into shown_; false: nothing changed
+    void pulse(const std::string& address, double now);
     void message(tc::MirrorMsg type, const uint8_t* d, int n, double now);
     void line(const uint8_t* d, int n);
     void shown();
@@ -101,14 +136,20 @@ private:
     tc::MirrorClock clock_{};
     double clockAt_ = 0;   // when it came, 0 = none yet
     tc::MirrorState state_{};
-    std::string sound_[48], block_[tc::kSlots], page_;
+    std::string sound_[48], page_;
+    Block block_[tc::kSlots];
     uint8_t volume_[48] = {};
     int pageNo_ = 0;
     uint8_t track_[tc::kSlots] = {};
     int32_t dropAt_ = 0;   // the cycle of the drop to come, 0 = none
-    std::string dropCode_, dropTracks_;
-    MirrorFrame back_, front_;
+    MirrorFrame back_, screen_, front_, shown_;  // being received, complete, with the moves, with the steps lit
     bool fresh_ = false;
+    std::vector<Glow> glow_;
+    std::string glowKey_;
+    struct Pulse { double off; std::string address; };
+    std::vector<Pulse> pulse_;  // those that are 1 now
+    int count_[tc::kSlots] = {}, notes_ = 0;
+    int shift_ = 0;
     std::vector<std::string> lit_, lines_;
     std::string cursor_;
     double again_ = 0;     // when the states are next sent again
@@ -116,7 +157,7 @@ private:
     int sock_ = -1;
     sockaddr_storage to_{};
     socklen_t toLen_ = 0;
-    double delay_ = 0;
+    double oscLead_ = 0, stepLead_ = 0;
 };
 
 // The app's own editor as such a stream (tc::Mirror, as on the Tracker).

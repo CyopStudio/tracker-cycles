@@ -27,6 +27,13 @@ void Mirror::start(uint8_t device, float sampleRate) {
     put(MirrorMsg::Hello, h, sizeof h);
 }
 
+void Mirror::moves(const Editor& ed) {
+    for (int s = 0; s < kSlots; s++) {
+        const Text code = ed.perfCodeOf(s, false);
+        if (!code.empty()) move(1u << s, -1, code.c_str());
+    }
+}
+
 bool Mirror::put(MirrorMsg type, const void* data, int n, int spare) {
     if (cap_ - (in_ - out_) < (uint32_t)(n + kMirrorHead + kMirrorTail + spare)) return false;
     uint8_t sum = 0;
@@ -50,19 +57,26 @@ int Mirror::take(uint8_t* out, int max) {
     return n;
 }
 
-void Mirror::feed(Scheduler& s) {
+void Mirror::feed(Scheduler& s, const uint16_t* toEd) {
     for (int i = 0; i < kSlots; i++) {
         int64_t from;
         if (s.takeCut(i, from)) cut(i, from);
-        while (const Entry* e = s.takeQueued(i)) note(i, *e);
+        while (const Entry* e = s.takeQueued(i)) {
+            uint16_t steps[kLitSrc];
+            int n = 0;
+            if (const uint16_t* live = toEd ? s.takenLit(i) : nullptr)
+                for (; n < kLitSrc && live[n]; n++) steps[n] = live[n] < kMaxNodes ? toEd[live[n]] : 0;
+            note(i, *e, steps, n);
+        }
     }
 }
 
-void Mirror::note(int slot, const Entry& e) {
-    uint8_t m[1 + sizeof e];
+void Mirror::note(int slot, const Entry& e, const uint16_t* steps, int n) {
+    uint8_t m[1 + sizeof e + 2 * kLitSrc];
     m[0] = (uint8_t)slot;
     memcpy(m + 1, &e, sizeof e);
-    put(MirrorMsg::Note, m, sizeof m);
+    if (n) memcpy(m + 1 + sizeof e, steps, 2 * (size_t)n);
+    put(MirrorMsg::Note, m, 1 + (int)sizeof e + 2 * n);
 }
 
 void Mirror::cut(int slot, int64_t from) {
@@ -75,6 +89,7 @@ void Mirror::cut(int slot, int64_t from) {
 void Mirror::eval(int slot, bool ok) {
     const uint8_t m[2] = {(uint8_t)slot, ok};
     put(MirrorMsg::Eval, m, sizeof m);
+    recheck();  // another of its blocks may play now
 }
 
 void Mirror::move(uint32_t slots, int32_t from, const char* code) {
@@ -201,10 +216,15 @@ bool Mirror::step(const Editor& ed, const CodeScreen& scr, const CodeGeometry& g
         type = MirrorMsg::Block;
         const int slot = at - kBlocks;
         tmp_[n++] = (uint8_t)slot;
-        if (const uint16_t b = ed.prog().block[slot]) {
+        const uint16_t live = ed.playingBlock(slot);
+        if (const uint16_t b = live ? live : ed.prog().block[slot]) {
             Renderer r(reinterpret_cast<char*>(tmp_) + 1, kLayoutText);
             r.setBreaks(true);
             n += r.blockNode(ed.prog(), b);
+            tmp_[n++] = 0;
+            uint16_t steps[256];
+            const int k = 2 * atomOrder(ed.prog(), ed.prog().at(b).first, steps, 256);
+            if (n + k <= kScratch) memcpy(tmp_ + n, steps, (size_t)k), n += k;
         }
     } else {
         type = MirrorMsg::Sound;

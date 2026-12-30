@@ -25,6 +25,7 @@
 #include "controls.h"
 #include "mapping.h"
 #include "parse.h"
+#include "split.h"
 #include "tracker_port.h"
 #include "visuals.h"
 
@@ -48,6 +49,8 @@ struct FakeTracker : EditorOutput, Voice {
     uint8_t undo[65536], fifo[8192], scratch[Mirror::kScratch];
     Event buf[1024];
     Entry storage[Scheduler::kStorageEntries];
+    uint16_t litSrc[Scheduler::kLitSrcWords];
+    LitRecord litRing[kLitRing];
     CodeScreen scr;
     LayoutScratch lay;
     Host host;
@@ -55,9 +58,10 @@ struct FakeTracker : EditorOutput, Voice {
     Scheduler sched;
     Mirror mirror;
     Editor ed{prog, cp, undo, (int)sizeof undo};
+    uint16_t toEd[kMaxNodes] = {};
     std::mutex mu;
     std::atomic<bool> quit{false};
-    bool again = false;
+    bool again = false, restart = false;
     int fd = -1;
     std::multimap<double, std::string> played;  // when, "d1"
     std::thread thread;
@@ -66,15 +70,43 @@ struct FakeTracker : EditorOutput, Voice {
         live.clear();
         map.init(&host, 44117.647f);
         sched.init(&live, buf, 1024, &map, storage);
+        sched.setLitStorage(litSrc, litRing);
         mirror.init(fifo, sizeof fifo, scratch);
         ed.setOutput(this);
         for (int i = 0; i < 4; i++) ed.setInstrument(i, host.name[i]);
     }
     bool evaluate(const Program& p, int slot, Label&) override {
         Error e;
-        const bool ok = sched.evaluate(p, slot, e);
+        uint16_t root = 0;
+        const bool ok = sched.evaluate(p, slot, e, &root);
         mirror.eval(slot, ok);
+        static uint16_t a[kMaxNodes], b[kMaxNodes];
+        const int n = ok ? atomOrder(live, root, a, kMaxNodes) : 0;
+        liveAtomOrder(p, p.at(p.block[slot]).first, b, kMaxNodes);
+        for (int i = 0; i < n; i++) toEd[a[i]] = b[i];
         return ok;
+    }
+    uint32_t punch(uint32_t slots, const char* code, int32_t from) override {
+        Error e;
+        move.clear();
+        const uint16_t root = code[0] ? parseExpr(move, code, (int)strlen(code), e) : 0;
+        uint32_t done = 0;
+        for (int i = 0; i < kSlots; i++) {
+            uint16_t was = 0, is = 0;
+            if (!(slots >> i & 1) || !sched.punch(i, move, root, 1764, &was, &is, qint(from))) continue;
+            done |= 1u << i;
+            static uint16_t a[kMaxNodes], b[kMaxNodes];
+            const int n = atomOrder(live, was, a, kMaxNodes);
+            atomOrder(live, is, b, kMaxNodes);
+            for (int k = 0; k < n; k++) toEd[b[k]] = toEd[a[k]];
+        }
+        if (done) mirror.move(done, from, code);
+        return done;
+    }
+    bool clock(int32_t& cycle, float& part, float& cps) override {
+        const Q at = sched.cycleAt((int64_t)sched.block() * 128), r = sched.cps(), f = at - qint((int)qfloor(at));
+        cycle = (int32_t)qfloor(at), part = (float)f.n / (float)f.d, cps = (float)r.n / (float)r.d;
+        return true;
     }
     void silence(int s) override { sched.silence(s); }
     void hush() override { sched.hush(); }
@@ -108,17 +140,14 @@ struct FakeTracker : EditorOutput, Voice {
                 for (; from + b * 128 / 44117.647 <= now; b++) sched.tick(*this);
                 sched.update();
                 // (a real one is told when its port is opened)
-                if (first || (again && now - started > 3)) started = now, first = true, mirror.start(0, 44117.647f), sched.feedFrom();
-                mirror.feed(sched);
+                if (first || restart || (again && now - started > 3)) started = now, first = true, restart = false, mirror.start(0, 44117.647f), mirror.moves(ed), sched.feedFrom();
+                mirror.feed(sched, toEd);
+                ed.pollHighlights(now);
                 if (first || now - clockAt >= 0.04) {
                     clockAt = now;
                     MirrorClock c{};
                     c.block = sched.block();
-                    const Q at = sched.cycleAt((int64_t)c.block * 128), r = sched.cps();
-                    c.cycle = (int32_t)qfloor(at);
-                    const Q f = at - qint(c.cycle);
-                    c.part = (float)f.n / (float)f.d;
-                    c.cps = (float)r.n / (float)r.d;
+                    clock(c.cycle, c.part, c.cps);
                     c.load = 42;
                     mirror.clock(c);
                 }
@@ -166,6 +195,42 @@ bool sent(const std::string& s, double from = 0) {
     return false;
 }
 
+// The code of the first line that starts with `track` and those below it
+std::string code(const desk::MirrorFrame& f, const std::string& track, bool lit = false) {
+    std::string t;
+    bool in = false;
+    for (const auto& l : f.line) {
+        if (l.text.size() > 2 && l.text[2] == ' ' && isdigit((unsigned char)l.text[1])) in = l.text.compare(0, 2, track) == 0;
+        if (!in || l.kind != LineKind::Code) continue;
+        for (const auto& r : l.runs)
+            if (!lit || (r.flags & kCellLit)) t += l.text.substr((size_t)r.from, (size_t)r.n);
+    }
+    return t;
+}
+
+// How long after the note (s, on average) d1's step lights
+double litAfter(FakeTracker& t, Visuals& v) {
+    desk::MirrorFrame f;
+    std::string was = "?";
+    std::vector<double> on;
+    for (const double end = steadySeconds() + 2; steadySeconds() < end; usleep(500)) {
+        if (!v.frame(f)) continue;
+        const std::string now = code(f, "d1", true);
+        if (was.empty() && !now.empty()) on.push_back(steadySeconds());
+        was = now;
+    }
+    std::lock_guard<std::mutex> g(t.mu);
+    double sum = 0;
+    int n = 0;
+    for (const double x : on) {
+        double best = 1;
+        for (const auto& p : t.played)
+            if (p.second == "d1" && fabs(x - p.first) < fabs(best)) best = x - p.first;
+        if (fabs(best) < 0.12) sum += best, n++;
+    }
+    return n > 2 ? sum / n : 9;
+}
+
 // Text or file played whole
 bool play(FakeTracker& t, const std::string& text) {
     std::lock_guard<std::mutex> g(t.mu);
@@ -207,7 +272,7 @@ int main(int argc, char** argv) {
     {
         desk::TrackerPort p(port, false, [](const uint8_t* d, int n) { v.push(d, n); }, [&] { v.lost(), lost++; });
         usleep(200000);
-        const char* const kCode = "d1 $ s \"bd_01*4\" # cutoff 1000 # pan 0.25\n\nd2 $ s \"hh*8\" # gain 1\n\nd9 $ n \"0 4\" # legato 0.5\n";
+        const char* const kCode = "d1 $ s \"bd_01 ~ bd_01 ~\" # cutoff 1000 # pan 0.25\n\nd2 $ s \"hh*8\" # gain 1\n\nd9 $ n \"0 4\" # legato 0.5\n";
         play(t, kCode);
         t.sched.setCps(Q{1, 1});
         t.start();
@@ -215,17 +280,67 @@ int main(int argc, char** argv) {
         play(t, kCode);
         sleep(3);
         check(p.connected() && p.status().empty(), "the port is read");
-        check(sent("/tc/note/d1 bd_01 60 "), "a note has its instrument's name");
+        check(sent("/tc/sound/d1 bd_01") && sent("/tc/note/d1 60"), "a note and its instrument's name");
         check(sent("/tc/fx/d1/pan 0.25"), "an effect's value");
         check(sent("/tc/fx/d1/cutoff 99") || sent("/tc/fx/d1/cutoff 100"), "cutoff in Hz");
-        check(sent("/tc/note/m1 midi1 64 "), "a MIDI note");
+        check(sent("/tc/sound/m1 midi1") && sent("/tc/note/m1 64"), "a MIDI note");
         check(sent("/tc/code/d2 d2 $ s \"hh*8\" # gain 1"), "a block's code");
-        check(sent("/tc/track/d1 1 0 0"), "a track plays");
-        check(sent("/tc/clock 1 0."), "the clock");
-        check(sent("/tc/load 42 "), "the audio load");
-        check(sent("/tc/eval d1 1"), "an evaluate");
+        check(sent("/tc/playing/d1 1") && sent("/tc/muted/d1 0"), "a track plays");
+        check(sent("/tc/cycle 1") && sent("/tc/phase 0."), "the clock");
+        check(sent("/tc/load 42"), "the audio load");
+        check(sent("/tc/eval/d1 1") && sent("/tc/eval/d1 0"), "an evaluate");
         desk::MirrorFrame f;
         check(v.frame(f) && f.line.size() == 3 && f.line[1].text == "d2 $ s \"hh*8\" # gain 1", "the screen's lines");
+
+        double late = litAfter(t, v), early;
+        v.setLead(0, 0.05);
+        usleep(200000);
+        early = litAfter(t, v);
+        v.setLead(0, 0);
+        char ms[80];
+        snprintf(ms, sizeof ms, "%.1f ms after it; 50 ms early: %.1f", late * 1000, early * 1000);
+        check(fabs(late) < 0.012 && fabs(early + 0.05) < 0.012, "a step lights with its note", ms);
+
+        // Perform mode: the first track in, and a move; the code shows it
+        auto shows = [&](const std::string& want) {
+            for (int k = 0; k < 40; k++, usleep(10000))
+                if (v.frame(f), code(f, "d1") == want) return true;
+            printf("     %s\n", code(f, "d1").c_str());
+            return false;
+        };
+        const std::string plain = "d1 $ s \"bd_01 ~ bd_01 ~\" # cutoff 1000 # pan 0.25";
+        const int below = f.line[2].y;
+        {
+            std::lock_guard<std::mutex> g(t.mu);
+            t.ed.gotoSlot(0);
+            tc::press(t.ed, Control::Perform, false);
+            tc::press(t.ed, padCtl(0), false), tc::release(t.ed, padCtl(0));
+            tc::press(t.ed, padCtl(12 + 9), false), tc::release(t.ed, padCtl(12 + 9));
+        }
+        const std::string moved = "d1 $ ply 2 $ s \"bd_01 ~ bd_01 ~\" # cutoff 1000 # pan 0.25 # cutoff 2000";
+        check(shows(moved) && f.line.size() == 4 && f.line[3].y > below, "a move is in the code, the rest below it");
+        check(sent("/tc/moves/d1 ply 2 $ silence # cutoff 2000"), "a track's moves");
+        late = litAfter(t, v);
+        snprintf(ms, sizeof ms, "%.1f ms after it", late * 1000);
+        check(fabs(late) < 0.012, "a step still lights with its note", ms);
+        double at = steadySeconds();
+        {
+            std::lock_guard<std::mutex> g(t.mu);
+            t.restart = true;
+        }
+        usleep(400000);
+        check(shows(moved) && !sent("/tc/move 1", at), "a computer that comes later sees it too");
+        {
+            std::lock_guard<std::mutex> g(t.mu);
+            tc::press(t.ed, padCtl(0), false), tc::release(t.ed, padCtl(0));
+        }
+        check(shows(plain + " # cutoff 2000"), "one move off");
+        {
+            std::lock_guard<std::mutex> g(t.mu);
+            tc::press(t.ed, Control::Perform, false), tc::press(t.ed, Control::Perform, false);
+            t.ed.act(Action::Evaluate);
+        }
+        check(shows(plain), "an evaluate ends the moves");
 
         double mutedAt;
         {
@@ -238,11 +353,11 @@ int main(int argc, char** argv) {
             mutedAt = steadySeconds() + 0.15;
         }
         usleep(1000000);
-        check(sent("/tc/track/d2 1 1 0") && sent("/tc/track/d1 1 0 0", mutedAt - 0.2) == false, "a mute is told once");
-        check(!sent("/tc/note/d2", mutedAt), "a muted track's notes are not sent");
-        check(sent("/tc/move ply 2 $ silence d1 1000"), "a move");
+        check(sent("/tc/muted/d2 1") && !sent("/tc/muted/d1 0", mutedAt - 0.2), "a mute is told once");
+        check(!sent("/tc/trig/d2 1", mutedAt), "a muted track's notes are not sent");
+        check(sent("/tc/move/code ply 2 $ silence") && sent("/tc/move/tracks d1") && sent("/tc/move/cycle 1000") && sent("/tc/move 1", mutedAt - 0.2), "a move");
         check(!sent("/tc/drop"), "a drop waits for its cycle");
-        check(sent("/tc/button play 1 1") && sent("/tc/pad 5 1 0") && sent("/tc/wheel -3 0"), "button, pad, wheel");
+        check(sent("/tc/shift 1") && sent("/tc/button/play 1") && sent("/tc/pad/5 1") && sent("/tc/wheel -3") && sent("/tc/wheel 0"), "button, pad, wheel");
         {
             std::lock_guard<std::mutex> g(t.mu);
             t.mirror.move(1, 1, "");
@@ -262,7 +377,7 @@ int main(int argc, char** argv) {
             if (x.first > end || x.first < begin + 0.5 || (x.second == "d2" && x.first > mutedAt - 0.3)) continue;
             double best = 1;
             for (const auto& o : osc)
-                if (!o.second.compare(0, 11, "/tc/note/" + x.second) && fabs(o.first - x.first) < fabs(best)) best = o.first - x.first;
+                if (o.second == "/tc/trig/" + x.second + " 1" && fabs(o.first - x.first) < fabs(best)) best = o.first - x.first;
             if (fabs(best) > 0.05) missing++;
             else n++, sum += best, worst = std::max(worst, fabs(best));
         }

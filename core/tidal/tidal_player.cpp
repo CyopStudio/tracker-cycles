@@ -472,10 +472,10 @@ int tidalPlayerSounding() {
 }
 int tidalPlayerCap() { return voice.effectiveCap(); }
 
-void tidalPlayerMirror(tc::Mirror& m, bool start, bool clock) {
+void tidalPlayerMirror(tc::Mirror& m, const uint16_t* toEd, bool start, bool clock) {
     if (!gStarted) return;
     if (start) sched->feedFrom();
-    m.feed(*sched);
+    m.feed(*sched, toEd);
     if (!clock) return;
     tc::MirrorClock c{};
     c.block = sched->block();

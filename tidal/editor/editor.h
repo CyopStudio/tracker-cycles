@@ -466,6 +466,7 @@ public:
     bool operatorSides(uint16_t& l, uint16_t& r) const;
     // Several blocks per dN (v2 step 6): the block dN last evaluated (0 = none)
     uint16_t playingBlock(int s) const { return playing_[s]; }
+    Text perfCodeOf(int s, bool voices) const;  // everything around track s, `silence` in its place; "": nothing
     // Per-event highlighting: steps of playing blocks lit while their
     // events sound (backends that report them: engine). pollHighlights()
     // drains the backend; true if what is lit may have changed.
@@ -986,7 +987,6 @@ private:
     void perfForget(int s);
     void perfReset();
     void perfToggle(PerfPage page);
-    Text perfCodeOf(int s, bool voices) const;  // everything around track s, `silence` in its place; "": nothing
     void perfClose();
     void perfPad(int pad, bool shift);
     void perfTrack(int s);
