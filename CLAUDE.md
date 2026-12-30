@@ -64,6 +64,8 @@ past measurement.
   OSC), BackendOutput, the 800x480 framebuffer + firmware fonts, the view.
 - **apps/desktop**: the PC app (keyboard, real Tidal; plan in
   apps/desktop/PLAN.md, branch feature/desktop-app).
+- **apps/convert**: tidal2tracker, SuperDirt songs + sample folders ->
+  projects (README.md there; `make -C apps/convert test`).
 - **core/tidal**: device glue built into libTracker.a: unity files
   `tc_*.cpp` (include tidal/core and tidal/editor sources), tidal_player
   (evaluate, mute, tempo, MIDI clock out), tidal_editor (SDRAM storage,

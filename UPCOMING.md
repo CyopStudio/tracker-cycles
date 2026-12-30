@@ -6,6 +6,15 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+### Bring your Tidal songs (1.2, on the computer)
+
+- `apps/convert`: `tidal2tracker` turns `.tidal` files written for SuperDirt and
+  the sample folders they use into projects: pages, instruments and all. A
+  project per song, or several songs as pages of one (`--into`).
+- Synths become MIDI blocks for the Tracker Synths engines on a Mini or
+  Tracker+. Every note is compared with the original, and what can't be
+  converted is listed. apps/convert/README.md has the details.
+
 ### Eight banks of instruments, loaded as you need them (1.2)
 
 - A project has eight banks, A to H, of 48 instruments: 384 sounds. Only what

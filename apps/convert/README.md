@@ -1,0 +1,55 @@
+# tidal2tracker: Tidal songs to Tracker Cycles projects
+
+Reads `.tidal` files written for SuperDirt, finds the samples they play in your
+sample folders and writes projects for the Tracker: pages of code, `.pti`
+instruments, `project.mt`. It never changes the songs or the samples.
+
+```
+make -C apps/convert
+cd apps/convert/build
+./tidal2tracker \
+  --samples /mnt/c/tidal/samples \
+  --samples "/mnt/c/Users/<you>/AppData/Local/SuperCollider/downloaded-quarks/Dirt-Samples" \
+  --out /mnt/c/tidal/tracker /mnt/c/tidal/cycles
+```
+
+That makes a project per song. Copy the folders to `/Projects` on the card.
+
+| Option | |
+| :--- | :--- |
+| `--into NAME` | all songs in one project: a page or more each, sharing their samples, each page with its own tempo (up to 32 pages, 384 instruments) |
+| `--synth NAME=ENGINE` | which engine plays a synth: `acd chip dirt fat perc phz vap wtfm` |
+| `--used-only` | only the samples the code plays, not all of a small folder |
+| `--cycles N` | how many cycles are read and compared (128) |
+| `--force` | write a converted project again (only one this tool made) |
+
+Several songs in one project is this tool's job: run it again with `--into`.
+
+## What it makes
+
+- A page per song. Each `do { ... }` is a page of its own, as a scene. Several
+  blocks for one `dN` stay as they are; `silence` and `hush` lines go.
+- A folder used by number (`n "0 3"`, `s "bd:3"`) is one instrument with a slice
+  per file, in SuperDirt's order (by name), so the numbers stay the same. More
+  than 48 files: only the ones used, on slices the same `n` still finds.
+- A sample that is cut up (`splice`, `slice`, `loopAt`, `begin`) or is long is
+  an instrument of its own: `A-Z:8` is `a-z8`. The Tracker's `loopAt` doesn't
+  know how long a sample is, so `# speed` gives that at the page's tempo:
+  change it along with `setcps`.
+- Synths become MIDI blocks (`m1` to `m8`) for the Tracker Synths engines, which
+  run on a Mini or Tracker+: `tb303` is `acd` with its cutoff, resonance,
+  envelope, accent and slide; `superfm` and `superpiano` are `wtfm`. The rest
+  of the sound is the patch, set there. The project has the engines' MIDI files.
+- What the Tracker has no control for (`squiz`, `orbit`...) goes.
+- `conversion.txt` lists all of that, and the code that couldn't be converted,
+  with its line. `original/` keeps the song.
+
+## The check
+
+The original and the converted code are both played by our engine; the converted
+notes go through the Tracker's own mapper to the new instruments. Every note
+must play the same file, from the same point, at the same pitch and time.
+Differences are marked in `conversion.txt`. It doesn't compare effects or loudness,
+and random choices (`?`, `|`, `degradeBy`) are the Tracker's, not GHCi's.
+
+`make test` does this with made-up songs and samples.
