@@ -441,6 +441,11 @@ class Usb
     virtual bool getForceFullSpeed() const { return false; }
     virtual void setAudioOutChannels(uint8_t /*channels*/) {}
     virtual uint8_t getAudioOutChannels() const { return 2; }
+    // Serial (the mirror, docs/tidal_mirror.md). serialListener: 0 = no program
+    // has the port open, else a number that is another one each time it is opened.
+    // serialSend queues at most one packet and never waits: how many bytes went.
+    virtual uint32_t serialListener() { return 0; }
+    virtual int serialSend(const uint8_t* /*data*/, int /*len*/) { return 0; }
 };
 
 #endif /* PLATFORM_H_ */

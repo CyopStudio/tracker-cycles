@@ -50,6 +50,12 @@ bool tidalEditorShown();
 // a punch-in copied slot's live block: the highlights follow the copy
 #endif
 void tidalEditorRelinkPunch(int slot, uint16_t from, uint16_t to);
+// The mirror (tidal/editor/usb_mirror.h): a control was pressed (1), let go (0) or, the wheel, turned
+#ifndef PLATFORM_IMX
+void tidalMirrorKey(uint8_t control, bool shift, int n);
+#else
+inline void tidalMirrorKey(uint8_t, bool, int) {}
+#endif
 const char* tidalEditorStatus();  // load message / "" when fine
 // Status (Shift+Master): the info box above the screen buttons shows the
 // summary line instead of the cursor info (Editor8 note: no overlay). Opening

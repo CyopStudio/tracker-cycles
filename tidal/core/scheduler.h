@@ -237,6 +237,16 @@ public:
         punchFailed_ = 0;
         return m;
     }
+    // The USB mirror (editor/usb_mirror.h, main loop): the entries of slot i queued
+    // since the last call, one at a time, oldest first (nullptr: no more; valid
+    // until the next update()). takeCut first: true if some it gave won't play
+    // after all, those from sample `from` on. feedFrom(): forget the past.
+    const Entry* takeQueued(int slot);
+    const uint16_t* takenLit(int slot) const {  // its steps: kLitSrc live nodes, 0 = no more; nullptr: not kept
+        return litSrc_ ? litSrc_ + (slot * kRingSize + ((fed_[slot] - 1) & (kRingSize - 1))) * kLitRow : nullptr;
+    }
+    bool takeCut(int slot, int64_t& from);
+    void feedFrom();
     // The first entry not played yet of the sample slots that starts
     // instrument `chan`: its block, or false (background sample moves).
     bool nextStart(uint8_t chan, uint32_t& block) const;
@@ -357,6 +367,10 @@ private:
     uint32_t punchFailed_ = 0;
     uint32_t notes_[kSlots];
     uint16_t notesHeld_;
+
+    uint32_t fed_[kSlots];        // takeQueued: the next ring position
+    int64_t cutFrom_[kSlots];
+    uint16_t cut_;                // slots with a cutFrom_
 
     // interrupt side
     Ring ring_[kSlots];

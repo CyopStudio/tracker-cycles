@@ -45,10 +45,18 @@ Polyend Tracker Community Edition (CE) incorporates or links against the followi
   * **Location**: `core/libs/fonts/RobotoMono-*_L4.{h,cpp}` (4-bit `L4` antialiased glyph bitmaps)
   * **License**: Apache License 2.0 (v1.x) / SIL Open Font License 1.1 (v2+)
   * **Copyright**: Designed by Christian Robertson / Google.
+* **Roboto Mono (TrueType)**:
+  * **Location**: `apps/desktop/third_party/RobotoMono-Regular.ttf` (the desktop app's projector view)
+  * **License**: SIL Open Font License 1.1 (`apps/desktop/third_party/RobotoMono-LICENSE.txt`)
+  * **Copyright**: Copyright 2015 The Roboto Mono Project Authors.
 * **Liberation Sans**:
   * **Location**: `sd-card/System/Fonts/New.ptfont` (formerly `core/libs/fonts/LiberationSans-*_L4.{h,cpp}` in v1.0.0)
   * **License**: SIL Open Font License 1.1 (OFL-1.1)
   * **Copyright**: Digitized data copyright (c) 2010 Google Corporation; Copyright (c) 2012 Red Hat, Inc.
+
+## 6b. stb_truetype
+* **Location**: `apps/desktop/third_party/stb_truetype.h` (desktop app only)
+* **License**: MIT or public domain, by Sean Barrett / RAD Game Tools.
 
 ## 7. FastCRC
 * **Location**: `platforms/mk66/3rdparty/FastCRC/`

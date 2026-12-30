@@ -132,6 +132,7 @@ ctrl M = master
 ctrl O = smpload
 ctrl P = params
 ctrl E = perform
+ctrl shift E = app projector   # projector, Spout, OSC: start and settings
 ctrl 1 = app d1            # as on the Tracker's Bluetooth keyboard; Alt + 1-8 mutes
 ctrl 2 = app d2
 ctrl 3 = app d3

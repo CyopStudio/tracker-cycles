@@ -3,6 +3,8 @@
 // See output.h.
 #include "output.h"
 
+#include "usb_mirror.h"
+
 #include <stdio.h>
 #include <string.h>
 
@@ -55,6 +57,12 @@ std::string BackendOutput::evalText(const Program& p, int slot, std::string* err
 }
 
 bool BackendOutput::evaluate(const Program& p, int slot, Label& msg) {
+    const bool ok = evaluateNow(p, slot, msg);
+    if (mirror) mirror->eval(slot, ok);
+    return ok;
+}
+
+bool BackendOutput::evaluateNow(const Program& p, int slot, Label& msg) {
     std::string err;
     const std::string text = evalText(p, slot, &err);
     if (!err.empty()) {
@@ -96,7 +104,10 @@ bool BackendOutput::evaluate(const Program& p, int slot, Label& msg) {
 // slot's last statement, `d3 $ ply 4 $ (s "bd*4")`.
 uint32_t BackendOutput::punch(uint32_t slots, const char* code, int32_t from) {
     uint32_t done = 0;
-    if (!backend_ || backend_->punch(slots, code, from, done)) return backend_ ? done : slots;
+    const bool can = !backend_ || backend_->punch(slots, code, from, done);
+    if (!can || !backend_) done = slots;
+    if (mirror && done) mirror->move(done, from, code);
+    if (can) return done;
     for (int s = 0; s < kSlots; s++) {
         const size_t at = sent_[s].find(" $ ");
         if (!(slots >> s & 1) || at == std::string::npos) continue;
@@ -189,6 +200,17 @@ void BackendOutput::relink(const Program& p, int slot) {
     if (slot < 0 || slot >= kSlots || evaluated_[slot].empty() || !p.block[slot]) return;
     evaluated_[slot].back().atoms.clear();
     atomOrder(p, p.at(p.block[slot]).first, evaluated_[slot].back().atoms, true);
+}
+
+int BackendOutput::editorSteps(int slot, uint32_t stmt, const uint16_t* atom, int n, uint16_t* out) const {
+    int k = 0;
+    for (auto it = evaluated_[slot].rbegin(); it != evaluated_[slot].rend(); ++it) {
+        if (it->stmt != stmt) continue;
+        for (int i = 0; i < n; i++)
+            if (atom[i] < it->atoms.size()) out[k++] = it->atoms[atom[i]];
+        break;
+    }
+    return k;
 }
 
 int BackendOutput::litSteps(Lit* out, int cap) {

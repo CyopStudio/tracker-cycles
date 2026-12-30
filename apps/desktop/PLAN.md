@@ -144,7 +144,7 @@ other keys.
 | Ctrl+M / Ctrl+Shift+M | Master / Shift+Master (status) | |
 | Ctrl+O / Ctrl+Shift+O | Smp Load (sample kit) / Shift+Smp Load (sample folders) | |
 | Ctrl+P | Params | reserved, as on the device |
-| Ctrl+E | Perform | perform mode (docs/tidal_perform.md): the letter rows are its 48 moves. The performance display planned here before needs another key |
+| Ctrl+E | Perform | perform mode (docs/tidal_perform.md): the letter rows are its 48 moves. Ctrl+Shift+E: projector, Spout and OSC (docs/tidal_mirror.md) |
 | Tab / Shift+Tab | next / previous slot | there's no device control for this |
 | Ctrl+, | Settings (desktop only) | includes the mapping editor |
 | Ctrl+Q | quit | |
@@ -180,6 +180,11 @@ working.
    keyboard is still reachable through `hw:` tokens for tests.
 
 ## Performance display
+
+**Built in 1.2 as the projector view: docs/tidal_mirror.md** (Ctrl+Shift+E, also
+Spout from WSL, OSC, and the Tracker's own code over USB). What follows is the
+plan from before; themes, a font size setting and dimmed muted blocks are not
+built.
 
 This is a second window for the audience. It shows only the code, its
 highlights and the cursor. There are no menus, soft-key bar, info box,

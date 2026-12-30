@@ -24,6 +24,7 @@
 #include "../../tidal/core/parse.h"
 #include "../../tidal/core/scheduler.h"
 #include "../../tidal/core/sample_pool.h"
+#include "../../tidal/editor/usb_mirror.h"
 #include "tidal_banks.h"
 #include "tidal_device.h"
 
@@ -470,6 +471,20 @@ int tidalPlayerSounding() {
     return n;
 }
 int tidalPlayerCap() { return voice.effectiveCap(); }
+
+void tidalPlayerMirror(tc::Mirror& m, const uint16_t* toEd, bool start, bool clock) {
+    if (!gStarted) return;
+    if (start) sched->feedFrom();
+    m.feed(*sched, toEd);
+    if (!clock) return;
+    tc::MirrorClock c{};
+    c.block = sched->block();
+    tidalPlayerClock(c.cycle, c.part, c.cps);
+    c.load = (uint8_t)tidalPlayerAudioLoad();
+    c.voices = (uint8_t)tidalPlayerSounding();
+    c.cap = (uint8_t)tidalPlayerCap();
+    m.clock(c);
+}
 
 void tidalPlayerSounds(void (*fn)(void* ctx, const tc::Program& p, uint16_t node), void* ctx) {
     if (!gStarted) return;

@@ -17,6 +17,9 @@ namespace proto {
 class BackendOutput : public tc::EditorOutput {
 public:
     explicit BackendOutput(Backend* b) : backend_(b) {}
+    // Backend::editorSteps
+    int editorSteps(int slot, uint32_t stmt, const uint16_t* atom, int n, uint16_t* out) const;
+    tc::Mirror* mirror = nullptr;  // told of what is evaluated and of moves
     std::string path;  // where Save writes ("" = nowhere yet)
 
     bool evaluate(const tc::Program& p, int slot, tc::Label& msg) override;
@@ -53,6 +56,7 @@ public:
     static std::string evalText(const tc::Program& p, int slot, std::string* err = nullptr);
 
 private:
+    bool evaluateNow(const tc::Program& p, int slot, tc::Label& msg);
     Backend* backend_;
     struct Evaluated {
         uint32_t stmt;                // stmtHash of what was sent

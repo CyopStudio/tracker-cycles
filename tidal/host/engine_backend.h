@@ -31,6 +31,9 @@ public:
     uint32_t notes(int slot, uint32_t hold) override;
     bool requeue(uint32_t slots, bool now, uint32_t& done) override;
     bool clock(int32_t& cycle, float& part, float& cps) override;
+    bool feed(tc::Mirror& m, bool start) override;
+    const char* mirrorName(int slot) override;
+    void setIdentities(const tc::IdentitySet* ids) override;
 
     struct Impl;
 
