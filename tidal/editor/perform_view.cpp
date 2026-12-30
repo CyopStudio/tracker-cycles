@@ -17,19 +17,23 @@ uint32_t dark(uint32_t c) { return c >> 2 & 0x3F3F3F; }
 
 // The code, wrapped by words; the moves in boxes
 struct PvCode {
-    PerfCanvas& cv;
+    PerfCanvas* cv;  // nullptr: only count the lines
     const bool rects;
     const int adv, lineH, cols;
-    int line = 0, col = 0, last = 0;  // last: the first line this track can't use
-    bool str = false, fresh = false;  // in a string; at a wrapped line's start
-    void word(const char* s, int n, uint32_t box) {
+    int line = 0, col = 0, last = kPvLines;  // last: the first line this track can't use
+    int after = 0;                           // the width of the moves behind the code
+    bool str = false, fresh = false;         // in a string; at a wrapped line's start
+    void word(const char* s, int n, uint32_t box, bool cut = false) {
         if (col + n > cols && !fresh) line++, col = 5, fresh = true;
         if (line >= last) return;
         if (n > cols - col) n = cols - col;
         const int x = 14 + col * adv, y = kPvCodeY + line * lineH;
-        if (box) {
-            if (rects) cv.rect(x - 2, y - 1, n * adv + 4, lineH - 2, dark(box));
-            else cv.text(x, y, s, n, box, PerfCanvas::Code);
+        if (!cv) {
+        } else if (box) {
+            if (rects) cv->rect(x - 2, y - 1, n * adv + 4, lineH - 2, dark(box));
+            else cv->text(x, y, s, n, box, PerfCanvas::Code);
+        } else if (cut) {
+            if (!rects) cv->text(x, y, s, n, kPvDim, PerfCanvas::Code);
         } else if (!rects) {
             for (int i = 0; i < n;) {  // runs of a colour: strings, numbers, names, the rest
                 const int a = i;
@@ -45,16 +49,19 @@ struct PvCode {
                     if (k) c = s[i] >= '0' && s[i] <= '9' ? kPvNum : kPvFn;
                     while (i < n && s[i] != '"' && kind(s[i]) == k) i++;
                 }
-                cv.text(x + a * adv, y, s + a, i - a, c, PerfCanvas::Code);
+                cv->text(x + a * adv, y, s + a, i - a, c, PerfCanvas::Code);
             }
         }
         col += n;
         fresh = false;
     }
-    void code(const char* s) {  // the track's own
+    void code(const char* s) {  // the track's own, "..." where its lines end
         while (*s) {
             int n = 0;
-            while (s[n] && !chSpace(s[n])) n++;
+            while (s[n] && !chSpace(s[n]) && n < cols - 5) n++;
+            const bool wraps = col + n > cols && !fresh;
+            const int at = (line + wraps - last) * cols + (wraps ? 5 : col) + after;  // 0: its lines are full
+            if (at + n + (s[n] ? 4 : 0) > 0 && at + (int)strlen(s) > 0) return word("...", 3, 0, true);
             if (n) word(s, n, 0);
             s += n;
             while (chSpace(*s)) s++, col += !fresh;
@@ -67,7 +74,7 @@ void small(PerfCanvas& cv, int x, int y, const char* s, uint32_t c, PerfCanvas::
 }
 
 void drawTracks(const Editor& ed, PerfCanvas& cv, bool rects, int adv, int lineH) {
-    int in = 0, k = 0;
+    int in = 0;
     const bool time = ed.timeOpen();
     uint32_t show = 0;  // Moves: the tracks that are in, Time: its rows
     for (int s = 0; s < kSlots; s++) show |= (uint32_t)(!time && ed.perfIn(s)) << s;
@@ -78,14 +85,24 @@ void drawTracks(const Editor& ed, PerfCanvas& cv, bool rects, int adv, int lineH
         if (!rects) small(cv, 14, kPvCodeY, time ? "nothing plays" : "no track is in: the screen keys pick d1-d8, with Shift m1-m8", kPvDim);
         return;
     }
-    PvCode c{cv, rects, adv, lineH, (784 - 14) / adv};
+    PvCode c{nullptr, rects, adv, lineH, (784 - 14) / adv};
     const Program& p = ed.prog();
-    for (int s = 0; s < kSlots && c.line < kPvLines; s++) {
-        if (!(show >> s & 1)) continue;
-        const int share = (kPvLines - c.line) / (in - k++);
-        c.last = c.line + (share > 1 ? share : 1);
-        c.col = 0;
-        c.str = false;
+    int8_t lines[kSlots] = {}, need[kSlots];
+    for (int i = 0; i < 2 * kSlots; i++) {  // first how many lines each track needs, then the tracks
+        const int s = i % kSlots;
+        if (i == kSlots) {  // a line each, and the spare ones in turn to those that need them
+            c.cv = &cv;
+            c.line = 0;
+            memcpy(need, lines, sizeof need);
+            for (int8_t& l : lines) l = l > 0;
+            for (int spare = kPvLines - in, k = 0, idle = 0; spare > 0 && idle < kSlots; k = (k + 1) % kSlots, idle++)
+                if (lines[k] < need[k]) lines[k]++, spare--, idle = -1;
+        }
+        if (!c.cv) c.line = 0;
+        if (!(show >> s & 1) || c.line >= kPvLines) continue;
+        c.last = c.line + (c.cv ? lines[s] : kPvLines);
+        c.col = c.after = 0;
+        c.str = c.fresh = false;
         const Text name = slotName(s);
         c.word(name.c_str(), name.size(), 0);
         c.code(" $ ");
@@ -93,28 +110,35 @@ void drawTracks(const Editor& ed, PerfCanvas& cv, bool rects, int adv, int lineH
         const int n = ed.perfIn(s) ? perfByOrder(ed.perfMoves(), s, cols) : 0;
         bool suffix;
         Str<24> tf;
-        for (int i = 0; timeFn(ed.timeOf(s), i, tf); i++) c.word(tf.c_str(), tf.size(), kPvNext), c.code(" $ ");
-        for (int i = n - 1; i >= 0; i--) {
-            const PerfMove& m = ed.perfMoves()[cols[i]];
-            const char* f = perfCode(cols[i], m, suffix);
-            if (suffix) continue;
+        for (int k = 0; timeFn(ed.timeOf(s), k, tf); k++) c.word(tf.c_str(), tf.size(), kPvNext), c.code(" $ ");
+        int after = 0;
+        for (int k = n - 1; k >= 0; k--) {
+            const PerfMove& m = ed.perfMoves()[cols[k]];
+            const char* f = perfCode(cols[k], m, suffix);
+            if (suffix) {
+                after += 1 + (int)strlen(f);
+                continue;
+            }
             c.word(f, (int)strlen(f), kPerfWhenColour[m.when]);
             c.code(" $ ");
         }
-        char buf[361];
+        char buf[kPvLines * 80];
         buf[0] = 0;
         const uint16_t b = ed.playingBlock(s);
         Renderer r(buf, sizeof buf);
         if (b && p.at(b).first) r.expr(p, p.at(b).first);
+        c.after = after;
         c.code(b ? buf : "(its code is on another page)");
-        for (int i = 0; i < n; i++) {
-            const PerfMove& m = ed.perfMoves()[cols[i]];
-            const char* f = perfCode(cols[i], m, suffix);
+        c.after = 0;
+        for (int k = 0; k < n; k++) {
+            const PerfMove& m = ed.perfMoves()[cols[k]];
+            const char* f = perfCode(cols[k], m, suffix);
             if (!suffix) continue;
-            c.code(" ");
+            c.col += !c.fresh;
             c.word(f, (int)strlen(f), kPerfWhenColour[m.when]);
         }
         if (++c.line > c.last) c.line = c.last;
+        if (!c.cv) lines[s] = (int8_t)c.line;
     }
 }
 

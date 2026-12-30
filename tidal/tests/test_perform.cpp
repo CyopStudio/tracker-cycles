@@ -98,6 +98,41 @@ std::string fileOf(const Editor& ed) {
 
 std::string perfLabelOf(const Editor& ed, int pad) { return controlCommand(ed, padCtl(pad), false).label.c_str(); }
 
+bool fits(int slot, std::string code, std::string& why);
+
+// The picture as text, and its bytes in the Tracker's display list (PerfDraw in tidalEditor.cpp)
+struct Paper : PerfCanvas {
+    int bytes = 0, shift = -1;
+    uint32_t colour = 0xFFFFFFFE;
+    std::string line[6];  // the code's
+    void use(uint32_t c) { bytes += c != colour ? 4 : 0, colour = c; }
+    void glyphs(int to) {
+        if (to != shift) bytes += shift < 0 ? 16 : 4, shift = to;
+    }
+    void rect(int, int, int, int, uint32_t c) override { bytes += 8, use(c); }
+    void text(int x, int y, const char* s, int n, uint32_t c, Style st) override {
+        use(c);
+        if (st != Code) return glyphs(-1), (void)(bytes += 20 + 4 * n);
+        std::string& l = line[(y - 32) / 22];
+        l.resize(std::max((int)l.size(), (x - 14) / 10 + n), ' ');
+        l.replace((size_t)((x - 14) / 10), (size_t)n, s, (size_t)n);
+        for (int i = 0; i < n; i++)
+            if (s[i] > ' ') glyphs(x + i * 10 >= 384 ? 384 : 0), bytes += 4;
+    }
+};
+std::string picture(const Editor& ed, int* most = nullptr) {
+    std::string out;
+    for (PerfPart part : {PerfPart::Rects, PerfPart::Top, PerfPart::Grid}) {
+        Paper p;
+        drawPerform(ed, p, part, 10, 22);
+        const int over = p.bytes - kPerfBudget[ed.timeOpen() ? 2 : ed.launchOpen()][(int)part];
+        if (most && over > *most) *most = over;
+        for (const std::string& l : p.line)
+            if (part == PerfPart::Top) out += l + "\n";
+    }
+    return out;
+}
+
 // `code` with the pattern in its silence's place is a track the Tracker takes
 bool fits(int slot, std::string code, std::string& why) {
     const size_t at = code.find("silence");
@@ -280,6 +315,42 @@ void testPerform(int& pass, int& fail) {
             EXPECT(!d.ed.performOpen(), "%s leaves", ctlName(c));
             if (d.ed.menuOpen()) d.ed.act(Action::Cancel);
         }
+    }
+    {  // the tracks' code on the screen: spare lines go to the tracks that need them, "..." where one is cut
+        static const char kLong[] =
+            "d1 $ every 4 (fast 2)\n    $ s \"kick*2 [~ kick] kick <kick [kick kick]>\"\n    # gain \"1 0.8 0.9 0.7\"\n    # room 0.2\n\n"
+            "d2 $ sometimesBy 0.3 (stut 3 0.5 0.125) $ s \"~ snare ~ [snare snare?]\" # gain 0.9 # pan (slow 4 sine) # room 0.3 # sz 0.8 # lpf 900 # shape 0.3 # speed 2\n\n"
+            "d3 $ s \"hats*8\"\n\nd4 $ n \"0 3 5 7 0 3 5 <7 12>\"\n    # s \"bass\"\n    # cutoff 900\n";
+        Desk d;
+        Label err;
+        d.ed.loadText(kLong, (int)strlen(kLong), err);
+        for (int s : {3, 2, 1, 0}) d.press(slotPad(s), true), d.ed.act(Action::Evaluate);
+        d.poll();
+        d.press(Control::Perform);
+        int most = -9999;
+        std::string got = picture(d.ed, &most);
+        EXPECT(got == "d1 $ every 4 (fast 2) $ s \"kick*2 [~ kick] kick <kick [kick kick]>\" # gain \"1\n"
+                      "     0.8 0.9 0.7\" # room 0.2\n\n\n\n\n", "line breaks are spaces:\n%s", got.c_str());
+        d.press(Control::Screen1), d.press(Control::Screen2), d.press(Control::Screen3);
+        got = picture(d.ed, &most);
+        EXPECT(got == "d1 $ every 4 (fast 2) $ s \"kick*2 [~ kick] kick <kick [kick kick]>\" # gain \"1\n"
+                      "     0.8 0.9 0.7\" # room 0.2\n"
+                      "d2 $ sometimesBy 0.3 (stut 3 0.5 0.125) $ s \"~ snare ~ [snare snare?]\" # gain\n"
+                      "     0.9 # pan (slow 4 sine) # room 0.3 # sz 0.8 # lpf 900 # shape 0.3 # ...\n"
+                      "d3 $ s \"hats*8\"\n"
+                      "d4 $ n \"0 3 5 7 0 3 5 <7 12>\" # s \"bass\" # cutoff 900\n", "four tracks:\n%s", got.c_str());
+        for (int pad : {0, 3, 9, 11}) d.tap(pad);
+        got = picture(d.ed, &most);
+        for (int from = 0, k = 1; k <= 4; k++) {  // cut in the middle: every track shows all of its moves
+            const size_t at = got.find("d" + std::to_string(k) + " $ rev $ ply 2 $ ", (size_t)from);
+            const size_t end = got.find("\nd", at + 1);
+            EXPECT(at != std::string::npos && got.find("# cutoff 4000 # room", at) < end, "d%d's moves:\n%s", k, got.c_str());
+        }
+        d.press(Control::Perform);
+        for (int row = 0; row < 4; row++) d.press(padCtl(row * 12 + 4), true), d.press(padCtl(row * 12 + 11), true);
+        picture(d.ed, &most);
+        EXPECT(most <= 0, "%d bytes over the display list's budget", most);
+        if (getenv("SHOW")) printf("%s%d bytes over\n%s", got.c_str(), most, picture(d.ed).c_str());
     }
     {  // Moves.txt
         static MoveSet set;

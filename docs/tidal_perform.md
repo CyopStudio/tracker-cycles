@@ -68,6 +68,9 @@ left out on the other. Join two functions with a dot, not a `$`.
 - Echoes add `|< voices 2` / `3` while they play; keep writes `# voices`.
 - Evaluating or silencing a track, hush and loading a project take its moves off.
 - The change is heard 40 ms after the key.
+- The code above the pads (here and in Time) has six lines, a line break in it is
+  a space. Lines nobody needs go to the tracks with longer code; `...` is where
+  code is left out, in front of the moves behind it.
 
 ## How it works
 

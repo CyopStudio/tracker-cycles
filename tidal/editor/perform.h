@@ -123,6 +123,10 @@ public:
     virtual void text(int x, int y, const char* s, int n, uint32_t c, Style st) = 0;
 };
 enum class PerfPart : uint8_t { Rects, Top, Grid };  // Top: the header, WHEN and the code's text
+// Bytes of the Tracker's display list each may take, what is over it isn't drawn
+// (Moves, Launch, Time). Launch: hardly anything above its pads, but up to 48
+// names in them. Time: up to 128 notes in the pads, and few words.
+constexpr uint16_t kPerfBudget[3][3] = {{1200, 3000, 3000}, {1200, 1200, 4800}, {2600, 2900, 1700}};
 // 800 x 404; adv / lineH: the code font's
 void drawPerform(const Editor& ed, PerfCanvas& cv, PerfPart part, int adv, int lineH);
 

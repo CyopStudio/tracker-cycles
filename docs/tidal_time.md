@@ -70,8 +70,8 @@ box doesn't report keys let go: a pad stays on until you press it again.
   (`holdNotes`).
 - Tests: `tests/test_time.cpp` (every pad, key and speed: the note that plays is
   the one under the line), `tests/proto/session46`, `apps/desktop/tests/time.keys`.
-- Flash: 5.4 KB, measured as in [tidal_launch.md](tidal_launch.md): 1,038,164 B,
-  6.2 KB free above the TrackerHead reserve.
+- Flash: 5.7 KB, measured as in [tidal_launch.md](tidal_launch.md): 1,038,604 B,
+  5.7 KB free above the TrackerHead reserve.
 
 Not measured on a Tracker yet: the line moving in four rows while a full set
 plays, and fast playing on the pads.
