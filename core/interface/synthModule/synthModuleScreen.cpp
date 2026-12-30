@@ -55,13 +55,13 @@ constexpr void (*kDrawPicture[])(const void*) = {
     synthModuleDraw::envelopes, synthModuleDraw::lfos,
 };
 
-int pictureOf(int spot)
+int pictureOf(const SynthModuleView& view, int spot)
 {
     return spot < SynthModuleView::kTypeSpot        ? kWave
            : spot < SynthModuleView::kReverbSpot    ? kFilter
            : spot < SynthModuleView::kEnvelopeSpots ? kSendLevels
            : (spot >= SynthModuleView::kLfoSpots && spot < SynthModuleView::kDrumSpots) ||
-                 spot >= SynthModuleView::kAcidSpots + SynthModuleView::kUnit
+                 spot >= view.lastPanel()
              ? kLfos
              : kEnvelopes; // or the drums
 }
@@ -427,7 +427,7 @@ void SynthModuleScreen::refreshSynth(bool all)
         {
             if (which >= 0)
             {
-                changed[pictureOf(which)] = true;
+                changed[pictureOf(view.view, which)] = true;
             }
         }
         view.spot = spot;
@@ -554,7 +554,7 @@ void SynthModuleScreen::fieldText(int which, synthModuleDraw::Buttons::Button& b
         "Voices", "Channel",   "Engine", "Patch", "Edit",  "Save", "Notes off", "More",
     };
     const SynthModule& module = synthModule();
-    button.name = kNames[which];
+    button.name = which == kCutoff && synthView.view.own == SynthModuleView::Own::kPiano ? "Tone" : kNames[which];
     auto number = [&](int value) { snprintf(button.value, sizeof(button.value), "%d", value); };
     auto text = [&](const char* value) { snprintf(button.value, sizeof(button.value), "%s", value); };
     switch (which)

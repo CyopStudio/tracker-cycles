@@ -319,8 +319,8 @@ int main(int count, char** arguments)
     displayList::setFontMetrics([](uint8_t handle) -> const uint8_t* { return fonts[handle - 1].data; });
     synthModuleDraw::setTheme(themeDefault);
 
-    static ScreenDump dumps[9];
-    for (int s = 0; s < 9; s++)
+    static ScreenDump dumps[10];
+    for (int s = 0; s < 10; s++)
     {
         FILE* f = fopen((from + "/screen" + std::to_string(s + 1) + ".bin").c_str(), "rb");
         if (f == nullptr || fread(&dumps[s], sizeof(ScreenDump), 1, f) != 1)
@@ -368,7 +368,7 @@ int main(int count, char** arguments)
         screen.draw(synthModuleDraw::buttons, &row);
     }
     bool good = true;
-    for (int s = 0; s < 9; s++)
+    for (int s = 0; s < 10; s++)
     {
         Screen screen;
         screen.name = to + "/synth" + std::to_string(s + 1);
@@ -399,7 +399,8 @@ int main(int count, char** arguments)
                                           View::kTypeSpot,         View::kEnvelopeSpots + 4,
                                           View::kDrumSpots + 7,    View::kLfoSpots,
                                           View::kLfoSpots + 3,     View::kNoSpot,
-                                          View::kAcidSpots + View::kSlideTime };
+                                          View::kPanelSpots + View::kSlideTime,
+                                          View::kPanelSpots + View::kHardness };
         good = checkCursor(synth, dumps[s].engine) && good;
         synth.spot = kSpots[s];
         using namespace synthModuleDraw;

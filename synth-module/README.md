@@ -68,6 +68,11 @@ Everything else, with the CC numbers: [docs/synth_module.md](../docs/synth_modul
 A ninth engine, a 303 with slides and accents. It isn't one of the first eight: open a synth, then More >
 Engine > TB303. How to play it: [docs/synth_module.md](../docs/synth_module.md#tb303).
 
+## The PIANO engine
+
+The piano that SuperDirt plays as `superpiano`, with its samples in one plugin file, 11 patches and up to 8
+notes at once: [docs/synth_module.md](../docs/synth_module.md#piano).
+
 ## Licence and credits
 
 Built on [Polyend Tracker Community Edition](https://github.com/polyend/tracker-ce) by Polyend and
@@ -77,3 +82,7 @@ factory engines (`ACD`, `DIRT`, `FAT`, `PERC`, `PHZ`, `VAP`, `WTFM`) are Polyend
 
 The diode ladder of `TB303` was matched by measuring TBFF, a SuperCollider plugin by M. Josiah Sytsma
 (GPL-3). None of its code is used.
+
+`PIANO` is mda Piano by Paul Kellett, with its samples, from the
+[JUCE version](https://github.com/hollance/mda-plugins-juce) by M.I. Hollemans. Both are under the MIT license,
+which is in [piano_dsp.h](../synth-plugin-sdk/engines/piano_dsp.h).

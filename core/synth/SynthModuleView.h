@@ -29,7 +29,18 @@ struct SynthModuleView
     static constexpr int kUnit = 10;
     static constexpr int kQuirk = 11;
     static constexpr int kDrift = 12;
-    static constexpr int kAcids = 13;
+    // Nor has the piano, which shows these.
+    static constexpr int kStringDecay = 0;
+    static constexpr int kStringRelease = 1;
+    static constexpr int kPedal = 2;
+    static constexpr int kHardness = 3;
+    static constexpr int kHardnessVelocity = 4;
+    static constexpr int kDynamics = 5;
+    static constexpr int kWidth = 6;
+    static constexpr int kFine = 7;
+    static constexpr int kRandomTune = 8;
+    static constexpr int kStretch = 9;
+    static constexpr int kPanelValues = 13; // the most of them
 
     // The places on the screen that the cursor can go to, some of which an engine may not have.
     enum Spot
@@ -46,8 +57,8 @@ struct SynthModuleView
         kEnvelopeSpots,                                  // attack, decay, sustain, release
         kLfoSpots = kEnvelopeSpots + 4 * kEnvelopes,     // wave, rate
         kDrumSpots = kLfoSpots + 2 * kLfos,              // level, reverb, delay
-        kAcidSpots = kDrumSpots + 3 * kDrums,
-        kSpots = kAcidSpots + kAcids
+        kPanelSpots = kDrumSpots + 3 * kDrums,
+        kSpots = kPanelSpots + kPanelValues
     };
 
     struct Value
@@ -62,6 +73,7 @@ struct SynthModuleView
         kHighPass,
         kBandPass,
         kNotch,
+        kGentle, // a low-pass of 6 dB per octave
     };
     struct Filter
     {
@@ -121,9 +133,15 @@ struct SynthModuleView
     std::array<Lfo, kLfos> lfos;
     std::array<Drum, kDrums> drums;
     int drumCount = 0;
-    bool acid = false; // a 303
-    std::array<Value, kAcids> acidValues;
-    std::array<float, kAcids> acidNumbers{};
+    enum class Own : uint8_t
+    {
+        kNone,
+        kAcid, // a 303
+        kPiano,
+    };
+    Own own = Own::kNone; // whose panels it shows in place of envelopes and LFOs
+    std::array<Value, kPanelValues> panelValues;
+    std::array<float, kPanelValues> panelNumbers{};
     uint32_t signature = 0; // the same as before = nothing to draw again
 
     // The patch stays as it is, but its parameters may change at any time.
@@ -131,6 +149,9 @@ struct SynthModuleView
 
     // The parameter there, or kNoParam.
     [[nodiscard]] int paramAt(int spot) const;
+
+    // The first place in the last of its own panels, which is where the LFOs are.
+    [[nodiscard]] int lastPanel() const { return kPanelSpots + (own == Own::kPiano ? kFine : kUnit); }
 
   private:
     struct EnvelopeParams
@@ -171,9 +192,9 @@ inline int SynthModuleView::paramAt(int spot) const
     {
         return waves[spot - kWaveSpots].value.param;
     }
-    if (spot >= kAcidSpots)
+    if (spot >= kPanelSpots)
     {
-        return acid ? acidValues[spot - kAcidSpots].param : kNoParam;
+        return panelValues[spot - kPanelSpots].param;
     }
     if (spot >= kDrumSpots)
     {
