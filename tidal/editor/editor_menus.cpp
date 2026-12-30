@@ -230,7 +230,9 @@ void Editor::openNotes() {
     openMenu("notes");
 }
 
-// Instrument button: samples. Inside "..." names (and name:n), otherwise s "name".
+// Instrument button: samples, one entry each (user: the slices are reached
+// another way; four entries each left out the last 8 of 48). Inside "..."
+// names, otherwise s "name".
 void Editor::openSamples() {
     ensureBlock();
     if (!cursor_) return;
@@ -239,13 +241,8 @@ void Editor::openSamples() {
     for (int si = 0; si < kInstrumentSlots; si++) {
         const Text s = sounds()[si];
         if (s.empty()) continue;
-        if (mini) {
-            addReplaceItems(items, s, s, true);
-            if (!midiSlot())  // sample index variants (a MIDI identity has none)
-                for (int i = 1; i <= 3; i++) addReplaceItems(items, s + ":" + tnum(i), s + ":" + tnum(i), true);
-        } else {
-            addReplaceItems(items, "s \"" + s + "\"", "s \"" + s + "\"", false);
-        }
+        if (mini) addReplaceItems(items, s, s, true);
+        else addReplaceItems(items, "s \"" + s + "\"", "s \"" + s + "\"", false);
     }
     EditSpec voice;  // a drum pattern: one more voice (a stack of them)
     if (mini && drumVoiceSpec(voice) && items.push_back(MenuItem{})) {

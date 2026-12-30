@@ -44,7 +44,7 @@ everything else in controls.cpp is unchanged.
 | Mini key | Does |
 | :--- | :--- |
 | Screen 1-8, Note, Instrument, FX1, FX2, Play, Rec, Copy, Insert, Delete, Shift, arrows | as on the Original |
-| +1 / -1 / +10 / -10 | the jog wheel (the stock firmware sends them as pot steps; +10 / -10 = 10 steps, 8 at most for samples). Shift+± is the stock master volume, so there is no fast jog (`bd:n` index, octave steps) |
+| +1 / -1 / +10 / -10 | the jog wheel (the stock firmware sends them as pot steps; +10 / -10 = 10 steps, 8 at most for samples). Shift+± is the stock master volume, so there is no fast jog (`bd:n` index, octave steps); a slice is `# n 2` |
 | **Insert on a dN** (a block's top) | Screen 1-8 become d1-d8 for a new block above this one (Shift+Insert: d9-d16); the Original's Insert + slot pad (RC3 notes) |
 | Instrument on a sample name | the sample menu (both models, RC3 notes); elsewhere as on the Original (to the `s` pattern) |
 | Fn1 | Pattern: the mute modifier (Shift+Fn1: solo / hush) |
