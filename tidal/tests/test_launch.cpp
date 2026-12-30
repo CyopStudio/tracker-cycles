@@ -46,6 +46,8 @@ struct LaunchOutput : EditorOutput {
     std::string calls;
     std::string loading;  // this sound isn't loaded yet
     double at = 0.5;
+    bool follows = false, waits = false;  // an outside MIDI clock
+    int cpsSent = 0;
     uint32_t late = 0;  // slots whose switch can't be changed any more
     void say(const std::string& s) { calls += s + ";"; }
     bool evaluate(const Program& p, int slot, Label& err) override {
@@ -61,7 +63,9 @@ struct LaunchOutput : EditorOutput {
     void hush() override { say("hush"); }
     void mute(int s, bool on) override { say((on ? "mute " : "unmute ") + std::to_string(s + 1)); }
     void unmuteAll() override {}
-    void setCps(const Program&) override {}
+    void setCps(const Program&) override { cpsSent++; }
+    bool tempoFollows() override { return follows; }
+    bool waitsForStart() override { return waits; }
     bool save(const Program&, Label&) override { return true; }
     void relink(const Program&, int s) override { say("relink " + std::to_string(s + 1)); }
     uint32_t punch(uint32_t slots, const char* code, int32_t) override {
@@ -371,6 +375,29 @@ void testLaunch(int& pass, int& fail) {
             if (how == 2) EXPECT(first >= t && first - t < 14 + perCycle / 16, "now: %u after", first - t);
             EXPECT(abs(ones + twos - (int)(7200 / perCycle * 16)) <= 17, "none lost or doubled: %d", ones + twos);
         }
+    }
+    {   // an outside MIDI clock (docs/tidal_midi_clock.md)
+        Desk d;
+        d.out.at = 20.5;
+        d.open(), d.poll();
+        d.press(Control::Fx2);  // in 8 bars
+        d.tap(0, 0), d.poll();
+        EXPECT(d.lights()[0] == 'q', "%s", d.lights().c_str());
+        d.out.at = 0, d.poll();  // Start: from the first bar, what waited plays
+        EXPECT(d.lights()[0] == 'P', "after Start: %s", d.lights().c_str());
+        d.press(Control::Song);
+        Desk e;  // the page's tempo: not while a clock sets it, then again
+        e.out.files[0] = "setcps 0.5\n\nd1 $ s \"kick*4\"\n";
+        Label err;
+        EXPECT(e.ed.loadProject(err), "%s", err.c_str());
+        e.out.follows = e.out.waits = true;
+        e.press(Control::Play);
+        EXPECT(e.out.cpsSent == 0 && !strcmp(e.ed.message().c_str(), "d1 waits for MIDI Start"), "%d %s", e.out.cpsSent, e.ed.message().c_str());
+        e.out.follows = e.out.waits = false;
+        e.press(Control::Play);
+        EXPECT(e.out.cpsSent == 1 && !strcmp(e.ed.message().c_str(), "d1 evaluated"), "%d %s", e.out.cpsSent, e.ed.message().c_str());
+        e.press(Control::Play);
+        EXPECT(e.out.cpsSent == 1, "once");
     }
     printf("launch: %s\n", fail == f0 ? "ok" : "FAILED");
 }

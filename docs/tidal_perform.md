@@ -102,3 +102,22 @@ and fails with "nested too deeply" instead of crashing, for typed code too. A
 punched track that fails plays its own code on, goes out and says so
 (`Scheduler::takePunchFailed`). The arrays of `echo`, `iter` and `stack` are
 now as large as the call needs (they took 3-5 KB each).
+
+2026-12-30, after Am-En's d3 stopped (eight layers over `slice`): the big
+locals went out of the frames every nested function has on the stack
+(`query` / `queryMore`, `qNode` / `qMini`, `callLib` / `callLib1-3`, and
+`qEvery` for `every` / `every'`). Bytes, ARM code in an emulator; the notes are
+the same and slightly less code runs (up to 0.8 %):
+
+| | before | after |
+| :--- | ---: | ---: |
+| `every` layer, not its cycle / its cycle (`hurry 2`) | 1,656 / 3,088 | 1,104 / 2,288 |
+| `every'` layer, the same | 2,248 / 3,680 | 1,152 / 2,336 |
+| `every (jux (rev . (# gain 0.6)))`, its cycle | 4,368 | 3,320 |
+| a `# control` | 800 | 392 |
+| Am-En d3 / AcidCycles d6, the deepest cycle of 1,024 | 34,992 / 37,048 | 22,448 / 24,504 |
+
+About 28 KB is there for it on the Original. Keep locals (`Pat`, `Val`) out of
+those frames: a new function with some gets a noinline member of its own.
+The Mini's stack is a fixed region, 36 KB since then (it was 20 KB, with
+nothing checking its floor).

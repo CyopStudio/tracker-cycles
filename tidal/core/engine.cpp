@@ -684,6 +684,7 @@ public:
     void query(const Pat& p, Arc a);
 
 private:
+    __attribute__((noinline)) void queryMore(const Pat& p, Arc a);
     const Program& P;
     Error& err;
     int depth = 0;
@@ -901,6 +902,7 @@ private:
 
     // tree
     void qNode(uint16_t n, Arc a);
+    __attribute__((noinline)) void qMini(uint16_t n, Arc a);
     void qSeq(uint16_t n, Arc a);
     Q seqWeight(uint16_t n);
     void stepInfo(uint16_t c, uint16_t& target, Q& w, int& count);
@@ -934,6 +936,10 @@ private:
     int listPats(uint16_t list, Pat* out, int cap);
     int listLen(uint16_t list);
     Pat listAt(uint16_t list, int i) const;
+    __attribute__((noinline)) void qBrak(const Pat& x, Arc a);
+    __attribute__((noinline)) void qRange(const Pat& from, const Pat& to, const Pat& x, Arc a);
+    __attribute__((noinline)) void qEvery(bool prime, const Pat* const* all, int n, uint16_t at, Arc a);
+    __attribute__((noinline)) void callLib1(int id, const Pat* const* args, int n, uint16_t at, Arc a);
     // batch 2 (2026-11-11)
     __attribute__((noinline)) void callLib2(Fn fn, const Pat* const* all, int n, uint16_t at, Arc a);
     void qWithin(const Pat& fx, const Pat& x, Q lo, Q hi, Arc a, uint16_t at = 0);  // at: mark its events
@@ -984,15 +990,6 @@ void Eval::query(const Pat& p, Arc a) {
         case Pat::Node: qNode(p.node, a); break;
         case Pat::Apply: queryApply(p.node, *p.x, a); break;
         case Pat::Shift: qShift(*p.x, p.q, a); break;
-        case Pat::ShiftP: {
-            const Pat& x = *p.x;
-            bool neg = p.neg;
-            withParam(*p.y, a, [&](const Val& v, Arc sub) {
-                Q t = timeOf(v);
-                qShift(x, neg ? -t : t, sub);
-            });
-            break;
-        }
         case Pat::Fast: qFast(*p.x, p.q, a); break;
         case Pat::Rev: qRev(*p.x, a); break;
         case Pat::Compress: qCompress(*p.x, p.q, p.q2, a); break;
@@ -1005,8 +1002,29 @@ void Eval::query(const Pat& p, Arc a) {
         case Pat::SetCtl: qCtl(*p.x, p.key, p.tag, p.v, false, a); break;
         case Pat::MulCtl: qCtl(*p.x, p.key, p.tag, p.v, true, a); break;
         case Pat::Silence: break;
-        case Pat::Split: forCycles(a, [&](Arc sub, int64_t) { query(*p.x, sub); }); break;
         case Pat::Within: qWithin(*p.x, *p.y, p.q, p.q2, a); break;
+        case Pat::Degrade: qDegrade(*p.x, num(p.v), p.neg, 0, a); break;
+        case Pat::Match: qMatch(*p.x, *p.y, !p.neg, a); break;
+        case Pat::CatN: qCat(p.x, (int)p.q.n, a); break;
+        default: queryMore(p, a); break;
+    }
+    depth--;
+}
+
+// The kinds with locals of their own: not in query()'s frame, which is on
+// the stack once or twice for every function a pattern is nested in.
+void Eval::queryMore(const Pat& p, Arc a) {
+    switch (p.k) {
+        case Pat::ShiftP: {
+            const Pat& x = *p.x;
+            bool neg = p.neg;
+            withParam(*p.y, a, [&](const Val& v, Arc sub) {
+                Q t = timeOf(v);
+                qShift(x, neg ? -t : t, sub);
+            });
+            break;
+        }
+        case Pat::Split: forCycles(a, [&](Arc sub, int64_t) { query(*p.x, sub); }); break;
         case Pat::SetCtlP: {
             const Pat& x = *p.x;
             const uint8_t key = p.key;
@@ -1014,7 +1032,6 @@ void Eval::query(const Pat& p, Arc a) {
             withParam(*p.y, a, [&](const Val& v, Arc sub) { qCtl(x, key, 'f', numF(add + mul * num(v)), false, sub); });
             break;
         }
-        case Pat::Degrade: qDegrade(*p.x, num(p.v), p.neg, 0, a); break;
         case Pat::EveryF: {
             const int64_t k = qfloor(p.q);
             forCycles(a, [&](Arc sub, int64_t c) {
@@ -1022,8 +1039,6 @@ void Eval::query(const Pat& p, Arc a) {
             });
             break;
         }
-        case Pat::Match: qMatch(*p.x, *p.y, !p.neg, a); break;
-        case Pat::CatN: qCat(p.x, (int)p.q.n, a); break;
         case Pat::ClipCycles:
             forCycles(a, [&](Arc sub, int64_t c) {
                 const int m = top;
@@ -1042,8 +1057,8 @@ void Eval::query(const Pat& p, Arc a) {
                 if (!gArena[i].isMap && gArena[i].v.t == VT::Bool) gArena[i].v.q.n = gArena[i].v.q.n ? 0 : 1;
             break;
         }
+        default: break;
     }
-    depth--;
 }
 
 void Eval::qPure(const Val& v, Arc a) {
@@ -1336,6 +1351,31 @@ void Eval::qNode(uint16_t n, Arc a) {
         case Kind::Num: qPure(numQ(qmake((int32_t)nd.a, (int32_t)nd.b)), a); return;
         case Kind::Mini: return nd.first ? qNode(nd.first, a) : void();
         case Kind::MSeq: return qSeq(n, a);
+        case Kind::MWeight: return qNode(nd.first, a);
+        case Kind::MRest:
+        case Kind::MWord:
+        case Kind::MNum:
+        case Kind::MNote:
+        case Kind::MChord:
+        case Kind::MBool: return qAtom(n, a);
+        case Kind::Fn: return callLib((int)nd.a, nullptr, 0, nullptr, n, a);
+        case Kind::App: {
+            const Node& h = P.at(nd.first);  // (0.25 <~) $ x, (rev . fast 2) $ x
+            if ((h.kind == Kind::SectionL || h.kind == Kind::SectionR || h.kind == Kind::Compose) && h.next && !P.at(h.next).next)
+                return queryApply(nd.first, pNode(h.next), a);
+            return qApp(nd.first, nullptr, n, a);
+        }
+        case Kind::Op: return binop((int)nd.a, pNode(nd.first), pNode(P.at(nd.first).next), a);
+        case Kind::Hole: return fail("the pattern has a ?? hole", n);
+        default: return qMini(n, a);
+    }
+}
+
+// The rest of the mini-notation: outside qNode(), whose frame every nested
+// function has on the stack.
+void Eval::qMini(uint16_t n, Arc a) {
+    const Node& nd = P.at(n);
+    switch (nd.kind) {
         case Kind::MSub:
             for (uint16_t c = nd.first; c && !bad(); c = P.at(c).next) qNode(c, a);
             return;
@@ -1394,7 +1434,6 @@ void Eval::qNode(uint16_t n, Arc a) {
             for (uint32_t i = 0; i < nd.a; i++) qCompress(x, qlazy(i, nd.a), qlazy(i + 1, nd.a), a);
             return;
         }
-        case Kind::MWeight: return qNode(nd.first, a);
         case Kind::MEuclid: {
             Pat x = pNode(nd.first);
             // "t(3,8)" on a Bool pattern: the other steps are f (Tidal's euclidBool)
@@ -1433,21 +1472,6 @@ void Eval::qNode(uint16_t n, Arc a) {
             TC_TAG_SRC(m0, n);
             return;
         }
-        case Kind::MRest:
-        case Kind::MWord:
-        case Kind::MNum:
-        case Kind::MNote:
-        case Kind::MChord:
-        case Kind::MBool: return qAtom(n, a);
-        case Kind::Fn: return callLib((int)nd.a, nullptr, 0, nullptr, n, a);
-        case Kind::App: {
-            const Node& h = P.at(nd.first);  // (0.25 <~) $ x, (rev . fast 2) $ x
-            if ((h.kind == Kind::SectionL || h.kind == Kind::SectionR || h.kind == Kind::Compose) && h.next && !P.at(h.next).next)
-                return queryApply(nd.first, pNode(h.next), a);
-            return qApp(nd.first, nullptr, n, a);
-        }
-        case Kind::Op: return binop((int)nd.a, pNode(nd.first), pNode(P.at(nd.first).next), a);
-        case Kind::Hole: return fail("the pattern has a ?? hole", n);
         default: return fail("not a pattern", n);
     }
 }
@@ -2375,25 +2399,6 @@ void Eval::callLib2(Fn fn, const Pat* const* all, int n, uint16_t at, Arc a) {
     };
     auto listArg = [&](int i) -> uint16_t { return all[i]->k == Pat::Node ? all[i]->node : 0; };
     switch (fn) {
-        case Fn::EveryP: {  // every' n o f: f when cycle mod n == o
-            if (!need(4)) return;
-            const uint16_t f = fnArg(2);
-            const Pat& x = *all[3];
-            withParam(*all[0], a, [&](const Val& nv, Arc s1) {
-                const int64_t k = intOf(nv);
-                withParam(*all[1], s1, [&](const Val& ov, Arc s2) {
-                    const int64_t o = intOf(ov);
-                    forCycles(s2, [&](Arc s3, int64_t c) {
-                        // every' cuts each event to its cycle (Tidal 1.10.3: a long
-                        // note restarts every cycle; golden long_everyp)
-                        const int m = top;
-                        applyIf(k > 0 && imod(c, k) == o, f, x, at, s3);
-                        clipToCycle(m, c);
-                    });
-                });
-            });
-            return;
-        }
         case Fn::Inside:
         case Fn::Outside: {  // inside n f x = fast n (f (slow n x))
             if (!need(3)) return;
@@ -2766,17 +2771,89 @@ void Eval::callLib2(Fn fn, const Pat* const* all, int n, uint16_t at, Arc a) {
 
 void Eval::callLib(int id, const Pat* args, int nargs, const Pat* extra, uint16_t at, Arc a) {
     TC_NOTE_SP();
-    const FnInfo& fi = fnInfo(id);
-    // the arguments are read in place (no 9 x Pat copy in this recursive frame)
-    struct ArgView {
-        const Pat* p[9];
-        const Pat& operator[](int i) const { return *p[i]; }
-    } all;
+    // the arguments are read in place (no 9 x Pat copy in this recursive
+    // frame, which stays small: the functions' own locals are in callLib1-3)
+    const Pat* all[9];
     static const Pat kNone;  // unused slots read as silence, as before
-    for (const Pat*& q : all.p) q = &kNone;
+    for (const Pat*& q : all) q = &kNone;
     int n = 0;
-    for (int i = 0; i < nargs && n < 8; i++) all.p[n++] = &args[i];
-    if (extra) all.p[n++] = extra;
+    for (int i = 0; i < nargs && n < 8; i++) all[n++] = &args[i];
+    if (extra) all[n++] = extra;
+    const Fn fn = fnInfo(id).fn;
+    if (fn == Fn::Every || fn == Fn::EveryP) return qEvery(fn == Fn::EveryP, all, n, at, a);
+    if (fn >= Fn::EveryP && fn <= Fn::WRandcat) return callLib2(fn, all, n, at, a);
+    if (fn >= Fn::Stutter && fn <= Fn::Trigger) return callLib3(fn, all, n, at, a);
+    callLib1(id, all, n, at, a);
+}
+
+// odd cycles: 1/4 ~> fastcat [x, silence]
+void Eval::qBrak(const Pat& x, Arc a) {
+    Pat two[2];
+    two[0] = x;
+    two[1].k = Pat::Silence;
+    Pat cn;
+    cn.k = Pat::CatN;
+    cn.x = two;
+    cn.q = Q{2, 1};
+    Pat half;
+    half.k = Pat::Fast;
+    half.x = &cn;
+    half.q = Q{2, 1};
+    Pat sh;
+    sh.k = Pat::Shift;
+    sh.x = &half;
+    sh.q = Q{1, 4};
+    forCycles(a, [&](Arc sub, int64_t c) { query((c % 2 != 0) ? sh : x, sub); });
+}
+
+void Eval::qRange(const Pat& from, const Pat& to, const Pat& x, Arc a) {
+    int m = top;
+    query(x, a);
+    for (int i = m; i < top && !bad(); i++) {
+        Val lo, hi;
+        bool f1, f2;
+        Q t = gArena[i].part.s;
+        int saveTop = top;
+        sampleAt(from, t, lo, f1);
+        sampleAt(to, t, hi, f2);
+        top = saveTop;
+        if (!f1 || !f2) continue;
+        Val d, s, r;
+        numOp(NumOp::Sub, hi, lo, d);
+        numOp(NumOp::Mul, d, gArena[i].v, s);
+        numOp(NumOp::Add, s, lo, r);
+        gArena[i].v = r;
+    }
+}
+
+// every n f x, every' n o f x (f when cycle mod n == o). Songs nest many of
+// these, so they have the stack to themselves: not in callLib1 / callLib2.
+void Eval::qEvery(bool prime, const Pat* const* all, int n, uint16_t at, Arc a) {
+    const int fi = prime ? 2 : 1;
+    if (n < fi + 2) return fail("function is missing arguments", at);
+    if (all[fi]->k != Pat::Node) return fail("expected a function", at);
+    auto run = [&](const Val& nv, int64_t o, Arc s) {
+        const int64_t k = intOf(nv);
+        forCycles(s, [&](Arc sub, int64_t c) {
+            const int m = top;
+            applyIf(k > 0 && imod(c, k) == o, all[fi]->node, *all[fi + 1], at, sub);
+            // every' cuts each event to its cycle (Tidal 1.10.3: a long
+            // note restarts every cycle; golden long_everyp)
+            if (prime) clipToCycle(m, c);
+        });
+    };
+    withParam(*all[0], a, [&](const Val& nv, Arc s1) {
+        if (!prime) return run(nv, 0, s1);
+        withParam(*all[1], s1, [&](const Val& ov, Arc s2) { run(nv, intOf(ov), s2); });
+    });
+}
+
+void Eval::callLib1(int id, const Pat* const* args, int n, uint16_t at, Arc a) {
+    const FnInfo& fi = fnInfo(id);
+    struct ArgView {
+        const Pat* const* p;
+        const Pat& operator[](int i) const { return *p[i]; }
+    } const all{args};
     auto need = [&](int k) {
         if (n < k) fail("function is missing arguments", at);
         return n >= k;
@@ -2841,26 +2918,9 @@ void Eval::callLib(int id, const Pat* args, int nargs, const Pat* extra, uint16_
             Pat pr[2] = {all[0], pWrap(Pat::Rev, &all[0])};
             return qCat(pr, 2, a);
         }
-        case Fn::Brak: {  // odd cycles: 1/4 ~> fastcat [x, silence]
-            if (!need(1)) return;
-            Pat two[2];
-            two[0] = all[0];
-            two[1].k = Pat::Silence;
-            Pat cn;
-            cn.k = Pat::CatN;
-            cn.x = two;
-            cn.q = Q{2, 1};
-            Pat half;
-            half.k = Pat::Fast;
-            half.x = &cn;
-            half.q = Q{2, 1};
-            Pat sh;
-            sh.k = Pat::Shift;
-            sh.x = &half;
-            sh.q = Q{1, 4};
-            forCycles(a, [&](Arc sub, int64_t c) { query((c % 2 != 0) ? sh : all[0], sub); });
+        case Fn::Brak:
+            if (need(1)) qBrak(all[0], a);
             return;
-        }
         case Fn::Iter: {
             if (!need(2)) return;
             const Pat& x = all[1];
@@ -2932,18 +2992,6 @@ void Eval::callLib(int id, const Pat* args, int nargs, const Pat* extra, uint16_
         case Fn::Overlay:
             if (need(2)) query(all[0], a), query(all[1], a);
             return;
-        case Fn::Every: {
-            if (!need(3)) return;
-            uint16_t f = fnArg(1);
-            const Pat& x = all[2];
-            withParam(all[0], a, [&](const Val& v, Arc sub) {
-                int64_t k = intOf(v);
-                forCycles(sub, [&](Arc s2, int64_t c) {
-                    applyIf(k > 0 && c % k == 0, f, x, at, s2);
-                });
-            });
-            return;
-        }
         case Fn::Whenmod: {
             if (!need(4)) return;
             uint16_t f = fnArg(2);
@@ -2961,27 +3009,9 @@ void Eval::callLib(int id, const Pat* args, int nargs, const Pat* extra, uint16_
             });
             return;
         }
-        case Fn::Range: {
-            if (!need(3)) return;
-            int m = top;
-            query(all[2], a);
-            for (int i = m; i < top && !bad(); i++) {
-                Val lo, hi;
-                bool f1, f2;
-                Q t = gArena[i].part.s;
-                int saveTop = top;
-                sampleAt(all[0], t, lo, f1);
-                sampleAt(all[1], t, hi, f2);
-                top = saveTop;
-                if (!f1 || !f2) continue;
-                Val d, s, r;
-                numOp(NumOp::Sub, hi, lo, d);
-                numOp(NumOp::Mul, d, gArena[i].v, s);
-                numOp(NumOp::Add, s, lo, r);
-                gArena[i].v = r;
-            }
+        case Fn::Range:
+            if (need(3)) qRange(all[0], all[1], all[2], a);
             return;
-        }
         case Fn::Struct:
         case Fn::Mask: {
             if (!need(2)) return;
@@ -3232,8 +3262,6 @@ void Eval::callLib(int id, const Pat* args, int nargs, const Pat* extra, uint16_
             if (need(2)) binop(id, all[0], all[1], a);
             return;
         default: {
-            if (fi.fn >= Fn::EveryP && fi.fn <= Fn::WRandcat) return callLib2(fi.fn, all.p, n, at, a);
-            if (fi.fn >= Fn::Stutter && fi.fn <= Fn::Trigger) return callLib3(fi.fn, all.p, n, at, a);
             char m[64];
             snprintf(m, sizeof m, "%s is not implemented in the engine yet", lib(id).name);
             return fail(m, at);
@@ -3490,13 +3518,14 @@ void Eval::qMatch(const Pat& x, const Pat& cond, bool matched, Arc a) {
 void Eval::qFoldEvery(uint16_t list, uint16_t f, const Pat& x, uint16_t at, Arc a) {
     const int k = listLen(list);
     if (k > kMaxLayers) return fail("foldEvery: at most 8 numbers");
-    Pat ev[kMaxLayers];
+    Pat* ev = TC_PATS(k);
     const Pat* cur = &x;
     for (int i = k - 1; i >= 0; i--) {
         Val v;
         bool found;
         sampleAt(listAt(list, i), Q{0, 1}, v, found);
         if (!found) return fail("foldEvery: the list needs numbers");
+        new (&ev[i]) Pat();
         ev[i].k = Pat::EveryF;
         ev[i].x = cur;
         ev[i].node = f;

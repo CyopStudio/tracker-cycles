@@ -203,6 +203,10 @@ public:
     bool evaluate(const Program& edit, int slot, Error& err, uint16_t* liveRoot = nullptr);
     void silence(int slot);           // `dN silence`, switching like evaluate
     void hush();                      // stop everything now
+    // Everything that plays starts again at cycle `at`, now: what is queued is
+    // thrown away, switches still to come have happened. The interrupt must
+    // not call tick() meanwhile, and calls quiet() (docs/tidal_midi_clock.md).
+    void restart(Q at);
     // The switch still to come of slot i doesn't happen (false: there is none
     // any more), or happens `lead` samples from now (the slot is then to be
     // refilled within `lead`, as with punch).
@@ -286,6 +290,7 @@ public:
     Q cycleAt(int64_t sample) const;
     static constexpr int kNowGrid = 4096;
     Q window() const;  // current query window W (cycles)
+    Q cpsAt(Q cycle) const { return anchorFor(cycle).cps; }
     // Cycle the latest cps change takes effect at (0 if none yet).
     Q anchorCycle() const { return cur_.c0; }
 
@@ -293,6 +298,7 @@ public:
     // Called once per audio block: plays due entries, then advances the
     // block clock.
     void tick(Voice& v);
+    void quiet(Voice& v);  // end the notes that sound
     uint32_t block() const { return block_; }
 
 private:
@@ -335,6 +341,7 @@ private:
     void truncate(int slot, int64_t fromSample);
     void switchTo(int slot, uint16_t root, Q at);
     bool queryWindow(int slot, Q s, Q e);
+    void takeNext(Slot& s);
     void fail(int slot, const char* msg);
     void setIdle();
     uint16_t tieChannels(int i, uint32_t by) const;

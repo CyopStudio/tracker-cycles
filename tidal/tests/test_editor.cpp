@@ -938,6 +938,13 @@ void testEditorModel(int& pass, int& fail) {
         const CodeGeometry g{96, 10, 2, 50};  // 12 px per block: 4 whole blocks fit
         auto layout = [&]() {
             layoutCode(se, 0, g, scr, scratch);
+            // the streams go on while a page is laid out and while edits are tried
+            static int pauses;
+            pauses = 0;
+            betweenWork = [] { pauses++; };
+            layoutCode(se, 0, g, scr, scratch);
+            EXPECT(pauses > 0, "no pause in the layout");
+            betweenWork = nullptr;
             return (int)scr.scroll;
         };
         auto boxTop = [&]() { return scr.box.on ? (int)scr.box.y : -1; };

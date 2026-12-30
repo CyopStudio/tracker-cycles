@@ -134,6 +134,9 @@ what's new). Main points:
   editor_launch.cpp): a quick press of Song on the device, held = the launch
   menu.
 
+- MIDI clock in (docs/tidal_midi_clock.md): tidal/core/clock_follow.* decides in
+  the audio interrupt how many scheduler blocks to play (0-2), so
+  `sched->block()` isn't real time while a clock is followed or MIDI Stop holds it.
 - The USB mirror (docs/tidal_mirror.md): tidal/editor/usb_mirror.* makes the
   stream (Tracker and app), apps/desktop/visuals.* reads it. A change to
   `Entry` or to its messages changes the stream: raise `kMirrorVersion`.
@@ -170,6 +173,10 @@ what's new). Main points:
   folder loading and autosave SD writes run only while the scheduler is
   far enough ahead (`tidalPlayerAheadSeconds()` >= 0.15-0.2 s) and in
   small time slices. Stock file manager steps are ~100 ms (256 KB pieces).
+- Streamed samples are read by `engine.updateSdStream()` on the main loop: a
+  start beyond the first 32768 frames (`splice` / `slice` / `begin` on a long
+  one-shot) is silent until two calls have come by. Main-loop work over ~5 ms calls it in
+  between: `tc::pauseWork()` in the editor, the scheduler's clock between queries.
 - Menus are built by trial edits (copy, apply, type-check, roll back);
   they are checked lazily on the device and cached by type context.
 - Stack: the engine recurses on the C stack (~1.3 KB per nesting level);

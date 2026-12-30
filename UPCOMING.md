@@ -20,6 +20,24 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
   channel. Copy the new `System/Text/config_hints.txt` to the card for the
   descriptions.
 
+### MIDI clock sync (1.2)
+
+- **Clock in** and **Transport in** (Config > MIDI) work: the Tracker follows the tempo
+  of an outside clock from USB or the MIDI jack, and its Start, Stop, Continue and
+  song position. Start plays from the first bar on the clock's first pulse.
+- What is queued already follows too, so a new tempo is heard at once. While a clock
+  comes in, setcps and the pages' tempos wait; if it goes away the music plays on.
+- **Clock sync correction** plays earlier or later than the clock.
+- docs/tidal_midi_clock.md. Not tested on a Tracker yet.
+
+### Buttons that stopped working come back (1.2, Original Tracker)
+
+- One failed message to the chip that reads the buttons could leave every
+  button dead while the wheel, sound and screen went on, sometimes until the
+  USB cable was pulled (the power button doesn't cut the chip's power). The
+  Tracker now notices and sets the chip up again within about a second, also
+  at start-up. The pads have the same chip and the same fix.
+
 ### Eight banks of instruments, loaded as you need them (1.2)
 
 - A project has eight banks, A to H, of 48 instruments: 384 sounds. Only what
@@ -44,6 +62,12 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
   page's bank, as on a keyboard at the TrackerHead box.
 - docs/tidal_instruments.md has the details. Loading times on a real card are
   not measured yet.
+
+### Long samples start on time while you scroll (1.2)
+
+- A long one-shot plays from the SD card, and a slice of one is silent until its
+  first read. That read waited for the screen, so scrolling or turning the
+  wheel quickly cut the start off slices. The reads now go on in between.
 
 ### USB mirror: the code on a projector, notes to visuals (1.2, Original Tracker and desktop app)
 
@@ -97,8 +121,18 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
   project's folder, one line per pad, and what Note / Instrument / FX1 / FX2 do. Start from tidal/proto/Moves.txt.
 - On a keyboard: Ctrl+E, then the letter rows are the pads. Details:
   docs/tidal_perform.md. The Tracker Mini doesn't have it yet.
+- Nested functions take about a third less memory, so blocks with many `every`,
+  `every'`, `foldEvery` and `jux` layers play that stopped with "pattern nested
+  too deeply" before. On the Mini too, which now also has more room for them.
 - Code nested too deeply for the Tracker's memory now shows an error instead of
-  risking a crash, and `(0.25 <~) $ ...` and `(rev . fast 2) $ ...` play.
+  risking a crash (on the Mini too), and `(0.25 <~) $ ...` and `(rev . fast 2) $ ...` play.
+
+### `jux` in stereo (1.2, Original Tracker)
+
+- Notes that sound together on a track each keep their own pan. The two copies of
+  a `jux` came out on one side, both on the last one's. It needs `# voices 2`,
+  or only one copy plays. The Mini has one voice per track, so not there.
+- A note panned to one side no longer clicks on the other.
 
 ### Functions light up while they do something (1.2)
 

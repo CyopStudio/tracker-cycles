@@ -1173,6 +1173,7 @@ void testPages(int& pass, int& fail);      // test_editor.cpp
 void testMidiMenus(int& pass, int& fail);  // test_editor.cpp
 void testSampleMenu(int& pass, int& fail);  // test_editor.cpp
 void testWavParse(int& pass, int& fail);     // test_wav.cpp
+void testPlayerPan(int& pass, int& fail);    // test_pan.cpp
 void testSamplePool(int& pass, int& fail);   // test_sample_pool.cpp
 void testSoundBanks(int& pass, int& fail);   // test_sound_banks.cpp
 void testEditorBanks(int& pass, int& fail);  // test_banks.cpp
@@ -1184,6 +1185,7 @@ void testPerform(int& pass, int& fail);     // test_perform.cpp
 void testLaunch(int& pass, int& fail);      // test_launch.cpp
 void testTime(int& pass, int& fail);        // test_time.cpp
 void testMirror(int& pass, int& fail);      // test_mirror.cpp
+void testKeys(int& pass, int& fail);
 
 int main() {
     testNodeSize();
@@ -1210,6 +1212,7 @@ int main() {
     testMidiMenus(gPass, gFail);
     testSampleMenu(gPass, gFail);
     testWavParse(gPass, gFail);
+    testPlayerPan(gPass, gFail);
     testSamplePool(gPass, gFail);
     testSoundBanks(gPass, gFail);
     testEditorBanks(gPass, gFail);
@@ -1221,6 +1224,7 @@ int main() {
     testLaunch(gPass, gFail);
     testTime(gPass, gFail);
     testMirror(gPass, gFail);
+    testKeys(gPass, gFail);
     printf("%d passed, %d failed\n", gPass, gFail);
     return gFail ? 1 : 0;
 }

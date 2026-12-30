@@ -14,6 +14,8 @@
 
 namespace tc {
 
+void (*betweenWork)() = nullptr;
+
 namespace {
 
 constexpr uint32_t kSpansClean = 0x5C1EA9u;
@@ -173,6 +175,7 @@ bool paintSounds(const Editor& ed, uint16_t blk, LayoutScratch& s, int n) {
 // columns. Returns the character count; rows = wrapped line count.
 int layoutText(const Editor& ed, uint16_t blk, bool cps, bool cur, bool lit, int slot, double now, int cols,
                LayoutScratch& s, int& rows, bool* waiting = nullptr) {
+    pauseWork();
     const Program& p = ed.prog();
     if (s.clean != kSpansClean) {  // the first use (raw storage on the device)
         memset(s.spans, 0, sizeof s.spans);
@@ -258,6 +261,7 @@ int layoutText(const Editor& ed, uint16_t blk, bool cps, bool cur, bool lit, int
         s.col[i] = (uint8_t)(c < 255 ? c : 255);
     }
     rows = w.rows();
+    pauseWork();
     clearSpans(p, cps ? p.cpsExpr : blk, s);  // all zero again for the next block
     return n;
 }

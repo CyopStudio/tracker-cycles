@@ -197,6 +197,12 @@ void Editor::launchDone(int s) {
 
 // Called with every poll, also while the screen isn't shown
 void Editor::launchPoll(bool clock, int32_t cycle) {
+    if (clock && cycle < launchCycle_) {  // started again from outside: what waited has happened
+        for (int s = 0; s < kSlots; s++)
+            if (launchAt_[s]) launchAt_[s] = -1;
+        snapAt_ = perfFrom_ = 0;
+        if (perfDrop_) perfDrop_ = cycle + 1;
+    }
     if (cycle != launchCycle_) launchCycle_ = cycle, perfShown_++;
     bool waits = false;
     for (int s = 0; s < kSlots; s++) {

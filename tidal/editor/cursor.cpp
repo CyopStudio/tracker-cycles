@@ -82,9 +82,11 @@ int Editor::buildTokens() const {
     for (int i = 0; i < tokUsedN_; i++) tokSpans_[tokUsed_[i]] = Span{0, 0};  // what the last render wrote
     tokUsedN_ = 0;
     if (!b) return 0;
+    pauseWork();
     Renderer r(tokText_, kTokText + 1, tokSpans_);
     r.setBreaks(true);
     int n = r.blockNode(p, b);
+    pauseWork();
     if (n > kTokText) n = kTokText;
     for (int i = 0; i < n; i++) tokOwner_[i] = 0;
     tokOwners(b, n);
