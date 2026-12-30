@@ -1,5 +1,6 @@
 #include "SampleMemorySave.h"
 
+#include "../tidal/tidal_banks.h"
 #include "fileManager.h"
 #include "fileManagerDefs.h"
 #include "fileTransfer.h"
@@ -74,7 +75,7 @@ bool SampleMemorySave::saveStereoDataToWorkspace(int idx,
 
     char instrFilePath[PATCH_SIZE];
     volatile int pathSize = sizeof(instrFilePath);
-    snprintf(instrFilePath, pathSize, cWorkspaceInstrumentFileFormatNew, idx + 1);
+    snprintf(instrFilePath, pathSize, cWorkspaceInstrumentFileFormatNew, banks::fileNumber(idx));
 
     uint8_t saveStatus = fileTransfer.saveSampleRawDataToFile(
       dataSourceAddressL,
@@ -103,6 +104,8 @@ bool SampleMemorySave::saveStereoDataToWorkspace(int idx,
 
 void SampleMemorySave::sampleMemorySaveFinish()
 {
+    banks::audioChanged(banks::held(currentInstrument));
+    banks::changed();
     newFileManager.setStatus(fmImportSampleFromSampleEditorEnd);
     newFileManager.setCurrentOperation(fmNoOperation);
 }

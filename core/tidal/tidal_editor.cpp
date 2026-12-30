@@ -15,6 +15,7 @@
 #include "cr_section_macros.h"
 #include "fileManager.h"
 #include "mtStructs.h"
+#include "tidal_banks.h"
 #include "tidal_config.h"
 #include "tidal_midi.h"
 #include "tidal_player.h"
@@ -22,6 +23,7 @@
 #include "../../tidal/core/mapping.h"
 #include "../../tidal/core/library.h"
 #include "../../tidal/core/midi_ident.h"
+#include "../../tidal/core/sample_pool.h"
 #include "../../tidal/core/split.h"
 #include "../../tidal/core/scheduler.h"
 #include "../../tidal/editor/editor.h"
@@ -691,6 +693,12 @@ bool DeviceOutput::writeFile(int id, const tc::Program* p, const char* text, int
 }
 
 tc::Editor* tidalEditorModel() { return gEd; }
+void tidalEditorPageSounds(void (*fn)(void* ctx, const tc::Program& p, uint16_t node), void* ctx) {
+    if (!gEd) return;
+    const tc::Program& p = gEd->prog();
+    for (int s = 0; s < tc::kSampleSlots; s++)
+        if (p.block[s]) tc::forEachSound(p, p.block[s], fn, ctx);
+}
 void tidalEditorJog(int detents, bool shift) {
     if (shift != gJogShift) gJog = 0;  // a new direction of steps
     gJogShift = shift;

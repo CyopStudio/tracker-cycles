@@ -12,6 +12,7 @@
 #include "log.h"
 
 #include "../../tidal/core/sample_pool.h"
+#include "../tidal/tidal_banks.h"
 
 #include "interruptsControl.h"
 
@@ -37,7 +38,13 @@ bool cFileManager::saveSampleDataToWorkspace(int idx)
         return true;
     }
 
-    sprintf(currentCopyDestPath, cWorkspaceInstrumentFileFormatNew, idx + 1);
+    if (mtProject.sampleMemory[idx].address[strSampleMemory::Channel::kLeft] == nullptr)
+    {
+        return true; // not in memory, so nothing in it is newer than the file
+    }
+    banks::audioChanged(banks::held(idx));
+
+    sprintf(currentCopyDestPath, cWorkspaceInstrumentFileFormatNew, banks::fileNumber(idx));
 
     uint8_t* dataSourceAddress = (uint8_t*)mtProject.instrument[idx].sample.address;
     uint32_t dataSizeBytes = 0;
@@ -160,7 +167,7 @@ bool cFileManager::saveSampleDataToWorkspace(int idx)
 // in slot order). An instrument whose address is null has nothing in memory.
 
 // Stops the notes that sound from [from, to).
-static void stopNotesFromMemory(const uint8_t* from, const uint8_t* to)
+void cFileManager::stopNotesFromMemory(const uint8_t* from, const uint8_t* to)
 {
     for (playerEngine& track : instrumentPlayer)
     {
@@ -222,7 +229,8 @@ void cFileManager::refreshUsedMemory()
 }
 
 // Gives the instrument a place in sample memory for sampleMemory[idx].ramFrames frames. Closes
-// gaps when no free one is large enough, which stops the notes of the samples that are moved.
+// gaps when no free one is large enough, which stops the notes of the samples that are moved,
+// and unloads what neither plays nor is on the page (banks::stays).
 bool cFileManager::placeSample(int idx, bool stereo)
 {
     uint8_t* const pool = reinterpret_cast<uint8_t*>(externalRamSampleMemory);
@@ -234,13 +242,21 @@ bool cFileManager::placeSample(int idx, bool stereo)
         releaseSampleMemory(idx);
     }
 
+    banks::settle();
+    bool stays[kSampleInstrumentsCount];
+    for (int i = 0; i < kSampleInstrumentsCount; i++)
+    {
+        stays[i] = banks::stays(i);
+    }
+
     while (true)
     {
         tc::PoolBlock blocks[kSampleInstrumentsCount];
         for (int i = 0; i < kSampleInstrumentsCount; i++)
         {
             blocks[i].size = getSampleMemorySize(i, i);
-            blocks[i].needed = true;
+            blocks[i].needed = stays[i];
+            blocks[i].used = banks::lastUsed(i);
             if (blocks[i].size > 0)
             {
                 blocks[i].at = reinterpret_cast<uint8_t*>(
@@ -256,6 +272,11 @@ bool cFileManager::placeSample(int idx, bool stereo)
             setSampleAddress(idx, pool + step.at, stereo);
             refreshUsedMemory();
             return true;
+        }
+        if (step.what == tc::PoolDo::Evict)
+        {
+            banks::unload(step.block);
+            continue;
         }
         if (step.what != tc::PoolDo::Copy && step.what != tc::PoolDo::Shift)
         {

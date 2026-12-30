@@ -8,6 +8,7 @@
 #include "mtAudioEngine.h"
 #include "mtMidi.h"
 #include "mtStructs.h"
+#include "tidal_banks.h"
 
 namespace {
 
@@ -32,6 +33,11 @@ int DeviceHost::instrumentCount() const { return kSampleInstrumentsCount; }
 tc::InstrumentInfo DeviceHost::instrument(int i) const {
     const strInstrument& ins = mtProject.instrument[i];
     return tc::InstrumentInfo{ins.isActive == 1, kindOf(ins), ins.sliceNumber, ins.sample.file_name};
+}
+
+int DeviceHost::findInstrument(const char* name) const {
+    const int id = banks::find(name);
+    return id >= 0 && banks::loaded(id) ? banks::slotOf(id) : -1;
 }
 
 uint8_t DeviceHost::volumeStep(int i, float ratio) const {

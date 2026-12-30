@@ -84,7 +84,11 @@ class VoiceStreamManager
                                const char* filePath,
                                uint32_t dataOffset,
                                uint32_t totalFrames,
-                               bool isStereo);
+                               bool isStereo,
+                               bool withPeaks = true);
+    // The waveform points of a stream set up without them, `count` more; reads up to that many
+    // sectors, so the caller can spread them.
+    void readWaveformPeaks(int instrIdx, uint32_t count);
     bool rebindInstrumentStreamFile(int instrIdx,
                                     const char* filePath,
                                     uint32_t dataOffset);
@@ -108,6 +112,7 @@ class VoiceStreamManager
                               uint32_t& outMaxContigSectors) const;
 
   private:
+    bool buildWaveformPeaks(int instrIdx, void* fh, uint32_t from, uint32_t to);
     struct VoiceStreamState
     {
         volatile bool active = false;

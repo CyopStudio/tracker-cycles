@@ -36,8 +36,6 @@ class ProjectOpen : public FileManagerOperation
     char** instrumentsList;
     uint32_t instrumentsSizeOut;
 
-    uint32_t memoryToCopyTotal;
-    uint32_t memoryToCopyDone;
 
     void openProjectInit();
     void loadProjectFileFromSd();
@@ -48,11 +46,9 @@ class ProjectOpen : public FileManagerOperation
 
     void operationError();
 
-    void listProjectNewInstruments();
+    void listProjectNewInstruments(int bank);
     void clearInstrumentList();
 
-    uint32_t calcProjectInstrumentsSize();
-    uint32_t countProjectPatterns();
 };
 
 #endif /* FILEMANAGER_PROJECTOPEN_H_ */

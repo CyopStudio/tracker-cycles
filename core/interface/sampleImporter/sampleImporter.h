@@ -121,7 +121,10 @@ class cSampleImporter : public ModuleBase
     void copyInstruments();
     void pasteInstruments();
 
-    uint8_t instrCopyStart;
+    int instrCopyStart; // an instrument's id, like pasteStart
+    int pasteStart = 0;
+    int pasteLeft = 0;
+    bool pasteNext();
 
     uint8_t commonPreviewButton; // = interfaceButton2; // ustawiane w setDefaultScreenFunct()
 
@@ -195,7 +198,26 @@ class cSampleImporter : public ModuleBase
     // instrumenty
     void listInstrumentSlots();
     std::optional<uint8_t> getFirstEmptyInstrumentSlot();
-    uint8_t selectedSlot = 0;
+    uint8_t selectedSlot = 0; // in the bank shown
+
+    // Tracker Cycles: the banks (core/tidal/tidal_banks.h)
+    int bank = 0;
+    int idOf(int slot) const;
+    bool isSound(int slot) const;
+    const strInstrument& soundAt(int slot) const;
+    bool isStreamed(int slot) const;
+    bool listLoaded();
+    void showBank(int newBank);
+    void showBankTitle();
+    void showBankKeys();
+    void jumpToSlot(uint8_t slot);
+    void showNumberedName(const char* wanted, int id);
+    bool bankKeysShown = false;
+    uint8_t instrumentDimTab[kSampleInstrumentsCount] = {};
+    uint32_t shownVersion = 0;
+    elapsedMillis versionDelay;
+    char bankTitle[8];
+    char messageLine2[40] = "";
 
     uint8_t instrUseMap[kSampleInstrumentsCount + 1];
     bool stepDelete;
@@ -364,7 +386,6 @@ class cSampleImporter : public ModuleBase
 
     char instrToCreate[15];
     char* parseNewName(uint8_t num);
-    uint8_t willCopyInstrFit(uint8_t length);
     uint8_t getActiveInstrInSelection();
     void resetInstrSel();
 

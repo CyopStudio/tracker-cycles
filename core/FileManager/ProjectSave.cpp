@@ -1,7 +1,7 @@
 #include "../tidal/tidal_editor.h"
 #include "ProjectSave.h"
 
-#include "VoiceStreamManager.h"
+#include "../tidal/tidal_banks.h"
 #include "fileManager.h"
 #include "fileManagerDefs.h"
 #include "fileTransfer.h"
@@ -47,16 +47,18 @@ void ProjectSave::update()
         }
         case ProjectSaveStep::copyInstrumentFiles:
         {
-            if (copyInstruments(currentInstrument, copyStep))
+            // empty slots of banks B to H take no time
+            bool isEmpty = true;
+            while (isEmpty && copyInstruments(currentInstrument, copyStep))
             {
                 currentInstrument++;
                 copyStep = 0;
-                if (currentInstrument >= kSampleInstrumentsCount)
+                if (currentInstrument >= tc::kBankSounds)
                 {
                     nextStep = ProjectSaveStep::finishStep;
+                    break;
                 }
-                instrumentsSizeCopied += fileTransfer.getBytesComplited();
-                fileTransfer.clearBytesComplited();
+                isEmpty = tc::bankSlot(currentInstrument) != 0 && !banks::active(currentInstrument);
             }
             break;
         }
@@ -94,10 +96,7 @@ float ProjectSave::getProgress()
         }
         case copyInstrumentFiles:
         {
-            float complited = instrumentsSizeCopied + fileTransfer.getBytesComplited();
-            float memoryProgress =
-              instrumentsSizeTotal > 0 ? ((float)complited / instrumentsSizeTotal * 0.8f) : 0;
-            progress = 0.2 + memoryProgress;
+            progress = 0.2f + 0.8f * currentInstrument / tc::kBankSounds;
             break;
         }
         default: break;
@@ -134,24 +133,23 @@ void ProjectSave::saveProjectInit()
         fileSystem->mkdir(0, projectSavePath);
     }
 
-    snprintf(projectSavePath,
-             pathSize,
-             cProjectsInstrumentsPathFormat,
-             newFileManager.getCurrentProjectPath(),
-             newFileManager.getCurrentProjectName());
     clearExistingInstrumentList();
-    if (!fileSystem->exists(projectSavePath))
+    for (int bank = tc::kBanks - 1; bank >= 0; bank--)
     {
-        fileSystem->mkdir(0, projectSavePath);
-        isIncrementalSave = false;
-    }
-    else if (isIncrementalSave)
-    {
-        listProjectExistingInstruments();
-    }
-    else
-    {
-        fileSystem->removeOnlyDirFiles(projectSavePath);
+        // Banks B to H have a folder of their own, once they have instruments.
+        newFileManager.getProjectSoundFolder(bank, projectSavePath, pathSize);
+        if (fileSystem->exists(projectSavePath))
+        {
+            if (!isIncrementalSave)
+            {
+                fileSystem->removeOnlyDirFiles(projectSavePath);
+            }
+        }
+        else if (bank == 0)
+        {
+            fileSystem->mkdir(0, projectSavePath);
+            isIncrementalSave = false;
+        }
     }
 
     snprintf(projectSavePath,
@@ -164,8 +162,6 @@ void ProjectSave::saveProjectInit()
         fileSystem->removeDirWithFiles(projectSavePath);
     }
 
-    instrumentsSizeTotal = calcWorkspaceInstrumentsSize();
-    instrumentsSizeCopied = 0;
     currentInstrument = 0;
     currentPattern = 1;
     copyStep = 0;
@@ -233,286 +229,153 @@ bool ProjectSave::copyPaterns(int& idx)
     return false;
 }
 
-bool ProjectSave::copyInstruments(int idx, uint8_t& copyState)
+// One instrument of the project, in memory or not: its file is written from the working copy, or
+// for a save under another name from the project it was opened from.
+bool ProjectSave::copyInstruments(int id, uint8_t& copyState)
 {
-    static char srcInstrFilePath[PATCH_SIZE];
-    static char destInstrFilePath[PATCH_SIZE];
+    static char srcPath[PATCH_SIZE];
+    static char destPath[PATCH_SIZE];
+    static uint32_t srcOffset;
+    static uint32_t srcBytes;
+    static bool srcIsOld; // the instrument's old file, moved out of the way
 
     if (copyState == 0)
     {
-        volatile int pathSize = sizeof(srcInstrFilePath);
-        char existingInstrFilePath[PATCH_SIZE] = { 0 };
+        const int bank = tc::bankOf(id);
+        const int number = tc::bankSlot(id) + 1;
+        const strInstrument& instrument = banks::info(id);
+        char folder[PATCH_SIZE];
+        newFileManager.getProjectSoundFolder(bank, folder, sizeof(folder));
 
-        if (isIncrementalSave && existingInstrumentsList != nullptr &&
-            existingInstrumentsList[idx] != nullptr)
+        if (tc::bankSlot(id) == 0 && isIncrementalSave)
         {
-            snprintf(existingInstrFilePath,
-                     pathSize,
-                     cProjectsInstrumentFileFormatNew,
-                     newFileManager.getCurrentProjectPath(),
-                     newFileManager.getCurrentProjectName(),
-                     idx + 1,
-                     existingInstrumentsList[idx]);
+            listProjectExistingInstruments(folder);
+        }
 
-            if (!fileSystem->exists(existingInstrFilePath))
+        char existingPath[PATCH_SIZE] = { 0 };
+        const char* const existingName =
+          existingInstrumentsList != nullptr ? existingInstrumentsList[tc::bankSlot(id)] : nullptr;
+        if (existingName != nullptr)
+        {
+            snprintf(existingPath, sizeof(existingPath), "%s/%d %s.pti", folder, number, existingName);
+            if (!fileSystem->exists(existingPath))
             {
-                snprintf(existingInstrFilePath,
-                         pathSize,
-                         cProjectsInstrumentFileFormatNewAlt,
-                         newFileManager.getCurrentProjectPath(),
-                         newFileManager.getCurrentProjectName(),
-                         idx + 1,
-                         existingInstrumentsList[idx]);
+                snprintf(existingPath, sizeof(existingPath), "%s/%02d %s.pti", folder, number, existingName);
             }
         }
 
-        if (isIncrementalSave)
+        if (isIncrementalSave && bank == 0)
         {
             char oldMtiPath[PATCH_SIZE];
-            snprintf(oldMtiPath,
-                     pathSize,
-                     cProjectsInstrumentFileFormatOld,
-                     newFileManager.getCurrentProjectPath(),
-                     newFileManager.getCurrentProjectName(),
-                     idx + 1);
+            snprintf(oldMtiPath, sizeof(oldMtiPath), "%s/instrument_%02d.mti", folder, number);
             if (fileSystem->exists(oldMtiPath))
             {
                 fileSystem->remove(oldMtiPath);
             }
         }
 
-        if (mtProject.instrument[idx].isActive == 0)
+        if (instrument.isActive == 0)
         {
-            if (existingInstrFilePath[0] != 0 && fileSystem->exists(existingInstrFilePath))
+            if (existingPath[0] != 0)
             {
-                fileSystem->remove(existingInstrFilePath);
+                fileSystem->remove(existingPath);
             }
             return true;
         }
 
-        snprintf(srcInstrFilePath, pathSize, cWorkspaceInstrumentFileFormatNew, idx + 1);
-        snprintf(destInstrFilePath,
-                 pathSize,
-                 cProjectsInstrumentFileFormatNew,
-                 newFileManager.getCurrentProjectPath(),
-                 newFileManager.getCurrentProjectName(),
-                 idx + 1,
-                 mtProject.instrument[idx].sample.file_name);
+        snprintf(destPath, sizeof(destPath), "%s/%d %s.pti", folder, number, instrument.sample.file_name);
 
-        uint32_t wsFileSize =
-          fileSystem->exists(srcInstrFilePath) ? fileSystem->getFileSize(srcInstrFilePath) : 0;
+        strInstrument settings = instrument;
+        settings.sample.address = nullptr;
+        strInstrumentFile header;
+        newFileManager.writeInstrumentToFileStruct(&settings, &header);
+        uint32_t outFileSize = 0;
 
-        if (wsFileSize > sizeof(strInstrumentFile))
+        const bool hasSource = banks::audioFile(id,
+                                                srcPath,
+                                                sizeof(srcPath),
+                                                srcOffset,
+                                                srcBytes,
+                                                isIncrementalSave || sourceName[0] != 0 ? sourcePath : nullptr,
+                                                isIncrementalSave || sourceName[0] != 0 ? sourceName : nullptr);
+        if (!hasSource)
         {
-            if (existingInstrFilePath[0] != 0 &&
-                strcmp(existingInstrFilePath, destInstrFilePath) != 0 &&
-                fileSystem->exists(existingInstrFilePath))
-            {
-                fileSystem->remove(existingInstrFilePath);
-            }
-            copyState = 1;
+            // Nothing to write the audio from. What the project has stays.
+            return true;
         }
-        else
+
+        // the audio is there already: the name and the settings
+        uint32_t existingOffset = 0;
+        if (existingPath[0] != 0 && newFileManager.getPtiFileDataOffset(existingPath, existingOffset) &&
+            existingOffset == sizeof(strInstrumentFile) &&
+            (strcmp(srcPath, existingPath) == 0 ||
+             (banks::audioIsSaved(id) &&
+              fileSystem->getFileSize(existingPath) == sizeof(strInstrumentFile) + srcBytes)))
         {
-            bool canUpdateHeaderInPlace = false;
-            strInstrumentFile existingHeader;
-
-            if (isIncrementalSave && existingInstrFilePath[0] != 0 &&
-                fileSystem->exists(existingInstrFilePath) &&
-                fileSystem->getFileSize(existingInstrFilePath) > sizeof(strInstrumentFile))
+            if (strcmp(existingPath, destPath) != 0)
             {
-                memset(&existingHeader, 0, sizeof(existingHeader));
-                uint8_t hdrLoadStatus = fileTransfer.loadFileToMemory(existingInstrFilePath,
-                                                                      (uint8_t*)&existingHeader,
-                                                                      sizeof(strInstrumentFile),
-                                                                      fileWholeOnce);
-                if (hdrLoadStatus == fileTransferEnd &&
-                    existingHeader.instrumentDataAndHeader.instrHeader.id_file[0] == 'T' &&
-                    existingHeader.instrumentDataAndHeader.instrHeader.id_file[1] == 'I' &&
-                    existingHeader.instrumentDataAndHeader.instrHeader.size ==
-                      sizeof(strInstrument))
-                {
-                    canUpdateHeaderInPlace = true;
-                }
+                fileSystem->remove(destPath);
+                fileSystem->rename(existingPath, destPath);
             }
-
-            if (canUpdateHeaderInPlace)
+            strInstrumentFile oldHeader;
+            if (fileTransfer.loadFileToMemory(
+                  destPath, (uint8_t*)&oldHeader, sizeof(oldHeader), fileWholeOnce) != fileTransferEnd ||
+                memcmp(&oldHeader, &header, sizeof(header)) != 0)
             {
-                if (strcmp(existingInstrFilePath, destInstrFilePath) != 0)
-                {
-                    if (fileSystem->exists(destInstrFilePath))
-                    {
-                        fileSystem->remove(destInstrFilePath);
-                    }
-                    fileSystem->rename(existingInstrFilePath, destInstrFilePath);
-                }
-
-                strInstrumentFile newHeader;
-                memset(&newHeader, 0, sizeof(newHeader));
-                bool hasWsHeader = false;
-                if (wsFileSize == sizeof(strInstrumentFile))
-                {
-                    if (fileTransfer.loadFileToMemory(srcInstrFilePath,
-                                                      (uint8_t*)&newHeader,
-                                                      sizeof(strInstrumentFile),
-                                                      fileWholeOnce) == fileTransferEnd)
-                    {
-                        hasWsHeader = true;
-                    }
-                }
-                if (!hasWsHeader)
-                {
-                    newFileManager.writeInstrumentToFileStruct(&mtProject.instrument[idx],
-                                                               &newHeader);
-                }
-
-                if (memcmp(&existingHeader, &newHeader, sizeof(strInstrumentFile)) != 0)
-                {
-                    uint32_t outFileSize = 0;
-                    uint8_t saveStatus = fileTransfer.saveInstrumentStructToInstrumentFile(
-                      (uint8_t*)&newHeader,
-                      sizeof(strInstrumentFile),
-                      destInstrFilePath,
-                      &outFileSize);
-                    if (saveStatus >= fileTransferError)
-                    {
-                        operationError();
-                        return false;
-                    }
-                }
-
-                instrumentsSizeCopied += sizeof(strInstrumentFile);
-                return true;
-            }
-            else
-            {
-                if (existingInstrFilePath[0] != 0 && fileSystem->exists(existingInstrFilePath))
-                {
-                    fileSystem->remove(existingInstrFilePath);
-                }
-                if (fileSystem->exists(destInstrFilePath))
-                {
-                    fileSystem->remove(destInstrFilePath);
-                }
-
-                strInstrumentFile newHeader;
-                newFileManager.writeInstrumentToFileStruct(&mtProject.instrument[idx], &newHeader);
-
-                uint32_t outFileSize = 0;
-                uint8_t saveStatus = fileTransfer.saveInstrumentStructToInstrumentFile(
-                  (uint8_t*)&newHeader, sizeof(strInstrumentFile), destInstrFilePath, &outFileSize);
-                if (saveStatus != fileTransferEnd)
+                if (fileTransfer.saveInstrumentStructToInstrumentFile(
+                      (uint8_t*)&header, sizeof(header), destPath, &outFileSize) >= fileTransferError)
                 {
                     operationError();
                     return false;
                 }
-
-                if (wsFileSize < sizeof(strInstrumentFile))
-                {
-                    fileTransfer.saveInstrumentStructToInstrumentFile(
-                      (uint8_t*)&newHeader,
-                      sizeof(strInstrumentFile),
-                      srcInstrFilePath,
-                      &outFileSize);
-                }
-
-                instrumentsSizeCopied += sizeof(strInstrumentFile);
-                copyState = 2;
             }
-        }
-    }
-
-    if (copyState == 1)
-    {
-        uint8_t loadStatus = fileTransfer.copyFile(srcInstrFilePath, destInstrFilePath);
-
-        if (loadStatus == fileTransferEnd)
-        {
             return true;
         }
-        else if (loadStatus == fileTransferFileNoExist)
-        {
-            return true;
-        }
-        else if (loadStatus >= fileTransferError)
-        {
-            operationError();
-        }
-        return false;
-    }
 
-    if (copyState == 2)
-    {
-        uint32_t dataSizeBytes = mtProject.instrument[idx].sample.length *
-                                 (newFileManager.isInstrumentStereo(idx) ? 4 : 2);
-
-        if (mtProject.sampleMemory[idx].isStreamed)
+        srcIsOld = false;
+        if (existingPath[0] != 0)
         {
-            const char* streamSrcPath = voiceStreamManager.getInstrumentStreamPath(idx);
-            if (streamSrcPath && streamSrcPath[0] != 0 &&
-                strcmp(streamSrcPath, destInstrFilePath) != 0 &&
-                fileSystem->exists(streamSrcPath))
+            if (strcmp(srcPath, existingPath) == 0)
             {
-                auto [srcOpen, srcHandle] =
-                  fileSystem->openFile(streamSrcPath, FileSystem::FileOpenMode::kRead);
-                if (srcOpen)
-                {
-                    auto [dstOpen, dstHandle] =
-                      fileSystem->openFile(destInstrFilePath, FileSystem::FileOpenMode::kWriteOpen);
-                    if (dstOpen)
-                    {
-                        fileSystem->seekFile(mtProject.sampleMemory[idx].fileDataOffset, srcHandle);
-                        fileSystem->seekFile(sizeof(strInstrumentFile), dstHandle);
-
-                        uint8_t copyBuf[4096];
-                        uint32_t remaining = dataSizeBytes;
-                        while (remaining > 0)
-                        {
-                            uint32_t toRead = std::min<uint32_t>(remaining, sizeof(copyBuf));
-                            int32_t bytesRead = fileSystem->readFile(copyBuf, toRead, srcHandle);
-                            if (bytesRead <= 0)
-                            {
-                                break;
-                            }
-                            int32_t bytesWritten =
-                              fileSystem->writeFile(copyBuf, bytesRead, dstHandle);
-                            if (bytesWritten != bytesRead)
-                            {
-                                break;
-                            }
-                            remaining -= static_cast<uint32_t>(bytesRead);
-                        }
-                        fileSystem->closeFile(dstHandle);
-                    }
-                    fileSystem->closeFile(srcHandle);
-
-                    voiceStreamManager.setupInstrumentStream(idx,
-                                                             destInstrFilePath,
-                                                             sizeof(strInstrumentFile),
-                                                             mtProject.instrument[idx].sample.length,
-                                                             newFileManager.isInstrumentStereo(idx));
-                }
+                snprintf(srcPath, sizeof(srcPath), "%s/old.tmp", folder);
+                fileSystem->remove(srcPath);
+                fileSystem->rename(existingPath, srcPath);
+                srcIsOld = true;
             }
-            instrumentsSizeCopied += dataSizeBytes;
-            return true;
+            else
+            {
+                fileSystem->remove(existingPath);
+            }
         }
-
-        uint8_t* dataSourceAddress = (uint8_t*)mtProject.instrument[idx].sample.address;
-
-        uint8_t saveStatus = fileTransfer.saveSampleRawDataToFile(
-          dataSourceAddress, dataSizeBytes, destInstrFilePath, sizeof(strInstrumentFile));
-
-        if (saveStatus == fileTransferEnd)
+        if (bank != 0 && !fileSystem->exists(folder))
         {
-            return true;
+            fileSystem->mkdir(0, folder);
         }
-        else if (saveStatus >= fileTransferError)
+        fileSystem->remove(destPath);
+        if (fileTransfer.saveInstrumentStructToInstrumentFile(
+              (uint8_t*)&header, sizeof(header), destPath, &outFileSize) != fileTransferEnd)
         {
             operationError();
+            return false;
         }
-        return false;
+        copyState = 1;
     }
 
+    const uint8_t status = fileTransfer.copyRawDataBetweenFiles(
+      srcPath, srcOffset, destPath, sizeof(strInstrumentFile), srcBytes);
+    if (status == fileTransferEnd)
+    {
+        if (srcIsOld)
+        {
+            fileSystem->remove(srcPath);
+        }
+        banks::audioSaved(id);
+        return true;
+    }
+    if (status >= fileTransferError)
+    {
+        operationError();
+    }
     return false;
 }
 
@@ -546,6 +409,7 @@ void ProjectSave::saveProjectFinish()
     //-----------------------------------
 
     mtProject.values.projectNotSavedFlag = 0;
+    banks::rebindStreams();
     tidalProjectSaved();  // Tracker Cycles (plan 4e): the code into the (now saved) project folder
 
     newFileManager.setStatus(fmSaveEnd);
@@ -570,6 +434,15 @@ bool ProjectSave::saveProject(char* projectPathToSave, char* projectNameToSave)
       newFileManager.getCurrentProjectName()[0] != 0 &&
       newFileManager.projectExist(newFileManager.getCurrentProjectPath(),
                                   newFileManager.getCurrentProjectName());
+
+    snprintf(sourcePath,
+             sizeof(sourcePath),
+             "%s",
+             hadSavedBackingProject ? newFileManager.getCurrentProjectPath() : "");
+    snprintf(sourceName,
+             sizeof(sourceName),
+             "%s",
+             hadSavedBackingProject ? newFileManager.getCurrentProjectName() : "");
 
     // zmien nazwe otwartego projektu w pamieci i w workspace
     if (projectNameToSave != nullptr && projectPathToSave != nullptr)
@@ -623,7 +496,7 @@ bool ProjectSave::saveProject(char* projectPathToSave, char* projectNameToSave)
 
 //=================================================================================================
 //=================================================================================================
-void ProjectSave::listProjectExistingInstruments()
+void ProjectSave::listProjectExistingInstruments(const char* folder)
 {
     clearExistingInstrumentList();
 
@@ -634,16 +507,7 @@ void ProjectSave::listProjectExistingInstruments()
     }
 
     existingInstrumentsSizeOut = 0;
-    char projectInstrumentPath[PATCH_SIZE];
-    volatile int pathSize = sizeof(projectInstrumentPath);
-
-    snprintf(projectInstrumentPath,
-             pathSize,
-             cProjectsInstrumentsPathFormat,
-             newFileManager.getCurrentProjectPath(),
-             newFileManager.getCurrentProjectName());
-
-    int instrumentsFound = fileSystem->createInstrumentsList(projectInstrumentPath,
+    int instrumentsFound = fileSystem->createInstrumentsList(folder,
                                                              existingInstrumentsList,
                                                              kSampleInstrumentsCount,
                                                              &existingInstrumentsSizeOut);
@@ -677,40 +541,3 @@ void ProjectSave::operationError()
     clearExistingInstrumentList();
     stopOperationWithError(fmSaveError);
 }
-
-uint32_t ProjectSave::calcWorkspaceInstrumentsSize()
-{
-    char currentPatch[PATCH_SIZE];
-    int32_t size = 0;
-
-    for (uint8_t i = 0; i < kSampleInstrumentsCount; i++)
-    {
-        if (mtProject.instrument[i].isActive == 0)
-        {
-            continue;
-        }
-
-        snprintf(currentPatch, PATCH_SIZE, cWorkspaceInstrumentFileFormatNew, i + 1);
-        uint32_t wsSize =
-          fileSystem->exists(currentPatch) ? fileSystem->getFileSize(currentPatch) : 0;
-
-        if (wsSize > sizeof(strInstrumentFile))
-        {
-            size += wsSize;
-        }
-        else if (isIncrementalSave && existingInstrumentsList != nullptr &&
-                 existingInstrumentsList[i] != nullptr)
-        {
-            size += sizeof(strInstrumentFile);
-        }
-        else
-        {
-            size += sizeof(strInstrumentFile) + newFileManager.getSampleMemorySize(i, i);
-        }
-    }
-
-    return size > 0 ? size : 0;
-}
-
-//=================================================================================================
-//=================================================================================================

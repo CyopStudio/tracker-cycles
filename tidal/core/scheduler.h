@@ -216,6 +216,12 @@ public:
     // The first entry not played yet of the sample slots that starts
     // instrument `chan`: its block, or false (background sample moves).
     bool nextStart(uint8_t chan, uint32_t& block) const;
+    // What the slot plays now and, if a switch is pending, next: roots in the
+    // live program (0 = nothing).
+    void playingRoots(int slot, uint16_t& now, uint16_t& next) const {
+        now = slot_[slot].expr;
+        next = slot_[slot].pending ? slot_[slot].next : 0;
+    }
     // Cycles per second (exact). Takes effect at the window boundary after
     // everything already queued (<= lookahead + one window from now).
     void setCps(Q cps);

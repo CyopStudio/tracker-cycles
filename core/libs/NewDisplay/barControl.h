@@ -7,6 +7,7 @@ struct strBarData
 {
     uint8_t changingColor = 0;
     int value = 0xFFFFFF;
+    int loaded = 0; // controlStyleCompareTwoValues: a paler part above the control's value
 };
 
 //--------------------------------------------------------------------

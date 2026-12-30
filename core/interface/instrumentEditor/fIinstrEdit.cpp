@@ -1,3 +1,4 @@
+#include "../tidal/tidal_banks.h"
 #include "instrumentEditor/instrumentEditor.h"
 #include "mtWavetableEnvelopes.h"
 
@@ -81,6 +82,13 @@ void cInstrumentEditor::update()
 #endif
 }
 
+// The last one shown, when a screen can't show a MIDI channel or a synth.
+static void openSampleInstrument()
+{
+    banks::setCurrent(banks::current());
+    banks::openCurrent(false);
+}
+
 void cInstrumentEditor::start(uint32_t options)
 {
     moduleRefresh = 1;
@@ -88,9 +96,10 @@ void cInstrumentEditor::start(uint32_t options)
     const uint8_t prevMode = mode;
 #endif
 
+    banks::openCurrent(false);
     if (mtProject.values.lastUsedInstrument >= SYNTH_INSTRUMENTS_START_IDX + kSynthParts)
     {
-        mtProject.values.lastUsedInstrument = 0;
+        openSampleInstrument();
     }
 
     bool openEffectsWindow = false;
@@ -129,7 +138,7 @@ void cInstrumentEditor::start(uint32_t options)
             {
                 if (mtProject.values.lastUsedInstrument >= kSampleInstrumentsCount)
                 {
-                    mtProject.values.lastUsedInstrument = 0;
+                    openSampleInstrument();
                 }
                 mode = mtInstEditModeEnv;
             }
@@ -139,7 +148,7 @@ void cInstrumentEditor::start(uint32_t options)
         {
             if (mtProject.values.lastUsedInstrument >= kSampleInstrumentsCount)
             {
-                mtProject.values.lastUsedInstrument = 0;
+                openSampleInstrument();
             }
             mode = mtInstEditModeInstrSynth;
             break;
@@ -248,12 +257,9 @@ void cInstrumentEditor::start(uint32_t options)
         {
             if (mtProject.values.lastUsedInstrument >= kSampleInstrumentsCount)
             {
-                if (instListPos >= kSampleInstrumentsCount)
-                {
-                    instListPos = 0;
-                }
-                mtProject.values.lastUsedInstrument = instListPos;
+                openSampleInstrument();
             }
+            instListPos = tc::bankSlot(banks::current());
 
             editorInstrument = &mtProject.instrument[mtProject.values.lastUsedInstrument];
 
@@ -304,6 +310,7 @@ void cInstrumentEditor::start(uint32_t options)
 
 void cInstrumentEditor::stop()
 {
+    banks::closeCurrent();
     mtPopups.hideInfoPopup();
     keyboardManager.deactivateKeyboard();
     sequencer.stopManualNotes();
@@ -1058,7 +1065,9 @@ void cInstrumentEditor::changeInstList(int16_t value)
 {
     IE->instListPos = clamp(IE->instListPos + value, 0, kSampleInstrumentsCount - 1);
 
-    mtProject.values.lastUsedInstrument = instListPos;
+    banks::setCurrent(tc::soundId(tc::bankOf(banks::current()), instListPos));
+    banks::openCurrent(false);
+    instListPos = tc::bankSlot(banks::current());
     editorInstrument = &mtProject.instrument[mtProject.values.lastUsedInstrument];
 
     IE->showInstList();
@@ -2165,11 +2174,7 @@ void cInstrumentEditor::onControlChangeReceive(int param, int value)
 
     if (mtProject.values.lastUsedInstrument >= kSampleInstrumentsCount)
     {
-        if (instListPos >= kSampleInstrumentsCount)
-        {
-            instListPos = 0;
-        }
-        editorInstrument = &mtProject.instrument[instListPos];
+        editorInstrument = &mtProject.instrument[banks::currentSlot()];
     }
     else
     {
@@ -2970,6 +2975,7 @@ static void functInstrument(uint8_t state)
 
     if (state == buttonRelease)
     {
+        banks::openCurrent(false);
         if (mtProject.values.lastUsedInstrument < kSampleInstrumentsCount)
         {
             IE->editorInstrument = &mtProject.instrument[mtProject.values.lastUsedInstrument];

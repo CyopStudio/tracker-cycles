@@ -1,5 +1,6 @@
 #include "InstrumentDelete.h"
 
+#include "../tidal/tidal_banks.h"
 #include "fileManager.h"
 #include "fileManagerDefs.h"
 #include "fileTransfer.h"
@@ -26,9 +27,9 @@ void InstrumentDelete::update()
         }
         case InstrumentDeleteStep::manageMemory:
         {
-            for (int idx = deleteStartIdx; idx <= deleteEndIdx; idx++)
+            for (int id = deleteStartIdx; id <= deleteEndIdx; id++)
             {
-                newFileManager.releaseSampleMemory(idx);
+                banks::drop(id);
             }
 
             nextStep = InstrumentDeleteStep::finishStep;
@@ -54,7 +55,7 @@ void InstrumentDelete::deleteInstrumentInit()
     char instrFilePath[WORKSPACE_INSTRUMENTS_FORMAT_MAX_LENGTH];
     volatile int pathSize = sizeof(instrFilePath);
 
-    for (uint8_t idx = deleteStartIdx; idx <= deleteEndIdx; idx++)
+    for (int idx = deleteStartIdx; idx <= deleteEndIdx; idx++)
     {
         snprintf(instrFilePath, pathSize, cWorkspaceInstrumentFileFormatNew, idx + 1);
 
@@ -70,7 +71,7 @@ void InstrumentDelete::deleteSamples()
     char sampleFilePath[WORKSPACE_SAMPLES_FORMAT_MAX_LENGTH];
     volatile int pathSize = sizeof(sampleFilePath);
 
-    for (uint8_t idx = deleteStartIdx; idx <= deleteEndIdx; idx++)
+    for (int idx = deleteStartIdx; idx <= deleteEndIdx; idx++)
     {
         snprintf(sampleFilePath, pathSize, cWorkspaceSamplesFilesFormat, idx + 1);
 
@@ -83,15 +84,6 @@ void InstrumentDelete::deleteSamples()
 
 void InstrumentDelete::deleteInstrumentFinish()
 {
-    for (uint8_t instr = deleteStartIdx; instr <= deleteEndIdx; instr++)
-    {
-        if (mtProject.instrument[instr].isActive == 1)
-        {
-            newFileManager.setDefaultActiveInstrument(&mtProject.instrument[instr]);
-            newFileManager.completeLoadedInstrumentStruct(instr, false);
-        }
-    }
-
     newFileManager.setStatus(fmDeleteInstrumentsEnd);
     newFileManager.setCurrentOperation(fmNoOperation);
 }
@@ -99,7 +91,8 @@ void InstrumentDelete::deleteInstrumentFinish()
 //=================================================================================================
 //=================================================================================================
 
-bool InstrumentDelete::deleteInstruments(uint8_t instrumentSlotFrom, uint8_t instrumentSlotTo)
+// Instruments of any bank: ids, not engine slots.
+bool InstrumentDelete::deleteInstruments(int instrumentSlotFrom, int instrumentSlotTo)
 {
     if (newFileManager.getStatus() != fmIdle)
         return false;

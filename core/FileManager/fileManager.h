@@ -162,7 +162,7 @@ class cFileManager
     void setStatus(uint8_t status) { this->status = status; }
 
     uint8_t getCurrentOperation() { return currentOperation; }
-    void setCurrentOperation(uint8_t operation) { currentOperation = operation; }
+    void setCurrentOperation(uint8_t operation);
     void resetCurrentOperationStep() { currentOperationStep = 0; }
 
     uint8_t getProgress();
@@ -239,22 +239,20 @@ class cFileManager
       char* const* sourceFileList,
       uint16_t fileFrom,
       uint16_t fileTo,
-      uint8_t instrumentSlot,
+      int instrument, // id of the first (tidal_banks.h)
       uint16_t dataFrom,
       uint16_t dataTo,
       bool isLofi,
       FileManagerOperation::SampleLoadMode loadMode = FileManagerOperation::SampleLoadMode::kRam);
-    bool importSampleToProject(char* filePath, char* fileName, uint8_t instrumentSlot);
+    bool importSampleToProject(char* filePath, char* fileName, int instrument);
     // Joins the files into one Beat Slice instrument, see BeatSliceImport
     bool importBeatSlicesToProject(const char* sourceDirPath,
                                    char* const* sourceFileList,
                                    uint16_t fileFrom,
                                    uint16_t fileTo,
-                                   uint8_t instrumentSlot);
+                                   int instrument);
     const BeatSliceImport& getBeatSliceImport() const { return beatSliceImport; }
-    bool copyInstrumentsInWorkspace(uint8_t copyInstrSrc,
-                                    uint8_t copyInstrCount,
-                                    uint8_t copyInstrDest);
+    bool copyInstrument(int from, int to); // ids (tidal_banks.h)
 
     bool browseFirmwares();
 
@@ -267,7 +265,7 @@ class cFileManager
     bool previevSamplefromSD(const char* filePath, uint16_t from, uint16_t to);
     bool stopPrevievSamplefromSD();
 
-    bool deleteInstruments(uint8_t instrumentSlotFrom, uint8_t instrumentSlotTo);
+    bool deleteInstruments(int instrumentSlotFrom, int instrumentSlotTo); // ids (tidal_banks.h)
 
 
     bool deleteProjectOrFolder(char* projectPath);
@@ -340,6 +338,7 @@ class cFileManager
     void releaseAllSampleMemory();
     void setSampleAddress(int idx, uint8_t* address, bool stereo);
     void refreshUsedMemory();
+    void stopNotesFromMemory(const uint8_t* from, const uint8_t* to);
 
     bool isFilePtiInstrument(char* file);
     uint32_t getSampleMemorySize(int fromSlot, int toSlot);
@@ -385,6 +384,17 @@ class cFileManager
 
     bool isWorkspaceInstrumentPtiFileValid(int idx);
     bool resolveProjectInstrumentPtiPath(int idx, char* outPath, size_t maxLen);
+    // Tracker Cycles: of an instrument in any bank (core/tidal/tidal_banks.h)
+    bool resolveProjectSoundPath(int id,
+                                 char* outPath,
+                                 size_t maxLen,
+                                 const char* path = nullptr,
+                                 const char* name = nullptr);
+    void getProjectSoundFolder(int bank,
+                               char* outPath,
+                               size_t maxLen,
+                               const char* path = nullptr,
+                               const char* name = nullptr);
     bool getPtiFileDataOffset(const char* path, uint32_t& dataOffsetOut);
     bool isPtiFileValid(char* path,
                         bool& stereo,

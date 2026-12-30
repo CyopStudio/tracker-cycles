@@ -11,6 +11,7 @@ class Platform;
 #ifdef TIDAL_EDITOR
 namespace tc {
 class Editor;
+class Program;
 struct CodeScreen;
 struct CodeGeometry;
 }  // namespace tc
@@ -25,6 +26,8 @@ void tidalEditorJog(int detents, bool shift);
 bool tidalTypingMidi(uint8_t channel, uint8_t cc, uint8_t value);
 // The editor is on the screen: keys typed while it isn't are dropped.
 void tidalEditorSetShown(bool shown);
+// The words `s` names on the page shown: `fn` for each.
+void tidalEditorPageSounds(void (*fn)(void* ctx, const tc::Program& p, uint16_t node), void* ctx);
 tc::Editor* tidalEditorModel();  // null until created
 // Something changed that the screen should show (consumes the flag).
 bool tidalEditorTakeDirty();

@@ -22,6 +22,8 @@
 #include "../../tidal/core/check.h"
 #include "../../tidal/core/parse.h"
 #include "../../tidal/core/scheduler.h"
+#include "../../tidal/core/sample_pool.h"
+#include "tidal_banks.h"
 #include "tidal_device.h"
 
 namespace {
@@ -112,7 +114,7 @@ void publishSnap() {
 float pulseAt(const ClockSnap& s, int64_t sample) { return s.pulse0 + (float)(sample - s.s0) * s.pulsesPerSample; }
 
 // ---- project / evaluate -------------------------------------------------------------
-uint32_t instrumentSignature() {
+uint32_t instrumentSignature() {  // of what is in the engine's slots
     uint32_t h = 2166136261u;
     for (int i = 0; i < kSampleInstrumentsCount; i++) {
         const strInstrument& ins = mtProject.instrument[i];
@@ -122,12 +124,6 @@ uint32_t instrumentSignature() {
         h = (h ^ ins.playMode) * 16777619u;
     }
     return h;
-}
-
-int activeInstruments() {
-    int n = 0;
-    for (int i = 0; i < kSampleInstrumentsCount; i++) n += mtProject.instrument[i].isActive == 1;
-    return n;
 }
 
 void transportPlay() {}  // the editor evaluates (Pattern); Play on other screens does nothing
@@ -406,18 +402,47 @@ int tidalPlayerSounding() {
 }
 int tidalPlayerCap() { return voice.effectiveCap(); }
 
+void tidalPlayerSounds(void (*fn)(void* ctx, const tc::Program& p, uint16_t node), void* ctx) {
+    if (!gStarted) return;
+    for (int s = 0; s < tc::kSampleSlots; s++) {
+        uint16_t now, next;
+        sched->playingRoots(s, now, next);
+        if (now) tc::forEachSound(*live, now, fn, ctx);
+        if (next) tc::forEachSound(*live, next, fn, ctx);
+    }
+}
+bool tidalPlayerNextStart(int slot, uint32_t& inUs) {
+    uint32_t block = 0;
+    if (!gStarted || !sched->nextStart((uint8_t)slot, block)) return false;
+    const int32_t d = (int32_t)(block - sched->block());
+    inUs = d > 0 ? (uint32_t)d * 2902u : 0;
+    return true;
+}
+static void refill() {
+    // an instrument was loaded or unloaded: `s` names find their slots again
+    static uint32_t seen = 0;
+    if (banks::version() != seen) {
+        seen = banks::version();
+        mapper.instrumentsChanged();
+    }
+    sched->update(clockUs, kUpdateBudgetUs);
+}
+void tidalPlayerRefill() {
+    if (gStarted) refill();
+}
+
 void tidalPlayerUpdate(Platform* platform) {
     gPlatform = platform;
     const uint32_t ms = platform->getTimer()->millis();
     if (!gStarted) {
         // wait for the project's instruments (loading takes a while): some
         // loaded and the file manager done, or the latest start time
-        const bool loaded = activeInstruments() && newFileManager.getCurrentOperation() == fmNoOperation;
+        const bool loaded = banks::activeCount(-1) && newFileManager.getCurrentOperation() == fmNoOperation;
         if (ms < kStartMs || (ms < kStartLatestMs && !loaded)) return;
         start();
         return;
     }
-    sched->update(clockUs, kUpdateBudgetUs);
+    refill();
     if (ms - gLastSnapMs >= 20) {  // the MIDI clock's view of the cycle clock (soft double: not every pass)
         gLastSnapMs = ms;
         publishSnap();
@@ -427,7 +452,7 @@ void tidalPlayerUpdate(Platform* platform) {
         const uint32_t sig = instrumentSignature();
         if (sig != gInstrumentSig) {
             gInstrumentSig = sig;
-            mapper.instrumentsChanged();
+            banks::changed();
         }
     }
 }

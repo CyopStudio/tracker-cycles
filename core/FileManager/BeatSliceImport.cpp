@@ -1,6 +1,7 @@
 #include "BeatSliceImport.h"
 
 #include "AudioDataUtilities.h"
+#include "../tidal/tidal_banks.h"
 #include "fileManager.h"
 #include "fileManagerDefs.h"
 #include "fileTransfer.h"
@@ -68,7 +69,7 @@ bool BeatSliceImport::start(const char* sourceDirPath,
                             char* const* sourceFileList,
                             uint16_t fileFrom,
                             uint16_t fileTo,
-                            uint8_t instrumentSlot)
+                            int instrument)
 {
     if (newFileManager.getStatus() != fmIdle ||
         newFileManager.getCurrentOperation() != fmNoOperation)
@@ -76,16 +77,21 @@ bool BeatSliceImport::start(const char* sourceDirPath,
         return false;
     }
     if (sourceDirPath == nullptr || sourceFileList == nullptr || fileTo < fileFrom ||
-        fileTo - fileFrom >= MAX_SLICE_NUMBER || instrumentSlot >= kSampleInstrumentsCount)
+        fileTo - fileFrom >= MAX_SLICE_NUMBER || instrument < 0 || instrument >= tc::kBankSounds)
     {
         return false;
+    }
+    id = instrument;
+    slot = banks::take(id);
+    if (slot < 0)
+    {
+        return false; // every engine slot is playing
     }
 
     dirPath = sourceDirPath;
     fileList = sourceFileList;
     firstFile = fileFrom;
     listedFilesCount = fileTo - fileFrom + 1;
-    slot = instrumentSlot;
 
     usedFilesCount = 0;
     currentFile = 0;
@@ -243,9 +249,7 @@ bool BeatSliceImport::calculateLayout()
     }
 
     const uint32_t bytesPerFrame = sizeof(int16_t) * (stereo ? 2 : 1);
-    const uint32_t usedByOthers =
-      newFileManager.getSampleMemorySize(0, kSampleInstrumentsCount - 1) -
-      newFileManager.getSampleMemorySize(slot, slot);
+    const uint32_t usedByOthers = banks::staysBytes(slot);
     const uint32_t freeBytes =
       mtProject.max_memory > usedByOthers ? mtProject.max_memory - usedByOthers : 0;
 
@@ -290,11 +294,13 @@ void BeatSliceImport::prepareInstrument()
     setInstrumentName();
 
     newFileManager.completeLoadedInstrumentStruct(slot, true, totalFrames);
-    newFileManager.setInstrumentSampleAddress(slot, stereo ? 2 : 1, totalFrames);
-
     currentFile = 0;
     writtenFrames = 0;
     step = Step::kLoadFiles;
+    if (!newFileManager.setInstrumentSampleAddress(slot, stereo ? 2 : 1, totalFrames))
+    {
+        fail(Result::kNotEnoughMemory);
+    }
 }
 
 void BeatSliceImport::loadNextPart()
@@ -398,6 +404,7 @@ void BeatSliceImport::saveSample()
     if (newFileManager.saveSampleDataToWorkspace(slot))
     {
         engine.clearBlockedInstrument(slot);
+        banks::changed();
         newFileManager.setStatus(fmImportSamplesEnd);
         newFileManager.setCurrentOperation(fmNoOperation);
     }
@@ -434,32 +441,8 @@ void BeatSliceImport::setInstrumentName()
         newFileManager.copySampleNameWithoutExtension(baseName, firstName, SAMPLE_NAME_SIZE);
     }
 
-    auto isNameTaken = [this](const char* name)
-    {
-        for (int i = 0; i < kSampleInstrumentsCount; i++)
-        {
-            if (i != slot && mtProject.instrument[i].isActive &&
-                strcmp(mtProject.instrument[i].sample.file_name, name) == 0)
-            {
-                return true;
-            }
-        }
-        return false;
-    };
-
-    // Several instruments can come from one folder: "kit", "kit 2", "kit 3"
-    char* const name = mtProject.instrument[slot].sample.file_name;
-    snprintf(name, SAMPLE_NAME_SIZE + 1, "%s", baseName);
-    for (int number = 2; number <= kSampleInstrumentsCount && isNameTaken(name); number++)
-    {
-        constexpr int kSuffixLen = 3;
-        snprintf(name,
-                 SAMPLE_NAME_SIZE + 1,
-                 "%.*s %d",
-                 (int)SAMPLE_NAME_SIZE - kSuffixLen,
-                 baseName,
-                 number);
-    }
+    // Several instruments can come from one folder: kit, kit2, kit3
+    banks::freeName(mtProject.instrument[slot].sample.file_name, SAMPLE_NAME_SIZE + 1, baseName, id);
 }
 
 void BeatSliceImport::setSlices()
@@ -496,6 +479,6 @@ void BeatSliceImport::fail(Result reason)
 // Empties the slot, as after a delete.
 void BeatSliceImport::releaseInstrument()
 {
-    newFileManager.completeLoadedInstrumentStruct(slot, false);
+    banks::drop(id);
     engine.clearBlockedInstrument(slot);
 }

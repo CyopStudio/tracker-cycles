@@ -13,6 +13,7 @@
 #include "util_string.h"
 
 #include "../../tidal/core/sample_pool.h"
+#include "../tidal/tidal_banks.h"
 
 #include <algorithm>
 #include <cstring>
@@ -31,7 +32,7 @@ bool cFileManager::startNewInstrumentSampleLoad(int idx,
     snprintf(samplePath,
              PATCH_SIZE,
              cWorkspaceInstrumentFileFormatNew,
-             idx + 1);
+             banks::fileNumber(idx));
 
     //----------------------------------------------------------------------------
     // old instruments with length = 0 exception handling
@@ -100,9 +101,8 @@ bool cFileManager::startNewInstrumentSampleLoad(int idx,
         bool stereo = isStereo && stereoSampleMode;
         uint32_t channels = stereo ? 2 : 1;
         uint32_t totalBytes = mtProject.instrument[idx].sample.length * channels * sizeof(int16_t);
-        uint32_t freeRam = (mtProject.max_memory > mtProject.used_memory)
-                             ? (mtProject.max_memory - mtProject.used_memory)
-                             : 0;
+        const uint32_t stays = banks::staysBytes(idx);
+        uint32_t freeRam = (mtProject.max_memory > stays) ? (mtProject.max_memory - stays) : 0;
         bool shouldStream = (mtProject.instrument[idx].sample.length > kStreamPreCacheFrames) &&
                             isPlayModeStreamable(mtProject.instrument[idx].playMode) &&
                             (mtProject.instrument[idx].isStreamPreferred() || totalBytes > freeRam);
@@ -129,7 +129,7 @@ bool cFileManager::startNewInstrumentSampleLoad(int idx,
     // if pti file not contains audio data it means there must be a mono .wav sample file in
     // workspace
     snprintf(
-      samplePath, WORKSPACE_INSTRUMENTS_FORMAT_MAX_LENGTH, cWorkspaceSamplesFilesFormat, idx + 1);
+      samplePath, WORKSPACE_INSTRUMENTS_FORMAT_MAX_LENGTH, cWorkspaceSamplesFilesFormat, banks::fileNumber(idx));
 
     if (ptiCorrect == false)
     {
@@ -281,7 +281,7 @@ bool cFileManager::loadSampleData(int idx,
             if (mtProject.instrument[idx].isStreamPreferred() || totalBytes > freeRam)
             {
                 char instrPath[PATCH_SIZE];
-                snprintf(instrPath, sizeof(instrPath), cWorkspaceInstrumentFileFormatNew, idx + 1);
+                snprintf(instrPath, sizeof(instrPath), cWorkspaceInstrumentFileFormatNew, banks::fileNumber(idx));
                 demoteRamInstrumentToStream(idx, instrPath, sizeof(strInstrumentFile), true);
             }
 
@@ -366,10 +366,9 @@ bool cFileManager::promoteStreamedInstrumentToRam(int idx)
 
     if (fullFrames > curRamFrames)
     {
-        const uint32_t oldBytes = getSampleMemorySize(idx, idx);
         const uint32_t newBytes = tc::poolRound(fullFrames * channels * sizeof(int16_t));
 
-        if (mtProject.used_memory - oldBytes + newBytes > mtProject.max_memory)
+        if (banks::staysBytes(idx) + newBytes > mtProject.max_memory)
         {
             return false;
         }
@@ -527,7 +526,7 @@ bool cFileManager::saveInstrumentStructToWorkspace(int idx)
 
     char instrumentToSave[PATCH_SIZE];
     volatile int pathSize = sizeof(instrumentToSave);
-    snprintf(instrumentToSave, pathSize, cWorkspaceInstrumentFileFormatNew, idx + 1);
+    snprintf(instrumentToSave, pathSize, cWorkspaceInstrumentFileFormatNew, banks::fileNumber(idx));
 
     uint32_t actualInstrumentFileSize = 0;
 
@@ -558,7 +557,7 @@ uint8_t cFileManager::saveInstrument(uint8_t idx)
     snprintf(instrumentToSave,
              pathSize,
              cWorkspaceInstrumentFileFormatNew,
-             idx + 1); // nazwy instrumentow od numeru 1
+             banks::fileNumber(idx)); // nazwy instrumentow od numeru 1
 
     uint32_t outFileSize = 0;
     uint8_t saveStatus =
