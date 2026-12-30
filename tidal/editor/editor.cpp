@@ -291,6 +291,7 @@ void Editor::enterSlot(int s) {
 }
 
 bool Editor::recheck(Program& p, Text& err) const {
+    pauseWork();  // (menus and the wheel try many edits)
     Error e;
     if (cps_) {  // editing setcps: only its expression is checked
         if (!checkCps(p, e)) {
