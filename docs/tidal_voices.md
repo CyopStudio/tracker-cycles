@@ -47,13 +47,38 @@ one sample voice and every new note cut the last.
 | :--- | :--- |
 | instrument, pitch (note / speed / fine tune), begin / end, slice, reverse | cutoff / hcutoff / bandf + resonance |
 | volume (gain / amp / velocity) | crush, shape |
-| amp envelope (attack / release, legato / sustain noteOff) | pan |
-| | room, delay sends |
+| amp envelope (attack / release, legato / sustain noteOff) | room, delay sends |
+| pan (1.2, "Pan per note" below) | |
 
-So a ringing tail follows the next note's filter, pan and sends; volume
+So a ringing tail follows the next note's filter and sends; volume
 does not jump (it is the player's gain). Pitch modulation that the
 player engine refreshes every block (LFOs, glide, performance mode)
 follows the newest note only.
+
+## Pan per note (1.2)
+
+Pan was per track until 1.2, so the two copies of a `jux` were summed and both
+came out on the last note's side. Now each player has its own pan
+(core/libs/Audio/player_pan.h, tidal/tests/test_pan.cpp):
+
+- While the sounding players of a track share one pan, nothing changes: one
+  chain, panned by MonoToStereo.
+- When they differ, `AudioSumPlayers` makes a left and a right mix (each player's
+  volume x pan), and each goes through a crusher / filter / amp of its own.
+  The setters write to both chains. At the change the right filter starts from
+  the left one's state, so a ringing note goes on without a click.
+- `AudioSideSum` puts both sides together again, every note once, for what takes
+  the track in mono: the sends, the level meter and the limiter's sidechain.
+- It needs `# voices 2` or more, as any overlap does: with 1 voice only one copy
+  of a `jux` plays. A streamed sample (one stream per track) can't do it either.
+- Crush, shape and filter are still the latest note's, on both sides: in
+  `jux (# crush 4)` both copies get the crush.
+- A stock note or a hard-panned one starts on its side; it used to start in the
+  middle and slide there in a block (a small click on the other side).
+- Cost, from the firmware's code run in an emulator (instructions per audio block, not
+  measured on a Tracker): +1,600 with nothing split, +6,200 for a split track,
+  +13,800 with filter and shape on (a block is ~520,000 cycles).
+- The Mini plays one note per track (feature/mini), so `jux` isn't in stereo there.
 
 ## Audio graph (per track, MK66)
 
@@ -65,7 +90,7 @@ player 2 ─┘   (gain per player)                         └─ sends (post f
 
 - `AudioSumPlayers` (core/libs/Audio/sum_players.h): no input -> no
   output; one input at unity gain -> passed through; else sum of input x
-  gain (Q16, `smulwb` / `smulwt`), saturated.
+  gain (Q16, `smulwb` / `smulwt`), saturated; two outputs when the pans differ.
 - Players are declared before the sum and the sum before the crusher in
   `AudioVoice` (construction order = AudioStream update order), so a
   player's block is consumed in the same pass: at most 2 extra audio

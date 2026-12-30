@@ -18,7 +18,7 @@ pages are [Time](tidal_time.md) (Perform again) and [Launch](tidal_launch.md)
 | Song | Launch |
 | File, Config, Params, Master, the Sample keys | close it and do what they do from the code |
 | Screen 1-8, Shift + Screen 1-8 | d1-d8, m1-m8 in / out: the tracks the moves work on. Opens with the current block's track in |
-| Pad | the move: a tap leaves it on (again: off), held 0.3 s or longer it ends when you let go, and what was on in its column before comes back |
+| Pad | the move: a tap leaves it on (again: off), held 0.3 s (Config > Perform can change it) or longer it ends when you let go, and what was on in its column before comes back |
 | Note / Instrument / FX1 / FX2 | when the next moves work: always, fill (the last beat of the bar), every 4 bars, sometimes (50 %). Moves.txt can change them |
 | Wheel (Shift: 4 steps) | how much, for the last move pressed |
 | Shift + pad | prepare a move for the drop (orange frame) |
@@ -102,3 +102,22 @@ and fails with "nested too deeply" instead of crashing, for typed code too. A
 punched track that fails plays its own code on, goes out and says so
 (`Scheduler::takePunchFailed`). The arrays of `echo`, `iter` and `stack` are
 now as large as the call needs (they took 3-5 KB each).
+
+2026-12-30, after Am-En's d3 stopped (eight layers over `slice`): the big
+locals went out of the frames every nested function has on the stack
+(`query` / `queryMore`, `qNode` / `qMini`, `callLib` / `callLib1-3`, and
+`qEvery` for `every` / `every'`). Bytes, ARM code in an emulator; the notes are
+the same and slightly less code runs (up to 0.8 %):
+
+| | before | after |
+| :--- | ---: | ---: |
+| `every` layer, not its cycle / its cycle (`hurry 2`) | 1,656 / 3,088 | 1,104 / 2,288 |
+| `every'` layer, the same | 2,248 / 3,680 | 1,152 / 2,336 |
+| `every (jux (rev . (# gain 0.6)))`, its cycle | 4,368 | 3,320 |
+| a `# control` | 800 | 392 |
+| Am-En d3 / AcidCycles d6, the deepest cycle of 1,024 | 34,992 / 37,048 | 22,448 / 24,504 |
+
+About 28 KB is there for it on the Original. Keep locals (`Pat`, `Val`) out of
+those frames: a new function with some gets a noinline member of its own.
+The Mini's stack is a fixed region, 36 KB since then (it was 20 KB, with
+nothing checking its floor).

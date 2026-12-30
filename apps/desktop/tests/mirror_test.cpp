@@ -421,6 +421,15 @@ int main(int argc, char** argv) {
         snprintf(ms, sizeof ms, "%.1f ms after it", late * 1000);
         check(fabs(late) < 0.012, "its steps light with their notes", ms);
         check(sent("/tc/sound/d1 sn", gone) && sent("/tc/moves/d1 ", gone - 1) && sent("/tc/code/d2 ", gone), "its notes, no moves, no old code by OSC");
+        play(t2, "d1 $ slice 8 \"0 [2 3]\" $ s \"sn\"\n");
+        std::string steps;
+        for (const double end = steadySeconds() + 3; steadySeconds() < end; usleep(5000)) {
+            if (!v.frame(f)) continue;
+            const std::string now = code(f, "d1", true);
+            if (steps.find("(" + now + ")") == std::string::npos) steps += "(" + now + ")";
+        }
+        check(steps.find("(0sn)") != std::string::npos && steps.find("(2sn)") != std::string::npos && steps.find("(3sn)") != std::string::npos,
+              "slice's steps light, each with its slice", steps);
         t2.stop();
         close(fd2);
         unlink(link.c_str());

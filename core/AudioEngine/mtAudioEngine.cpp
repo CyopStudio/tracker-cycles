@@ -332,12 +332,12 @@ void audioEngine::connectVoiceToMixer(AudioVoice* voice, MixerAndFxs<kVoices>* m
                           mixerAndFxs->getTracksMixer(MixerAndFxChannelType::kRight),
                           idx));
     connections.push_back(
-      new AudioConnection(voice->getFilter(),
+      new AudioConnection(voice->getFilterSum(),
                           0,
                           mixerAndFxs->getPreFxMixer(MixerAndFxs<kVoices>::FxType::kReverb),
                           idx));
     connections.push_back(
-      new AudioConnection(voice->getFilter(),
+      new AudioConnection(voice->getFilterSum(),
                           0,
                           mixerAndFxs->getPreFxMixer(MixerAndFxs<kVoices>::FxType::kDelay),
                           idx));
@@ -429,7 +429,7 @@ void audioEngine::connectInputToMixer(AudioInput* input, MixerAndFxs<kVoices>* m
 void audioEngine::connectVoiceToOutput(AudioVoice* voice, AudioOutput* output, int idx)
 {
     connections.push_back(
-      new AudioConnection(voice->getAmplifier(), 0, output->getLimiterSidechainMux(), idx));
+      new AudioConnection(voice->getAmpSum(), 0, output->getLimiterSidechainMux(), idx));
 }
 #else
 void audioEngine::connectVoiceToOutput(AudioVoice* voice, AudioOutput* output, int idx)
@@ -1544,11 +1544,13 @@ playerEngine::playerEngine()
     nChannel = ((uint32_t)this - (uint32_t)instrumentPlayer) / sizeof(playerEngine);
 
 #ifndef PLATFORM_IMX
-    monoToStereoPtr = audioVoice.getMonoToStereo();
     playMemPtr.push_back(audioVoice.getMemoryPlayer());
-    filterPtr.push_back(audioVoice.getFilter());
-    bitDepthPtr.push_back(audioVoice.getBitDepth());
-    ampPtr.push_back(audioVoice.getAmplifier());
+    for (int side = 0; side < AudioVoice::kSides; side++)
+    {
+        filterPtr.push_back(audioVoice.getFilter(side));
+        bitDepthPtr.push_back(audioVoice.getBitDepth(side));
+        ampPtr.push_back(audioVoice.getAmplifier(side));
+    }
     rmsPtr.push_back(audioVoice.getRMS());
 #else
     for (int channel = 0; channel < AudioVoice::VoiceChannels::kChannelsCount; channel++)
@@ -1630,8 +1632,8 @@ AUDIO_CORE_RAM void playerEngine ::modPanning(int16_t value)
         gainL = 1.0;
     }
 #ifndef PLATFORM_IMX
-    monoToStereoPtr->gain(gainL, MonoToStereo::Channel::left);
-    monoToStereoPtr->gain(gainR, MonoToStereo::Channel::right);
+    // the newest note's player; older notes keep their own pan
+    audioVoice.getPlayerSum()->pan(tidalCur, gainL, gainR);
 #else
     panningAmplifierPtr[(int)MixerAndFxChannelType::kLeft]->gain(gainL);
     panningAmplifierPtr[(int)MixerAndFxChannelType::kRight]->gain(gainR);

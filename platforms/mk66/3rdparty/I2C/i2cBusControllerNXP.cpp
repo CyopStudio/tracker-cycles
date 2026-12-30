@@ -1,5 +1,6 @@
 #include "i2cBusControllerNXP.h"
 
+#include "core_pins.h"
 #include "cserial.h"
 #include "fsl_gpio.h"
 #include "fsl_i2c.h"
@@ -232,7 +233,7 @@ void I2cBusControllerImpl0::init()
 
 void I2cBusControllerImpl0::unblockBus()
 {
-    int kForcedEdgesCount = 16;
+    int kForcedEdgesCount = 20; // 10 clocks: a chip stuck in a byte needs up to 9
     const port_pin_config_t scl_config = { kPORT_PullDisable,          kPORT_FastSlewRate,
                                            kPORT_PassiveFilterDisable, kPORT_OpenDrainDisable,
                                            kPORT_LowDriveStrength,     kPORT_MuxAsGpio,
@@ -249,6 +250,7 @@ void I2cBusControllerImpl0::unblockBus()
     for (int bit = 0; bit < kForcedEdgesCount; bit++)
     {
         GPIO_PinWrite(GPIOD, 8, bit & 1);
+        delayMicroseconds(5); // 100 kHz: without it the chips never saw these
     }
 }
 
@@ -289,7 +291,7 @@ void I2cBusControllerImpl2::init()
 
 void I2cBusControllerImpl2::unblockBus()
 {
-    int kForcedEdgesCount = 16;
+    int kForcedEdgesCount = 20; // 10 clocks: a chip stuck in a byte needs up to 9
     const port_pin_config_t scl_config = { kPORT_PullDisable,          kPORT_FastSlewRate,
                                            kPORT_PassiveFilterDisable, kPORT_OpenDrainDisable,
                                            kPORT_LowDriveStrength,     kPORT_MuxAsGpio,
@@ -306,5 +308,6 @@ void I2cBusControllerImpl2::unblockBus()
     for (int bit = 0; bit < kForcedEdgesCount; bit++)
     {
         GPIO_PinWrite(GPIOA, 12, bit & 1);
+        delayMicroseconds(5); // 100 kHz: without it the chips never saw these
     }
 }

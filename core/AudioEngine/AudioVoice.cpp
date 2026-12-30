@@ -2,15 +2,21 @@
 
 #ifndef PLATFORM_IMX
 AudioVoice::AudioVoice()
+  : playerSum(filter, amplifier, sideSum, monoToStereo)
 {
     connections.push_back(new AudioConnection(&memoryPlayer, 0, &playerSum, 0));
     for (int k = 1; k < kPlayers; k++)
         connections.push_back(new AudioConnection(&extraPlayers[k - 1], 0, &playerSum, k));
-    connections.push_back(new AudioConnection(&playerSum, &bitDepth));
-    connections.push_back(new AudioConnection(&bitDepth, &filter));
-    connections.push_back(new AudioConnection(&filter, &amplifier));
-    connections.push_back(new AudioConnection(&amplifier, &monoToStereo));
-    connections.push_back(new AudioConnection(&amplifier, &rms));
+    for (int side = 0; side < kSides; side++)
+    {
+        connections.push_back(new AudioConnection(&playerSum, side, &bitDepth[side], 0));
+        connections.push_back(new AudioConnection(&bitDepth[side], &filter[side]));
+        connections.push_back(new AudioConnection(&filter[side], &amplifier[side]));
+        connections.push_back(new AudioConnection(&filter[side], 0, &sideSum[0], side));
+        connections.push_back(new AudioConnection(&amplifier[side], 0, &monoToStereo, side));
+        connections.push_back(new AudioConnection(&amplifier[side], 0, &sideSum[1], side));
+    }
+    connections.push_back(new AudioConnection(&sideSum[1], &rms));
 }
 #else
 AudioVoice::AudioVoice()
@@ -39,9 +45,9 @@ AudioPlayMemory* AudioVoice::getMemoryPlayer(VoiceChannels channel)
 #endif
 
 #ifndef PLATFORM_IMX
-AudioBitDepth* AudioVoice::getBitDepth()
+AudioBitDepth* AudioVoice::getBitDepth(int side)
 {
-    return &bitDepth;
+    return &bitDepth[side];
 }
 #else
 AudioBitDepth* AudioVoice::getBitDepth(VoiceChannels channel)
@@ -51,9 +57,9 @@ AudioBitDepth* AudioVoice::getBitDepth(VoiceChannels channel)
 #endif
 
 #ifndef PLATFORM_IMX
-AudioFilterStateVariable* AudioVoice::getFilter()
+AudioFilterStateVariable* AudioVoice::getFilter(int side)
 {
-    return &filter;
+    return &filter[side];
 }
 #else
 AudioFilterStateVariable* AudioVoice::getFilter(VoiceChannels channel)
@@ -63,9 +69,9 @@ AudioFilterStateVariable* AudioVoice::getFilter(VoiceChannels channel)
 #endif
 
 #ifndef PLATFORM_IMX
-AudioAmplifier* AudioVoice::getAmplifier()
+AudioAmplifier* AudioVoice::getAmplifier(int side)
 {
-    return &amplifier;
+    return &amplifier[side];
 }
 #else
 AudioAmplifier* AudioVoice::getAmplifier(VoiceChannels channel)

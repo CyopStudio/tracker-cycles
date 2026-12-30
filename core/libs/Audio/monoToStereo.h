@@ -12,7 +12,7 @@ class MonoToStereo : public AudioStream
     static constexpr float kMaxGain = 1.0f;
 
     MonoToStereo(void)
-      : AudioStream(1, inputQueueArray)
+      : AudioStream(2, inputQueueArray)
     {
         for (int channel = 0; channel < Channel::channelCount; channel++)
         {
@@ -35,11 +35,22 @@ class MonoToStereo : public AudioStream
         previous_multiplier[channel] = multiplier[channel];
         multiplier[channel] = gain * kUnityGain;
     }
+    // Tracker Cycles: both gains (Q16); jump: at once instead of over a block
+    void pan(int32_t l, int32_t r, bool jump)
+    {
+        multiplier[left] = l;
+        multiplier[right] = r;
+        if (jump)
+        {
+            previous_multiplier[left] = l;
+            previous_multiplier[right] = r;
+        }
+    }
 
   private:
     int32_t multiplier[channelCount];
     int32_t previous_multiplier[channelCount];
-    audio_block_t* inputQueueArray[1];
+    audio_block_t* inputQueueArray[2];
 };
 
 #endif

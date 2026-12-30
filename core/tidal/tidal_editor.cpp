@@ -14,6 +14,7 @@
 #include "Platform.h"
 #include "cr_section_macros.h"
 #include "fileManager.h"
+#include "mtAudioEngine.h"
 #include "mtStructs.h"
 #include "tidal_banks.h"
 #include "tidal_config.h"
@@ -239,6 +240,8 @@ public:
     void mute(int slot, bool on) override { tidalPlayerMute(slot, on); }
     void unmuteAll() override { tidalPlayerUnmuteAll(); }
     void setCps(const tc::Program& p) override { tidalPlayerSetCps(p); }
+    bool tempoFollows() override { return tidalPlayerFollows(); }
+    bool waitsForStart() override { return tidalPlayerWaits(); }
     // Shift+File: the code into the project folder and the working copy
     // (instruments and settings save from the File screen, which writes the
     // code too: tidalProjectSaved)
@@ -1064,6 +1067,10 @@ void tidalEditorUpdate(Platform* platform) {
         gOut = new (outRaw) DeviceOutput();
         gEd = new (edRaw) tc::Editor(*p, *cp, undoArena, (int)sizeof undoArena);
         gEd->setOutput(gOut);
+#ifndef PLATFORM_IMX
+        gEd->setPerfKeys(mtConfig.general.perfKeys);
+#endif
+        tc::betweenWork = [] { engine.updateSdStream(); };
         gEd->setLazyMenus(true);  // menu items checked a few per pass (editor bench v1)
         gEd->setCursorMode(true);  // cursor mode at boot (UI v3 D, user); Rec switches
         memset(gLiveToEd, 0, sizeof gLiveToEd);
@@ -1120,7 +1127,9 @@ void tidalEditorUpdate(Platform* platform) {
         tidalPlayerHush();
         tc::Label err;
         loadIdentities();  // none yet: the project has no folder
-        gEd->loadText("", 0, err);
+        char tempo[24];
+        const int bpm = mtConfig.general.newTempo;  // (Config; Tidal's own needs no line)
+        gEd->loadText(tempo, bpm == 138 ? 0 : snprintf(tempo, sizeof tempo, "setcps (%d/60/4)", bpm), err);
         for (int id = tc::kPageBanksFile; id < tc::kMaxPages; id++) {  // the last project's pages and lets go
             char ws[64];
             workspacePath(id, ws, sizeof ws);
@@ -1159,6 +1168,7 @@ void tidalEditorUpdate(Platform* platform) {
     }
     // jog detents collected since the last pass: one edit, and only while the
     // scheduler is comfortably ahead (it queries on this main loop)
+    tc::pauseWork();
     if (gJog && tidalPlayerAheadSeconds() >= 0.15f) {
         const int n = gJog;
         gJog = 0;

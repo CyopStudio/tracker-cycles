@@ -8,6 +8,7 @@
 #include "Platform.h"
 #include "TrackerImpl.h"
 #include "../tidal/tidal_editor.h"
+#include "../tidal/tidal_player.h"
 #include "core/interface.h"
 #include "util_math.h"
 #include <cmath>
@@ -299,44 +300,36 @@ void receiveJackClock()
     }
 }
 
-uint16_t lastSongPosition = 0;
-
 void receiveClock()
 {
-    // Tracker Cycles (plan 4a): MIDI clock / transport in removed for now
-    // (wanted later: set Tidal's cps from the incoming clock)
+    tidalPlayerMidiIn(TidalMidiIn::Clock);
 }
 
 void receiveStart()
 {
-    // Tracker Cycles (plan 4a): MIDI clock / transport in removed for now
-    // (wanted later: set Tidal's cps from the incoming clock)
+    tidalPlayerMidiIn(TidalMidiIn::Start);
 }
 
 void receiveContinue()
 {
-    // Tracker Cycles (plan 4a): MIDI clock / transport in removed for now
-    // (wanted later: set Tidal's cps from the incoming clock)
+    tidalPlayerMidiIn(TidalMidiIn::Continue);
 }
 
 void receiveStop()
 {
-    // Tracker Cycles (plan 4a): MIDI clock / transport in removed for now
-    // (wanted later: set Tidal's cps from the incoming clock)
+    tidalPlayerMidiIn(TidalMidiIn::Stop);
 }
 
 void handleUsbSongPosition(uint16_t beats)
 {
-    // Tracker Cycles (plan 4a): MIDI clock / transport in removed for now
-    // (wanted later: set Tidal's cps from the incoming clock)
-    lastSongPosition = beats;
+    if (mtConfig.midi.transportIn == clockIn_Usb)
+        tidalPlayerMidiIn(TidalMidiIn::Position, beats);
 }
 
 void handleJackSongPosition(unsigned int beats)
 {
-    // Tracker Cycles (plan 4a): MIDI clock / transport in removed for now
-    // (wanted later: set Tidal's cps from the incoming clock)
-    lastSongPosition = (uint16_t)beats;
+    if (mtConfig.midi.transportIn == clockIn_Jack)
+        tidalPlayerMidiIn(TidalMidiIn::Position, (int)beats);
 }
 
 AUDIO_CORE_RAM void sendCC(uint8_t index, uint8_t value, uint8_t channel, bool toSynth)

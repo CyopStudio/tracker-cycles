@@ -18,6 +18,38 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
   one as new pages of the open project. The project's own pages, instruments and
   MIDI files stay as they are, and a sound it has already is used again.
 
+### Config menu: perform mode and new projects (1.2)
+
+- **Config > Perform** (Original Tracker): when Launch's Note / Instrument /
+  FX1 / FX2 start a block (1 to 16 bars), what Time's do (loop, jump, a roll of
+  1/4 to 1/64), how long a press on a Moves pad counts as held (0.2 to 0.8 s),
+  and whether a whole page in Launch stops the other tracks.
+- **Config > General > New project tempo** (60 to 200 BPM): a new project starts
+  with that setcps line. At 138, Tidal's own tempo, there is no line, as before.
+- Gone are 17 stock settings that did nothing here: Metronome, Recording options and
+  threshold, Performance presets, Pattern divider / arrangement / top info,
+  Pads preview, Note display, Numbering mode, Radio region, Notes in and its
+  channel. Copy the new `System/Text/config_hints.txt` to the card for the
+  descriptions.
+
+### MIDI clock sync (1.2)
+
+- **Clock in** and **Transport in** (Config > MIDI) work: the Tracker follows the tempo
+  of an outside clock from USB or the MIDI jack, and its Start, Stop, Continue and
+  song position. Start plays from the first bar on the clock's first pulse.
+- What is queued already follows too, so a new tempo is heard at once. While a clock
+  comes in, setcps and the pages' tempos wait; if it goes away the music plays on.
+- **Clock sync correction** plays earlier or later than the clock.
+- docs/tidal_midi_clock.md. Not tested on a Tracker yet.
+
+### Buttons that stopped working come back (1.2, Original Tracker)
+
+- One failed message to the chip that reads the buttons could leave every
+  button dead while the wheel, sound and screen went on, sometimes until the
+  USB cable was pulled (the power button doesn't cut the chip's power). The
+  Tracker now notices and sets the chip up again within about a second, also
+  at start-up. The pads have the same chip and the same fix.
+
 ### Eight banks of instruments, loaded as you need them (1.2)
 
 - A project has eight banks, A to H, of 48 instruments: 384 sounds. Only what
@@ -42,6 +74,12 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
   page's bank, as on a keyboard at the TrackerHead box.
 - docs/tidal_instruments.md has the details. Loading times on a real card are
   not measured yet.
+
+### Long samples start on time while you scroll (1.2)
+
+- A long one-shot plays from the SD card, and a slice of one is silent until its
+  first read. That read waited for the screen, so scrolling or turning the
+  wheel quickly cut the start off slices. The reads now go on in between.
 
 ### USB mirror: the code on a projector, notes to visuals (1.2, Original Tracker and desktop app)
 
@@ -95,8 +133,18 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
   project's folder, one line per pad, and what Note / Instrument / FX1 / FX2 do. Start from tidal/proto/Moves.txt.
 - On a keyboard: Ctrl+E, then the letter rows are the pads. Details:
   docs/tidal_perform.md. The Tracker Mini doesn't have it yet.
+- Nested functions take about a third less memory, so blocks with many `every`,
+  `every'`, `foldEvery` and `jux` layers play that stopped with "pattern nested
+  too deeply" before. On the Mini too, which now also has more room for them.
 - Code nested too deeply for the Tracker's memory now shows an error instead of
-  risking a crash, and `(0.25 <~) $ ...` and `(rev . fast 2) $ ...` play.
+  risking a crash (on the Mini too), and `(0.25 <~) $ ...` and `(rev . fast 2) $ ...` play.
+
+### `jux` in stereo (1.2, Original Tracker)
+
+- Notes that sound together on a track each keep their own pan. The two copies of
+  a `jux` came out on one side, both on the last one's. It needs `# voices 2`,
+  or only one copy plays. The Mini has one voice per track, so not there.
+- A note panned to one side no longer clicks on the other.
 
 ### Functions light up while they do something (1.2)
 
@@ -246,6 +294,14 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
   mutes, + and - turn the wheel, / and * change page); Num on, numbers. Needs
   the TrackerHead firmware that sends it.
 - Desktop: Ctrl+1-8 go to d1-d8, Ctrl+Shift+1-8 to m1-m8, as on the Tracker.
+
+### Slice patterns light up (1.2)
+
+- The numbers that pick the pieces light as each piece plays: `slice` and
+  `splice` (`slice 8 "0 [2 3]"`, and a patterned count, `"<4 8>"`), `bite`,
+  `chew` and `squeeze`. A function inside them (`slice 8 (every 2 rev "0 2")`)
+  lights too. On the Tracker and in the desktop app, also when it shows what
+  the Tracker plays.
 
 ### Flash room on the Original Tracker
 

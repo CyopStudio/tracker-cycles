@@ -259,3 +259,17 @@ AUDIO_CORE_RAM void AudioFilterStateVariable::update(void)
     release(out_block);
     return;
 }
+
+AUDIO_CORE_RAM void AudioFilterStateVariable::continueFrom(const AudioFilterStateVariable& o,
+                                                           int32_t gain)
+{
+    auto part = [gain](int32_t v) { return (int32_t)(((int64_t)v * gain) >> 16); };
+    state_inputprev = part(o.state_inputprev);
+    state_lowpass = part(o.state_lowpass);
+    state_bandpass = part(o.state_bandpass);
+    state_outputprev = part(o.state_outputprev);
+    lastupdate_fmult = o.lastupdate_fmult;
+    lastupdate_damp = o.lastupdate_damp;
+    lastEnabled = o.lastEnabled;
+    lastFilterType = o.lastFilterType;
+}

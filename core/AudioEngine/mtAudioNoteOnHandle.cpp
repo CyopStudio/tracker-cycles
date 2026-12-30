@@ -436,18 +436,15 @@ AUDIO_CORE_RAM void playerEngine::handleNoteOnGain()
 AUDIO_CORE_RAM void playerEngine::handleNoteOnPanning()
 {
     assert(playMemPtr[0] != nullptr);
+#ifdef PLATFORM_IMX
     if (!anyPlayerPlaying()) // todo: see handleNoteOnGain() description
     {
-#ifndef PLATFORM_IMX
-        monoToStereoPtr->gain(1.0f, MonoToStereo::Channel::left);
-        monoToStereoPtr->gain(1.0f, MonoToStereo::Channel::left);
-        monoToStereoPtr->gain(1.0f, MonoToStereo::Channel::right);
-        monoToStereoPtr->gain(1.0f, MonoToStereo::Channel::right);
-#else
         engine.getMixerAndFx()->getTracksMixer(MixerAndFxChannelType::kLeft)->gain(nChannel, 1.0f);
         engine.getMixerAndFx()->getTracksMixer(MixerAndFxChannelType::kRight)->gain(nChannel, 1.0f);
-#endif
     }
+#else
+    modPanning(mtProject.instrument[currentInstrument_idx].panning); // its player starts there
+#endif
 
     setRefreshBit(PANNING_MASK);
 }

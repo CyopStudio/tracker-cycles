@@ -134,7 +134,7 @@ int Editor::launchWait(int& queued) const {  // bars to the next switch
 // Queue what `c` names for every slot (page kClipKeep: leave it, kClipStop: silence)
 bool Editor::launch(const Clip* c) {
     Program* sp = out_->spareProgram();
-    const int bars = 1 << launchWhen_;
+    const int bars = launchBars(launchWhen_);
     int32_t cycle = 0;
     float part, cps;
     if (out_->clock(cycle, part, cps)) launchCycle_ = cycle;
@@ -197,6 +197,12 @@ void Editor::launchDone(int s) {
 
 // Called with every poll, also while the screen isn't shown
 void Editor::launchPoll(bool clock, int32_t cycle) {
+    if (clock && cycle < launchCycle_) {  // started again from outside: what waited has happened
+        for (int s = 0; s < kSlots; s++)
+            if (launchAt_[s]) launchAt_[s] = -1;
+        snapAt_ = perfFrom_ = 0;
+        if (perfDrop_) perfDrop_ = cycle + 1;
+    }
     if (cycle != launchCycle_) launchCycle_ = cycle, perfShown_++;
     bool waits = false;
     for (int s = 0; s < kSlots; s++) {
@@ -274,8 +280,8 @@ void Editor::launchPad(int pad, bool shift) {
         c[s] = {kClipKeep, 0};
         if (one >= 0 && s != one) continue;
         const bool plays = slotPlays(s) || launchAt_[s];
-        // the page's first row is the page: a track it doesn't have stops
-        if (shift ? plays : !r.block[s] && one < 0 && !r.version && plays) c[s].page = kClipStop;
+        // the page's first row is the page: a track it doesn't have stops (Config can say no)
+        if (shift ? plays : !r.block[s] && one < 0 && !r.version && plays && !perfKeys_[9]) c[s].page = kClipStop;
         else if (!shift && r.block[s]) c[s] = {r.page, (uint8_t)(r.block[s] - 1)};
         any |= c[s].page != kClipKeep;
     }

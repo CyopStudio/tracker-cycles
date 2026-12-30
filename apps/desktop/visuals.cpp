@@ -536,6 +536,8 @@ void Visuals::message(MirrorMsg type, const uint8_t* d, int n, double now) {
             // earliest of the last seconds tells it best
             const double o = now - (double)clock_.block * kBlockSamples / rate_;
             const int64_t sec = (int64_t)now;
+            if (o - offset_ > 0.3)  // the Tracker's clock stood still (MIDI Stop from outside)
+                for (auto& l : least_) l = {};
             auto& b = least_[sec % 8];
             if (b.sec != sec) b = {sec, o};
             b.least = std::min(b.least, o);
