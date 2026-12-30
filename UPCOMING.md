@@ -164,6 +164,10 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
   4 KB: its typing receiver is in the firmware since 1.1, only the encoders are
   still to come.
 
+### Fixed: functions missing from the menus on MIDI blocks (was planned as 1.1.1)
+
+`off`, `echoWith`, `fix`, `unfix` and `contrast` are now in the function menus of MIDI blocks (m1-m8). They always worked there, but their ready-made arguments used `crush` or `speed`, which only sample tracks play, so the menus left them out. MIDI blocks now get arguments that work there, such as `off 0.25 (|+ n 12)`. Sample blocks are unchanged.
+
 ### Fixed: the sample menu left out instruments past the 40th (1.2)
 
 - Instrument on a sample name lists each instrument once, so all 48 are in
@@ -171,7 +175,3 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
   and room for 160.
 - Slices are reached another way: `# n 2`, or Shift + jog on the name
   (`kick:2`; the Mini has no such key).
-
-### Fixed: functions missing from the menus on MIDI blocks (was planned as 1.1.1)
-
-`off`, `echoWith`, `fix`, `unfix` and `contrast` are now in the function menus of MIDI blocks (m1-m8). They always worked there, but their ready-made arguments used `crush` or `speed`, which only sample tracks play, so the menus left them out. MIDI blocks now get arguments that work there, such as `off 0.25 (|+ n 12)`. Sample blocks are unchanged.
