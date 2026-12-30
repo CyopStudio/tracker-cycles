@@ -30,6 +30,8 @@
 
 #ifndef PLATFORM_IMX
 extern "C" char* __brkval;  // the heap's end (teensy core)
+#else
+extern "C" char _vStackBase[];  // the stack region's low end (linkerScript.ld)
 #endif
 
 namespace {
@@ -539,10 +541,13 @@ void tidalPlayerUpdate(Platform* platform) {
         start();
         return;
     }
+    // the heap's end (it can still grow; on the Mini the stack's own region)
+    // + room for the interrupts and for what the evaluator puts on top
+    // between two checks
 #ifndef PLATFORM_IMX
-    // the heap's end (it can still grow) + room for the interrupts and for
-    // what the evaluator puts on top between two checks
     tc::engineSetStackFloor((uintptr_t)__brkval + 4096);
+#else
+    tc::engineSetStackFloor((uintptr_t)_vStackBase + 4096);
 #endif
     refill();
     if (ms - gLastSnapMs >= 20) {  // the MIDI clock's view of the cycle clock (soft double: not every pass)

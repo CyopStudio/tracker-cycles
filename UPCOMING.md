@@ -83,8 +83,11 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
   project's folder, one line per pad, and what Note / Instrument / FX1 / FX2 do. Start from tidal/proto/Moves.txt.
 - On a keyboard: Ctrl+E, then the letter rows are the pads. Details:
   docs/tidal_perform.md. The Tracker Mini doesn't have it yet.
+- Nested functions take about a third less memory, so blocks with many `every`,
+  `every'`, `foldEvery` and `jux` layers play that stopped with "pattern nested
+  too deeply" before. On the Mini too, which now also has more room for them.
 - Code nested too deeply for the Tracker's memory now shows an error instead of
-  risking a crash, and `(0.25 <~) $ ...` and `(rev . fast 2) $ ...` play.
+  risking a crash (on the Mini too), and `(0.25 <~) $ ...` and `(rev . fast 2) $ ...` play.
 
 ### Functions light up while they do something (1.2)
 

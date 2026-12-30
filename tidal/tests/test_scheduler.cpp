@@ -1023,6 +1023,19 @@ void testPunch() {
         const int n = queryPattern(gEdit, gEdit.at(gEdit.block[0]).first, Arc{Q{0, 1}, Q{1, 1}}, out, 64, e);
         engineSetStackFloor(0);
         SEXPECT(n < 0 && strstr(e.msg, "too deeply"), "stack floor: %d %s", n, e.msg);
+        // a song's block with every layer on (cycle 0): 22 KB on the Tracker,
+        // which has about 28 (it was 35 and stopped). About 25 KB here at -O2, was 36.
+        if (!load("d1 $ loopAt 1 $ every 15 rev $ every' 32 31 (hurry 0.5) $ every' 64 62 (hurry 0.5) "
+                  "$ every 8 (scramble 8) $ every' 16 15 (scramble 4) $ foldEvery [4, 11] (jux (rev . (# gain 0.6))) "
+                  "$ slice 8 \"{0 1 2 1 0 [2 2]}%8\" $ s \"breaks165\" # speed 0.9486 # gain 0.8 # legato 1 "
+                  "# crush 12 # shape 0.9 # distort 0.4\n")) return;
+#if defined(__x86_64__) && defined(__OPTIMIZE__)
+        engineSetStackFloor((uintptr_t)&here - 31 * 1024);
+#endif
+        Error e2;
+        const int n2 = queryPattern(gEdit, gEdit.at(gEdit.block[0]).first, Arc{Q{0, 1}, Q{1, 16}}, out, 64, e2);
+        engineSetStackFloor(0);
+        SEXPECT(n2 > 0, "nested layers fit the stack: %d %s", n2, e2.msg);
     }
     // evaluate over a held punch: the new pattern, no punch left
     reset();
