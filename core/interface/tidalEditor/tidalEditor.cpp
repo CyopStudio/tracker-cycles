@@ -649,8 +649,29 @@ void functMiniButton(uint8_t button, uint8_t state)
     tc::MiniKey k;
     if (!ed || !miniKeyOf(button, k)) return;
     if (state == buttonPress) runMiniTarget(gMini.press(*ed, k, shiftHeld()), buttonPress);
-    else if (state == buttonRelease) runMiniTarget(gMini.release(k), buttonRelease);
+    else if (state == buttonRelease) {
+        const tc::MiniTarget t = gMini.release(k);
+        if (t.late) runMiniTarget(t, buttonPress);
+        runMiniTarget(t, buttonRelease);
+    }
     // holds: the stock input turns the arrows' / Insert's / Delete's into repeated presses
+}
+
+// +1 / -1 / +10 / -10: the jog wheel, with Shift the stock master volume, as the stock keys;
+// with Shift+Instrument held a sample's slices
+void functMiniPlusMinus(uint8_t button, uint8_t state)
+{
+    if (state != buttonPress && state != buttonHold) return;
+    const int step = button == interfaceButtonMiniPlus10 ? 10
+                   : button == interfaceButtonMiniPlus1  ? 1
+                   : button == interfaceButtonMiniMinus1 ? -1
+                                                         : -10;
+    const tc::Editor* ed = tidalEditorModel();
+    if (!ed) return;
+    using Does = tc::MiniInput::PlusMinus;
+    const Does does = gMini.plusMinus(*ed, shiftHeld());
+    if (does == Does::Volume) mtInterface.changeMasterVolume(step);
+    else if (does != Does::Nothing) mtInterface.ip->processPotsInput(interfacePot0, step, state);
 }
 #endif
 
@@ -687,12 +708,15 @@ void cTidalEditorModule::start(uint32_t)
     for (uint8_t b = 0; b <= (uint8_t)Control::Right; b++) ip->setButtonObj(b, functButton);
     ip->setPadsGlobal(functPads);
 #else
-    // every Mini key goes through tidal/editor/mini.h; the Fn keys too (the
-    // stock ones are restored in stop()). +1 / -1 / +10 / -10 arrive as pot steps.
+    // every Mini key goes through tidal/editor/mini.h; the Fn keys and
+    // +1 / -1 / +10 / -10 too (the stock ones are restored in stop())
     for (uint8_t b = 0; b <= interfaceButtonMiniFn4; b++) {
         tc::MiniKey k;
         if (miniKeyOf(b, k)) ip->setButtonObj(b, functMiniButton);
     }
+    gMini.release(tc::MiniKey::Instr);  // its release may have gone to another screen
+    for (uint8_t b : {interfaceButtonMiniPlus10, interfaceButtonMiniPlus1, interfaceButtonMiniMinus1, interfaceButtonMiniMinus10})
+        ip->setButtonObj(b, functMiniPlusMinus);
 #endif
     ip->setPotObj(interfacePot0, functPot, false);
     titleBar->hide();  // no title bar: more room for the code (UI notes, Editor14)

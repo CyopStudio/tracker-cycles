@@ -174,4 +174,5 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
   the menu. It had four lines for each (`kick`, `kick:1`, `kick:2`, `kick:3`)
   and room for 160.
 - Slices are reached another way: `# n 2`, or Shift + jog on the name
-  (`kick:2`; the Mini has no such key).
+  (`kick:2`). On the Mini: hold Shift+Instrument and press + / - (10 slices
+  at a time with +10 / -10). Shift with + / - is still the master volume.
