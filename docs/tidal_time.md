@@ -27,6 +27,8 @@ Note, Instrument, FX1 and FX2 choose what holding a pad of columns 1-8 does:
 | FX1 | roll 1/32 |
 | FX2 | jump: the track goes to that place and plays on from there |
 
+Config > Perform sets what each button is: loop, jump, or a roll of 1/4 to 1/64.
+
 ## Controls
 
 | Control | Does |

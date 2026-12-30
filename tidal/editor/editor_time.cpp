@@ -42,8 +42,8 @@ bool timeFn(const TimePart& t, int i, Str<24>& out) {
 
 const char* timeWhenName(const Editor& ed, int w) {
     static char r[16];
-    if (w == 0 || w == 3) return w ? "jump" : "loop";
     int n = ed.timeRoll(w), d = 64;
+    if (!n || n == 255) return n ? "jump" : "loop";
     for (; !(n & 1) && d > 1; d /= 2) n /= 2;
     snprintf(r, sizeof r, "roll %d/%d", n, d);
     return r;
@@ -146,7 +146,7 @@ void Editor::timePad(int pad, bool shift) {
         if (isPart) t.part(0, 0);
         else t.fx &= (uint8_t)~timeFx(col);
     } else {
-        const bool between = isPart && col < kSampleSlots && !timeWhen_;  // else the last pad pressed counts
+        const bool between = isPart && col < kSampleSlots && !timeRoll_[timeWhen_];  // else the last pad pressed counts
         if (isPart && !between) t.held &= (uint16_t)~kTimePartPads;
         t.held |= bit;
         const uint16_t pads = t.held & 0xFF;
@@ -168,13 +168,13 @@ void Editor::timePad(int pad, bool shift) {
                 for (int i = 0; i < 32 && !(notes >> k & 1); i++) k = (k - 1) & 31;
                 t.part(k * 2, 4);
                 t.freeze = true;
-            } else if (timeWhen_ == 3) {
+            } else if (timeRoll_[timeWhen_] == 255) {
                 t.part(0, 0);
                 t.jump = (int8_t)(col - ((int)(part * 8 + 0.4f) & 7));
-            } else if (timeWhen_) {  // a roll: the pad's first note
+            } else if (timeRoll_[timeWhen_]) {  // a roll: the pad's first note
                 int k = col * 4;
                 while (k < col * 4 + 4 && !(notes >> k & 1)) k++;
-                t.part((k < col * 4 + 4 ? k : col * 4) * 2, timeRoll_[timeWhen_ - 1]);
+                t.part((k < col * 4 + 4 ? k : col * 4) * 2, timeRoll_[timeWhen_]);
             } else {
                 int lo = 0, hi = 7;
                 while (!(pads >> lo & 1)) lo++;
@@ -217,7 +217,7 @@ void Editor::timeWheel(int n) {
     static const uint8_t kLen[] = {1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64};
     constexpr int kLast = (int)sizeof kLen - 1;
     TimePart& t = time_[timeLast_];
-    uint8_t* roll = timeWhen_ == 1 || timeWhen_ == 2 ? &timeRoll_[timeWhen_ - 1] : nullptr;
+    uint8_t* roll = (uint8_t)(timeRoll_[timeWhen_] + 1) > 1 ? &timeRoll_[timeWhen_] : nullptr;
     if (!roll && !t.len) return info("the wheel changes how long a roll or a loop is");
     const int was = roll ? *roll : t.len;
     int k = 0;

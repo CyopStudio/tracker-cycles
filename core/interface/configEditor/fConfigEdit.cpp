@@ -104,8 +104,7 @@ void cConfigEditor::update()
         showDiagnosticInfo();
     }
 }
-extern cMenuGroup menuMetro;
-void cConfigEditor::start(uint32_t options)
+void cConfigEditor::start(uint32_t)
 {
     moduleRefresh = 1;
 
@@ -149,17 +148,6 @@ void cConfigEditor::start(uint32_t options)
 
     activateLabelsBorder();
 
-    if (options == kOpenMetronomeConfig)
-    {
-        int moveDelta = menuMetro.getSlot() - basemenuList.start;
-
-        changeMenuListPosition(0, moveDelta);
-        if (CE->selectedPlace == 0 && CE->submenuShown)
-        {
-            CE->selectedPlace = 1;
-            CE->refreshListsColors();
-        }
-    }
 }
 
 void cConfigEditor::stop()

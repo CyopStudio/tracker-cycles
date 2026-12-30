@@ -412,7 +412,9 @@ public:
     uint32_t timeNotes(int row) const { return timeNotes_[row]; }  // a bit per 1/32 of the bar
     int timeHead(int row) const { return timeHead_[row]; }         // where the track is, in 1/32, -1 not known
     bool timeLit(int pad) const;
-    int timeRoll(int when) const { return timeRoll_[when - 1]; }  // 1/64
+    int timeRoll(int when) const { return timeRoll_[when]; }  // 1/64; 0 loop, 255 jump
+    int launchBars(int when) const { return kLaunchBars[perfKeys_[when]]; }
+    void setPerfKeys(const uint8_t* k) { perfKeys_ = k; }  // kPerfKeys settings, kept by the caller
     uint32_t perfShown() const { return perfShown_; }  // counts what its screen shows
 
     // state for the view
@@ -1038,7 +1040,8 @@ private:
     // ---- Time ----
     TimePart time_[kSlots];
     uint16_t timeVer_ = 0;
-    uint8_t timeWhen_, timeRoll_[2];
+    uint8_t timeWhen_, timeRoll_[kPerfWhens], timeSet_[kPerfWhens];  // timeSet_: the settings timeRoll_ is from
+    const uint8_t* perfKeys_ = kPerfKeyDefault;
     int8_t timeLast_;
     int timeTop_;
     int8_t timeRow_[kPerfRows], timeHead_[kPerfRows];

@@ -29,11 +29,13 @@ cMenuGroup menuBase(menuBase, 0);
 
 cMenuGroup menuProject(menuBase, "Project Settings");
 cMenuGroup menuGeneral(menuBase, "General");
+#ifndef PLATFORM_IMX
+cMenuGroup menuPerform(menuBase, "Perform");
+#endif
 cMenuGroup menuMidi(menuBase, "MIDI");
 
 cMenuGroup menuUsb(menuBase, "USB");
 
-cMenuGroup menuMetro(menuBase, "Metronome");
 cMenuGroup menuFirmware(menuBase, "Firmware");
 
 #ifdef TRACKER_MINI
@@ -45,8 +47,6 @@ cMenuGroup menuCredits(menuBase, "Info");
 // elementy/////////
 
 // project settings
-const strItemTypeListValues setupPatternDiv{ &mtProject.values.patternDiv, 0, 15, 1, 1 };
-const strItemTypeListText setupPerfSource{ &mtConfig.general.performanceSource, 2, performanceSourceTexts };
 const strItemTypeListTextWithAction setupPadsScale{ &mtProject.values.padBoardScale, 39, scaleNames, setPadBoardValues };
 const strItemTypeListTextWithAction setupPadsRootNote{ &mtProject.values.padBoardRootNote,  37,  &allNotes[12], setPadBoardValues };
 const strItemTypeListTextWithAction setupPadsLayout{ &mtProject.values.padBoardNoteOffset, 12, padsLayoutTexts, setPadBoardValues };
@@ -56,8 +56,6 @@ const strItemTypeListTextWithAction setupSendsMode{ &mtProject.values.sendsMode,
 const strItemTypeListTextWithAction setupHeadroomMode{ &mtProject.values.isHeadroomEnabled, 2, onOffStateTexts, setHeadroomMode };
 const strItemTypeListTextWithAction setupSnapToZeroMode{ &mtProject.values.isSnapToZeroEnabled, 2, onOffStateTexts, setSnapToZeroMode };
 
-cMenuItem melPerformanceSource(menuProject, "Performance presets", perfPresDesc, menuTypeItemListText, &setupPerfSource);
-cMenuItem melPatternDiv(menuProject, "Pattern divider", pattDivDesc, menuTypeItemListValues, &setupPatternDiv);
 cMenuItem melPadsScale(menuProject, "Notes scale", scaleDesc,  menuTypeItemListTextWithAction, &setupPadsScale);
 cMenuItem melPadsRootNote(menuProject,  "Root note", rootNoteDesc, menuTypeItemListTextWithAction,  &setupPadsRootNote);
 cMenuItem melPadsLayout(menuProject, "Notes layout", padLayDesc, menuTypeItemListTextWithAction, &setupPadsLayout);
@@ -68,7 +66,6 @@ cMenuItem melHeadroomMode(menuProject, "Extra headroom", headroomDesc,  menuType
 cMenuItem melSnapToZeroMode(menuProject, "Snap to zero", snapToZeroDesc,  menuTypeItemListTextWithAction, &setupSnapToZeroMode);
 
 // general
-const strItemTypeListTextWithAction setupRadioRegion{ &mtConfig.general.radioRegion, 4, radioRegion, setRadioRegion };
 const strItemTypeListTextWithAction setupDispBrightness{ &mtConfig.general.dispBrightness, 3, brightness, setDisplayBrightness };
 strItemTypeListTextWithAction setupDispTheme{ &mtConfig.general.theme, DisplayThemes::kCount, themeChoices, setDisplayTheme };
 strItemTypeListTextWithAction setupDispFont{ &mtConfig.general.font, 1,  ptrFont, setDisplayFont };
@@ -91,22 +88,8 @@ void refreshThemeAndFontMenuOptions()
 }
 
 const strItemTypeListTextWithAction setupPadsBrightness{ &mtConfig.general.padsBrightness, 3, brightness, setPadsBrightness };
-const strItemTypeListText setupRecQuantization{ &mtConfig.general.recOptions, 4, recOptionsTexts };
-const strItemTypeListText setupRecThreshold{ &mtConfig.general.recThreshold, recThreshold_count, recThresholdTexts };
-const strItemTypeListText setupHexMode{ &mtConfig.general.numberingMode, std::size(numberingModeTexts), numberingModeTexts };
-const strItemTypeListText setupPadPreviewInPatternEdit{ &mtConfig.general.padPreviewInPatternEdit, 3, padPreviewInPatternEditTexts };
-const strItemTypeListText setupPatternArrangement{ &mtConfig.general.patternArrangement, 3, patternArrangementTexts };
-const strItemTypeListText setupPatternInfo{ &mtConfig.general.patternInfo, 3, patternInfoTexts };
-const strItemTypeListText setupNoteDisplayMode{ &mtConfig.general.noteDisplayMode, std::size(noteDisplayModeTexts), noteDisplayModeTexts };
 const strItemTypeListText setupConfirmFileDelete{ &mtConfig.general.confirmFileDelete, std::size(fileManagerConfirmTexts), fileManagerConfirmTexts };
 
-#ifndef TRACKER_MINI
-cMenuItem melRadioReg(menuGeneral,
-                      "Radio region",
-                      radioRegDesc,
-                      menuTypeItemListTextWithAction,
-                      &setupRadioRegion);
-#endif
 cMenuItem melDispBright(menuGeneral,
                         "Display brightness",
                         displBrightDesc,
@@ -129,42 +112,7 @@ cMenuItem melPadsBright(menuGeneral,
                         padsBrightDesc,
                         menuTypeItemListTextWithAction,
                         &setupPadsBrightness);
-cMenuItem melPadPreview(menuGeneral,
-                        "Pads preview",
-                        padsPrevDesc,
-                        menuTypeItemListText,
-                        &setupPadPreviewInPatternEdit);
 #endif
-cMenuItem melRecQuantization(menuGeneral,
-                             "Recording options",
-                             recNotesDesc,
-                             menuTypeItemListText,
-                             &setupRecQuantization);
-cMenuItem melRecThreshold(menuGeneral,
-                          "Recording Threshold",
-                          recThresholdDesc,
-                          menuTypeItemListText,
-                          &setupRecThreshold);
-cMenuItem melHexMode(menuGeneral,
-                     "Numbering mode",
-                     hexModeDesc,
-                     menuTypeItemListText,
-                     &setupHexMode);
-cMenuItem melPatternArrangement(menuGeneral,
-                                "Pattern arrangement",
-                                patternArraDesc,
-                                menuTypeItemListText,
-                                &setupPatternArrangement);
-cMenuItem melPatternInfo(menuGeneral,
-                         "Pattern top info",
-                         patternInfo,
-                         menuTypeItemListText,
-                         &setupPatternInfo);
-cMenuItem melNoteDisplayMode(menuGeneral,
-                             "Note display",
-                             noteDisplayModeDesc,
-                             menuTypeItemListText,
-                             &setupNoteDisplayMode);
 cMenuItem melConfirmFileDelete(menuGeneral,
                                "File Manager",
                                confirmFileDeleteDesc,
@@ -172,44 +120,12 @@ cMenuItem melConfirmFileDelete(menuGeneral,
                                &setupConfirmFileDelete);
 
 //==================================================================================================================================================================
-// Metroneome
-const strItemTypeListTextWithAction setupMetroState{ &mtConfig.metronome.state, 2, onOffStateTexts, setMetronomValues };
-const strItemTypeListTextWithAction setupMetroPreRoll{ &mtConfig.metronome.preRoll, 2, onOffStateTexts, setMetronomValues };
-const strItemTypeListTextWithAction setupMetroTimeSigNum{ &mtConfig.metronome.timeSignatureNumerator, 12, metroTimeSig, setMetronomValues };
-const strItemTypeListTextWithAction setupMetroTimeSigDenum{ &mtConfig.metronome.timeSignatureDenominator, 12, metroTimeSig, setMetronomValues };
-const strItemTypeListValues setupMetroVolume{ &mtConfig.metronome.volume, 0, 100, 1, 0 };
-
-cMenuItem melMetroState(menuMetro,
-                        "State",
-                        nullptr,
-                        menuTypeItemListTextWithAction,
-                        &setupMetroState);
-cMenuItem melMetroPreRoll(menuMetro,
-                          "Pre roll",
-                          nullptr,
-                          menuTypeItemListTextWithAction,
-                          &setupMetroPreRoll);
-cMenuItem melMetroTimeSigNum(menuMetro,
-                             "Time signature num",
-                             nullptr,
-                             menuTypeItemListTextWithAction,
-                             &setupMetroTimeSigNum);
-cMenuItem melMetroTimeSigDenum(menuMetro,
-                               "Time signature denum",
-                               nullptr,
-                               menuTypeItemListTextWithAction,
-                               &setupMetroTimeSigDenum);
-cMenuItem melMetroVolume(menuMetro, "Volume", nullptr, menuTypeItemListValues, &setupMetroVolume);
-
-//==================================================================================================================================================================
 // MIDI
 const strItemTypeListText clockInSetup{ &mtConfig.midi.clkIn, 3, clockIn };
 const strItemTypeListText clockOutSetup{ &mtConfig.midi.clkOut, 4, midiOut };
 const strItemTypeListText transportInSetup{ &mtConfig.midi.transportIn, 3, clockIn };
 const strItemTypeListText transportOutSetup{ &mtConfig.midi.transportOut, 4, midiOut };
-const strItemTypeListText notesInModeSetup{ &mtConfig.midi.notesInMode, 4, midiIn };
 const strItemTypeListText notesOutModeSetup{ &mtConfig.midi.notesOutMode, 4, midiOut };
-const strItemTypeListText notesInChanneletup{ &mtConfig.midi.notesInChannel, 17, notesChannel };
 const strItemTypeListText ccInModeSetup{ &mtConfig.midi.ccInMode, 4, midiIn };
 const strItemTypeListText ccInChannelSetup{ &mtConfig.midi.ccInChannel, 17, notesChannel };
 const strItemTypeListText middleCSetup{ &mtConfig.midi.middleC, 4, middleC };
@@ -227,12 +143,6 @@ cMenuItem melTransportOut(menuMidi,
                           nullptr,
                           menuTypeItemListText,
                           &transportOutSetup);
-cMenuItem melNotsInMode(menuMidi, "Notes in", nullptr, menuTypeItemListText, &notesInModeSetup);
-cMenuItem melNotesInChannel(menuMidi,
-                            "Notes in channel",
-                            nullptr,
-                            menuTypeItemListText,
-                            &notesInChanneletup);
 cMenuItem melNotsOutMode(menuMidi, "MIDI out", nullptr, menuTypeItemListText, &notesOutModeSetup);
 cMenuItem melCCInMode(menuMidi, "CC in", supportedCcInDesc, menuTypeItemListText, &ccInModeSetup);
 cMenuItem melCCInChannel(menuMidi,
@@ -383,6 +293,34 @@ cMenuItem melFunctionButtons8(menuFunctionButtons,
                               &setupFunctionKeys8);
 
 #endif
+
+//==================================================================================================================================================================
+// Tracker Cycles: perform mode (tidal/editor/perform.h: kPerfKeys)
+#ifndef PLATFORM_IMX
+const strItemTypeListText setupPerf8{ &mtConfig.general.perfKeys[8], 4, perfHoldTexts };
+const strItemTypeListText setupPerf0{ &mtConfig.general.perfKeys[0], 8, launchBarsTexts };
+const strItemTypeListText setupPerf1{ &mtConfig.general.perfKeys[1], 8, launchBarsTexts };
+const strItemTypeListText setupPerf2{ &mtConfig.general.perfKeys[2], 8, launchBarsTexts };
+const strItemTypeListText setupPerf3{ &mtConfig.general.perfKeys[3], 8, launchBarsTexts };
+const strItemTypeListText setupPerf9{ &mtConfig.general.perfKeys[9], 2, launchPageTexts };
+const strItemTypeListText setupPerf4{ &mtConfig.general.perfKeys[4], 10, timeHoldTexts };
+const strItemTypeListText setupPerf5{ &mtConfig.general.perfKeys[5], 10, timeHoldTexts };
+const strItemTypeListText setupPerf6{ &mtConfig.general.perfKeys[6], 10, timeHoldTexts };
+const strItemTypeListText setupPerf7{ &mtConfig.general.perfKeys[7], 10, timeHoldTexts };
+cMenuItem melPerf8(menuPerform, "Moves: hold after", perfHoldDesc, menuTypeItemListText, &setupPerf8);
+cMenuItem melPerf0(menuPerform, "Launch: Note", launchDesc, menuTypeItemListText, &setupPerf0);
+cMenuItem melPerf1(menuPerform, "Launch: Instrument", launchDesc, menuTypeItemListText, &setupPerf1);
+cMenuItem melPerf2(menuPerform, "Launch: FX1", launchDesc, menuTypeItemListText, &setupPerf2);
+cMenuItem melPerf3(menuPerform, "Launch: FX2", launchDesc, menuTypeItemListText, &setupPerf3);
+cMenuItem melPerf9(menuPerform, "Launch: whole page", launchPageDesc, menuTypeItemListText, &setupPerf9);
+cMenuItem melPerf4(menuPerform, "Time: Note", timeDesc, menuTypeItemListText, &setupPerf4);
+cMenuItem melPerf5(menuPerform, "Time: Instrument", timeDesc, menuTypeItemListText, &setupPerf5);
+cMenuItem melPerf6(menuPerform, "Time: FX1", timeDesc, menuTypeItemListText, &setupPerf6);
+cMenuItem melPerf7(menuPerform, "Time: FX2", timeDesc, menuTypeItemListText, &setupPerf7);
+#endif
+
+const strItemTypeListValues setupNewTempo{ &mtConfig.general.newTempo, 60, 200, 1, 0 };
+cMenuItem melNewTempo(menuGeneral, "New project tempo", newTempoDesc, menuTypeItemListValues, &setupNewTempo);
 
 // clang-format on
 

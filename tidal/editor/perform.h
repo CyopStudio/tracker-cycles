@@ -18,10 +18,15 @@ constexpr int kPerfCols = 12, kPerfRows = 4;
 // Moves that are on at once: each nests the pattern two or three levels
 // deeper, and the engine recurses on the C stack (~1.3 KB a level on the MK66)
 constexpr int kPerfMost = 6;
-// A pad let go after this long was held: the move ends with it. Let
-// go sooner, it stays on.
-constexpr uint32_t kPerfHoldMs = 300;
-
+// What Launch's and Time's Note / Instrument / FX1 / FX2 can be
+constexpr uint8_t kLaunchBars[] = {1, 2, 3, 4, 6, 8, 12, 16};
+constexpr uint8_t kTimeHolds[] = {0, 255, 16, 12, 8, 6, 4, 3, 2, 1};  // loop, jump, a roll of n/64
+constexpr uint8_t kPerfHolds[] = {20, 30, 50, 80};  // a pad held this long (1/100 s) ends its move when let go
+// The Config menu's settings: 0-3 Launch's bars, 4-7 Time's holds, 8 kPerfHolds,
+// 9: 1 = a whole page leaves the other tracks. Indices into the lists above
+// (the menu's texts are in the same order, configMenuDefs.h)
+constexpr int kPerfKeys = 10;
+constexpr uint8_t kPerfKeyDefault[kPerfKeys] = {0, 1, 3, 5, 0, 6, 8, 1, 1, 0};
 constexpr int kPerfWhens = 4;  // Note, Instrument, FX1, FX2: when a move works
 extern const uint32_t kPerfWhenColour[kPerfWhens];
 

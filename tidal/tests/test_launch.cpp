@@ -235,6 +235,19 @@ void testLaunch(int& pass, int& fail) {
         d.tap(2, 0, true);
         EXPECT(d.take().empty(), "nothing plays there");
 
+        // Config: Note is 3 bars, a page leaves the other tracks
+        uint8_t keys[kPerfKeys];
+        memcpy(keys, kPerfKeyDefault, sizeof keys);
+        keys[0] = 2, keys[9] = 1;
+        d.ed.setPerfKeys(keys);
+        d.press(Control::Note);
+        d.tap(0, 8);
+        got = d.take();
+        EXPECT(got == "jumpMod 1 3 $ s \"kick*4\";jumpMod 2 3 $ s \"snare\";jumpMod 9 3 $ n \"c e g\";", "%s", got.c_str());
+        d.press(Control::Delete);
+        d.take();
+        d.ed.setPerfKeys(kPerfKeyDefault);
+
         // a page: its tracks start, the others stop; its second row: only those
         d.tap(0, 8);
         got = d.take();

@@ -6,6 +6,20 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+### Config menu: perform mode and new projects (1.2)
+
+- **Config > Perform** (Original Tracker): when Launch's Note / Instrument /
+  FX1 / FX2 start a block (1 to 16 bars), what Time's do (loop, jump, a roll of
+  1/4 to 1/64), how long a press on a Moves pad counts as held (0.2 to 0.8 s),
+  and whether a whole page in Launch stops the other tracks.
+- **Config > General > New project tempo** (60 to 200 BPM): a new project starts
+  with that setcps line. At 138, Tidal's own tempo, there is no line, as before.
+- Gone are 17 stock settings that did nothing here: Metronome, Recording options and
+  threshold, Performance presets, Pattern divider / arrangement / top info,
+  Pads preview, Note display, Numbering mode, Radio region, Notes in and its
+  channel. Copy the new `System/Text/config_hints.txt` to the card for the
+  descriptions.
+
 ### Eight banks of instruments, loaded as you need them (1.2)
 
 - A project has eight banks, A to H, of 48 instruments: 384 sounds. Only what

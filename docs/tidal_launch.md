@@ -11,7 +11,7 @@ Original Tracker, the desktop app and a TrackerHead keyboard. Not on the Mini
 | Pads | Are |
 | :--- | :--- |
 | Columns 1-8 | tracks d1-d8 (Rec: m1-m8), a row per page. A page with several blocks for a track has a row for each version |
-| Column 9 | the row's blocks together. A page's first row is the whole page: tracks it has nothing for stop. Its other rows ("verse 2") only swap in the blocks they have |
+| Column 9 | the row's blocks together. A page's first row is the whole page: tracks it has nothing for stop (Config > Perform > Launch: whole page can leave them playing). Its other rows ("verse 2") only swap in the blocks they have |
 | Columns 10-12 | 12 snapshots: which blocks play, the mutes and the moves |
 
 A pad is named after the block's first sound, or the start of its code. Green:
@@ -26,7 +26,7 @@ sample is still being loaded, or an empty snapshot.
 | Perform | Moves. Shift + Perform opens Launch from the code, and closes it |
 | Pad | queue it |
 | Shift + pad | stop the track (column 9: every track) |
-| Note / Instrument / FX1 / FX2 | when: the next bar, or the next multiple of 2, 4, 8 bars. A block's own jumpIn / jumpMod doesn't count here |
+| Note / Instrument / FX1 / FX2 | when: the next bar, or the next multiple of 2, 4, 8 bars; Config > Perform sets each button (1 to 16 bars). A block's own jumpIn / jumpMod doesn't count here |
 | Play | what is queued, now |
 | Delete | what is queued, not |
 | Copy (or Insert), then a snapshot pad | save it. A plain tap brings it back |

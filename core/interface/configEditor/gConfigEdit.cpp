@@ -410,13 +410,13 @@ void cConfigEditor::showConfigList4Val(uint8_t* value,
                                        uint8_t dev)
 {
     configListShown = 1;
-    selectedConfigListPosition = *value;
+    selectedConfigListPosition = *value - min;
 
     display.setControlPosition(configListControl, (800 / 8) * 4 + 1, -1);
     display.setControlSize(configListControl, ((800 / 8) * 2) - 3, -1);
 
     configList.linesCount = 14;
-    configList.start = *value;
+    configList.start = *value - min;
     configList.length = (max - min) + 1;
 
     if (ptrTempValuesList != nullptr)

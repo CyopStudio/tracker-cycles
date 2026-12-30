@@ -162,7 +162,7 @@ static Command performCommand(const Editor& ed, Control c, bool shift) {
         if (c >= Control::Note && c <= Control::Fx2) {
             const int w = (int)c - (int)Control::Note;
             k.key = kPerfWhen0 + w;
-            l = launch ? launchWhenName(w) : time ? timeWhenName(ed, w) : perfWhenName(w);
+            l = launch ? launchWhenName(ed, w) : time ? timeWhenName(ed, w) : perfWhenName(w);
         }
         if (k.key < 0) return k;
     }
