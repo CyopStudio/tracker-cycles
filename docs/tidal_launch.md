@@ -66,8 +66,11 @@ are the "when"s, Space is now, Insert saves, Esc goes back.
 - `banks::look()` counts the pages shown (`Editor::launchPages`) as needed.
 - Tests: `tests/test_launch.cpp`, `tests/proto/session47`,
   `apps/desktop/tests/launch.keys`.
-- Flash: about 5.8 KB. The stock screens' controls (libs/NewDisplay) are built
-  at -Os for it (2.8 KB less).
+- Flash: 5.8 KB. The stock screens' controls (libs/NewDisplay) are built at
+  -Os for it (2.6 KB less). With 22, 23 and 24 the image is 1,032,652 B:
+  11.8 KB free above the TrackerHead reserve. Measured with xPack GCC
+  10.3.1-2.3, whose 1.1.0 image is within 1 KB of the released one; Ubuntu's
+  own 10.3 package makes images about 9 KB larger, so don't budget with it.
 
 Not measured on a Tracker yet: opening it with many pages, a whole page
 switching while a full set plays.
