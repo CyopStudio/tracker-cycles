@@ -55,6 +55,11 @@ public:
         return false;
     }
     virtual uint32_t punchFailed() { return 0; }
+    // Launch (EditorOutput::requeue), as punch: false: this backend can't
+    virtual bool requeue(uint32_t slots, bool now, uint32_t& done) {
+        (void)slots, (void)now, (void)done;
+        return false;
+    }
     virtual bool clock(int32_t& cycle, float& part, float& cps) {
         (void)cycle, (void)part, (void)cps;
         return false;

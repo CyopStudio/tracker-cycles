@@ -5,8 +5,9 @@ A move is ordinary Tidal: a function in front of the track (`ply 4 $ ...`) or a
 control behind it (`... # cutoff 900`), so any move can be kept as code.
 
 Original Tracker, the desktop app and a TrackerHead keyboard. The Mini has no
-pads: it needs its own layout and doesn't open the mode yet. Launch and Time,
-the two other pages of the plan, are not built.
+pads: it needs its own layout and doesn't open the mode yet. The mode's other
+page is [Launch](tidal_launch.md) (Left / Right, or a quick press of Song);
+Time, the third of the plan, is not built.
 
 ## Controls
 
@@ -14,7 +15,8 @@ the two other pages of the plan, are not built.
 | :--- | :--- |
 | Perform | open / close. The moves that are on stay on when it closes |
 | Pattern | back to the code (held: its mutes and pages, as always) |
-| File, Config, Song, Params, Master, the Sample keys | close it and do what they do from the code |
+| Left / Right, Song | Launch |
+| File, Config, Params, Master, the Sample keys | close it and do what they do from the code |
 | Screen 1-8, Shift + Screen 1-8 | d1-d8, m1-m8 in / out: the tracks the moves work on. Opens with the current block's track in |
 | Pad | the move: a tap leaves it on (again: off), held 0.3 s or longer it ends when you let go, and what was on in its column before comes back |
 | Note / Instrument / FX1 / FX2 | when the next moves work: always, fill (the last beat of the bar), every 4 bars, sometimes (50 %). Moves.txt can change them |

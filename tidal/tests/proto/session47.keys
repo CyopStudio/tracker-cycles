@@ -1,0 +1,4 @@
+hw:pattern+s2 hw:shift+pad2 hw:instr eval msg hw:shift+perform msg
+hw:pad1 msg pads wait:50 pads hw:fx1 hw:pad14 msg hw:pad10 msg wait:50 pads
+hw:copy hw:pad12 msg hw:shift+pad1 msg wait:50 hw:rec hw:pad1 msg wait:50 pads hw:s1 msg hw:rec
+hw:pad12 msg wait:50 pads hw:right msg hw:song hw:song pads hw:pattern print

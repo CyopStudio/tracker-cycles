@@ -253,7 +253,7 @@ static void drawPad(Framebuffer& fb, const Editor& ed, Control c, const PanelSta
     }
     if (k.type == Command::Perf) {
         const PadLight l = padLight(ed, padIndex(c), st.shift);
-        fill = l == PadLight::Front ? 0xF2F0E6 : l == PadLight::Dim ? 0x6B6A64 : pc::padOff;
+        fill = l == PadLight::Blink ? 0xFF9F1C : l == PadLight::Front ? 0xF2F0E6 : l == PadLight::Dim ? 0x6B6A64 : pc::padOff;
     }
     if (st.lit == c) fill = pc::btnLit;
     fb.rect(r.x, r.y, r.w, r.h, fill);

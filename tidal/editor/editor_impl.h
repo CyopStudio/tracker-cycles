@@ -34,6 +34,7 @@ const char* perfCode(int col, const PerfMove& m, bool& suffix);  // both: valid 
 const char* perfLabel(int col, int row, const PerfMove* m);
 const char* perfColumn(int col);
 const char* perfWhenName(int when);
+const char* launchWhenName(int when);
 int perfByOrder(const PerfMove* mv, int slot, int8_t* cols);
 
 namespace ed {

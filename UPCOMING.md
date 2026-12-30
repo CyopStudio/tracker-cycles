@@ -31,6 +31,17 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 - docs/tidal_instruments.md has the details. Loading times on a real card are
   not measured yet.
 
+### Launch: play blocks from any page (1.2, Original Tracker and desktop app)
+
+- A quick press of **Song** shows every page's blocks as pads, tracks across and
+  pages down. Tap one and it plays from the next bar on, or the next 2, 4 or 8
+  (Note, Instrument, FX1, FX2). Column 9 plays a whole page; Play switches at
+  once, Delete cancels, Shift + pad stops a track, Rec shows m1-m8.
+- 12 **snapshots** (Copy, then a pad on the right) keep what plays, the mutes
+  and the moves until the project is closed.
+- **Hold Song** for the launch menu, which a press opened before.
+- docs/tidal_launch.md. The Tracker Mini doesn't have it.
+
 ### Perform mode: Moves (1.2, Original Tracker and desktop app)
 
 - **Perform** turns the pads into 48 moves on the tracks that play: repeats,

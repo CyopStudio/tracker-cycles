@@ -166,15 +166,7 @@ void Editor::gotoPage(int i) {
     afterLoad();
     // the blocks of this page that play: theirs again (and their highlights)
     for (int s = 0; s < kSlots; s++) {
-        if (playPage_[s] < 0) continue;
-        state_[s] = SlotState::Playing;  // here or on another page: the slot plays
-        if (playPage_[s] != page_) continue;
-        const uint16_t b = playIdx_[s] < prog_->blockCount() ? prog_->blockAt(playIdx_[s]) : 0;
-        if (!b || prog_->blockSlot(b) != s) continue;
-        prog_->block[s] = b;
-        playing_[s] = b;
-        playPage_[s] = -1;
-        if (out_) out_->relink(*prog_, s);
+        if (playPage_[s] >= 0) linkPlaying(s);
     }
     if (prog_->block[slot]) enterSlot(slot);
     else slot_ = slot, cursor_ = 0, emptyPos_ = -1;
@@ -268,15 +260,7 @@ void Editor::deletePage() {
     showBank(pageBank_[to]);
     afterLoad();
     for (int s = 0; s < kSlots; s++) {
-        if (playPage_[s] < 0) continue;
-        state_[s] = SlotState::Playing;
-        if (playPage_[s] != page_) continue;
-        const uint16_t b = playIdx_[s] < prog_->blockCount() ? prog_->blockAt(playIdx_[s]) : 0;
-        if (!b || prog_->blockSlot(b) != s) continue;
-        prog_->block[s] = b;
-        playing_[s] = b;
-        playPage_[s] = -1;
-        out_->relink(*prog_, s);
+        if (playPage_[s] >= 0) linkPlaying(s);
     }
     if (!writePages(m)) return error(m);
     if (pageScroll_ > 0 && pageScroll_ > pages_ - 5) pageScroll_ = std::max(0, pages_ - 5);

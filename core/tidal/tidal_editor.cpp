@@ -206,6 +206,13 @@ public:
         return tidalPlayerPunch(slots, code, from, tidalEditorRelinkPunch);
     }
     uint32_t punchFailed() override { return tidalPlayerPunchFailed(); }
+    uint32_t requeue(uint32_t slots, Requeue how) override {
+        if (how != Requeue::Done) slots = tidalPlayerRequeue(slots, how == Requeue::Now);
+        if (how == Requeue::Cancel)  // its steps are the old code's again
+            for (int s = 0; s < tc::kSlots; s++)
+                if (slots >> s & 1) gSlotLive[s] = tidalPlayerPlainRoot(s);
+        return slots;
+    }
     bool clock(int32_t& cycle, float& part, float& cps) override { return tidalPlayerClock(cycle, part, cps); }
     void silence(int slot) override { tidalPlayerSilence(slot); }
     void hush() override { tidalPlayerHush(); }
@@ -751,6 +758,7 @@ void tidalEditorPageSounds(void (*fn)(void* ctx, const tc::Program& p, uint16_t 
         if (p.isLet(b) ? gEd->letsPage() : p.blockSlot(b) < tc::kSampleSlots) tc::forEachSound(p, b, fn, ctx);
     }
 }
+uint32_t tidalEditorLaunchPages() { return gEd ? gEd->launchPages() : 0; }
 bool tidalEditorAllSounds(void (*fn)(void* ctx, int page, const char* name), void* ctx) {
     return gEd && gEd->pageSounds(fn, ctx);
 }

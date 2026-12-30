@@ -446,6 +446,17 @@ bool EngineBackend::punch(uint32_t slots, const std::string& code, int32_t from,
     return true;
 }
 
+bool EngineBackend::requeue(uint32_t slots, bool now, uint32_t& done) {
+    Impl& m = *impl_;
+    std::lock_guard<std::mutex> g(m.mainMu);
+    done = 0;
+    for (int s = 0; s < kSlots; s++)
+        if ((slots >> s & 1) && (now ? m.sched.switchNow(s, (uint32_t)(0.04 * kFsNum / kFsDen)) : m.sched.cancelSwitch(s)))
+            done |= 1u << s;
+    m.sched.update();
+    return true;
+}
+
 uint32_t EngineBackend::punchFailed() {
     std::lock_guard<std::mutex> g(impl_->mainMu);
     return impl_->sched.takePunchFailed();

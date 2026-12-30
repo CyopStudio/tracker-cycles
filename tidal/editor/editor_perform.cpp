@@ -131,6 +131,11 @@ const char* perfWhenName(int w) {
     return own ? own : kPerfWhenName[w];
 }
 
+const char* launchWhenName(int w) {
+    static const char* const kName[kPerfWhens] = {"next bar", "2 bars", "4 bars", "8 bars"};
+    return kName[w];
+}
+
 const char* perfColumn(int col) {
     const char* own = gMoves ? gMoves->column(col) : nullptr;
     return own ? own : kPerfColName[col];
@@ -365,6 +370,8 @@ void Editor::perfForget(int s) {
     if (s < 0 || s >= kSlots) return;
     perfIn_ &= ~(1u << s);
     perfApplied_[s] = 0;
+    launchAt_[s] = 0;
+    snapOn_ = -1;
     perfShown_++;
 }
 
@@ -377,7 +384,13 @@ void Editor::perfOff(bool prepared) {
 }
 
 void Editor::perfReset() {
-    perfOpen_ = perfLastNext_ = perfLeft_ = false;
+    perfOpen_ = perfLastNext_ = perfLeft_ = perfLaunch_ = launchMidi_ = launchSave_ = false;
+    launchWhen_ = 0;
+    launchRows_ = launchTop_ = 0;
+    launchCycle_ = snapAt_ = 0;
+    snapOn_ = snapNext_ = -1;
+    memset(launchAt_, 0, sizeof launchAt_);
+    for (auto& n : launchSnap_) n.used = false;
     perfWhen_ = 0;
     perfMute_ = false;
     perfLast_ = perfBar_ = -1;
@@ -389,15 +402,24 @@ void Editor::perfReset() {
     perfShown_++;
 }
 
-void Editor::perfToggle() {
-    if (menuOpen_ || kbdOpen_ || !textLeave(false)) return;
-    if (!perfOpen_ && letsPage()) toggleLets();
-    perfOpen_ = !perfOpen_;
-    perfMute_ = false;
+void Editor::perfClose() {
+    perfOpen_ = perfMute_ = launchSave_ = false;
     perfShown_++;
     perfDrop_ = 0;
     for (auto& h : perfHeld_) h.row = -1;
-    if (!perfOpen_) return info(perfIn_ && perfAny(perfOn_) ? "the moves stay on: Perform again to change them" : "back to the code");
+    info(perfIn_ && perfAny(perfOn_) ? "the moves stay on: Perform again to change them" : "back to the code");
+}
+
+void Editor::perfToggle(bool launch) {
+    if (menuOpen_ || kbdOpen_ || !textLeave(false)) return;
+    const bool was = perfOpen_;
+    if (was) perfClose();
+    if (was && perfLaunch_ == launch) return;
+    if (letsPage()) toggleLets();
+    if (launch && !launchScan()) return;
+    perfOpen_ = true;
+    perfLaunch_ = launch;
+    if (launch) return info("tap a pad: its block plays from the next bar on");
     if (!perfIn_ && slot_ < kSlots && slotPlays(slot_)) perfIn_ = 1u << slot_;
     info(perfIn_ ? "tap a pad: stays on. Hold it: only while held" : "pick the tracks with the screen keys, then tap or hold pads");
 }
@@ -451,6 +473,7 @@ void Editor::perfRelease(int pad) {
 }
 
 void Editor::perfWheel(int n) {
+    if (perfLaunch_) return launchScroll(n);
     PerfMove* mv = perfLastNext_ ? perfNext_ : perfOn_;
     if (perfLast_ < 0 || !mv[perfLast_].on()) return info("the wheel changes the last move you pressed");
     PerfMove& m = mv[perfLast_];
@@ -475,8 +498,10 @@ void Editor::perfTrack(int s) {
 }
 
 void Editor::perfKey(int key, bool shift) {
-    if (key == kPerfToggle) return perfToggle();
+    if (key == kPerfToggle || key == kPerfLaunch) return perfToggle(key == kPerfLaunch);
     if (!perfOpen_) return;
+    if (key == kPerfClose) return perfClose();
+    if (perfLaunch_) return perfShown_++, launchKey(key, shift);
     if (key < kPerfTrack0) return perfPad(key, shift);
     if (key < kPerfWhen0) return perfTrack(key - kPerfTrack0);
     perfShown_++;
@@ -574,7 +599,9 @@ void Editor::perfKeep() {
 // the screen changes.
 bool Editor::perfPoll(double now) {
     perfNow_ = (uint32_t)(int64_t)(now * 1000);
-    if (!perfOpen_ && !perfIn_ && !perfLeft_) return false;
+    int queued;
+    launchWait(queued);
+    if (!perfOpen_ && !perfIn_ && !perfLeft_ && !queued && snapNext_ < 0) return false;
     const uint32_t shown = perfShown_;
     if (const uint32_t failed = out_ ? out_->punchFailed() & perfIn_ : 0) {
         int s = 0;
@@ -587,6 +614,7 @@ bool Editor::perfPoll(double now) {
     int32_t cycle;
     float part, cps;
     const bool clock = out_ && out_->clock(cycle, part, cps);
+    launchPoll(clock, clock ? cycle : 0);
     const int bar = clock ? cycle & 3 : -1;
     if (bar != perfBar_) perfBar_ = (int8_t)bar, perfShown_++;
     if (perfDrop_ && (!clock || (float)(perfDrop_ - cycle) - part <= 0.2f * cps)) perfSwap(perfDrop_);

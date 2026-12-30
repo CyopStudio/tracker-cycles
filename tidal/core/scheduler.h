@@ -203,6 +203,16 @@ public:
     bool evaluate(const Program& edit, int slot, Error& err, uint16_t* liveRoot = nullptr);
     void silence(int slot);           // `dN silence`, switching like evaluate
     void hush();                      // stop everything now
+    // The switch still to come of slot i doesn't happen (false: there is none
+    // any more), or happens `lead` samples from now (the slot is then to be
+    // refilled within `lead`, as with punch).
+    bool cancelSwitch(int slot);
+    bool switchNow(int slot, uint32_t lead);
+    // the slot's own expression in the live program, inside a punch
+    uint16_t plainRoot(int slot) const {
+        const Slot& s = slot_[slot];
+        return s.punched && s.punched == s.expr ? s.inner : s.expr;
+    }
     // Punch-in: from `lead` samples from now on, slot `slot` plays `code`
     // (an expression of `tpl` with one `silence` in it, e.g. `ply 4 $
     // silence # crush 4`) with its own expression in the silence's place;
