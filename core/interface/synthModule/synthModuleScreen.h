@@ -75,6 +75,8 @@ class SynthModuleScreen : public ModuleBase
     void changeVoices(int slot, int by);
     void fxButton(int which, uint8_t state);
     void arrow(int x, int y);
+    void moveCursor(int x, int y);
+    void moveField(int by);
     void change(int by);
 
     [[nodiscard]] bool canChange(int field) const;
@@ -90,8 +92,9 @@ class SynthModuleScreen : public ModuleBase
     void playTest(int which, int key);
     void transposeTest(int by);
     void stopTest();
-    [[nodiscard]] int shownField() const { return oneSynth ? field : mixerField; }
-    void showField(int which);
+    // The one that changes, or kFields for a parameter of the patch.
+    [[nodiscard]] int shownField() const;
+    void showField(int which, int newSpot = SynthModuleView::kNoSpot);
     void loadPatch();
     void editPatch();
 
@@ -110,6 +113,7 @@ class SynthModuleScreen : public ModuleBase
     int slot = 0;           // the synth that is selected
     bool oneSynth = false;  // its own screen rather than the mixer
     int field = kCutoff;
+    int spot = SynthModuleView::kNoSpot; // where the cursor is above the buttons, if it is
     std::array<int, 2> pageField = { kCutoff, kVoices }; // the last one on each page
     int mixerField = kLevel; // or kReverb, kDelay
     bool shift = false;
@@ -122,6 +126,7 @@ class SynthModuleScreen : public ModuleBase
     int fxHeld = -1;         // kReverb or kDelay
     bool fxBack = false;     // letting go of it returns to the field before
     int fxBefore = kLevel;
+    int fxSpotBefore = SynthModuleView::kNoSpot;
     int testing = -1;       // the slot that plays the test note
     int testingNote = 0;
     std::array<int8_t, 48> padNotes{}; // of the pads that are held; -1 = it isn't

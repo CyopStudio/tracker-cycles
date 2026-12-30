@@ -18,9 +18,11 @@ PARAMS = {
     "accamt": 0.8, "accbuild": 0.7, "accfrom": 101, "slidetime": 0.06,
     "drive": 1.8, "asym": 0.6,
     "drift": 0.5, "quirk": 0.8, "unit": 0, "volume": 1,
+    "slide": 0, "accstep": 0, "octave": 0,
 }
-MACROS = [("Cutoff", "ffreq"), ("Resonance", "res"), ("Env Mod", "env"), ("Decay", "dec"),
-          ("Accent", "accamt"), ("Drive", "drive")]
+MACROS = [("Cutoff", "ffreq"), ("Resonance", "res"), ("Env Mod", "env"), ("Slide", "slide"),
+          ("Accent", "accstep"), ("Octave", "octave")]
+ONE_WAY = ("Slide", "Accent")  # from 0 up, the others from the middle
 HALF = {"sawcurve": 0.5, "sqbias": 0.5, "sqslope": 0.5}  # what higher values were limited to
 
 PATCHES = {
@@ -74,7 +76,7 @@ def patch(changes):
         if param:
             index = list(PARAMS).index(param)
             modifiers[0] = (b"\x08" + varint(index) if index else b"") + number(2, 1.0)
-            macro += b"\x10\x01\x18\x01"  # bipolar, one modifier
+            macro += (b"" if name in ONE_WAY else b"\x10\x01") + b"\x18\x01"  # bipolar, one modifier
         data += field(8, macro + b"".join(field(4, m) for m in modifiers))
     return data
 

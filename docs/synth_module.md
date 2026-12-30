@@ -110,7 +110,21 @@ The waveform of what it plays now, its filter, its sends and level, its envelope
 `perc`: the level and the sends of each drum, in place of the filter, envelopes and LFOs. Everything
 follows the controls that come in over MIDI.
 
-A screen button or Left / Right chooses a value, and Up / Down and the value buttons change it.
+The arrow keys move a red frame over the screen, and the value buttons change what is in it: `+` and
+`-` by one step, `++` and `--` by ten (short lists always by one). **Shift + Up / Down** changes it as well. The frame goes to:
+
+- the waveform: the first five parameters of the engine's oscillators
+- the filter: its type, cutoff, resonance and envelope amount
+- the reverb send, the delay send and the level
+- attack, decay, sustain and release of each envelope
+- the wave and the rate of each LFO: the picture and the number (for CHIP's vibrato, the depth and
+  the rate)
+- for `perc`: the level, reverb send and delay send of each drum
+- the row of buttons at the bottom, where Left / Right goes on to the other page
+
+It skips what an engine doesn't have, and stays where it is when you go to another synth that has the
+same. A screen button goes straight to its value in the bottom row. All other parameters, such as the
+modulation slots, are in the patch editor.
 
 | | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -597,6 +611,16 @@ its tracker-cycles file. It also runs in the normal Community Edition firmware.
   an accent, which are often 100, stay normal. 128 turns accents off.
 - **Accent Build**: accents in a row get stronger, as on the hardware.
 - **Type**: 0 is a transistor ladder, 1 a diode ladder. Diode Drive and Diode Res Limit only do something on 1.
+- **By step, on the Tracker itself**: in a pattern of the normal Community Edition firmware (Mini, Tracker+),
+  FX `a` to `f` are the patch's macros: `a` Cutoff, `b` Resonance, `c` Env Mod, `d` Slide, `e` Accent and
+  `f` Octave. Slide and Accent are off at 0 and on at 127. Octave: 0 is -2, 32 is -1, 64 is 0, 96 is +1, 127 is
+  +2. A value stays until the next one in that column, so put a 0 (Octave: 64) on the step after it.
+  Slide goes on the note that is slid *to*; `slid` in tracker-cycles goes on the note before it.
+  Other instruments' MIDI can use CC 105 to 107, or 88 to 90.
+- **Its screen**: a filter sweep with and without an accent, three accents in a row, the slide, what the drive does
+  to a sine, and the unit. The arrow keys and the value buttons change the values below them.
+- **Slides from tracker-cycles** need the note to last its whole step. Up to version 1.2 a `legato` below 1
+  ends it before the next one, also with `slid`: leave `legato` out, or make it 1 on those steps.
 - **Unit** and **Quirk**: eight slightly different units, and how much of the difference to use.
 
 In the tracker-cycles file the values are the real ones (`# dec 0.4`), except the cutoff: 40 is 100 Hz,
@@ -625,7 +649,10 @@ In the tracker-cycles file the values are the real ones (`# dec 0.4`), except th
 | 29 | `asym` | Asymmetry | 0 to 0.6 |
 | 54 | `drift` | Drift | 0 to 1 |
 | 85 | `quirk` | Quirk | 0 to 1 |
-| 86 | `unitnr` | Unit | 0 to 7 |
+| 86 | `unitnr` | Unit | 0 to 7 (0 is No. 1) |
+| 88 |  | Step Slide | 0 Off, 1 On |
+| 89 |  | Step Accent | 0 Off, 1 On |
+| 90 |  | Step Octave | -2 to 2 |
 | 84 |  | Volume | 0 to 2 |
 
 ### vap

@@ -52,6 +52,11 @@ enum class Tb303ParamId : int
     kQuirk,
     kUnit,
     kVolume,
+
+    // For single steps, by macro. At the end, so that older patches still fit.
+    kSlide,
+    kAccentStep,
+    kOctave,
 };
 
 constexpr std::array<const char*, 2> kWaveNames = { "Saw", "Square" };
@@ -409,6 +414,44 @@ class Tb303Voice : public sdk::CustomSynthVoice<Tb303Voice, Tb303ParamId>
                         },
                         [](auto& voice, auto val) { voice.synth.params.volume = *val; });
 
+        const auto offOn = [](const Patch&, Patch::paramvalue_t v)
+        { return std::string(v > 0.5f ? "On" : "Off"); };
+        helper.addParam(*Id::kSlide,
+                        {
+                          .displayName = "Step Slide",
+                          .defaultValue = 0,
+                          .minValue = 0,
+                          .maxValue = 1,
+                          .isEnum = true,
+                          .midiCC = 88,
+                          .valueFormatter = offOn,
+                        },
+                        [](auto& voice, auto val) { voice.synth.params.slide = *val > 0.5f; });
+        helper.addParam(*Id::kAccentStep,
+                        {
+                          .displayName = "Step Accent",
+                          .defaultValue = 0,
+                          .minValue = 0,
+                          .maxValue = 1,
+                          .isEnum = true,
+                          .midiCC = 89,
+                          .valueFormatter = offOn,
+                        },
+                        [](auto& voice, auto val) { voice.synth.params.accentStep = *val > 0.5f; });
+        helper.addParam(*Id::kOctave,
+                        {
+                          .displayName = "Step Octave",
+                          .defaultValue = 0,
+                          .minValue = -2,
+                          .maxValue = 2,
+                          .isEnum = true,
+                          .midiCC = 90,
+                          .valueFormatter = [](const Patch&, Patch::paramvalue_t v)
+                          { return fmt::format("{:+d} oct", static_cast<int>(std::lround(v))); },
+                        },
+                        [](auto& voice, auto val)
+                        { voice.synth.params.octave = static_cast<int>(std::lround(*val)); });
+
         const auto params = [](std::initializer_list<Id> ids)
         {
             std::vector<EditorElement> elements;
@@ -436,7 +479,13 @@ class Tb303Voice : public sdk::CustomSynthVoice<Tb303Voice, Tb303ParamId>
             { .name = "Accent Modulation",
               .shortName = "Accent",
               .elements =
-                params({ Id::kAccent, Id::kAccentBuild, Id::kAccentFrom, Id::kSlideTime }) },
+                params({ Id::kAccent,
+                         Id::kAccentBuild,
+                         Id::kAccentFrom,
+                         Id::kSlideTime,
+                         Id::kSlide,
+                         Id::kAccentStep,
+                         Id::kOctave }) },
             { .name = "Shaper",
               .shortName = "Drive",
               .elements = params({ Id::kDrive, Id::kAsymmetry }) },
@@ -446,23 +495,24 @@ class Tb303Voice : public sdk::CustomSynthVoice<Tb303Voice, Tb303ParamId>
         };
         metadata.layout23 = metadata.layoutFlat;
 
-        // The knobs of a 303.
+        // Three knobs, and what the steps of a pattern need. The last three switch: slide and accent
+        // are on from 64, the octave goes by 32 (0, 32, 64, 96, 127).
         metadata.initDefaultMacros = [](auto& macros)
         {
-            const auto knob = [&](int macro, const char* name, Id id)
+            const auto knob = [&](int macro, const char* name, Id id, bool bipolar)
             {
                 macros[macro] = Patch::Metadata::Macro{
                     .displayName = name,
                     .modifiers = { { *id, 1.0f } },
-                    .bipolar = true,
+                    .bipolar = bipolar,
                 };
             };
-            knob(0, "Cutoff", Id::kCutoff);
-            knob(1, "Resonance", Id::kResonance);
-            knob(2, "Env Mod", Id::kEnvMod);
-            knob(3, "Decay", Id::kDecay);
-            knob(4, "Accent", Id::kAccent);
-            knob(5, "Drive", Id::kDrive);
+            knob(0, "Cutoff", Id::kCutoff, true);
+            knob(1, "Resonance", Id::kResonance, true);
+            knob(2, "Env Mod", Id::kEnvMod, true);
+            knob(3, "Slide", Id::kSlide, false);
+            knob(4, "Accent", Id::kAccentStep, false);
+            knob(5, "Octave", Id::kOctave, true);
         };
 
         metadata.outputChannels = Patch::Metadata::OutputChannels::kMono;

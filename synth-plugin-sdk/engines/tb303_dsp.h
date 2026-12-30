@@ -39,6 +39,10 @@ struct Params
     float accent = 0.8f;
     float accentBuild = 0.7f;
     float slideTime = 0.06f; // seconds for ~95 % of the way
+    // For single steps of a pattern, as they are when a note starts
+    bool slide = false; // from the note before, if that one hasn't ended earlier
+    bool accentStep = false;
+    int octave = 0;
     // Output
     float drive = 1.8f;
     float asym = 0.6f;      // 0..0.6
@@ -214,37 +218,26 @@ class Voice
     {
     }
 
-    // `slid`: the note before it is still held. The pitch glides and nothing is triggered again.
-    void noteOn(float note, bool accentOn, bool slid)
+    // `overlaps`: the note before it is still held, which makes a slide, as over MIDI.
+    void noteOn(float note, bool accentOn, bool overlaps)
     {
-        slid = slid && gate;
-        glide = slid ? target + glide - note : 0.0f;
-        target = note;
-        accented = accentOn;
-        accentAmount = accentOn ? params.accent * (1.0f + params.accentBuild * accentCharge) : 0.0f;
-        jitter[0] = random.bipolar();
-        jitter[1] = random.bipolar();
-        if (slid)
-        {
-            envFall = envelope();
-            envGap = 0.0f;
-        }
-        else
-        {
-            // A capacitor that charges from what is left of the last note.
-            envGap = params.attack > 0.0005f ? 1.0f - std::min(envelope(), 1.0f) : 0.0f;
-            envFall = 1.0f;
-            envRise = params.attack > 0.0005f ? params.attack : 0.0f;
-        }
-        if (amp <= 0.0f)
-        {
-            // Nothing sounds, so nothing can click.
-            jump = true;
-        }
-        gate = true;
+        event.note = note;
+        event.accent = accentOn;
+        event.overlaps = overlaps && gate;
+        event.follows = gate || (amp > 0.0f && sinceOff < kGrace);
+        before = now;
+        sinceOn = 0;
+        start();
     }
 
-    void noteOff() { gate = false; }
+    void noteOff()
+    {
+        if (gate)
+        {
+            sinceOff = 0;
+        }
+        gate = false;
+    }
 
     bool sounding() const { return gate || amp > 0.0f; }
 
@@ -254,6 +247,16 @@ class Voice
     // Any length; the parameters are followed every kStep samples and in between by ramps.
     void render(float* out, size_t length)
     {
+        // A pattern of the Tracker sends its macros just after the note that they are for.
+        if (sinceOn < kGrace && steps != Steps{ params.slide, params.accentStep, params.octave })
+        {
+            const bool held = gate;
+            now = before;
+            start();
+            gate = held;
+        }
+        sinceOn = std::min(sinceOn + length, kGrace);
+        sinceOff = std::min(sinceOff + length, kGrace);
         while (length > 0)
         {
             const size_t n = std::min(length, kStep);
@@ -265,27 +268,81 @@ class Voice
 
   private:
     static constexpr size_t kStep = 32;
+    static constexpr size_t kGrace = 384; // samples, 9 ms
 
-    float envelope() const { return envFall * (1.0f - envGap); }
+    // What the parameters for single steps were when the note started.
+    struct Steps
+    {
+        bool slide = false;
+        bool accent = false;
+        int octave = 0;
+        bool operator==(const Steps&) const = default;
+    };
+    // What a new note changes.
+    struct State
+    {
+        float target = 36.0f;
+        float glide = 0.0f; // still to go, in semitones
+        bool accented = false;
+        float accentAmount = 0.0f;
+        float envFall = 0.0f;
+        float envGap = 0.0f;
+        float envRise = 0.0f;
+    };
+
+    // Starts the note of `event`. In a slide the pitch glides and nothing is triggered again.
+    void start()
+    {
+        steps = { params.slide, params.accentStep, params.octave };
+        const float note = event.note + 12.0f * static_cast<float>(steps.octave);
+        const bool slid = event.overlaps || (steps.slide && event.follows);
+        now.glide = slid ? now.target + now.glide - note : 0.0f;
+        now.target = note;
+        now.accented = event.accent || steps.accent;
+        now.accentAmount =
+          now.accented ? params.accent * (1.0f + params.accentBuild * accentCharge) : 0.0f;
+        jitter[0] = random.bipolar();
+        jitter[1] = random.bipolar();
+        if (slid)
+        {
+            now.envFall = envelope();
+            now.envGap = 0.0f;
+        }
+        else
+        {
+            // A capacitor that charges from what is left of the last note.
+            now.envGap = params.attack > 0.0005f ? 1.0f - std::min(envelope(), 1.0f) : 0.0f;
+            now.envFall = 1.0f;
+            now.envRise = params.attack > 0.0005f ? params.attack : 0.0f;
+        }
+        if (amp <= 0.0f)
+        {
+            // Nothing sounds, so nothing can click.
+            jump = true;
+        }
+        gate = true;
+    }
+
+    float envelope() const { return now.envFall * (1.0f - now.envGap); }
 
     void advanceEnvelopes(float seconds)
     {
-        if (envGap > 0.0f)
+        if (now.envGap > 0.0f)
         {
-            envGap *= expOf(-3.0f * seconds / std::max(params.attack, 0.0001f));
-            envGap = envGap < 1e-5f ? 0.0f : envGap;
+            now.envGap *= expOf(-3.0f * seconds / std::max(params.attack, 0.0001f));
+            now.envGap = now.envGap < 1e-5f ? 0.0f : now.envGap;
         }
-        const float falling = std::max(seconds - envRise, 0.0f); // it falls when the rise is done
-        envRise = std::max(envRise - seconds, 0.0f);
-        const float decay = std::max((accented ? std::min(params.decay, 0.2f) : params.decay) *
+        const float falling = std::max(seconds - now.envRise, 0.0f); // it falls when the rise is done
+        now.envRise = std::max(now.envRise - seconds, 0.0f);
+        const float decay = std::max((now.accented ? std::min(params.decay, 0.2f) : params.decay) *
                                        decayScale,
                                      0.01f);
-        envFall *= expOf(-3.0f * falling / decay);
+        now.envFall *= expOf(-3.0f * falling / decay);
 
-        accentCharge = gate && accented
+        accentCharge = gate && now.accented
                          ? 1.0f - (1.0f - accentCharge) * expOf(-seconds / 0.1f)
                          : accentCharge * expOf(-seconds / 0.3f);
-        glide *= expOf(-3.0f * seconds / std::max(params.slideTime, 0.001f));
+        now.glide *= expOf(-3.0f * seconds / std::max(params.slideTime, 0.001f));
     }
 
     void advanceDrift(float seconds, float& cents, float& cutoffShift, float& resScale)
@@ -340,11 +397,11 @@ class Voice
         }
 
         // ---- where everything is at the end of this step ----
-        const float note = target + glide + params.tune + pitchBend + cents * 0.01f;
+        const float note = now.target + now.glide + params.tune + pitchBend + cents * 0.01f;
         const float newDt = std::min(440.0f * semitones(note - 69.0f) * invRate, 0.45f);
 
         const float res = std::clamp(params.res * resScale, 0.0f, 1.0f);
-        const float amount = std::min(params.envMod + accentAmount, 1.5f);
+        const float amount = std::min(params.envMod + now.accentAmount, 1.5f);
         float hz = params.cutoff * semitones(cutoffShift + amount * envelope() * 54.0f);
         hz = std::clamp(hz, 20.0f, std::min(18000.0f, 0.45f / invRate));
         float newG = 0.0f;
@@ -365,7 +422,7 @@ class Voice
         {
             newG = std::tan(3.14159265f * hz * invRate);
         }
-        const float newLevel = kLevel * params.volume * (1.0f + 0.8f * accentAmount);
+        const float newLevel = kLevel * params.volume * (1.0f + 0.8f * now.accentAmount);
         if (jump)
         {
             dt = newDt;
@@ -460,14 +517,19 @@ class Voice
 
     bool gate = false;
     bool jump = true;
-    bool accented = false;
-    float target = 36.0f;
-    float glide = 0.0f; // still to go, in semitones
-    float accentAmount = 0.0f;
+    struct
+    {
+        float note = 36.0f;
+        bool accent = false;
+        bool overlaps = false;
+        bool follows = false; // the note before it has only just ended, or not at all
+    } event;
+    Steps steps;
+    State now;
+    State before;
+    size_t sinceOn = kGrace;
+    size_t sinceOff = kGrace;
     float accentCharge = 0.0f;
-    float envFall = 0.0f;
-    float envGap = 0.0f;
-    float envRise = 0.0f;
     float decayScale = 1.0f;
 
     float phase = 0.0f;

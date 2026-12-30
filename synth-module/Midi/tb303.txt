@@ -40,4 +40,4 @@ cc drive       28 0.1 10     -- Drive
 cc asym        29 0 0.6      -- Asymmetry
 cc drift       54 0 1        -- Drift
 cc quirk       85 0 1        -- Quirk: how far this unit is off
-cc unitnr      86 0 7        -- Unit: which one of eight
+cc unitnr      86 0 7        -- Unit: which one of eight (0 is No. 1)

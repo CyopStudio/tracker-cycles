@@ -41,7 +41,7 @@ extern "C"
 
     __attribute__((naked)) void Reset_Handler()
     {
-        asm volatile("ldr r0, =__stack\n mov sp, r0\n b start_c\n");
+        asm volatile("ldr r0, =__stack\n mov sp, r0\n b start_c\n .ltorg\n");
     }
 
     void start_c()
@@ -720,17 +720,85 @@ void testTb303()
         }
     }
     play(400);
+    send(slot, Message::kControl, 27, 127); // 0.5 seconds
     send(slot, Message::kNoteOn, 48, 80);
     play(40);
     send(slot, Message::kNoteOn, 60, 80);
     send(slot, Message::kNoteOff, 48);
-    play(60);
+    const float gliding = pitch(); // over its first 0.1 seconds
+    play(200);
     const float slid = pitch();
     send(slot, Message::kNoteOff, 60);
     play(100);
-    printf("slid from 48 to 60: %.0f Hz\n", slid);
+    printf("slid from 48 to 60: %.0f Hz, then %.0f Hz\n", gliding, slid);
     expect(std::fabs(slid - 261.6f) < 6, "slide", slot);
+    expect(gliding > 140 && gliding < 250, "no glide in a slide", slot);
     expect(play(20).peak() < 0.001f, "a note hangs after a slide", slot);
+
+    // Slide, accent and octave by macro, as a pattern of the Tracker sends them: the last note ends,
+    // the next one starts, and then come the macros. A value stays until the next one.
+    constexpr uint8_t kSlideMacro = 105;
+    constexpr uint8_t kAccentMacro = 106;
+    constexpr uint8_t kOctaveMacro = 107;
+    send(slot, Message::kNoteOn, 48, 80);
+    play(40);
+    for (const int on : { 127, 0 })
+    {
+        const uint8_t from = on ? 48 : 60;
+        const uint8_t to = on ? 60 : 48;
+        send(slot, Message::kNoteOff, from);
+        send(slot, Message::kNoteOn, to, 80);
+        send(slot, Message::kControl, kSlideMacro, on);
+        const float start = pitch();
+        play(200);
+        const float end = pitch();
+        printf("macro slide %d: %.0f Hz, then %.0f Hz\n", on, start, end);
+        expect(on ? start > 140 && start < 250 && std::fabs(end - 261.6f) < 6
+                  : std::fabs(start - 130.8f) < 5 && std::fabs(end - 130.8f) < 5,
+               "slide by macro",
+               slot);
+    }
+    send(slot, Message::kNoteOff, 48);
+    play(600);
+    send(slot, Message::kControl, kSlideMacro, 127);
+    send(slot, Message::kNoteOn, 60, 80);
+    expect(std::fabs(pitch() - 261.6f) < 6, "a slide out of a rest", slot);
+    send(slot, Message::kNoteOff, 60);
+    send(slot, Message::kControl, kSlideMacro, 0);
+    play(600);
+    float loud[2];
+    for (const int accent : { 0, 1 })
+    {
+        send(slot, Message::kNoteOn, 36, 80);
+        send(slot, Message::kControl, kAccentMacro, accent * 127);
+        loud[accent] = (play(4), rms(40));
+        send(slot, Message::kNoteOff, 36);
+        play(600);
+    }
+    printf("macro accent: rms %.3f, accented %.3f\n", loud[0], loud[1]);
+    expect(loud[1] > loud[0] * 1.05f, "accent by macro", slot);
+    send(slot, Message::kControl, kAccentMacro, 0);
+    const struct
+    {
+        uint8_t value;
+        float hz;
+    } octaves[] = { { 0, 65.4f }, { 32, 130.8f }, { 64, 261.6f }, { 96, 523.3f }, { 127, 1046.5f }, { 64, 261.6f } };
+    for (const auto& o : octaves)
+    {
+        send(slot, Message::kNoteOn, 60, 80);
+        send(slot, Message::kControl, kOctaveMacro, o.value);
+        play(4);
+        const auto& patch = *module.patch(slot);
+        const int last = static_cast<int>(patch.getMetadata().params.size()) - 1;
+        const float hz = pitch();
+        printf("macro octave %d: %.0f Hz, %d params\n", o.value, hz, last + 1);
+        // The pitch detector can't go above 735 Hz, and finds an octave below.
+        expect(std::fabs(hz / o.hz - 1) < 0.04f || (o.value == 127 && std::fabs(hz * 2 / o.hz - 1) < 0.04f),
+               "octave by macro",
+               slot);
+        send(slot, Message::kNoteOff, 60);
+        play(300);
+    }
 
     // Instructions in a block, with one held note. "None" is what the module itself takes.
     const auto cost = [](int s)
@@ -760,97 +828,131 @@ void testTb303()
 }
 
 // What the screen shows.
-void testView()
+void testView(int s, int picture)
 {
     using View = SynthModuleView;
     static View view;
     static std::array<int8_t, SynthModule::kScopePoints> points;
+    view.read(module, s);
+    const uint32_t signature = view.signature;
+    view.read(module, s);
+    expect(signature != 0 && signature == view.signature, "signature", s);
+    printf("%s: cutoff %s (%.2f) resonance %s (%.2f) type %s %d %s\n",
+           module.name(s),
+           view.filter.cutoff.text,
+           view.filter.cutoff.position,
+           view.filter.resonance.text,
+           view.filter.amount,
+           view.filter.name,
+           static_cast<int>(view.filter.type),
+           view.filter.steep ? "steep" : "");
+    for (const auto& e : view.envelopes)
+    {
+        if (e.shown)
+        {
+            printf("  %s %.3f %.3f %.2f %.3f\n", e.name, e.attack, e.decay, e.sustain, e.release);
+        }
+    }
+    for (const auto& l : view.lfos)
+    {
+        if (l.shown)
+        {
+            printf("  %s wave %d %.2f Hz \"%s\" depth %.2f\n",
+                   l.name,
+                   static_cast<int>(l.wave),
+                   l.hz,
+                   l.rate,
+                   l.depth);
+        }
+    }
+    for (int d = 0; d < view.drumCount; d++)
+    {
+        const auto& drum = view.drums[d];
+        printf("  %s level %.2f delay %.2f reverb %.2f\n", drum.name, drum.level, drum.delay, drum.reverb);
+    }
+    static ScreenDump dump;
+    dump = {};
+    snprintf(dump.engine, sizeof(dump.engine), "%s", module.name(s));
+    snprintf(dump.patch, sizeof(dump.patch), "%s", module.patchName(s).c_str());
+    dump.view = view;
+    dump.level = module.level(s);
+    const bool drums = view.drumCount > 0;
+    expect(drums ? view.drumCount == 6 : view.filter.cutoff.param >= 0 && (view.envelopes[0].shown || view.acid),
+           "nothing to show",
+           s);
+    if (!drums)
+    {
+        module.setParam(s, view.filter.cutoff.param, 1.0f);
+        view.read(module, s);
+        expect(view.filter.cutoff.position > 0.99f && signature != view.signature, "cutoff", s);
+        expect(module.edited(s), "edited mark", s);
+    }
+    // Every parameter that the cursor can go to, one step up and down.
+    for (int spot = 0; spot < View::kSpots; spot++)
+    {
+        const int param = view.paramAt(spot);
+        if (param < 0)
+        {
+            continue;
+        }
+        const auto& patch = *module.patch(s);
+        const auto& info = patch.getMetadata().params[param];
+        auto value = [&] { return static_cast<float>(patch.getParamValue(param).value_or(-1000)); };
+        const float was = patch.getParamValueEditMapped(param).value_or(0);
+        module.setParam(s, param, 0);
+        const float low = value();
+        module.changeParam(s, param, 1);
+        const float higher = value();
+        expect(higher > low && (!info.isEnum || std::fabs(higher - low - 1) < 0.01f), "one step up", s);
+        module.changeParam(s, param, -1);
+        expect(std::fabs(value() - low) < 0.01f, "one step down", s);
+        module.changeParam(s, param, -1);
+        expect(std::fabs(value() - low) < 0.01f, "below the lowest", s);
+        module.setParam(s, param, was);
+    }
+    module.watch(s);
+    send(s, Message::kNoteOn, 60, 110);
+    expect((play(2), module.noteHeld(s) && module.lastNote(s) == 60), "note", s);
+    float peak = 0;
+    bool got = false;
+    for (int b = 0; b < 200 && !got; b++)
+    {
+        play(1);
+        got = module.takeScope(points, peak);
+    }
+    send(s, Message::kNoteOff, 60);
+    play(4);
+    expect(got && peak > 0.001f && !module.noteHeld(s), "waveform", s);
+    dump.wave = points;
+    dump.peak = peak;
+    dump.meter = module.takePeak(s);
+    const std::string file = "screen" + std::to_string(picture) + ".bin";
+    if (FILE* f = fopen(file.c_str(), "wb"))
+    {
+        fwrite(&dump, sizeof(dump), 1, f);
+        fclose(f);
+    }
+    printf("  peak %.3f meter %.3f wave", peak, dump.meter);
+    for (int i = 0; i < SynthModule::kScopePoints; i++)
+    {
+        printf(" %d", points[i]);
+    }
+    printf("\n");
+    module.watch(-1);
+}
+
+void testViews()
+{
     for (int s = 0; s < SynthModule::kSlots; s++)
     {
-        view.read(module, s);
-        const uint32_t signature = view.signature;
-        view.read(module, s);
-        expect(signature != 0 && signature == view.signature, "signature", s);
-        printf("%s: cutoff %s (%.2f) resonance %s (%.2f) type %s %d %s\n",
-               module.name(s),
-               view.filter.cutoff.text,
-               view.filter.cutoff.position,
-               view.filter.resonance.text,
-               view.filter.amount,
-               view.filter.name,
-               static_cast<int>(view.filter.type),
-               view.filter.steep ? "steep" : "");
-        for (const auto& e : view.envelopes)
-        {
-            if (e.shown)
-            {
-                printf("  %s %.3f %.3f %.2f %.3f\n", e.name, e.attack, e.decay, e.sustain, e.release);
-            }
-        }
-        for (const auto& l : view.lfos)
-        {
-            if (l.shown)
-            {
-                printf("  %s wave %d %.2f Hz \"%s\" depth %.2f\n",
-                       l.name,
-                       static_cast<int>(l.wave),
-                       l.hz,
-                       l.rate,
-                       l.depth);
-            }
-        }
-        for (int d = 0; d < view.drumCount; d++)
-        {
-            const auto& drum = view.drums[d];
-            printf("  %s level %.2f delay %.2f reverb %.2f\n", drum.name, drum.level, drum.delay, drum.reverb);
-        }
-        static ScreenDump dump;
-        dump = {};
-        snprintf(dump.engine, sizeof(dump.engine), "%s", module.name(s));
-        snprintf(dump.patch, sizeof(dump.patch), "%s", module.patchName(s).c_str());
-        dump.view = view;
-        dump.level = module.level(s);
-        const bool drums = view.drumCount > 0;
-        expect(drums ? view.drumCount == 6 : view.filter.cutoff.param >= 0 && view.envelopes[0].shown,
-               "nothing to show",
-               s);
-        if (!drums)
-        {
-            module.setParam(s, view.filter.cutoff.param, 1.0f);
-            view.read(module, s);
-            expect(view.filter.cutoff.position > 0.99f && signature != view.signature, "cutoff", s);
-            expect(module.edited(s), "edited mark", s);
-        }
-        module.watch(s);
-        send(s, Message::kNoteOn, 60, 110);
-        expect((play(2), module.noteHeld(s) && module.lastNote(s) == 60), "note", s);
-        float peak = 0;
-        bool got = false;
-        for (int b = 0; b < 200 && !got; b++)
-        {
-            play(1);
-            got = module.takeScope(points, peak);
-        }
-        send(s, Message::kNoteOff, 60);
-        play(4);
-        expect(got && peak > 0.001f && !module.noteHeld(s), "waveform", s);
-        dump.wave = points;
-        dump.peak = peak;
-        dump.meter = module.takePeak(s);
-        const std::string file = "screen" + std::to_string(s + 1) + ".bin";
-        if (FILE* f = fopen(file.c_str(), "wb"))
-        {
-            fwrite(&dump, sizeof(dump), 1, f);
-            fclose(f);
-        }
-        printf("  peak %.3f meter %.3f wave", peak, dump.meter);
-        for (int i = 0; i < SynthModule::kScopePoints; i++)
-        {
-            printf(" %d", points[i]);
-        }
-        printf("\n");
+        testView(s, s + 1);
     }
-    module.watch(-1);
+    // The ninth picture. It has panels of its own.
+    module.loadSetup({ "slot 1 engine TB303 channel 8 voices 1 level 60 patch Cyop 303\n", "" });
+    play(40);
+    testView(0, 9);
+    module.loadSetup({ "slot 1 engine ACD channel 7 voices 1 level 60 patch Kaini\n", "" });
+    play(40);
 }
 
 float paramValue(int slot, int param)
@@ -1075,7 +1177,7 @@ int main()
     }
     if (strchr(TESTS, '6') != nullptr)
     {
-        testView();
+        testViews();
     }
     if (strchr(TESTS, '1') != nullptr)
     {

@@ -1,10 +1,16 @@
 # Changelog of Tracker Synths
 
-## Unreleased
+## [Unreleased]
 
+- On a synth's screen, the arrow keys move between the values in the pictures, and the value buttons
+  change them: oscillators, filter, sends, envelopes, LFOs and drums. Up and Down no longer change
+  the value there; Shift + Up / Down does.
+- The filter picture also shows the envelope amount, and the LFOs the name of their wave.
+- A change to cutoff or resonance now also marks the setup as changed.
 - A new engine, TB303, with 11 patches and a tracker-cycles file: a 303 with one voice, slides and accents, made
-  after the SuperCollider synth `tb303`. It is one file on the SD card and needs no new firmware. It
-  hasn't been played on a Mini or a Tracker+ yet.
+  after the SuperCollider synth `tb303`. It is one file on the SD card and also plays without this update.
+- The TB303 has slide, accent and octave as macros, for the steps of a pattern.
+- The TB303 has its own pictures on the synth's screen: filter sweep, accents and slide, drive, and unit.
 
 ## [1.0.0] - 2026-12-27
 
