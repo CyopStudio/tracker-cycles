@@ -85,8 +85,9 @@ endif
 # Build rules
 
 # Tracker Cycles, Original Tracker: flash is the tightest budget, so the stock
-# screens that only do work on a key press are built for size (the code view,
-# the waveform screens and everything on the audio path stay at -O2).
+# screens that only do work on a key press are built for size (the code view
+# and everything on the audio path stay at -O2; so does what draws the waveforms,
+# interface/core/graphicProcessing.cpp).
 SIZE_OPT_DIRS = interface/fileBrowser interface/fileManager interface/infoViewer interface/projectEditor \
 	interface/configEditor interface/masterParams interface/instrumentEditor \
 	interface/sampleImporter
@@ -97,6 +98,7 @@ SIZE_OPT_OBJS = $(addprefix $(OBJ_DIR)/,interface/core/interfacePopups.o interfa
 	FileManager/fileManager.o FileManager/fileManagerProject.o FileManager/fileManagerInstrument.o \
 	FileManager/ProjectSave.o FileManager/fileTransfer.o FileManager/SampleImport.o FileManager/BeatSliceImport.o \
 	interface/samplePlayback/gSamplePlay.o interface/sampleEditor/gSampleEdit.o \
+	interface/samplePlayback/fSamplePlay.o interface/sampleEditor/fSampleEdit.o tidal/tc_parse.o \
 	tidal/tidal_player.o tidal/tidal_editor.o)
 ifneq ($(PLATFORM),IMX)
 ifndef DEBUG
