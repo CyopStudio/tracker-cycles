@@ -10,6 +10,7 @@
 #include <stdint.h>
 
 #include "fixed.h"
+#include "perform.h"
 #include "../core/tree.h"
 #include "../core/render.h"
 
@@ -74,6 +75,22 @@ public:
     // map its sounding steps to p.block[slot]
     virtual void relink(const Program& p, int slot) { (void)p, (void)slot; }
     virtual bool pageFiles() const { return false; }  // readFile / writeFile work (else: one page)
+    // Perform mode (docs/tidal_perform.md): the slots of the mask play `code`
+    // from now on, with what they play in its `silence`'s place; "": back to
+    // their own code. Not before cycle `from` (0: at once). Returns the
+    // slots that took it; the editor tries the others again.
+    virtual uint32_t punch(uint32_t slots, const char* code, int32_t from) {
+        (void)code, (void)from;
+        return slots;
+    }
+    // the slots (since the last call) whose `code` was too much for the
+    // player: they play their own code until the next punch
+    virtual uint32_t punchFailed() { return 0; }
+    // where the music is, in cycles; false: not known
+    virtual bool clock(int32_t& cycle, float& part, float& cps) {
+        (void)cycle, (void)part, (void)cps;
+        return false;
+    }
     // a buffer the editor may fill between readFile and writeFile (a let
     // renamed in the other pages' files); nullptr: none
     virtual char* scratch(int& cap) {
@@ -313,6 +330,19 @@ public:
     // last drum pattern), its first step
     void cursorToSoundPattern(int k);
     const char* padSound(int i) const { return i >= 0 && i < kInstrumentSlots ? sounds()[i] : ""; }
+
+    // ---- perform mode (perform.h, editor_perform.cpp) ----
+    bool performOpen() const { return perfOpen_; }
+    void perfKey(int key, bool shift);  // kPerfPad0 ...
+    void perfRelease(int pad);
+    void perfWheel(int n);
+    bool perfIn(int s) const { return perfIn_ >> s & 1; }
+    const PerfMove* perfMoves() const { return perfOn_; }     // by column
+    const PerfMove* perfPrepared() const { return perfNext_; }
+    int perfWhen() const { return perfWhen_; }
+    int perfBar() const { return perfBar_; }  // 0-3, -1 not known
+    bool perfDropping() const { return perfDrop_ > 0; }
+    uint32_t perfShown() const { return perfShown_; }  // counts what its screen shows
 
     // state for the view
     const Program& prog() const { return *prog_; }
@@ -861,7 +891,36 @@ private:
     void renameInPages(const char* from, const char* to);
     // lets page: an empty let starts as a bare "..." (Note, Instrument, "", [ ] < > { }); true if it did
     bool startBareLet(const Text& code);
-    void forgetPlaying(int s) { playing_[s] = 0, playPage_[s] = -1; }
+    void forgetPlaying(int s) { playing_[s] = 0, playPage_[s] = -1, perfForget(s); }
+    bool slotPlays(int s) const { return playing_[s] || playPage_[s] >= 0; }
+    // ---- perform mode ----
+    struct PerfHeld {
+        int8_t row;      // the pad that is down
+        uint32_t at;     // ms
+        PerfMove under;  // what a held pad gives back
+    };
+    bool perfOpen_, perfLastNext_, perfLeft_;  // (set by perfReset)
+    uint8_t perfWhen_;
+    int8_t perfLast_, perfBar_;
+    uint16_t perfOrder_, perfVer_ = 1;
+    uint32_t perfIn_, perfShown_ = 0;
+    PerfMove perfOn_[kPerfCols], perfNext_[kPerfCols];
+    PerfHeld perfHeld_[kPerfCols];
+    uint16_t perfApplied_[kSlots];  // the perfVer_ each slot plays (0: its own code)
+    uint32_t perfNow_ = 0, perfSynced_ = 0;  // ms
+    int32_t perfDrop_, perfFrom_;  // cycles, 0 none: the drop to come; the punches not before
+    bool perfAny(const PerfMove* mv) const;
+    void perfSync();
+    void perfChanged();
+    void perfForget(int s);
+    void perfReset();
+    void perfToggle();
+    void perfPad(int pad, bool shift);
+    void perfTrack(int s);
+    void perfOff(bool prepared);
+    void perfSwap(int32_t at);
+    void perfKeep();
+    bool perfPoll(double now);
     // ---- lets (editor_lets.cpp) ----
     int codeSlot_ = 0;  // the slot to go back to from the lets page
     void toggleLets();

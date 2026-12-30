@@ -1,0 +1,70 @@
+# Perform mode: Moves (1.2)
+
+48 pads that change the tracks that are playing, without touching their code.
+A move is ordinary Tidal: a function in front of the track (`ply 4 $ ...`) or a
+control behind it (`... # cutoff 900`), so any move can be kept as code.
+
+Original Tracker, the desktop app and a TrackerHead keyboard. The Mini has no
+pads: it needs its own layout and doesn't open the mode yet. Launch and Time,
+the two other pages of the plan, are not built.
+
+## Controls
+
+| Control | Does |
+| :--- | :--- |
+| Perform | open / close. The moves that are on stay on when it closes |
+| Screen 1-8, Shift + Screen 1-8 | d1-d8, m1-m8 in / out: the tracks the moves work on. Opens with the current block's track in |
+| Pad | the move: a tap leaves it on (again: off), held 0.3 s or longer it ends when you let go, and what was on in its column before comes back |
+| Note / Instrument / FX1 / FX2 | when the next moves work: always, fill (the last beat of the bar), every 4 bars, sometimes (50 %) |
+| Wheel (Shift: 4 steps) | how much, for the last move pressed |
+| Shift + pad | prepare a move for the drop (orange frame) |
+| Play | the drop: at the next bar what is on ends and what is prepared starts; again: call it off |
+| Insert | keep: each track's code with its moves becomes a new block below the one that plays, and plays. Undo takes the code back |
+| Delete | all moves off, prepared ones too |
+| Pattern + Screen 1-8 | mute d1-d8 (pads: as in the code view) |
+
+Keyboard (desktop app, TrackerHead): Ctrl+E opens, Ctrl+E or Esc closes. The
+letter rows are the pads by position (`1` = pad 1, `q` = 13, `a` = 25, `z` =
+38), with Shift prepared. F1-F8 are the tracks (Ctrl or Shift: m1-m8), F9-F12
+the "when"s, Space the drop, Insert keep, Delete clear, Up / Down the wheel.
+A TrackerHead box doesn't report keys let go, so its moves always stay on.
+
+## Rules
+
+- One move per column (another pad of the column replaces it), 6 at once.
+  Later ones go further out.
+- MIDI tracks leave out Filter, Crush and Space (the Tracker's own effects).
+- Echoes add `|< voices 2` / `3` while they play; keep writes `# voices`.
+- Evaluating or silencing a track, hush and loading a project take its moves off.
+- The change is heard 40 ms after the key.
+
+## How it works
+
+- `tidal/editor/perform.h`, `editor_perform.cpp` (the state, the moves' table
+  `kPerfCell`, tap / hold / drop / keep), `perform_view.cpp` (the picture, on a
+  small canvas that the prototype and the device each implement).
+- The editor sends one expression per kind of track with `silence` in the
+  track's place: `EditorOutput::punch(slots, "rev $ ply 2 $ silence # cutoff
+  900", from)`. `Scheduler::punch` puts the track's live expression there, in
+  phase with what plays, and cuts the queue at the switch. A track with a
+  switch still to come refuses; the editor tries again at its next poll. Real
+  Tidal gets the whole statement instead.
+- A drop passes the bar's cycle, so nothing depends on when the key arrived.
+
+## Nesting and the stack
+
+The evaluator recurses on the C stack, in the 32 KB between the heap and the
+top of RAM. Measured with the ARM code in an emulator (the deepest of random
+combinations; no hardware yet), bytes:
+
+| | plain `s` + `n` pattern | `every`, `sometimes`, `stack` in it |
+| :--- | ---: | ---: |
+| no moves | 7,068 | 13,604 |
+| 6 moves, always | 19,052 | 25,532 |
+| 6 moves, each with a "when" | 26,116 | 33,148 |
+
+So the evaluator checks a floor (`engineSetStackFloor`: the heap's end + 4 KB)
+and fails with "nested too deeply" instead of crashing, for typed code too. A
+punched track that fails plays its own code on, goes out and says so
+(`Scheduler::takePunchFailed`). The arrays of `echo`, `iter` and `stack` are
+now as large as the call needs (they took 3-5 KB each).

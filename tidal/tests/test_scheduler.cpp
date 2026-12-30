@@ -950,11 +950,12 @@ void testPunch() {
         // d1 plain, d2 the same pattern under the move, d3 qtrigger (its start must stay)
         snprintf(text, sizeof text,
                  "d1 $ every 3 (fast 2) $ s \"bd*4 [sd cp]\" # n \"<0 2>\"\n"
-                 "d2 $ %s $ every 3 (fast 2) $ s \"bd*4 [sd cp]\" # n \"<0 2>\"\n",
-                 move);
+                 "d2 $ %s $ every 3 (fast 2) $ s \"bd*4 [sd cp]\" # n \"<0 2>\"\n"
+                 "d4 $ %s $ silence\n",
+                 move, move);
         if (!load(text)) return;
         evalSlot(0);
-        const uint16_t app = gEdit.at(gEdit.block[1]).first;
+        const uint16_t app = gEdit.at(gEdit.block[3]).first;
         const int64_t kLead = 1764;  // 40 ms
         const int nodes0 = gLive.liveNodes();
         const uint32_t on = (uint32_t)(refSample(Q{27, 10}) / kBlockSamples);
@@ -997,9 +998,35 @@ void testPunch() {
         }
         sameOnsets(got, want, move);
     }
+    {  // a punch that is too much: the plain pattern plays on, without a gap
+        reset();
+        if (!load("d1 $ s \"bd*4\"\nd2 $ ply 90 $ ply 90 $ silence\n")) return;
+        evalSlot(0);
+        run((uint32_t)(refSample(Q{3, 2}) / kBlockSamples), 6);
+        const int nodes0 = gLive.liveNodes();
+        SEXPECT(gS.punch(0, gEdit, gEdit.at(gEdit.block[1]).first, 1764), "punch");
+        run((uint32_t)(refSample(Q{4, 1}) / kBlockSamples), 6);
+        SEXPECT(gS.takePunchFailed() == 1 && !gS.takePunchFailed(), "reported once");
+        SEXPECT(!gS.error(0) && gS.playing(0), "no error: it plays");
+        SEXPECT(gLive.liveNodes() == nodes0, "%d nodes, %d before", gLive.liveNodes(), nodes0);
+        std::vector<Onset> want, got = played(refSample(Q{2, 1}) - 1, refSample(Q{4, 1}) - 1);
+        refOnsets(0, Q{2, 1}, Q{4, 1}, want);
+        sameOnsets(got, want, "too much");
+        SEXPECT(gS.punch(0, gEdit, 0, 1764), "and it can be taken off");
+        run((uint32_t)(refSample(Q{5, 1}) / kBlockSamples), 6);
+        SEXPECT(!gS.punched(0) && gLive.liveNodes() == nodes0, "off");
+        // the stack's floor: an error, not a crash
+        volatile char here = 0;
+        engineSetStackFloor((uintptr_t)&here - 3000);
+        Error e;
+        static Event out[64];
+        const int n = queryPattern(gEdit, gEdit.at(gEdit.block[0]).first, Arc{Q{0, 1}, Q{1, 1}}, out, 64, e);
+        engineSetStackFloor(0);
+        SEXPECT(n < 0 && strstr(e.msg, "too deeply"), "stack floor: %d %s", n, e.msg);
+    }
     // evaluate over a held punch: the new pattern, no punch left
     reset();
-    if (!load("d1 $ s \"bd*4\"\nd2 $ ply 2 $ s \"hh\"\n")) return;
+    if (!load("d1 $ s \"bd*4\"\nd2 $ ply 2 $ silence # n 3\n")) return;
     evalSlot(0);
     run((uint32_t)(refSample(Q{3, 2}) / kBlockSamples), 6);
     const int nodes0 = gLive.liveNodes();
@@ -1012,6 +1039,21 @@ void testPunch() {
             gLive.liveNodes(), nodes0);
     uint32_t at = 0;
     SEXPECT(gS.nextStart(0, at) && at >= gS.block() && !gS.nextStart(7, at), "nextStart");
+    // code without a silence is refused; a drop: the punch comes off at the bar, not before
+    SEXPECT(!gS.punch(0, gEdit, gEdit.at(gEdit.block[0]).first, 1000), "code without a silence");
+    SEXPECT(gLive.liveNodes() == nodes0, "refused: %d nodes, %d before", gLive.liveNodes(), nodes0);
+    const uint16_t code2 = gEdit.at(gEdit.block[1]).first;
+    SEXPECT(gS.punch(0, gEdit, code2, 1000), "punch before the drop");
+    run((uint32_t)(refSample(Q{27, 10}) / kBlockSamples), 6);
+    gVoice.on.clear();
+    SEXPECT(gS.punch(0, gEdit, 0, 1000, nullptr, nullptr, Q{3, 1}), "drop at 3");
+    run((uint32_t)(refSample(Q{29, 10}) / kBlockSamples), 6);
+    // the drop is queued: one more punch counts from it on
+    SEXPECT(gS.punch(0, gEdit, code2, 1000), "punch between the drop and its bar");
+    run((uint32_t)(refSample(Q{4, 1}) / kBlockSamples) + 1, 6);
+    const int before = (int)played(0, refSample(Q{3, 1}) - 2).size();
+    const int in = (int)played(refSample(Q{3, 1}) - 1, refSample(Q{4, 1}) - 1).size();
+    SEXPECT(before == 2 && in == 8, "drop at the bar: %d notes before, %d in the cycle after", before, in);
     // hush with a punch held
     SEXPECT(gS.punch(0, gEdit, gEdit.at(gEdit.block[1]).first, 1000), "punch again");
     gS.hush();

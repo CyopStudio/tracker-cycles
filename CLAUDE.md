@@ -120,7 +120,9 @@ what's new). Main points:
 - Menus are alphabetical except value lists; a menu with one fitting item
   applies at once. Smoke sessions pick items by label (`pick:LABEL`).
 - Reserved / free keys: Params (instrument parameters), Master (master
-  settings), Perform (free), Smp Play / Edit / Rec.
+  settings), Smp Play / Edit / Rec.
+- Perform = perform mode, Moves (docs/tidal_perform.md; editor_perform.cpp,
+  perform_view.cpp; not on the Mini yet).
 
 ## Merged from CE after 1.1.1 (its main at 24e7d40)
 - Taken: GlobalFileBrowser, FileManagerModule, infoViewer (module slots 11,

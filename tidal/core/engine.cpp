@@ -569,6 +569,11 @@ static uintptr_t gMinSp = UINTPTR_MAX;
 #define TC_NOTE_SP()
 #endif
 uintptr_t engineMinStack() { return gMinSp; }
+static uintptr_t gStackFloor = 0;
+void engineSetStackFloor(uintptr_t a) { gStackFloor = a; }
+// n Pats on the stack, not constructed: arrays on the recursion path as
+// large as the call needs
+#define TC_PATS(n) static_cast<Pat*>(__builtin_alloca(sizeof(Pat) * (size_t)(n)))
 
 bool isStepAtom(Kind k) {
     return k == Kind::MWord || k == Kind::MNum || k == Kind::MNote || k == Kind::MChord || k == Kind::MBool ||
@@ -958,7 +963,7 @@ private:
 void Eval::query(const Pat& p, Arc a) {
     TC_NOTE_SP();
     if (bad()) return;
-    if (++depth > kMaxEvalDepth) {
+    if (++depth > kMaxEvalDepth || (uintptr_t)__builtin_frame_address(0) < gStackFloor) {
         fail("pattern nested too deeply");
         depth--;
         return;
@@ -1423,7 +1428,12 @@ void Eval::qNode(uint16_t n, Arc a) {
         case Kind::MChord:
         case Kind::MBool: return qAtom(n, a);
         case Kind::Fn: return callLib((int)nd.a, nullptr, 0, nullptr, n, a);
-        case Kind::App: return qApp(nd.first, nullptr, n, a);
+        case Kind::App: {
+            const Node& h = P.at(nd.first);  // (0.25 <~) $ x, (rev . fast 2) $ x
+            if ((h.kind == Kind::SectionL || h.kind == Kind::SectionR || h.kind == Kind::Compose) && h.next && !P.at(h.next).next)
+                return queryApply(nd.first, pNode(h.next), a);
+            return qApp(nd.first, nullptr, n, a);
+        }
         case Kind::Op: return binop((int)nd.a, pNode(nd.first), pNode(P.at(nd.first).next), a);
         case Kind::Hole: return fail("the pattern has a ?? hole", n);
         default: return fail("not a pattern", n);
@@ -1479,7 +1489,7 @@ int Eval::listPats(uint16_t list, Pat* out, int cap) {
         return 0;
     }
     int n = 0;
-    for (uint16_t c = P.at(list).first; c && n < cap; c = P.at(c).next) out[n++] = pNode(c);
+    for (uint16_t c = P.at(list).first; c && n < cap; c = P.at(c).next) new (&out[n++]) Pat(pNode(c));
     return n;
 }
 
@@ -1860,8 +1870,9 @@ uint32_t Eval::miniSeed(uint16_t n) {
 }
 
 void Eval::qIter(const Pat& x, int64_t k, Arc a, bool back) {
-    Pat rots[64];
+    Pat* rots = TC_PATS(k);  // (k <= 64)
     for (int64_t i = 0; i < k; i++) {
+        new (&rots[i]) Pat;
         rots[i].k = Pat::Shift;
         rots[i].x = &x;
         rots[i].q = back ? qlazy(i, k) : -qlazy(i, k);  // iter: rotL, iter': rotR
@@ -1870,8 +1881,10 @@ void Eval::qIter(const Pat& x, int64_t k, Arc a, bool back) {
 }
 
 void Eval::qList(Fn fn, uint16_t list, Arc a) {
-    Pat items[64];
-    int k = listPats(list, items, 64);
+    int k = P.at(list).kind == Kind::List ? P.childCount(list) : 0;
+    if (k > 64) k = 64;
+    Pat* items = TC_PATS(k);
+    k = listPats(list, items, k);
     if (fn == Fn::Stack) {
         for (int i = 0; i < k; i++) query(items[i], a);
     } else if (fn == Fn::Fastcat) {  // fast k (cat items): a long event continues in its own cycles
@@ -1887,9 +1900,13 @@ void Eval::qList(Fn fn, uint16_t list, Arc a) {
 
 // echo count time feedback: each echo shifted by time, gain * fb
 void Eval::qEchoLayers(const Pat& x, int64_t count, Q t, float fb, uint8_t gain, Arc a) {
-    Pat shifted[32], mul[32], layer[32];
-    layer[0] = x;
+    if (count < 1) count = 1;
+    Pat *shifted = TC_PATS(count), *mul = TC_PATS(count), *layer = TC_PATS(count);  // (count <= 32)
+    new (&layer[0]) Pat(x);
     for (int64_t e = 1; e < count; e++) {
+        new (&shifted[e]) Pat;
+        new (&mul[e]) Pat;
+        new (&layer[e]) Pat;
         shifted[e].k = Pat::Shift;
         shifted[e].x = &layer[e - 1];
         shifted[e].q = t;
@@ -1901,7 +1918,7 @@ void Eval::qEchoLayers(const Pat& x, int64_t count, Q t, float fb, uint8_t gain,
         layer[e].x = &mul[e];
         layer[e].y = &x;
     }
-    query(layer[count > 1 ? count - 1 : 0], a);
+    query(layer[count - 1], a);
 }
 
 

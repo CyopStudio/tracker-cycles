@@ -412,6 +412,56 @@ void EngineBackend::send(const std::string& stmt) {
     }
 }
 
+bool EngineBackend::punch(uint32_t slots, const std::string& code, int32_t from, uint32_t& done) {
+    Impl& m = *impl_;
+    std::lock_guard<std::mutex> g(m.mainMu);
+    done = 0;
+    uint16_t root = 0;
+    if (!code.empty()) {
+        Error e, ce;
+        m.edit.clear();
+        const std::string text = "d1 $ " + code + "\n";
+        if (!parseFile(m.edit, text.c_str(), (int)text.size(), e) || !checkProgram(m.edit, ce)) {
+            addLog("moves: " + std::string(e.msg[0] ? e.msg : ce.msg) + " in " + code);
+            done = slots;  // no use trying again
+            return true;
+        }
+        root = m.edit.at(m.edit.block[0]).first;
+    }
+    const Q at = qint(from);
+    for (int s = 0; s < kSlots; s++) {
+        uint16_t was = 0, is = 0;
+        if (!(slots >> s & 1) || !m.sched.punch(s, m.edit, root, (uint32_t)(0.04 * kFsNum / kFsDen), &was, &is, at)) continue;
+        done |= 1u << s;
+        // the moves' own steps light nothing; the track's go on as before
+        std::vector<uint16_t> a, b;
+        if (const uint16_t p = m.sched.punchRoot(s)) atomOrder(m.live, p, a);
+        for (const uint16_t n : a) m.atomRef[n].valid = false;
+        a.clear();
+        atomOrder(m.live, was, a);
+        atomOrder(m.live, is, b);
+        for (size_t k = 0; k < a.size() && k < b.size(); k++) m.atomRef[b[k]] = m.atomRef[a[k]];
+    }
+    m.sched.update();
+    return true;
+}
+
+uint32_t EngineBackend::punchFailed() {
+    std::lock_guard<std::mutex> g(impl_->mainMu);
+    return impl_->sched.takePunchFailed();
+}
+
+bool EngineBackend::clock(int32_t& cycle, float& part, float& cps) {
+    Impl& m = *impl_;
+    std::lock_guard<std::mutex> g(m.mainMu);
+    const Q c = m.sched.cycleAt((int64_t)m.sched.block() * kBlockSamples), r = m.sched.cps();
+    cycle = (int32_t)qfloor(c);
+    const Q f = c - qint(cycle);
+    part = (float)f.n / (float)f.d;
+    cps = (float)r.n / (float)r.d;
+    return true;
+}
+
 void EngineBackend::highlights(std::vector<Highlight>& out) {
     std::lock_guard<std::mutex> g(impl_->hlMu);
     out.insert(out.end(), impl_->hl.begin(), impl_->hl.end());

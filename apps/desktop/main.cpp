@@ -80,9 +80,9 @@ namespace {
 
 const Keymap* gKeymap = nullptr;
 const KeyInput* gInput = nullptr;
-std::string panelHint(const tc::Editor&, tc::Control c, bool shift) {
+std::string panelHint(const tc::Editor& ed, tc::Control c, bool shift) {
     // while the character keys type code they aren't the pads (nor Space Play)
-    if (gInput && gInput->typing && (tc::isPad(c) || (c == tc::Control::Play && !shift)))
+    if (gInput && gInput->typing && !ed.performOpen() && (tc::isPad(c) || (c == tc::Control::Play && !shift)))
         return tc::isPad(c) ? "" : "Ctrl+Enter";
     return gKeymap->hint(c, shift);
 }

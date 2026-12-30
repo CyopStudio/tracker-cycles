@@ -48,6 +48,17 @@ public:
     // Events that sounded since the last call (backends that know; the
     // engine backend). Appends to `out`.
     virtual void highlights(std::vector<Highlight>& out) { (void)out; }
+    // Perform mode (EditorOutput::punch): the slots that took it; false: this
+    // backend can't (BackendOutput then sends the whole statement).
+    virtual bool punch(uint32_t slots, const std::string& code, int32_t from, uint32_t& done) {
+        (void)slots, (void)code, (void)from, (void)done;
+        return false;
+    }
+    virtual uint32_t punchFailed() { return 0; }
+    virtual bool clock(int32_t& cycle, float& part, float& cps) {
+        (void)cycle, (void)part, (void)cps;
+        return false;
+    }
     // Runs f while nothing else uses the engine (queryPattern's working set is
     // shared): the engine backend queries on its own thread.
     virtual void exclusive(const std::function<void()>& f) { f(); }

@@ -1,0 +1,5 @@
+hw:shift+pad2 hw:play hw:shift+pad1 hw:play
+hw:perform msg hw:pad1 msg hw:s2 msg hw:pad10 msg hw:note hw:instr hw:pad15 msg
+hw:jog+ msg hw:shift+pad4 msg hw:s2 msg hw:play msg wait:200
+hw:insert msg hw:perform msg
+print

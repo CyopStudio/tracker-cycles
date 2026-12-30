@@ -54,8 +54,39 @@ static int codeAdvance(const Framebuffer& fb) {
 }
 int codeCols(const Framebuffer& fb) { return kCodeW / codeAdvance(fb); }
 
+static void drawCode(const Editor& ed, Framebuffer& fb);
+static void drawKeys(const Editor& ed, Framebuffer& fb, bool shift);
+
+namespace {
+struct FbCanvas : PerfCanvas {
+    Framebuffer& fb;
+    explicit FbCanvas(Framebuffer& f) : fb(f) {}
+    void rect(int x, int y, int w, int h, uint32_t c) override { fb.rect(x, y, w, h, c); }
+    void text(int x, int y, const char* s, int n, uint32_t c, Style st) override {
+        if (st == Code) {  // glyph by glyph, like the code view
+            for (int i = 0; i < n; i++) fb.text(x + i * codeAdvance(fb), y, s + i, c, FontId::Mono14, 1);
+            return;
+        }
+        const FontId f = FontId::Sans12;
+        if (st == Centre) x -= fb.textWidth(s, f, n) / 2, y -= fb.font(f).height / 2;
+        fb.text(x, y, s, c, f, n);
+    }
+};
+}  // namespace
+
 void drawEditor(const Editor& ed, Framebuffer& fb, bool shift) {
     fb.clear(col::bg);
+    if (ed.performOpen()) {
+        FbCanvas cv(fb);
+        for (PerfPart part : {PerfPart::Rects, PerfPart::Top, PerfPart::Grid})
+            drawPerform(ed, cv, part, codeAdvance(fb), fb.font(FontId::Mono14).height + 3);
+    } else {
+        drawCode(ed, fb);
+    }
+    drawKeys(ed, fb, shift);
+}
+
+static void drawCode(const Editor& ed, Framebuffer& fb) {
 
     // code area: tidal/editor/layout.* (shared with the device's view)
     const Font& f = fb.font(FontId::Mono14);
@@ -139,6 +170,11 @@ void drawEditor(const Editor& ed, Framebuffer& fb, bool shift) {
         }
     }
 
+}
+
+// the info box, the soft keys, and what lies over the code
+static void drawKeys(const Editor& ed, Framebuffer& fb, bool shift) {
+    const int adv = codeAdvance(fb), lineH = fb.font(FontId::Mono14).height + 3;
     // bottom panel: the cursor info and the message (two slim lines), the
     // backend's state on the right
     fb.rect(0, 406, kW, 42, col::current);  // the soft keys' colour (Editor22 notes)
@@ -159,7 +195,8 @@ void drawEditor(const Editor& ed, Framebuffer& fb, bool shift) {
         Command k = controlCommand(ed, (Control)i, shift);
         int x = i * 100;
         if (k.label.empty()) continue;
-        fb.rect(x + 4, sy + 3, 92, 24, col::current);
+        const bool in = k.type == Command::Perf && ed.perfIn(k.key - kPerfTrack0);
+        fb.rect(x + 4, sy + 3, 92, 24, in ? 0x1E4A2A : col::current);
         int w = fb.textWidth(k.label.c_str(), FontId::Sans12);
         fb.text(x + (100 - w) / 2, sy + 7, k.label.c_str(), col::text, FontId::Sans12);
     }

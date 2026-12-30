@@ -24,6 +24,10 @@
 #include "../../tidal/core/scheduler.h"
 #include "tidal_device.h"
 
+#ifndef PLATFORM_IMX
+extern "C" char* __brkval;  // the heap's end (teensy core)
+#endif
+
 namespace {
 
 // ---- memory (as the tick test: SDRAM isn't up for static constructors) --------
@@ -258,6 +262,52 @@ const tc::Program* tidalPlayerParse(const char* code) {
 }
 #endif
 
+// Perform mode's moves (EditorOutput::punch). The numbers are the punch-in
+// test's (core/tidal/README.md): the change is 40 ms after the key, and 150 ms
+// from there are queued before anything else runs.
+uint32_t tidalPlayerPunch(uint32_t slots, const char* code, int32_t fromCycle, void (*moved)(int, uint16_t, uint16_t)) {
+    if (!gStarted) return slots;
+    constexpr uint32_t kHz = (uint32_t)kTidalSampleRate;
+    uint16_t root = 0;
+    if (code[0]) {
+        tc::Error e;
+        edit->clear();
+        root = tc::parseExpr(*edit, code, (int)strlen(code), e);
+        if (!root) return slots;  // (the moves are ours: only a full pool)
+    }
+    const uint32_t t0 = clockUs();
+    uint32_t done = 0;
+    for (int s = 0; s < tc::kSlots; s++) {
+        uint16_t from = 0, to = 0;
+        if (!(slots >> s & 1)) continue;
+        if (!sched->punch(s, *edit, root, kHz * 40 / 1000, &from, &to, tc::qint(fromCycle))) continue;
+        moved(s, from, to);
+        done |= 1u << s;
+    }
+    const int64_t enough = (int64_t)sched->block() * tc::kBlockSamples + kHz * 190 / 1000;
+    for (bool full = !done; !full && clockUs() - t0 < 150000;) {
+        sched->update(clockUs, 100);  // a query takes longer: one or a few cheap ones, then look again
+        engine.updateSdStream();
+        full = true;
+        for (int s = 0; s < tc::kSlots; s++)
+            if ((done >> s & 1) && sched->playing(s) && sched->sampleAt(sched->horizon(s)) < enough) full = false;
+    }
+    return done;
+}
+
+uint32_t tidalPlayerPunchFailed() { return sched->takePunchFailed(); }
+
+uint16_t tidalPlayerPunchRoot(int slot) { return sched->punchRoot(slot); }
+
+bool tidalPlayerClock(int32_t& cycle, float& part, float& cps) {
+    if (!gStarted) return false;
+    const tc::Q c = sched->cycleAt((int64_t)sched->block() * tc::kBlockSamples), r = sched->cps();
+    cycle = (int32_t)tc::qfloor(c);
+    part = (float)(c.n - (int64_t)cycle * c.d) / (float)c.d;
+    cps = (float)r.n / (float)r.d;
+    return true;
+}
+
 const tc::Program* tidalPlayerLive() { return gStarted ? live : nullptr; }
 
 int tidalPlayerTakeLit(tc::LitRecord* out, int cap, int64_t& nowSample) {
@@ -385,15 +435,11 @@ int tidalPlayerAudioLoad() { return voice.loadPercent(); }
 // folders) backs off while it is short, so the scheduler keeps the main loop.
 float tidalPlayerAheadSeconds() {
     if (!gStarted || !sched) return 1e9f;
-    const tc::Q now = sched->cycleAt((int64_t)sched->block() * tc::kBlockSamples);
-    const tc::Q cps = sched->cps();
-    const float c = cps.d ? (float)cps.n / (float)cps.d : 0.0f;
-    if (c <= 0) return 1e9f;
+    const int64_t now = (int64_t)sched->block() * tc::kBlockSamples;
     float best = 1e9f;
     for (int s = 0; s < tc::kSlots; s++) {
         if (!sched->playing(s)) continue;
-        const tc::Q d = sched->horizon(s) - now;
-        const float sec = (float)d.n / (float)d.d / c;
+        const float sec = (float)(sched->sampleAt(sched->horizon(s)) - now) / kSampleRate;
         if (sec < best) best = sec;
     }
     return best;
@@ -417,6 +463,11 @@ void tidalPlayerUpdate(Platform* platform) {
         start();
         return;
     }
+#ifndef PLATFORM_IMX
+    // the heap's end (it can still grow) + room for the interrupts and for
+    // what the evaluator puts on top between two checks
+    tc::engineSetStackFloor((uintptr_t)__brkval + 4096);
+#endif
     sched->update(clockUs, kUpdateBudgetUs);
     if (ms - gLastSnapMs >= 20) {  // the MIDI clock's view of the cycle clock (soft double: not every pass)
         gLastSnapMs = ms;

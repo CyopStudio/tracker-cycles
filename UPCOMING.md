@@ -6,6 +6,20 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+### Perform mode: Moves (1.2, Original Tracker and desktop app)
+
+- **Perform** turns the pads into 48 moves on the tracks that play: repeats,
+  loops, speed, echoes, filters, crush and more. Tap a pad and the move stays
+  on; hold it and it ends when you let go. The code itself doesn't change.
+- **Screen 1-8** pick the tracks, **Note / Instrument / FX1 / FX2** when a move
+  works (always, the last beat, every 4 bars, sometimes), the **wheel** how much.
+- **Shift + pad** prepares moves and **Play** drops them on the next bar.
+  **Insert** keeps what you hear as a new block of code.
+- On a keyboard: Ctrl+E, then the letter rows are the pads. Details:
+  docs/tidal_perform.md. The Tracker Mini doesn't have it yet.
+- Code nested too deeply for the Tracker's memory now shows an error instead of
+  risking a crash, and `(0.25 <~) $ ...` and `(rev . fast 2) $ ...` play.
+
 ### Functions light up while they do something (1.2)
 
 - `every`, `every'`, `whenmod`, `foldEvery`, `somecycles`, `someCyclesBy`,

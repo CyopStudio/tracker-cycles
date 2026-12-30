@@ -176,6 +176,11 @@ public:
         return 0;
 #endif
     }
+    uint32_t punch(uint32_t slots, const char* code, int32_t from) override {
+        return tidalPlayerPunch(slots, code, from, tidalEditorRelinkPunch);
+    }
+    uint32_t punchFailed() override { return tidalPlayerPunchFailed(); }
+    bool clock(int32_t& cycle, float& part, float& cps) override { return tidalPlayerClock(cycle, part, cps); }
     void silence(int slot) override { tidalPlayerSilence(slot); }
     void hush() override { tidalPlayerHush(); }
     void mute(int slot, bool on) override { tidalPlayerMute(slot, on); }
@@ -702,15 +707,17 @@ bool tidalTypingMidi(uint8_t channel, uint8_t cc, uint8_t value) { return gTypin
 void tidalEditorSetShown(bool shown) { gShown = shown; }
 #ifdef TIDAL_PUNCH_TEST
 bool tidalEditorShown() { return gShown; }
+#endif
 void tidalEditorRelinkPunch(int slot, uint16_t from, uint16_t to) {
     const tc::Program* live = tidalPlayerLive();
     if (!live) return;
+    if (const uint16_t root = tidalPlayerPunchRoot(slot))  // the moves' own steps light nothing
+        for (int k = tc::atomOrder(*live, root, gLiveSteps, kMaxSteps); k > 0; k--) gLiveToEd[gLiveSteps[k - 1]] = 0;
     const int n = tc::atomOrder(*live, from, gLiveSteps, kMaxSteps);
     const int m = tc::atomOrder(*live, to, gEdSteps, kMaxSteps);
     for (int k = 0; k < n && k < m; k++) gLiveToEd[gEdSteps[k]] = gLiveToEd[gLiveSteps[k]];
     gSlotLive[slot] = to;
 }
-#endif
 bool tidalEditorTakeDirty() {
     const bool d = gDirty;
     gDirty = false;
@@ -1090,5 +1097,10 @@ void tidalEditorUpdate(Platform* platform) {
         }
     }
     if (gEd->pollHighlights(nowSeconds())) gLitDirty = true;  // the code view alone, at a lower rate
+    static uint32_t perfShown = 0;
+    if (gEd->perfShown() != perfShown) {  // Perform mode: the bar, a drop
+        perfShown = gEd->perfShown();
+        gDirty = true;
+    }
 }
 #endif

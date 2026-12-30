@@ -26,6 +26,10 @@ public:
     void exclusive(const std::function<void()>& f) override;
     void highlights(std::vector<Highlight>& out) override;
 
+    bool punch(uint32_t slots, const std::string& code, int32_t from, uint32_t& done) override;
+    uint32_t punchFailed() override;
+    bool clock(int32_t& cycle, float& part, float& cps) override;
+
     struct Impl;
 
 private:

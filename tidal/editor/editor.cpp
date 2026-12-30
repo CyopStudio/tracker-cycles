@@ -656,6 +656,7 @@ bool Editor::tryWrapOp(const char* op, const Text& rhs, bool xOnLeft, uint16_t& 
 }
 
 Label Editor::cursorInfo() const {
+    if (perfOpen_) return "wheel: how much. Shift + pad: prepare, Play drops it on the bar. Insert: into the code";
     if (gapSeq_ && listGap()) {
         const int count = prog_->childCount(gapSeq_);
         Label m;
@@ -1179,6 +1180,7 @@ void Editor::evaluate() {
     Label msg;
     if (out_ && !out_->evaluate(*prog_, slot_, msg)) return flash(b, false), error(msg);
     state_[slot_] = SlotState::Playing;
+    perfForget(slot_);
     playing_[slot_] = b;
     playPage_[slot_] = -1;  // this page's block now (not another page's)
     clearFnLits(slot_);
@@ -1233,7 +1235,7 @@ Editor::FnShow Editor::fnShow(int slot, uint16_t node, double now) const {
 }
 
 bool Editor::pollHighlights(double now) {
-    bool changed = false;
+    bool changed = perfPoll(now);
     if (flashPending_) {  // the evaluate flash starts now ...
         flashPending_ = false;
         flashStart_ = now;

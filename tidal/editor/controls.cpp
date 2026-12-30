@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "keyboard.h"
+#include "editor_impl.h"
 #include "../core/tree.h"
 #include "cold.h"
 
@@ -99,6 +99,47 @@ Control slotPad(int s) {
     return padCtl(row * kPadCols + col);
 }
 
+// Perform mode: pads = moves (Shift: prepared), Screen keys = the tracks,
+// Note / Instrument / FX1 / FX2 = when, the wheel = how much. Pattern held: a
+// track's Screen key mutes it.
+static Command performCommand(const Editor& ed, Control c, bool shift) {
+    Command k;
+    const char* l = "";
+    if (isPad(c)) {
+        const int i = padIndex(c), col = i % kPadCols, row = i / kPadCols;
+        const PerfMove& m = (shift ? ed.perfPrepared() : ed.perfMoves())[col];
+        k.key = kPerfPad0 + i;
+        l = perfLabel(col, row, m.row == row ? &m : nullptr);
+    } else if (c <= Control::Screen7) {
+        k.slot = (int)c + (shift ? kSampleSlots : 0);
+        k.key = kPerfTrack0 + k.slot;
+        const bool held = ed.playHeld();
+        k.type = held ? Command::Mute : Command::Perf;
+        k.label.printf("%s%s%s", held ? ed.muted(k.slot) ? "unmute " : "mute " : "", slotName(k.slot).c_str(),
+                       !held && ed.perfIn(k.slot) ? " in" : "");
+        return k;
+    } else {
+        static const struct {
+            Control c;
+            uint8_t key;
+            const char* label;
+        } kKeys[] = {{Control::Play, kPerfDrop, "DROP"},         {Control::Insert, kPerfKeep, "keep in code"},
+                     {Control::Delete, kPerfClear, "clear all"}, {Control::Perform, kPerfToggle, "exit"},
+                     {Control::JogUp, kPerfMore, "more"},        {Control::JogDown, kPerfLess, "less"}};
+        for (const auto& x : kKeys)
+            if (x.c == c) k.key = x.key, l = x.label;
+        if (c >= Control::Note && c <= Control::Fx2) {
+            const int w = (int)c - (int)Control::Note;
+            k.key = kPerfWhen0 + w;
+            l = kPerfWhenName[w];
+        }
+        if (k.key < 0) return k;
+    }
+    k.type = Command::Perf;
+    k.label = l;
+    return k;
+}
+
 Command controlCommand(const Editor& ed, Control c, bool shift) {
     const bool menu = ed.menuOpen();
     if (ed.keyboardOpen()) {
@@ -144,6 +185,7 @@ Command controlCommand(const Editor& ed, Control c, bool shift) {
             if (i == kUnmuteAllPad) return act(Action::UnmuteAll, "unmute all");
             return {};
         }
+        if (ed.performOpen() && c != Control::Delete) return c <= Control::Screen7 ? performCommand(ed, c, shift) : Command();
         if (c == Control::Delete) {  // Pattern held
             if (shift) return act(Action::PageDelete, "delete page");
             return act(Action::PlayCancel, "cancel");
@@ -164,6 +206,7 @@ Command controlCommand(const Editor& ed, Control c, bool shift) {
         }
         return {};
     }
+    if (ed.performOpen()) return performCommand(ed, c, shift);
     if (isPad(c)) {
         int i = padIndex(c), row = i / kPadCols, col = i % kPadCols;
         if (!shift && ed.padInstruments()) {
@@ -303,6 +346,13 @@ Command controlCommand(const Editor& ed, Control c, bool shift) {
         case Control::Screen5: return act(Action::ToPattern, "\"\"");
         case Control::Screen6: return act(Action::Shift7, ed.shift7Label().c_str());
         case Control::Screen7: return act(Action::Undo, "Ctrl+Z");
+        case Control::Perform: {
+            Command k;
+            k.type = Command::Perf;
+            k.key = kPerfToggle;
+            k.label = "perform";
+            return k;
+        }
         case Control::File: return act(Action::Save, "Save");
         case Control::Config:
             if (shift) return act(Action::EditComment, ed.letsPage() ? "rename let" : "comment");
@@ -350,13 +400,14 @@ bool press(Editor& ed, Control c, bool shift) {
         case Command::Mute: ed.mutePad(k.slot); return true;
         case Command::Page: ed.pressPageKey(k.key); return true;
         case Command::Key: ed.kbdKey(k.key); return true;
+        case Command::Perf: ed.perfKey(k.key, shift); return true;
         default: return false;
     }
 }
 
 void release(Editor& ed, Control c) {
     if (c == Control::Pattern) ed.playUp();
-    if (isPad(c)) ed.entryPadUp(padIndex(c));
+    if (isPad(c)) ed.entryPadUp(padIndex(c)), ed.perfRelease(padIndex(c));
 }
 
 PadLight padLight(const Editor& ed, int pad, bool shift) {
@@ -379,6 +430,9 @@ PadLight padLight(const Editor& ed, int pad, bool shift) {
         case Command::Instrument:
             if (ed.cursorInstrument() == k.instrument) return PadLight::Front;
             return k.label.empty() ? PadLight::Off : PadLight::Dim;
+        case Command::Perf:
+            if (ed.perfMoves()[pad % kPadCols].row == pad / kPadCols) return PadLight::Front;
+            return ed.perfPrepared()[pad % kPadCols].row == pad / kPadCols ? PadLight::Dim : PadLight::Off;
         case Command::Key: return k.key == ed.kbdSel() ? PadLight::Front : PadLight::Dim;
         case Command::Act:
             if (k.action != Action::UnmuteAll) return PadLight::Off;

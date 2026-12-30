@@ -91,6 +91,7 @@ TypedAction ctrlKey(const Editor& ed, char c) {
         case 'v': return intentOf(ed, Action::Paste);
         case 'z': return intentOf(ed, Action::Undo);
         case 's': return intentOf(ed, Action::Save);
+        case 'e': return typedPress(Control::Perform);
         case kEnterCh: return intentOf(ed, Action::Evaluate);
         case kTabCh: return intentOf(ed, Action::PrevSlot);
         case '.': {
@@ -317,10 +318,37 @@ TypedAction padKey(const Editor& ed, uint8_t v, uint8_t mods) {
     }
 }
 
+// Perform mode: the letter rows are the pads by position (with Shift: a
+// prepared move), F1-F8 the tracks (Ctrl: m1-m8), F9-F12 the Whens. The box
+// tells no key ups: a move stays on.
+TypedAction performKey(const Editor& ed, const TypedKey& k) {
+    if (k.mods & (kModAlt | kModMeta)) return {};
+    const bool ctrl = k.mods & kModCtrl;
+    if (k.cc == kTypingCcNav) {
+        const uint8_t v = k.value;
+        if (v >= kNavF1 && v < kNavF1 + 8) return typedPress((Control)((int)Control::Screen0 + (v - kNavF1)), ctrl || (k.mods & kModShift));
+        if (v >= kNavF1 + 8 && v < kNavF1 + 12) return typedPress((Control)((int)Control::Note + (v - kNavF1 - 8)));
+        if (v == kNavUp || v == kNavPageUp) return typedPress(Control::JogUp, ctrl);
+        if (v == kNavDown || v == kNavPageDown) return typedPress(Control::JogDown, ctrl);
+        return v == kNavInsert ? typedPress(Control::Insert) : TypedAction();
+    }
+    const char c = (char)k.value;
+    if (c == kEscCh || (ctrl && (c == 'e' || c == 'E'))) return typedPress(Control::Perform);
+    if (ctrl) return ctrlKey(ed, c == '.' ? c : 0);
+    if (c == ' ') return typedPress(Control::Play);
+    if (c == kDeleteCh || c == kBackspaceCh) return typedPress(Control::Delete);
+    static const char kPlain[] = "1234567890-=qwertyuiop[]asdfghjkl;'\\\1zxcvbnm,./`";
+    static const char kShifted[] = "!@#$%^&*()_+QWERTYUIOP{}ASDFGHJKL:\"|\1ZXCVBNM<>?~";
+    for (const char* row : {kPlain, kShifted})
+        if (const char* at = c > ' ' ? strchr(row, c) : nullptr) return typedPress(padCtl((int)(at - row)), row == kShifted);
+    return {};
+}
+
 }  // namespace
 
 TypedAction typedAction(const Editor& ed, const TypedKey& k) {
     if (ed.playHeld()) return {};  // Pattern is held on the Tracker: its keys mean something else
+    if (ed.performOpen()) return performKey(ed, k);
     if (k.cc == kTypingCcNav && k.value >= kNavPad && k.value <= kNavPadPlus) return k.mods & kModMeta ? TypedAction() : padKey(ed, k.value, k.mods);
     if (ed.textMode() && !ed.keyboardOpen() && !(k.mods & kModMeta)) {
         if (k.cc == kTypingCcChar) return textKey(ed, (char)k.value, k.mods);
@@ -334,7 +362,7 @@ TypedAction typedAction(const Editor& ed, const TypedKey& k) {
 
 void typingStart(Editor& ed) {
 #if TC_FREE_TYPING
-    if (ed.textMode() || ed.menuOpen() || ed.keyboardOpen() || ed.playHeld()) return;
+    if (ed.performOpen() || ed.textMode() || ed.menuOpen() || ed.keyboardOpen() || ed.playHeld()) return;
     if (!ed.cursorMode()) ed.setCursorMode(true);
     ed.setTextMode(true);
 #else

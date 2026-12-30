@@ -161,5 +161,8 @@ int engineCtlHighWater();  // control pool use since engineResetStats()
 // (only tracked with -DTC_TRACK_STACK; else UINTPTR_MAX).
 uintptr_t engineMinStack();
 void engineResetMinStack();
+// Nesting that would take the stack below this address is an error ("nested
+// too deeply") instead of a crash. 0: no check.
+void engineSetStackFloor(uintptr_t address);
 
 }  // namespace tc

@@ -80,7 +80,7 @@ int playingSlots() {
 constexpr int kMoves = 4;
 const char* const kMoveName[kMoves] = {"ply 2", "ply 4", "fast 2", "rev"};
 const char* const kMoveCode =
-    "d1 $ ply 2 $ s \"bd\"\nd2 $ ply 4 $ s \"bd\"\nd3 $ fast 2 $ s \"bd\"\nd4 $ rev $ s \"bd\"\n";
+    "d1 $ ply 2 $ silence\nd2 $ ply 4 $ silence\nd3 $ fast 2 $ silence\nd4 $ rev $ silence\n";
 const uint16_t kLeadMs[] = {10, 20, 40, 80};
 constexpr int kLeads = sizeof kLeadMs / sizeof kLeadMs[0];
 
