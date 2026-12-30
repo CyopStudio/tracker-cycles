@@ -68,15 +68,20 @@ void small(PerfCanvas& cv, int x, int y, const char* s, uint32_t c, PerfCanvas::
 
 void drawTracks(const Editor& ed, PerfCanvas& cv, bool rects, int adv, int lineH) {
     int in = 0, k = 0;
-    for (int s = 0; s < kSlots; s++) in += ed.perfIn(s);
+    const bool time = ed.timeOpen();
+    uint32_t show = 0;  // Moves: the tracks that are in, Time: its rows
+    for (int s = 0; s < kSlots; s++) show |= (uint32_t)(!time && ed.perfIn(s)) << s;
+    for (int r = 0; r < kPerfRows; r++)
+        if (time && ed.timeRow(r) >= 0) show |= 1u << ed.timeRow(r);
+    for (int s = 0; s < kSlots; s++) in += show >> s & 1;
     if (!in) {
-        if (!rects) small(cv, 14, kPvCodeY, "no track is in: the screen keys pick d1-d8, with Shift m1-m8", kPvDim);
+        if (!rects) small(cv, 14, kPvCodeY, time ? "nothing plays" : "no track is in: the screen keys pick d1-d8, with Shift m1-m8", kPvDim);
         return;
     }
     PvCode c{cv, rects, adv, lineH, (784 - 14) / adv};
     const Program& p = ed.prog();
     for (int s = 0; s < kSlots && c.line < kPvLines; s++) {
-        if (!ed.perfIn(s)) continue;
+        if (!(show >> s & 1)) continue;
         const int share = (kPvLines - c.line) / (in - k++);
         c.last = c.line + (share > 1 ? share : 1);
         c.col = 0;
@@ -85,8 +90,10 @@ void drawTracks(const Editor& ed, PerfCanvas& cv, bool rects, int adv, int lineH
         c.word(name.c_str(), name.size(), 0);
         c.code(" $ ");
         int8_t cols[kPerfCols];
-        const int n = perfByOrder(ed.perfMoves(), s, cols);
+        const int n = ed.perfIn(s) ? perfByOrder(ed.perfMoves(), s, cols) : 0;
         bool suffix;
+        Str<24> tf;
+        for (int i = 0; timeFn(ed.timeOf(s), i, tf); i++) c.word(tf.c_str(), tf.size(), kPvNext), c.code(" $ ");
         for (int i = n - 1; i >= 0; i--) {
             const PerfMove& m = ed.perfMoves()[cols[i]];
             const char* f = perfCode(cols[i], m, suffix);
@@ -111,12 +118,34 @@ void drawTracks(const Editor& ed, PerfCanvas& cv, bool rects, int adv, int lineH
     }
 }
 
+// Time's pads: where each track's notes are in the bar, what repeats, and a
+// line where the track is
+void drawBars(const Editor& ed, PerfCanvas& cv, int gridY, int rowH) {
+    for (int r = 0; r < kPerfRows; r++) {
+        const int s = ed.timeRow(r), y = gridY + r * rowH, head = ed.timeHead(r);
+        if (s < 0) continue;
+        const auto x = [](int step) { return kPvGridX + step / 4 * kPvColW + step % 4 * 16; };
+        for (int c = 0; c < kPerfCols; c++) {
+            if (!ed.timeLit(r * kPerfCols + c)) continue;
+            cv.rect(x(c * 4), y, kPvColW - 2, rowH - 2, kPvNext);
+            if (c < kSampleSlots) cv.rect(x(c * 4) + 2, y + 2, kPvColW - 6, rowH - 6, dark(kPvNext));
+        }
+        if (head >= 0) cv.rect(x(head), y, 2, rowH - 2, 0xFFFFFF);
+        const TimePart& t = ed.timeOf(s);
+        for (int k = 0; k < 32; k++) {  // orange: they repeat, dim: they wait
+            const bool now = !t.len || ((k * 2 - t.at) & 63) < t.len;
+            if (ed.timeNotes(r) >> k & 1) cv.rect(x(k) + 3, y + 23, 10, 11, !now ? 0x3A3F48 : t.len ? kPvNext : 0x5F7FA8);
+        }
+    }
+}
+
 }  // namespace
 
 void drawPerform(const Editor& ed, PerfCanvas& cv, PerfPart part, int adv, int lineH) {
     const PerfMove *on = ed.perfMoves(), *next = ed.perfPrepared();
     const int bar = ed.perfBar();
     const bool launch = ed.launchOpen();  // no code above it: taller pads
+    const bool time = ed.timeOpen(), moves = !launch && !time;
     const int headY = launch ? 32 : kPvHeadY, gridY = headY + 20, rowH = launch ? 77 : 43;
     // a Launch pad's colour, by LaunchCell
     static const uint32_t kCell[] = {kPvPanel, kPvPanel, 0x2A2D34, 0x34465A, kPvNext, kPvOk};
@@ -135,7 +164,8 @@ void drawPerform(const Editor& ed, PerfCanvas& cv, PerfPart part, int adv, int l
         for (int c = 1; c < kPerfCols; c++)
             cv.rect(kPvGridX + c * kPvColW - 2, headY, 2, 20 + kPerfRows * rowH, kPvLine);
         for (int r = 1; r < kPerfRows; r++) cv.rect(kPvGridX, gridY + r * rowH - 2, kPerfCols * kPvColW, 2, kPvLine);
-        for (int c = 0; !launch && c < kPerfCols; c++)
+        if (time) drawBars(ed, cv, gridY, rowH);
+        for (int c = 0; moves && c < kPerfCols; c++)
             for (const PerfMove* m : {next + c, on + c}) {  // prepared: a frame's worth of orange, on: its When
                 if (!m->on()) continue;
                 const int x = kPvGridX + c * kPvColW, y = gridY + m->row * rowH;
@@ -147,19 +177,20 @@ void drawPerform(const Editor& ed, PerfCanvas& cv, PerfPart part, int adv, int l
         return;
     }
     if (part == PerfPart::Top) {
-        small(cv, 14, 6, "Moves", launch ? kPvDim : kPvText);
-        small(cv, 74, 6, "Launch", launch ? kPvText : kPvDim);
+        small(cv, 14, 6, "Moves", moves ? kPvText : kPvDim);
+        small(cv, 74, 6, "Time", time ? kPvText : kPvDim);
+        small(cv, 124, 6, "Launch", launch ? kPvText : kPvDim);
         int queued;
         const int wait = ed.launchWait(queued);
         if (queued) small(cv, 400, 6, name.printf("%d queued, in %d", queued, wait).c_str(), kPvNext);
-        if (ed.launchSaving()) small(cv, 180, 6, "SAVE: pick a snap pad", kPvNext);
+        if (ed.launchSaving()) small(cv, 200, 6, "SAVE: pick a snap pad", kPvNext);
         if (bar >= 0) {
             Label b;
             small(cv, 620, 6, b.printf("bar %d of 4", bar + 1).c_str(), kPvDim);
         }
-        small(cv, 14, kPvWhenY + 7, "When", kPvDim);
+        small(cv, 14, kPvWhenY + 7, time ? "Hold" : "When", kPvDim);
         for (int w = 0; w < kPerfWhens; w++)
-            small(cv, 60 + w * 130 + 62, kPvWhenY + kPvWhenH / 2, launch ? launchWhenName(w) : perfWhenName(w), w == ed.perfWhen() ? kPvLine : kPerfWhenColour[w],
+            small(cv, 60 + w * 130 + 62, kPvWhenY + kPvWhenH / 2, launch ? launchWhenName(w) : time ? timeWhenName(ed, w) : perfWhenName(w), w == ed.perfWhen() ? kPvLine : kPerfWhenColour[w],
                   PerfCanvas::Centre);
         if (ed.perfDropping()) small(cv, 590, kPvWhenY + 7, "DROP on the next bar", kPvNext);
         if (!launch) drawTracks(ed, cv, false, adv, lineH);
@@ -171,7 +202,7 @@ void drawPerform(const Editor& ed, PerfCanvas& cv, PerfPart part, int adv, int l
             if (c < kSampleSlots) name = slotName(c + (ed.launchMidi() ? kSampleSlots : 0));
             else name = c == kSampleSlots ? "page" : "";
         }
-        small(cv, x, headY + 9, launch ? name.c_str() : perfColumn(c), kPvText, PerfCanvas::Centre);
+        small(cv, x, headY + 9, launch ? name.c_str() : time ? timeColumn(c) : perfColumn(c), kPvText, PerfCanvas::Centre);
         for (int r = 0; r < kPerfRows; r++) {
             const int y = gridY + r * rowH + (rowH - 2) / 2;
             if (launch) {
@@ -180,6 +211,13 @@ void drawPerform(const Editor& ed, PerfCanvas& cv, PerfPart part, int adv, int l
                 if (l != LaunchCell::None)
                     small(cv, x, y, name.c_str(), l >= LaunchCell::Queued ? kPvLine : l == LaunchCell::Ready ? kPvText : kPvDim,
                           PerfCanvas::Centre);
+                continue;
+            }
+            if (time) {  // the track's name, and the last four columns
+                static const char* const kSign[] = {"1/2x", "2x", "||", "<<"};
+                const int s = ed.timeRow(r);
+                if (s >= 0 && !c) small(cv, kPvGridX + 5, gridY + r * rowH + 3, slotName(s).c_str(), ed.muted(s) ? kPvDim : kPvOk);
+                if (s >= 0 && c >= kSampleSlots) small(cv, x, y, kSign[c - kSampleSlots], ed.timeLit(r * kPerfCols + c) ? kPvLine : kPvText, PerfCanvas::Centre);
                 continue;
             }
             const bool is = on[c].row == r, soon = !is && next[c].row == r;

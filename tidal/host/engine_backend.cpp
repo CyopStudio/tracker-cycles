@@ -462,6 +462,12 @@ uint32_t EngineBackend::punchFailed() {
     return impl_->sched.takePunchFailed();
 }
 
+uint32_t EngineBackend::notes(int slot, uint32_t hold) {
+    std::lock_guard<std::mutex> g(impl_->mainMu);
+    impl_->sched.holdNotes(hold);
+    return impl_->sched.notes(slot);
+}
+
 bool EngineBackend::clock(int32_t& cycle, float& part, float& cps) {
     Impl& m = *impl_;
     std::lock_guard<std::mutex> g(m.mainMu);

@@ -6,15 +6,15 @@ control behind it (`... # cutoff 900`), so any move can be kept as code.
 
 Original Tracker, the desktop app and a TrackerHead keyboard. The Mini has no
 pads: it needs its own layout and doesn't open the mode yet. The mode's other
-page is [Launch](tidal_launch.md) (a quick press of Song);
-Time, the third of the plan, is not built.
+pages are [Time](tidal_time.md) (Perform again) and [Launch](tidal_launch.md)
+(a quick press of Song).
 
 ## Controls
 
 | Control | Does |
 | :--- | :--- |
-| Perform | open, also from another screen, and close. The moves that are on stay on when it closes |
-| Pattern | back to the code (held: its mutes and pages, as always) |
+| Perform | open, also from another screen; again: Time, and back |
+| Pattern | back to the code (held: its mutes and pages, as always). The moves that are on stay on. Shift + Perform does the same |
 | Song | Launch |
 | File, Config, Params, Master, the Sample keys | close it and do what they do from the code |
 | Screen 1-8, Shift + Screen 1-8 | d1-d8, m1-m8 in / out: the tracks the moves work on. Opens with the current block's track in |
@@ -27,7 +27,7 @@ Time, the third of the plan, is not built.
 | Delete | all moves off, prepared ones too |
 | Rec | the Screen keys mute d1-d8 (Shift: m1-m8) instead; again: the tracks |
 
-Keyboard (desktop app, TrackerHead): Ctrl+E opens, Ctrl+L is
+Keyboard (desktop app, TrackerHead): Ctrl+E opens (again: Time), Ctrl+L is
 Launch, Esc closes. The
 letter rows are the pads by position (`1` = pad 1, `q` = 13, `a` = 25, `z` =
 38), with Shift prepared. F1-F8 are the tracks (Ctrl or Shift: m1-m8), F9-F12

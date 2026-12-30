@@ -1153,6 +1153,7 @@ void testTyping(int& pass, int& fail);       // test_typing.cpp
 void testText(int& pass, int& fail);        // test_text.cpp
 void testPerform(int& pass, int& fail);     // test_perform.cpp
 void testLaunch(int& pass, int& fail);      // test_launch.cpp
+void testTime(int& pass, int& fail);        // test_time.cpp
 
 int main() {
     testNodeSize();
@@ -1187,6 +1188,7 @@ int main() {
     testText(gPass, gFail);
     testPerform(gPass, gFail);
     testLaunch(gPass, gFail);
+    testTime(gPass, gFail);
     printf("%d passed, %d failed\n", gPass, gFail);
     return gFail ? 1 : 0;
 }

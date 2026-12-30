@@ -302,13 +302,16 @@ int perfByOrder(const PerfMove* mv, int slot, int8_t* cols) {  // the columns th
     return n;
 }
 
-// All moves as one expression with `silence` in the track's place; "" if
-// none is for this kind of track.
-static Text perfExpr(const PerfMove* mv, int slot, bool voices) {
+// All moves as one expression with `silence` in the track's place, and around
+// them what the Time page does (`t`): it repeats what is heard. "" if there is
+// nothing for this kind of track.
+static Text perfExpr(const PerfMove* mv, int slot, bool voices, const TimePart* t = nullptr) {
     int8_t cols[kPerfCols];
-    const int n = perfByOrder(mv, slot, cols);
+    const int n = mv ? perfByOrder(mv, slot, cols) : 0;
     Text out;
     int ring = 0;
+    Str<24> tf;
+    for (int i = 0; t && timeFn(*t, i, tf); i++) out += tf, out += " $ ";
     for (int i = n - 1; i >= 0; i--) {
         bool suffix;
         const char* f = perfCode(cols[i], mv[cols[i]], suffix);
@@ -318,7 +321,7 @@ static Text perfExpr(const PerfMove* mv, int slot, bool voices) {
         const int need = strstr(code, "echo") || strstr(code, "stut") ? 3 : !strncmp(code, "off ", 4) ? 2 : 0;
         if (need > ring) ring = need;
     }
-    if (!n) return out;
+    if (!n && out.empty()) return out;
     out += "silence";
     for (int i = 0; i < n; i++) {
         bool suffix;
@@ -327,6 +330,10 @@ static Text perfExpr(const PerfMove* mv, int slot, bool voices) {
     }
     if (voices && ring && slot < kSampleSlots) out += ring == 2 ? " |< voices 2" : " |< voices 3";
     return out;
+}
+
+Text Editor::perfCodeOf(int s, bool voices) const {
+    return perfExpr(perfIn_ >> s & 1 ? perfOn_ : nullptr, s, voices, &time_[s]);
 }
 
 bool Editor::perfAny(const PerfMove* mv) const {
@@ -339,30 +346,33 @@ bool Editor::perfAny(const PerfMove* mv) const {
 // switch still to come keeps its old state; the next poll tries again.
 void Editor::perfSync() {
     perfSynced_ = perfNow_;
-    perfLeft_ = false;
+    perfLeft_ = perfSoon_ = false;
     if (!out_) return;
-    for (int kind = 0; kind < 3; kind++) {  // off, the sample tracks, the MIDI tracks
-        uint32_t mask = 0;
-        Text code;
-        if (kind) code = perfExpr(perfOn_, kind == 1 ? 0 : kSampleSlots, true);
+    out_->notes(0, timeMask());
+    // the tracks that go off, the sample tracks, the MIDI tracks, and each one the Time page changes
+    enum { kOff, kSample, kMidi, kTime };
+    uint32_t mask[kTime + kSlots] = {};
+    uint16_t want[kSlots];
+    for (int s = 0; s < kSlots; s++) {
+        const bool mine = time_[s].on(), in = (perfIn_ >> s & 1) && !perfExpr(perfOn_, s, false).empty();
+        want[s] = mine ? (uint16_t)(0x8000 | time_[s].ver) : in ? perfVer_ : 0;
+        if (perfApplied_[s] != want[s]) mask[mine ? kTime + s : !in ? kOff : s < kSampleSlots ? kSample : kMidi] |= 1u << s;
+    }
+    for (int kind = 0; kind < kTime + kSlots; kind++) {
+        if (!mask[kind]) continue;
+        const int first = kind == kSample ? 0 : kind == kMidi ? kSampleSlots : kind - kTime;
+        const Text code = !kind ? Text() : kind < kTime ? perfExpr(perfOn_, first, true) : perfCodeOf(first, true);
+        const uint32_t done = out_->punch(mask[kind], code.c_str(), perfFrom_);
         for (int s = 0; s < kSlots; s++) {
-            const uint32_t bit = 1u << s;
-            const bool in = (perfIn_ & bit) && !perfExpr(perfOn_, s, false).empty();
-            const uint16_t ver = in ? perfVer_ : 0;
-            if (perfApplied_[s] == ver) continue;
-            if (in ? kind == (s < kSampleSlots ? 1 : 2) : kind == 0) mask |= bit;
+            if (done >> s & 1) perfApplied_[s] = want[s];
+            else if (mask[kind] >> s & 1) perfLeft_ = true, perfSoon_ |= !launchAt_[s];  // (a switch to come takes its time)
         }
-        if (!mask) continue;
-        const uint32_t done = out_->punch(mask, code.c_str(), perfFrom_);
-        for (int s = 0; s < kSlots; s++)
-            if (done >> s & 1) perfApplied_[s] = kind ? perfVer_ : 0;
-        perfLeft_ |= (mask & ~done) != 0;
     }
 }
 
 void Editor::perfChanged() {
-    if (!++perfVer_) perfVer_ = 1;
-    perfShown_++;
+    if (++perfVer_ >= 0x8000) perfVer_ = 1;
+    for (int s = 0; s < kSlots; s++) timeChanged(s);  // (their code has the moves in it)
 }
 
 // The track plays something else now (or nothing): its moves are gone.
@@ -371,6 +381,7 @@ void Editor::perfForget(int s) {
     perfIn_ &= ~(1u << s);
     perfApplied_[s] = 0;
     launchAt_[s] = 0;
+    time_[s] = TimePart{};
     snapOn_ = -1;
     perfShown_++;
 }
@@ -384,7 +395,16 @@ void Editor::perfOff(bool prepared) {
 }
 
 void Editor::perfReset() {
-    perfOpen_ = perfLastNext_ = perfLeft_ = perfLaunch_ = launchMidi_ = launchSave_ = false;
+    perfOpen_ = perfLastNext_ = perfLeft_ = perfSoon_ = launchMidi_ = launchSave_ = false;
+    perfPage_ = PerfPage::Moves;
+    memset(time_, 0, sizeof time_);
+    memset(timeRow_, -1, sizeof timeRow_);
+    memset(timeHead_, -1, sizeof timeHead_);
+    memset(timeNotes_, 0, sizeof timeNotes_);
+    timeWhen_ = 0;
+    timeRoll_[0] = 4, timeRoll_[1] = 2;
+    timeLast_ = 0;
+    timeTop_ = 0;
     launchWhen_ = 0;
     launchRows_ = launchTop_ = 0;
     launchCycle_ = snapAt_ = 0;
@@ -407,19 +427,21 @@ void Editor::perfClose() {
     perfShown_++;
     perfDrop_ = 0;
     for (auto& h : perfHeld_) h.row = -1;
-    info(perfIn_ && perfAny(perfOn_) ? "the moves stay on: Perform again to change them" : "back to the code");
+    timeDrop(false);
+    info((perfIn_ && perfAny(perfOn_)) || timeMask() ? "the moves stay on: Perform again to change them" : "back to the code");
 }
 
-void Editor::perfToggle(bool launch) {
+void Editor::perfToggle(PerfPage page) {
     if (menuOpen_ || kbdOpen_ || !textLeave(false)) return;
-    const bool was = perfOpen_;
+    const bool was = perfOpen_, launch = page == PerfPage::Launch;
     if (was) perfClose();
-    if (was && perfLaunch_ == launch) return;
+    if (was && page == perfPage_) return;
     if (letsPage()) toggleLets();
     if (launch && !launchScan()) return;
     perfOpen_ = true;
-    perfLaunch_ = launch;
+    perfPage_ = page;
     if (launch) return info("tap a pad: its block plays from the next bar on");
+    if (page == PerfPage::Time) return timeRows(), info("hold a pad: that part of the bar repeats. Two pads: from one to the other");
     if (!perfIn_ && slot_ < kSlots && slotPlays(slot_)) perfIn_ = 1u << slot_;
     info(perfIn_ ? "tap a pad: stays on. Hold it: only while held" : "pick the tracks with the screen keys, then tap or hold pads");
 }
@@ -461,6 +483,7 @@ void Editor::perfPad(int pad, bool shift) {
 }
 
 void Editor::perfRelease(int pad) {
+    if (timeOpen()) return timeRelease(pad);
     PerfHeld& h = perfHeld_[pad % kPerfCols];
     if (h.row != pad / kPerfCols) return;
     h.row = -1;
@@ -473,7 +496,8 @@ void Editor::perfRelease(int pad) {
 }
 
 void Editor::perfWheel(int n) {
-    if (perfLaunch_) return launchScroll(n);
+    if (launchOpen()) return launchScroll(n);
+    if (timeOpen()) return timeWheel(n);
     PerfMove* mv = perfLastNext_ ? perfNext_ : perfOn_;
     if (perfLast_ < 0 || !mv[perfLast_].on()) return info("the wheel changes the last move you pressed");
     PerfMove& m = mv[perfLast_];
@@ -492,16 +516,18 @@ void Editor::perfTrack(int s) {
     if (!(perfIn_ & bit) && !slotPlays(s)) return error(slotName(s) + " isn't playing");
     perfIn_ ^= bit;
     perfFrom_ = 0;
-    perfShown_++;
+    timeChanged(s);
     info(slotName(s) + (perfIn_ & bit ? " in" : " out"));
     perfSync();
 }
 
 void Editor::perfKey(int key, bool shift) {
-    if (key == kPerfToggle || key == kPerfLaunch) return perfToggle(key == kPerfLaunch);
+    if (key == kPerfLaunch) return perfToggle(PerfPage::Launch);
+    if (key == kPerfToggle) return perfToggle(perfOpen_ && perfPage_ == PerfPage::Moves ? PerfPage::Time : PerfPage::Moves);
     if (!perfOpen_) return;
     if (key == kPerfClose) return perfClose();
-    if (perfLaunch_) return perfShown_++, launchKey(key, shift);
+    if (launchOpen()) return perfShown_++, launchKey(key, shift);
+    if (timeOpen()) return timeKey(key, shift);
     if (key < kPerfTrack0) return perfPad(key, shift);
     if (key < kPerfWhen0) return perfTrack(key - kPerfTrack0);
     perfShown_++;
@@ -554,7 +580,8 @@ void Editor::perfKeep() {
     uint32_t kept = 0;
     for (int s = 0; s < kSlots; s++) {
         const uint16_t b = playing_[s];
-        const Text code = perfIn_ >> s & 1 ? perfExpr(perfOn_, s, false) : Text();
+        const Text code = perfCodeOf(s, false);
+        const uint32_t in = perfIn_ & 1u << s;
         if (code.empty()) continue;
         Label err = "its code is on another page";
         uint16_t nb = 0;
@@ -581,7 +608,7 @@ void Editor::perfKeep() {
         }
         if (nb && evaluateBlock(s, nb, err)) {
             kept |= 1u << s;
-            perfIn_ |= 1u << s;  // (evaluating took it out)
+            perfIn_ |= in;  // (evaluating took it out)
         } else {
             bad = slotName(s) + ": " + err;
         }
@@ -601,12 +628,15 @@ bool Editor::perfPoll(double now) {
     perfNow_ = (uint32_t)(int64_t)(now * 1000);
     int queued;
     launchWait(queued);
-    if (!perfOpen_ && !perfIn_ && !perfLeft_ && !queued && snapNext_ < 0) return false;
+    const uint32_t mine = timeMask();
+    if (!perfOpen_ && !perfIn_ && !perfLeft_ && !queued && snapNext_ < 0 && !mine) return false;
     const uint32_t shown = perfShown_;
-    if (const uint32_t failed = out_ ? out_->punchFailed() & perfIn_ : 0) {
+    if (const uint32_t failed = out_ ? out_->punchFailed() & (perfIn_ | mine) : 0) {
         int s = 0;
         while (!(failed >> s & 1)) s++;
         perfIn_ &= ~failed;
+        for (int k = 0; k < kSlots; k++)
+            if (failed >> k & 1) time_[k] = TimePart{};
         perfShown_++;
         error(slotName(s) + " out: too many moves for its code");
         perfSync();
@@ -617,8 +647,9 @@ bool Editor::perfPoll(double now) {
     launchPoll(clock, clock ? cycle : 0);
     const int bar = clock ? cycle & 3 : -1;
     if (bar != perfBar_) perfBar_ = (int8_t)bar, perfShown_++;
+    if (timeOpen() && out_) timePoll(clock, clock ? cycle : 0, clock ? part : 0);
     if (perfDrop_ && (!clock || (float)(perfDrop_ - cycle) - part <= 0.2f * cps)) perfSwap(perfDrop_);
-    else if (perfNow_ - perfSynced_ >= 100) perfSync();
+    else if (perfNow_ - perfSynced_ >= (perfSoon_ ? 20 : 100)) perfSync();
     return perfOpen_ && shown != perfShown_;
 }
 

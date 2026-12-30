@@ -64,6 +64,8 @@ void Scheduler::init(Program* live, Event* buf, int cap, Mapper* mapper, Entry* 
     pendingCps_ = false;
     nextCps_ = Q{0, 1};
     memset(&stats_, 0, sizeof stats_);
+    memset(notes_, 0, sizeof notes_);
+    notesHeld_ = 0;
     for (int i = 0; i < kSlots; i++) {
         Slot& s = slot_[i];
         s.expr = s.next = s.punched = s.inner = 0;
@@ -391,6 +393,11 @@ void Scheduler::fail(int i, const char* msg) {
     s.expr = 0;
 }
 
+// t in 1/32 cycles, rounded down or up
+static __attribute__((noinline)) int32_t step32(Q t, bool up) {
+    return (int32_t)(((int64_t)t.n * 32 + (up ? t.d - 1 : 0)) / t.d);
+}
+
 // Query [s, e) of slot i into its ring. False: the ring has no room yet
 // (try later) or the slot failed.
 bool Scheduler::queryWindow(int i, Q s, Q e) {
@@ -408,6 +415,7 @@ bool Scheduler::queryWindow(int i, Q s, Q e) {
         setQueryTrigger(Q{0, 1});
         bool tooMany = n < 0;
         int cnt = 0;
+        uint32_t starts = 0;
         const Anchor& a = anchorFor(s);
         float spc = (float)a.num / (float)a.den;
         for (int j = 0; j < n && !tooMany; j++) {
@@ -432,6 +440,7 @@ bool Scheduler::queryWindow(int i, Q s, Q e) {
             memset(&out, 0, sizeof out);
             const float lenSamples = (float)len.n / (float)len.d * spc;
             if (!mapper_->map(*live_, i, ev, spc, lenSamples, out)) continue;
+            starts |= 1u << (step32(ev.whole.s, false) & 31);
             out.block = (uint32_t)(smp / kBlockSamples);
             out.offset = (uint8_t)(smp % kBlockSamples);
             if (litSrc_) {  // its source steps, by its index before the sort (pad[0])
@@ -480,6 +489,10 @@ bool Scheduler::queryWindow(int i, Q s, Q e) {
         fence();  // entries before the new tail
         r.tail = t + cnt;
         sl.h = e;
+        if (!(notesHeld_ >> i & 1)) {  // the steps that start in the window are new
+            for (int32_t k = step32(s, true), end = step32(e, true); k < end; k++) notes_[i] &= ~(1u << (k & 31));
+            notes_[i] |= starts;
+        }
         return true;
     }
 }

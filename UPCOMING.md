@@ -42,6 +42,18 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 - **Hold Song** for the launch menu, which a press opened before.
 - docs/tidal_launch.md. The Tracker Mini doesn't have it.
 
+### Time: hold a part of the bar (1.2, Original Tracker and desktop app)
+
+- **Perform** again, on the Moves page, shows Time: four tracks as rows, the bar
+  as eight pads, with the notes in them and a line where each track is.
+- Hold a pad and that part repeats, hold two and everything between them does;
+  let go and the track is back in time. **Note / Instrument / FX1 / FX2** make
+  it a loop, a 1/16 or 1/32 roll (the wheel sets how long) or a jump.
+- The last four pads of a row: half speed, double speed, freeze, reverse.
+- Shift + pad stays on, Play puts everything back in time, Insert writes it into
+  the code. MIDI tracks too.
+- docs/tidal_time.md. The Tracker Mini doesn't have it.
+
 ### Perform mode: Moves (1.2, Original Tracker and desktop app)
 
 - **Perform** turns the pads into 48 moves on the tracks that play: repeats,

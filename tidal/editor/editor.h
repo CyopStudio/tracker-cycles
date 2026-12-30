@@ -92,6 +92,10 @@ public:
         (void)cycle, (void)part, (void)cps;
         return false;
     }
+    // Time (docs/tidal_time.md): where notes of the slot started in the bar
+    // that went by last, a bit per 1/32 of a cycle; 0: not known. The slots of
+    // `hold` keep what they have (what they play now isn't their own bar).
+    virtual uint32_t notes(int slot, uint32_t hold) { return (void)slot, (void)hold, 0; }
     // a buffer the editor may fill between readFile and writeFile (a let
     // renamed in the other pages' files); nullptr: none
     virtual char* scratch(int& cap) {
@@ -389,18 +393,26 @@ public:
     bool perfIn(int s) const { return perfIn_ >> s & 1; }
     const PerfMove* perfMoves() const { return perfOn_; }     // by column
     const PerfMove* perfPrepared() const { return perfNext_; }
-    int perfWhen() const { return launchOpen() ? launchWhen_ : perfWhen_; }
+    int perfWhen() const { return launchOpen() ? launchWhen_ : timeOpen() ? timeWhen_ : perfWhen_; }
     bool perfMuting() const { return perfMute_; }  // Rec: the Screen keys mute
     void setMoves(const MoveSet* m);  // the user's own (nullptr: none); every editor's
     int perfBar() const { return perfBar_; }  // 0-3, -1 not known
     bool perfDropping() const { return perfDrop_ > 0; }
     // its other page, Launch (editor_launch.cpp)
-    bool launchOpen() const { return perfOpen_ && perfLaunch_; }
+    bool launchOpen() const { return perfOpen_ && perfPage_ == PerfPage::Launch; }
     LaunchCell launchCell(int pad, Str<24>& name) const;
     int launchWait(int& queued) const;  // bars to the next switch, how many tracks
     uint32_t launchPages() const;  // the pages it shows (bits), 0: not open: their sounds are loaded
     bool launchMidi() const { return launchOpen() && launchMidi_; }  // the columns are m1-m8
     bool launchSaving() const { return launchSave_; }
+    // and Time (editor_time.cpp)
+    bool timeOpen() const { return perfOpen_ && perfPage_ == PerfPage::Time; }
+    int timeRow(int row) const { return timeRow_[row]; }  // its track, -1 none
+    const TimePart& timeOf(int slot) const { return time_[slot]; }
+    uint32_t timeNotes(int row) const { return timeNotes_[row]; }  // a bit per 1/32 of the bar
+    int timeHead(int row) const { return timeHead_[row]; }         // where the track is, in 1/32, -1 not known
+    bool timeLit(int pad) const;
+    int timeRoll(int when) const { return timeRoll_[when - 1]; }  // 1/64
     uint32_t perfShown() const { return perfShown_; }  // counts what its screen shows
 
     // state for the view
@@ -958,7 +970,7 @@ private:
         uint32_t at;     // ms
         PerfMove under;  // what a held pad gives back
     };
-    bool perfOpen_, perfLastNext_, perfLeft_, perfMute_;  // (set by perfReset)
+    bool perfOpen_, perfLastNext_, perfLeft_, perfSoon_, perfMute_;  // (set by perfReset)
     uint8_t perfWhen_;
     int8_t perfLast_, perfBar_;
     uint16_t perfOrder_, perfVer_ = 1;
@@ -973,7 +985,8 @@ private:
     void perfChanged();
     void perfForget(int s);
     void perfReset();
-    void perfToggle(bool launch);
+    void perfToggle(PerfPage page);
+    Text perfCodeOf(int s, bool voices) const;  // everything around track s, `silence` in its place; "": nothing
     void perfClose();
     void perfPad(int pad, bool shift);
     void perfTrack(int s);
@@ -1001,7 +1014,8 @@ private:
         bool used;
         PerfMove on[kPerfCols];
     };
-    bool perfLaunch_, launchMidi_, launchSave_;  // (set by perfReset)
+    PerfPage perfPage_;  // (set by perfReset)
+    bool launchMidi_, launchSave_;
     uint8_t launchWhen_;
     int8_t snapOn_, snapNext_;
     int launchRows_, launchTop_;
@@ -1021,6 +1035,24 @@ private:
     void launchSnapKey(int i);
     void launchPad(int pad, bool shift);
     void launchKey(int key, bool shift);
+    // ---- Time ----
+    TimePart time_[kSlots];
+    uint16_t timeVer_ = 0;
+    uint8_t timeWhen_, timeRoll_[2];
+    int8_t timeLast_;
+    int timeTop_;
+    int8_t timeRow_[kPerfRows], timeHead_[kPerfRows];
+    uint32_t timeNotes_[kPerfRows];
+    uint32_t timeMask() const;
+    void timeChanged(int s);
+    void timeRows();
+    void timePoll(bool clock, int32_t cycle, float part);
+    void timeDrop(bool all);
+    void timePad(int pad, bool shift);
+    void timeRelease(int pad);
+    void timeTell(int s);
+    void timeWheel(int n);
+    void timeKey(int key, bool shift);
     // ---- lets (editor_lets.cpp) ----
     int codeSlot_ = 0;  // the slot to go back to from the lets page
     void toggleLets();

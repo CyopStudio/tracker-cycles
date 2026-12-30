@@ -29,6 +29,7 @@ public:
     int litSteps(Lit* out, int cap) override;
     uint32_t punch(uint32_t slots, const char* code, int32_t from) override;
     uint32_t punchFailed() override { return backend_ ? backend_->punchFailed() : 0; }
+    uint32_t notes(int slot, uint32_t hold) override { return backend_ ? backend_->notes(slot, hold) : 0; }
     uint32_t requeue(uint32_t slots, Requeue how) override;
     tc::Program* spareProgram() override {
         static tc::Program p;

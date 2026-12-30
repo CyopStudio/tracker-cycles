@@ -86,6 +86,7 @@ tc::Program& tidalPlayerScratch();  // the program evaluating parses into: free 
 // EditorOutput::requeue: `now` false cancels
 uint32_t tidalPlayerRequeue(uint32_t slots, bool now);
 uint16_t tidalPlayerPlainRoot(int slot);  // the live root of its own code
+uint32_t tidalPlayerNotes(int slot, uint32_t hold);  // EditorOutput::notes
 uint32_t tidalPlayerPunchFailed();  // slots whose code was too much since the last call
 uint16_t tidalPlayerPunchRoot(int slot);  // the live root with the moves, 0 = none
 bool tidalPlayerClock(int32_t& cycle, float& part, float& cps);

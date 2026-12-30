@@ -179,7 +179,7 @@ void testPerform(int& pass, int& fail) {
         EXPECT(d.out.take().compare(0, 2, "2 ") == 0 && d.ed.perfIn(1), "d2 comes in with the moves that are on");
         d.press(Control::Screen1);
         EXPECT(d.out.take() == "2 ;", "and out");
-        d.press(Control::Perform);
+        d.press(Control::Perform, true);
         EXPECT(!d.ed.performOpen() && d.out.take().empty() && d.ed.perfIn(0), "leaving keeps them on");
         d.ed.act(Action::Evaluate);
         EXPECT(!d.ed.perfIn(0), "evaluating takes the track out");

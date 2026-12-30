@@ -258,6 +258,11 @@ public:
     // setCps end that early.
     int update(uint32_t (*clockUs)() = nullptr, uint32_t budgetUs = 0);
 
+    // Where notes of the slot started in the last bar that was queried, a bit
+    // per 1/32 of a cycle. The slots of holdNotes() keep what they have.
+    uint32_t notes(int slot) const { return notes_[slot]; }
+    void holdNotes(uint32_t slots) { notesHeld_ = (uint16_t)slots; }
+
     // Slot state for the UI.
     bool playing(int slot) const { return slot_[slot].expr || slot_[slot].next; }
     const Error* error(int slot) const { return slot_[slot].failed ? &slot_[slot].err : nullptr; }
@@ -350,6 +355,8 @@ private:
     Entry* tmp_;           // kRingSize entries of the caller's storage
     SchedulerStats stats_;
     uint32_t punchFailed_ = 0;
+    uint32_t notes_[kSlots];
+    uint16_t notesHeld_;
 
     // interrupt side
     Ring ring_[kSlots];

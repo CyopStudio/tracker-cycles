@@ -201,8 +201,10 @@ class TcCodeView : public TcControl
     };
     void drawMoves(const tc::Editor& ed, tc::PerfPart part)
     {
-        // Launch: hardly anything above its pads, but up to 48 names in them
-        PerfDraw d(part == tc::PerfPart::Rects ? 1200 : !ed.launchOpen() ? 3000 : part == tc::PerfPart::Grid ? 4800 : 1200);
+        // Launch: hardly anything above its pads, but up to 48 names in them;
+        // Time: up to 128 notes in the pads, and few words (Rects, Top, Grid)
+        static const uint16_t kBudget[3][3] = {{1200, 3000, 3000}, {1200, 1200, 4800}, {2600, 2900, 1700}};
+        PerfDraw d(kBudget[ed.timeOpen() ? 2 : ed.launchOpen()][(int)part]);
         API_SAVE_CONTEXT();
         if (part == tc::PerfPart::Rects) API_BEGIN(RECTS);
         tc::drawPerform(ed, d, part, advance(), lineH());

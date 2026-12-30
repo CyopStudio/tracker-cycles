@@ -36,6 +36,9 @@ const char* perfColumn(int col);
 const char* perfWhenName(int when);
 const char* launchWhenName(int when);
 int perfByOrder(const PerfMove* mv, int slot, int8_t* cols);
+bool timeFn(const TimePart& t, int i, Str<24>& out);  // editor_time.cpp
+const char* timeWhenName(const Editor& ed, int when);
+const char* timeColumn(int col);
 
 namespace ed {
 uint16_t firstNumber(const Program& p, uint16_t n);  // editor_edits.cpp

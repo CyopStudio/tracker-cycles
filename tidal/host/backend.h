@@ -55,6 +55,7 @@ public:
         return false;
     }
     virtual uint32_t punchFailed() { return 0; }
+    virtual uint32_t notes(int slot, uint32_t hold) { return (void)slot, (void)hold, 0; }  // EditorOutput::notes
     // Launch (EditorOutput::requeue), as punch: false: this backend can't
     virtual bool requeue(uint32_t slots, bool now, uint32_t& done) {
         (void)slots, (void)now, (void)done;

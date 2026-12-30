@@ -59,7 +59,7 @@ are the "when"s, Space is now, Insert saves, Esc goes back.
   (`launchScan`, read with the spare Program when it opens), `launch()` (what to
   play for each slot, handed to the output as `jumpMod`), `launchPoll()` (the
   editor follows when the switch has happened, also with the screen closed),
-  snapshots. `perform_view.cpp` draws both pages.
+  snapshots. `perform_view.cpp` draws all three pages.
 - `EditorOutput::requeue()`: cancel a switch still to come, or do it now
   (`Scheduler::cancelSwitch`, `switchNow`). Real Tidal gets the old or the new
   statement again.
