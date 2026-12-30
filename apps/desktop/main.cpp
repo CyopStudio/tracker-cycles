@@ -80,9 +80,9 @@ namespace {
 
 const Keymap* gKeymap = nullptr;
 const KeyInput* gInput = nullptr;
-std::string panelHint(const tc::Editor&, tc::Control c, bool shift) {
+std::string panelHint(const tc::Editor& ed, tc::Control c, bool shift) {
     // while the character keys type code they aren't the pads (nor Space Play)
-    if (gInput && gInput->typing && (tc::isPad(c) || (c == tc::Control::Play && !shift)))
+    if (gInput && gInput->typing && !ed.performOpen() && (tc::isPad(c) || (c == tc::Control::Play && !shift)))
         return tc::isPad(c) ? "" : "Ctrl+Enter";
     return gKeymap->hint(c, shift);
 }
@@ -479,19 +479,23 @@ void loadShared(tc::Editor& ed, std::string shared, const std::string& project) 
             if (slash == std::string::npos) break;
             d = d.substr(0, slash);
             const std::string t = findIn(d.empty() ? "/" : d, "Tidal");
-            if (!t.empty() && (!findIn(d + "/" + t, "Midi").empty() || !findIn(d + "/" + t, "Templates.txt").empty()))
+            if (!t.empty() && (!findIn(d + "/" + t, "Midi").empty() || !findIn(d + "/" + t, "Templates.txt").empty() ||
+                               !findIn(d + "/" + t, "Moves.txt").empty()))
                 shared = d + "/" + t;
         }
     }
     gHaveShared = !shared.empty();
     static tc::IdentitySet ids;
     static tc::TemplateSet tpl;
+    static tc::MoveSet moves;
+    static tc::Program scratch;
     ids.clear();
+    moves.clear();
     tpl.clear();
     for (int own = 0; own < 2; own++) {
         const std::string& dir = own ? project : shared;
         if (dir.empty()) continue;
-        const std::string midi = findIn(dir, "Midi"), t = findIn(dir, "Templates.txt");
+        const std::string midi = findIn(dir, "Midi"), t = findIn(dir, "Templates.txt"), mv = findIn(dir, "Moves.txt");
         std::string text;
         if (!midi.empty())
             for (const auto& n : listDir(dir + "/" + midi)) {
@@ -504,11 +508,14 @@ void loadShared(tc::Editor& ed, std::string shared, const std::string& project) 
         tc::TemplateError te;
         if (!t.empty() && readText(dir + "/" + t, text) && !tpl.load(text.data(), (int)text.size(), te, own != 0))
             fprintf(stderr, "%s/%s:%d: %s\n", dir.c_str(), t.c_str(), te.line, te.msg);
+        if (!mv.empty() && readText(dir + "/" + mv, text) && !moves.load(text.data(), (int)text.size(), te, scratch))
+            fprintf(stderr, "%s/%s:%d: %s\n", dir.c_str(), mv.c_str(), te.line, te.msg);
     }
     ids.registerParams();  // names the code may use: before it is parsed
     for (int i = 0; i < tc::kInstrumentSlots; i++) ed.setMidiIdentity(i, i < ids.count() ? ids.at(i).name : "");
     ed.setIdentities(&ids);
     ed.setTemplates(&tpl);
+    ed.setMoves(&moves);
 }
 
 }  // namespace

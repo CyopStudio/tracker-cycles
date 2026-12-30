@@ -76,6 +76,7 @@ bool BackendOutput::evaluate(const Program& p, int slot, Label& msg) {
         msg = gBackend->failed.c_str();
         return false;
     }
+    sent_[slot] = text;
     // remember its steps for highlighting (the old statement's events keep
     // sounding until the switch, so a few are kept)
     Evaluated ev{stmtHash(text), {}};
@@ -84,6 +85,22 @@ bool BackendOutput::evaluate(const Program& p, int slot, Label& msg) {
     list.push_back(std::move(ev));
     if (list.size() > 4) list.erase(list.begin());
     return true;
+}
+
+// A backend without punches (real Tidal, print): the same code around the
+// slot's last statement, `d3 $ ply 4 $ (s "bd*4")`.
+uint32_t BackendOutput::punch(uint32_t slots, const char* code, int32_t from) {
+    uint32_t done = 0;
+    if (!backend_ || backend_->punch(slots, code, from, done)) return backend_ ? done : slots;
+    for (int s = 0; s < kSlots; s++) {
+        const size_t at = sent_[s].find(" $ ");
+        if (!(slots >> s & 1) || at == std::string::npos) continue;
+        std::string x = sent_[s].substr(at + 3), c = code;
+        const size_t q = c.find("silence");
+        if (q != std::string::npos) x = c.replace(q, 7, "(" + x + ")");
+        send("d" + std::to_string(s + 1) + " $ " + x);
+    }
+    return slots;
 }
 
 void BackendOutput::silence(int slot) { send("d" + std::to_string(slot + 1) + " silence"); }

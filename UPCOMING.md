@@ -31,6 +31,23 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 - docs/tidal_instruments.md has the details. Loading times on a real card are
   not measured yet.
 
+### Perform mode: Moves (1.2, Original Tracker and desktop app)
+
+- **Perform** turns the pads into 48 moves on the tracks that play: repeats,
+  loops, speed, echoes, filters, crush and more. Tap a pad and the move stays
+  on; hold it and it ends when you let go. The code itself doesn't change.
+- **Screen 1-8** pick the tracks, **Note / Instrument / FX1 / FX2** when a move
+  works (always, the last beat, every 4 bars, sometimes), the **wheel** how much.
+- **Rec** makes the Screen keys mute; **Pattern** goes back to the code.
+- **Shift + pad** prepares moves and **Play** drops them on the next bar.
+  **Insert** keeps what you hear as a new block of code.
+- **Your own moves**: `/Tidal/Moves.txt` on the card, or `Moves.txt` in a
+  project's folder, one line per pad, and what Note / Instrument / FX1 / FX2 do. Start from tidal/proto/Moves.txt.
+- On a keyboard: Ctrl+E, then the letter rows are the pads. Details:
+  docs/tidal_perform.md. The Tracker Mini doesn't have it yet.
+- Code nested too deeply for the Tracker's memory now shows an error instead of
+  risking a crash, and `(0.25 <~) $ ...` and `(rev . fast 2) $ ...` play.
+
 ### Functions light up while they do something (1.2)
 
 - `every`, `every'`, `whenmod`, `foldEvery`, `somecycles`, `someCyclesBy`,
@@ -191,6 +208,15 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 
 - The Sample Loader, the popups and the file manager's steps are built for size:
   6 KB less.
+
+### Fixed: the sample menu left out instruments past the 40th (1.2)
+
+- Instrument on a sample name lists each instrument once, so all 48 are in
+  the menu. It had four lines for each (`kick`, `kick:1`, `kick:2`, `kick:3`)
+  and room for 160.
+- Slices are reached another way: `# n 2`, or Shift + jog on the name
+  (`kick:2`). On the Mini: hold Shift+Instrument and press + / - (10 slices
+  at a time with +10 / -10). Shift with + / - is still the master volume.
 
 ### Fixed: functions missing from the menus on MIDI blocks (was planned as 1.1.1)
 

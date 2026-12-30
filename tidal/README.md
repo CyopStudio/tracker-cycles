@@ -186,7 +186,7 @@ The prototype starts in cursor mode; `--mode tree` starts in tree mode
 | Shift + Note | chord menu on the note at the cursor (in a gap: the step before it): `e'maj`, `e'min`, `'maj7`, `'dom7`, `'min7`, `'dim`, `'dim7`, `'aug`, `'sus2`, `'sus4`, `'six`, `'five`, root as a note name (Tidal: c5 = 0); on a chord also "single note"; not on a range's end. Adds `# voices 3` to a sample block without `voices` | | |
 | Pads held together | a chord: a pad entered while another entry pad is still held turns the step before the gap into a stack, `"[0,4,7]"` / `"[bd,sd]"` (up to 8); the first chord on a sample block without `voices` adds `# voices 3` (MIDI blocks play chords anyway). Not on a range or group the entry just ended | | Ctrl+click pads, then a plain click on the last |
 | Instrument (held) | the banks (1.2, docs/tidal_instruments.md): Screen 1-8 = bank A-H for this page, a pad = that slot's sound into the code (the page keeps its bank). What is in the next row happens on release, if nothing was picked | | `hw:instr+s2`, `hw:instr+s2+pad3` |
-| Instrument | jump to the block's `s` / `sound` pattern, first step (adds `# s "bd"` if there is none): pads then pick instruments (MIDI blocks: the MIDI identities: /Tidal/Midi + the project's Midi folder; a drum machine's block: its first `drum` pattern, pads = its sounds). On a sample name in an `s` / `drum` pattern: the sample menu (pick another; in a `drum` pattern also "+ drum voice (stack)": `drum "bd"` becomes `stack [drum "bd",` / `drum "sn"]`, one voice per line, or the stack gets one more) | | `s` |
+| Instrument | jump to the block's `s` / `sound` pattern, first step (adds `# s "bd"` if there is none): pads then pick instruments (MIDI blocks: the MIDI identities: /Tidal/Midi + the project's Midi folder; a drum machine's block: its first `drum` pattern, pads = its sounds). On a sample name in an `s` / `drum` pattern: the sample menu (pick another, one entry for each; its slices `:n`: Shift + jog; in a `drum` pattern also "+ drum voice (stack)": `drum "bd"` becomes `stack [drum "bd",` / `drum "sn"]`, one voice per line, or the stack gets one more) | | `s` |
 | Shift + Instrument | the block's next `s` / `sound` / `drum` pattern (a stack's voices in turn, then the `s` pattern, then round); on an empty slot: the block templates (Templates.txt, `--templates FILE`) | | |
 | FX1 | functions menu: time, structure, randomness, layering, sample cutting (`fast`, `every`, `jux`, `chop` …) applied with `$` | | `f` |
 | FX2 | effects menu (sound controls): `# cutoff`, `# room`, `# delay`, `# crush`, `# shape`, `# pan`, `# gain`, envelopes; from inside `"..."` on the enclosing pattern; from inside a control, straight after it (as Screen 2) | | `c` |
@@ -217,7 +217,10 @@ number (`|+ 12`); on the quotes themselves the bracket set applies, so use
 with a negative shift. Each wrap is type-checked; one that doesn't fit
 shows an error.
 
-Unused for now: Perform, Master (kept for the master settings), Smp
+Perform mode (the Perform button; the pads are moves on the playing tracks):
+[docs/tidal_perform.md](../docs/tidal_perform.md).
+
+Unused for now: Master (kept for the master settings), Smp
 Load/Play/Edit/Rec, pads outside the two slot rows. Purple text on a
 button is its Shift function, following the labels printed on the device
 (Paste, Home, Backspace). Pads light like on the device: green playing, amber edited, red

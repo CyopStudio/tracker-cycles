@@ -2,6 +2,7 @@
 // GPL-3.0-or-later, with an additional permission for Polyend Tracker CE (tidal/LICENSE).
 // Scheduler, see scheduler.h and docs/tidal_scheduler.md.
 #include "scheduler.h"
+#include "library.h"
 #include "split.h"
 
 #include <string.h>
@@ -65,7 +66,8 @@ void Scheduler::init(Program* live, Event* buf, int cap, Mapper* mapper, Entry* 
     memset(&stats_, 0, sizeof stats_);
     for (int i = 0; i < kSlots; i++) {
         Slot& s = slot_[i];
-        s.expr = s.next = s.punched = 0;
+        s.expr = s.next = s.punched = s.inner = 0;
+        punchFailed_ = 0;
         s.pending = s.keepTrig = false;
         s.at = s.h = s.trig = Q{0, 1};
         s.failed = false;
@@ -186,37 +188,53 @@ void Scheduler::switchTo(int i, uint16_t root, Q at) {
     s.failed = false;
 }
 
-bool Scheduler::punch(int i, const Program& tpl, uint16_t app, uint32_t lead, uint16_t* from, uint16_t* to) {
+// the link (a first / next field) to the `silence` in the tree at *link, or nullptr
+static uint16_t* silenceLink(Program& p, uint16_t* link) {
+    for (; *link; link = &p.at(*link).next) {
+        Node& n = p.at(*link);
+        if (n.kind == Kind::Fn && !strcmp(lib((int)n.a).name, "silence")) return link;
+        if (uint16_t* in = silenceLink(p, &n.first)) return in;
+    }
+    return nullptr;
+}
+
+uint16_t findSilence(Program& p, uint16_t root) {
+    uint16_t at = root;
+    const uint16_t* link = silenceLink(p, &at);
+    return link ? *link : 0;
+}
+
+bool Scheduler::punch(int i, const Program& tpl, uint16_t code, uint32_t lead, uint16_t* from, uint16_t* to,
+                      Q notBefore) {
     Slot& s = slot_[i];
-    if (!s.expr || s.pending || (!app && !s.punched)) return false;
-    auto lastChild = [&](uint16_t n) {
-        uint16_t c = live_->at(n).first;
-        while (c && live_->at(c).next) c = live_->at(c).next;
-        return c;
-    };
-    const uint16_t base = s.punched ? lastChild(s.punched) : s.expr;
+    if (!s.expr || s.pending || (!code && !s.punched)) return false;
+    const uint16_t base = s.punched ? s.inner : s.expr;
     const uint16_t copy = live_->copyTree(*live_, base);
     if (!copy) return false;
     uint16_t root = copy;
-    if (app) {
-        root = live_->copyTree(tpl, app);
-        const uint16_t arg = root ? lastChild(root) : 0;
-        if (!arg) {
-            live_->freeTree(root);
+    if (code) {
+        root = live_->copyTree(tpl, code);
+        uint16_t* link = root ? silenceLink(*live_, &live_->at(root).first) : nullptr;
+        if (!link) {
+            if (root) live_->freeTree(root);
             live_->freeTree(copy);
             return false;
         }
-        // (not replace(): finding the parent scans the whole pool)
-        uint16_t* link = &live_->at(root).first;
-        while (*link != arg) link = &live_->at(*link).next;
+        const uint16_t arg = *link;
+        live_->at(copy).next = live_->at(arg).next;
         *link = copy;
+        live_->at(arg).next = 0;
         live_->freeTree(arg);
     }
     if (from) *from = base;
     if (to) *to = copy;
-    switchTo(i, root, cycleAt((int64_t)block_ * kBlockSamples + lead));
+    Q at = cycleAt((int64_t)block_ * kBlockSamples + lead);
+    if (at < notBefore) at = notBefore;
+    if (at < s.at) at = s.at;  // the last switch isn't heard yet: nothing of the new expression before it
+    switchTo(i, root, at);
     s.keepTrig = true;
-    s.punched = app ? root : 0;
+    s.punched = code ? root : 0;
+    s.inner = copy;
     return true;
 }
 
@@ -332,6 +350,17 @@ void Scheduler::fail(int i, const char* msg) {
     Slot& s = slot_[i];
     s.err = Error();
     s.err.set(-1, "%s", msg);
+    if (s.expr && s.punched == s.expr && s.inner != s.expr) {
+        // too much with the punch: the plain pattern inside it plays on (as
+        // a punch of nothing, for the owner of the punch to take off)
+        if (const uint16_t gap = live_->alloc(Kind::MRest)) {
+            live_->replace(s.inner, gap);
+            live_->freeTree(s.expr);
+            s.expr = s.punched = s.inner;
+            punchFailed_ |= 1u << i;
+            return;
+        }
+    }
     s.failed = true;
     if (s.punched == s.expr) s.punched = 0;
     if (s.expr) live_->freeTree(s.expr);

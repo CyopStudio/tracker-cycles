@@ -7,12 +7,14 @@
 namespace tc {
 
 void Editor::jog(int n, bool fast) {
+    if (perfOpen_) return perfWheel(fast ? n * 4 : n);
     if (!n || !textLeave(false)) return;
     const int dir = n > 0 ? 1 : -1, count = n > 0 ? n : -n;
     const Action a = dir > 0 ? (fast ? Action::WheelUpFast : Action::WheelUp)
                              : (fast ? Action::WheelDownFast : Action::WheelDown);
     const Kind k = cursor_ && !menuOpen_ && !kbdOpen_ ? prog_->at(cursor_).kind : Kind::None;
-    if (k == Kind::Num || k == Kind::MNum || k == Kind::MNote || k == Kind::Fn || (k == Kind::Op && onOperator()) || isSection(k)) {
+    if (k == Kind::Num || k == Kind::MNum || k == Kind::MNote || (k == Kind::MWord && fast) || k == Kind::Fn ||
+        (k == Kind::Op && onOperator()) || isSection(k)) {
         jogMul_ = count;  // one edit of count steps
         act(a);
         jogMul_ = 1;
@@ -252,7 +254,7 @@ void Editor::wheel(int dir, bool fast) {
         case Kind::MBool: m.a = !m.a; break;
         case Kind::MWord: {
             if (fast) {
-                int idx = (int)m.b - 1 + dir;  // -1 = no index
+                int idx = (int)m.b - 1 + dir * jogMul_;  // -1 = no index
                 m.b = idx < 0 ? 0 : (uint32_t)idx + 1;
             } else {
                 const char* cur = p->str((int)m.a);

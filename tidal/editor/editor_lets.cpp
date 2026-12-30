@@ -215,6 +215,7 @@ bool Editor::evaluateBlock(int s, uint16_t b, Label& err) {
     prog_->block[s] = sel;
     if (ok) {
         state_[s] = SlotState::Playing;
+        perfForget(s);
         playing_[s] = b;
         playPage_[s] = -1;
     } else if (b == sel) {

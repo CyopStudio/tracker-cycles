@@ -78,6 +78,14 @@ constexpr double kTidalSampleRate = 750000.0 / 17.0;  // MK66: 180 MHz * 16 / 25
 constexpr double kTidalSampleRate = 44100.0;  // IMX: SAI1 MCLK 11.2896 MHz = 256 * 44100
 #endif
 void tidalPlayerSilence(int slot);
+// Perform mode: `code` (with a `silence`) around what the slots play, "" = off;
+// not before cycle fromCycle. `moved`: a slot's own code went from one live
+// root to another. Returns the slots that took it.
+uint32_t tidalPlayerPunch(uint32_t slots, const char* code, int32_t fromCycle, void (*moved)(int, uint16_t, uint16_t));
+tc::Program& tidalPlayerScratch();  // the program evaluating parses into: free between calls
+uint32_t tidalPlayerPunchFailed();  // slots whose code was too much since the last call
+uint16_t tidalPlayerPunchRoot(int slot);  // the live root with the moves, 0 = none
+bool tidalPlayerClock(int32_t& cycle, float& part, float& cps);
 void tidalPlayerMute(int slot, bool on);
 void tidalPlayerUnmuteAll();
 void tidalPlayerSetCps(const tc::Program& p);

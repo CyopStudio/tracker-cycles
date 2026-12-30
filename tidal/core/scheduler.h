@@ -138,6 +138,9 @@ struct SchedulerHooks {
     void (*unlock)();
 };
 
+// the `silence` in a punch's code (Scheduler::punch), 0 = none
+uint16_t findSilence(Program& p, uint16_t root);
+
 class Scheduler {
 public:
     using Hooks = SchedulerHooks;
@@ -200,19 +203,30 @@ public:
     bool evaluate(const Program& edit, int slot, Error& err, uint16_t* liveRoot = nullptr);
     void silence(int slot);           // `dN silence`, switching like evaluate
     void hush();                      // stop everything now
-    // Punch-in: from `lead` samples from now on, slot `slot` plays its
-    // expression as the last argument of `app` (an App node of `tpl`, e.g.
-    // `ply 4 $ silence`: a copy, the silence replaced); app 0: back to the
-    // plain expression. What was queued from then on is thrown away, so
-    // update() has to refill the slot within `lead`. The pattern keeps its
-    // place in the cycle, and qtrigger its trigger. A punch over a punch
-    // replaces it. False: nothing plays there, a switch is pending, no punch
-    // to take off, or the live program is full.
+    // Punch-in: from `lead` samples from now on, slot `slot` plays `code`
+    // (an expression of `tpl` with one `silence` in it, e.g. `ply 4 $
+    // silence # crush 4`) with its own expression in the silence's place;
+    // code 0: back to the plain expression. What was queued from then on is
+    // thrown away, so update() has to refill the slot within `lead`. The
+    // pattern keeps its place in the cycle, and qtrigger its trigger. A punch
+    // over a punch replaces it. It never starts before cycle `notBefore`, nor
+    // before a switch that is queued but not heard yet. False: nothing plays
+    // there, a switch is pending, no punch to take off, no silence in
+    // `code`, or the live program is full.
     // `from` / `to` (optional): the plain expression's root before and
     // after (the same shape; `from` stays valid until the next update()).
-    bool punch(int slot, const Program& tpl, uint16_t app, uint32_t lead, uint16_t* from = nullptr,
-               uint16_t* to = nullptr);
+    bool punch(int slot, const Program& tpl, uint16_t code, uint32_t lead, uint16_t* from = nullptr,
+               uint16_t* to = nullptr, Q notBefore = Q{0, 1});
+    // the punch's own root in the live program (its expression with the plain one inside), 0 = none
+    uint16_t punchRoot(int slot) const { return slot_[slot].punched; }
     bool punched(int slot) const { return slot_[slot].punched != 0; }
+    // slots whose punch couldn't be queried (nested too deeply, too many
+    // events) since the last call: they play their plain expression
+    uint32_t takePunchFailed() {
+        const uint32_t m = punchFailed_;
+        punchFailed_ = 0;
+        return m;
+    }
     // The first entry not played yet of the sample slots that starts
     // instrument `chan`: its block, or false (background sample moves).
     bool nextStart(uint8_t chan, uint32_t& block) const;
@@ -273,7 +287,8 @@ private:
         Q h;               // horizon: everything before h is queued
         Q trig;            // the cycle `expr` took effect at (qtrigger / trigger)
         bool keepTrig;     // the pending switch is a punch: `trig` stays
-        uint16_t punched;  // the punch's App (= expr, or next while pending), 0 = none
+        uint16_t punched;  // the punch's root (= expr, or next while pending), 0 = none
+        uint16_t inner;    // the plain expression inside it
         bool failed;
         Error err;
     };
@@ -324,6 +339,7 @@ private:
     Slot slot_[kSlots];
     Entry* tmp_;           // kRingSize entries of the caller's storage
     SchedulerStats stats_;
+    uint32_t punchFailed_ = 0;
 
     // interrupt side
     Ring ring_[kSlots];
