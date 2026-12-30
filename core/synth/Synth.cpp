@@ -367,6 +367,11 @@ void Synth::rebuildPluginTypes()
                 return countsFromMeta(part.patch->getMetadata());
             }
         }
+#ifdef SYNTH_MODULE
+        // This also runs when USB storage mode ends, with little of the internal heap left. A patch
+        // with hundreds of parameters takes about 50 KB, and malloc stops the firmware when it fails.
+        SynthModuleHeap::Scope heap(SynthModuleHeap::Memory::kExternal);
+#endif
         auto tmp = patchStore->createPatch(typeId);
         if (tmp)
         {

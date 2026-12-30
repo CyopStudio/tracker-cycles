@@ -1,5 +1,10 @@
 # Changelog of Tracker Synths
 
+## [Unreleased]
+
+- Leaving USB storage mode no longer freezes after a synth with very many parameters was added or
+  changed on the card.
+
 ## [1.0.0] - 2026-12-27
 
 First release, for the Tracker+ and the Tracker Mini, built on Polyend Tracker Community Edition
