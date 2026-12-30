@@ -28,6 +28,12 @@ bool tidalTypingMidi(uint8_t channel, uint8_t cc, uint8_t value);
 void tidalEditorSetShown(bool shown);
 // The words `s` names on the page shown: `fn` for each.
 void tidalEditorPageSounds(void (*fn)(void* ctx, const tc::Program& p, uint16_t node), void* ctx);
+// The same on every page and in the lets (page -1), by name; false: not all could be read.
+bool tidalEditorAllSounds(void (*fn)(void* ctx, int page, const char* name), void* ctx);
+uint32_t tidalEditorChanges();  // moves with every change of the code
+const char* tidalEditorPageName(int page);
+void tidalEditorRenameSound(const char* from, const char* to);  // in the code of every page
+bool tidalEditorTakeFindSound();  // "Find kick..." was picked: open the Sample Loader
 tc::Editor* tidalEditorModel();  // null until created
 // Something changed that the screen should show (consumes the flag).
 bool tidalEditorTakeDirty();

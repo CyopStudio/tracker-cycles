@@ -26,8 +26,11 @@ strInstrument& stored(int id);  // the table's own entry (project load); then ch
 void changed();              // names or settings changed: look names up again
 uint32_t version();          // counts changed() and every load / unload
 int find(const char* name);  // the instrument code calls `name`, lowest id first, or -1
+const char* name(int id);    // what code calls it, "" = not in the project
 // `base` with a number if another instrument than `id` has the name; true if so.
 bool freeName(char* out, int cap, const char* base, int id);
+// The last sound that got a number (its id, `base` what it would have been called), once; or -1
+int takeNumbered(char* base, int cap);
 
 // ---- engine slots --------------------------------------------------------------
 int held(int slot);          // the instrument in a slot, or -1
@@ -44,7 +47,9 @@ void store(int slot);
 // ---- memory ----------------------------------------------------------------------
 bool playing(int id);        // a block that plays names it
 bool onPage(int id);         // the page shown names it
-bool named(int id);          // some page's code names it
+bool named(int id);          // some page's code names it, or a let (reads the pages when the code changed)
+// The pages that name it, "drums, page2, lets"; how many
+int pagesNaming(int id, char* out, int cap);
 bool stays(int slot);        // not to be unloaded now
 uint32_t staysBytes(int exceptSlot = -1);  // sample memory that can't be freed now
 void unload(int slot);       // the sample goes, the settings stay
@@ -62,6 +67,7 @@ void rebindStreams();        // the project's files were moved
 // ---- loading in the background -----------------------------------------------------
 enum class State : uint8_t { Missing, Loading, Loaded, NoRoom };
 State state(int id);         // what the page shows for it
+State stateOf(const char* name);  // the same, by the name in the code (quick: every word, every frame)
 void update();               // once per main-loop pass
 void cancel();               // the file manager starts something: stop the load at hand
 void settle();               // cancel(), and no sample is half moved: before others place samples
@@ -83,7 +89,10 @@ bool openCurrent(bool load);
 void closeCurrent();
 int currentSlot();            // of current(), even while a MIDI channel is picked
 void keep(int slot);          // pinned as well, until openCurrent()
-// Another name for it; true if it got a number because the name is taken.
+// Another name for it, in the code of every page too; true if it got a number because the name is taken.
 bool rename(int id, const char* name);
+// A name the code uses and the project doesn't have: the Sample Loader looks for it when it opens.
+void setWanted(const char* name);
+bool takeWanted(char* out, int cap);
 
 }  // namespace banks

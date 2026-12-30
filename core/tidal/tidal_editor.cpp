@@ -100,6 +100,7 @@ bool gJogShift = false;
 tc::TypingQueue gTyping;  // filled by the audio interrupt
 bool gShown = false;       // the editor is on the screen
 
+bool gFindSound = false;
 uint16_t gSlotLive[tc::kSlots];  // each slot's live root at its last evaluate
 
 // live node -> editor node for slot's block (its live copy lists its steps
@@ -124,6 +125,14 @@ public:
     bool evaluate(const tc::Program& p, int slot, tc::Label& msg) override {
         char m[96];
         uint16_t liveRoot = 0;
+        if (slot >= 0 && slot < tc::kSampleSlots && p.block[slot]) {  // grey: not yet
+            const char* waits = nullptr;
+            tc::forEachSound(p, p.block[slot], [](void* ctx, const tc::Program& p, uint16_t node) {
+                const char* w = p.str((int)p.at(node).a);
+                if (banks::stateOf(w) == banks::State::Loading) *static_cast<const char**>(ctx) = w;
+            }, &waits);
+            if (waits) return msg.printf("%s is still being loaded", waits), false;
+        }
         if (!tidalPlayerEvaluate(p, slot, m, sizeof m, &liveRoot)) {
             msg = m;
             return false;
@@ -143,6 +152,21 @@ public:
     }
     bool readFile(int id, const char*& text, int& len, tc::Label& msg) override;
     bool writeFile(int id, const tc::Program* p, const char* text, int len, tc::Label& msg) override;
+    Sound sound(const char* name) override {
+        switch (banks::stateOf(name)) {
+            case banks::State::Loaded: return Sound::Ready;
+            case banks::State::Loading: return Sound::Loading;
+            case banks::State::NoRoom: return Sound::NoRoom;
+            default: return Sound::Missing;
+        }
+    }
+    bool canFindSounds() const override { return true; }
+    void findSound(const char* name) override {
+        banks::setWanted(name);
+        gFindSound = true;
+    }
+    tc::Program* spareProgram() override { return tidalPlayerSpare(); }
+    void betweenPages() override { tidalPlayerRefill(); }
     // Steps of the entries the scheduler played, on nowSeconds()' clock.
     int litSteps(Lit* out, int cap) override {
 #if TC_EVENT_SRC
@@ -226,6 +250,7 @@ tc::Editor* gEd = nullptr;
 void workspacePath(int id, char* buf, int cap) {
     if (id == tc::kLetsFile) snprintf(buf, cap, "Workspace/lets.tidal");
     else if (id == tc::kPageListFile) snprintf(buf, cap, "Workspace/pages.txt");
+    else if (id == tc::kPageBanksFile) snprintf(buf, cap, "Workspace/banks.txt");
     else if (id == 0) snprintf(buf, cap, "%s", kWorkspaceTidal);
     else snprintf(buf, cap, "Workspace/page%02d.tidal", id + 1);
 }
@@ -278,9 +303,9 @@ void pageNameOf(const char* file, char* out, int cap) {
 }
 // what each workspace file holds (FNV of the text, 0 = unknown): an
 // unchanged file isn't written again (the autosave writes three)
-constexpr int kFileIds = tc::kMaxPages + 2;
+constexpr int kFileIds = tc::kMaxPages + 3;
 uint32_t gWritten[kFileIds];
-int fileSlot(int id) { return id + 2; }  // kPageListFile -2 .. page 31
+int fileSlot(int id) { return id - tc::kPageBanksFile; }  // -3 .. page 31
 uint32_t textHash(const char* t, int n) {
     uint32_t h = 2166136261u;
     for (int i = 0; i < n; i++) h = (h ^ (uint8_t)t[i]) * 16777619u;
@@ -321,6 +346,9 @@ bool copyPagesOut(char* m, int mCap) {
             fs->remove(to);
         }
     }
+    workspacePath(tc::kPageBanksFile, from, sizeof from);  // the pages' banks
+    if (projectFile("banks.txt", to, sizeof to) && !copyText(from, to) && fs->exists(from))
+        return snprintf(m, mCap, "can't write %s", to), false;
     const int n = listPageFiles(dir);
     for (int i = 0; i < n; i++) {
         bool keep = false;
@@ -396,6 +424,8 @@ int copyPagesIn() {
     }
     workspacePath(tc::kLetsFile, ws, sizeof ws);
     if (!(projectFile("lets.tidal", path, sizeof path) && copyText(path, ws)) && fs->exists(ws)) fs->remove(ws);
+    workspacePath(tc::kPageBanksFile, ws, sizeof ws);  // none: every page has bank A
+    if (!(projectFile("banks.txt", path, sizeof path) && copyText(path, ws)) && fs->exists(ws)) fs->remove(ws);
     // the names (an unnamed page gets the default name)
     char list[tc::kMaxPages * (tc::kPageNameLen + 2) + 1];
     int l = 0;
@@ -431,23 +461,20 @@ double nowSeconds() {
     return (double)us * 1e-6;
 }
 
-// The project's instruments on the pads: tc::sampleToken of the sample file
-// name, the name `s` uses (the player matches names the same way).
+// The project's instruments, by the names `s` uses (the player matches names the same way).
 // Returns true if a name changed (a sample loaded / removed since).
 bool setInstrumentNames() {
     bool changed = false;
-    for (int i = 0; i < tc::kInstrumentSlots && i < kSampleInstrumentsCount; i++) {
-        const strInstrument& ins = mtProject.instrument[i];
-        char name[16] = "";
-        if (ins.isActive == 1) tc::sampleToken(ins.sample.file_name, name, sizeof name);
-        if (strcmp(gEd->instrument(i), name)) {
-            gEd->setInstrument(i, name);
+    for (int id = 0; id < tc::kBankSounds; id++) {
+        const char* name = banks::name(id);
+        if (strcmp(gEd->bankSound(id), name)) {
+            gEd->setInstrument(id, name);
             changed = true;
         }
     }
     return changed;
 }
-uint32_t gNamesCheckMs = 0;
+uint32_t gBanksSeen = 0;  // banks::version()
 
 // Load the editor from a .tidal file; false if it isn't there (or unreadable).
 // The MIDI identities: the shared rig (/Tidal/Midi/*.txt) and the project's
@@ -667,7 +694,7 @@ bool DeviceOutput::readFile(int id, const char*& text, int& len, tc::Label& msg)
     msg = "";
     if (!gPlatform || !gPlatform->getFileSystem()->exists(path)) return false;
     if (!tidalPlayerReadText(path, text, len, m, sizeof m)) return msg = m, false;
-    if (id >= tc::kPageListFile && id < tc::kMaxPages) gWritten[fileSlot(id)] = textHash(text, len);
+    if (id >= tc::kPageBanksFile && id < tc::kMaxPages) gWritten[fileSlot(id)] = textHash(text, len);
     return true;
 }
 
@@ -684,7 +711,7 @@ bool DeviceOutput::writeFile(int id, const tc::Program* p, const char* text, int
         }
         text = saveText;
     }
-    const bool known = id >= tc::kPageListFile && id < tc::kMaxPages;
+    const bool known = id >= tc::kPageBanksFile && id < tc::kMaxPages;
     const uint32_t h = textHash(text, len);
     if (known && gWritten[fileSlot(id)] == h) return true;  // as it is on the card
     if (!tidalPlayerWriteText(path, text, len, m, sizeof m)) return msg = m, false;
@@ -696,8 +723,24 @@ tc::Editor* tidalEditorModel() { return gEd; }
 void tidalEditorPageSounds(void (*fn)(void* ctx, const tc::Program& p, uint16_t node), void* ctx) {
     if (!gEd) return;
     const tc::Program& p = gEd->prog();
-    for (int s = 0; s < tc::kSampleSlots; s++)
-        if (p.block[s]) tc::forEachSound(p, p.block[s], fn, ctx);
+    for (int i = 0; i < p.allBlockCount(); i++) {  // the other blocks of a dN too; the lets while they are shown
+        const uint16_t b = p.allBlockAt(i);
+        if (p.isLet(b) ? gEd->letsPage() : p.blockSlot(b) < tc::kSampleSlots) tc::forEachSound(p, b, fn, ctx);
+    }
+}
+bool tidalEditorAllSounds(void (*fn)(void* ctx, int page, const char* name), void* ctx) {
+    return gEd && gEd->pageSounds(fn, ctx);
+}
+uint32_t tidalEditorChanges() { return gEd ? gEd->changes() : 0; }
+const char* tidalEditorPageName(int page) { return gEd ? gEd->pageName(page) : ""; }
+void tidalEditorRenameSound(const char* from, const char* to) {
+    if (!gEd) return;
+    if (!gEd->renameSound(from, to)) gEd->showMessage(tc::Label("a page still says ") + from + " (it couldn't be changed)", true);
+}
+bool tidalEditorTakeFindSound() {
+    const bool f = gFindSound;
+    gFindSound = false;
+    return f;
 }
 void tidalEditorJog(int detents, bool shift) {
     if (shift != gJogShift) gJog = 0;  // a new direction of steps
@@ -976,7 +1019,7 @@ void tidalEditorUpdate(Platform* platform) {
         tc::Label err;
         loadIdentities();  // none yet: the project has no folder
         gEd->loadText("", 0, err);
-        for (int id = tc::kPageListFile; id < tc::kMaxPages; id++) {  // the last project's pages and lets go
+        for (int id = tc::kPageBanksFile; id < tc::kMaxPages; id++) {  // the last project's pages and lets go
             char ws[64];
             workspacePath(id, ws, sizeof ws);
             if (id != 0 && gPlatform->getFileSystem()->exists(ws)) gPlatform->getFileSystem()->remove(ws);
@@ -1005,10 +1048,12 @@ void tidalEditorUpdate(Platform* platform) {
     }
     // samples loaded on the Tracker's sample screens since: their names
     // (Editor7: a new sample didn't show up in the editor)
-    const uint32_t ms = platform->getTimer()->millis();
-    if (gLoaded && ms - gNamesCheckMs >= 1000) {
-        gNamesCheckMs = ms;
-        if (setInstrumentNames()) gDirty = true;
+    // (and what is loaded: grey code)
+    if (gLoaded) banks::setPageBank(gEd->bank());
+    if (gLoaded && banks::version() != gBanksSeen) {
+        gBanksSeen = banks::version();
+        setInstrumentNames();
+        gDirty = true;
     }
     // jog detents collected since the last pass: one edit, and only while the
     // scheduler is comfortably ahead (it queries on this main loop)

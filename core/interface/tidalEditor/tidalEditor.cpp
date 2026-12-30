@@ -17,6 +17,7 @@
 #include "display.h"
 #include "mtPadsBacklight.h"
 #include "mtStructs.h"
+#include "../../tidal/tidal_banks.h"
 #include "../../tidal/tidal_editor.h"
 #include "../../tidal/punch_test.h"
 #include "../../../tidal/editor/controls.h"
@@ -68,6 +69,7 @@ constexpr int kCodeX = 16, kCodeW = 800 - kCodeX - 10;
 constexpr int kAreaTop = 6, kAreaBottom = 404;
 constexpr int kInfoY = 410, kInfoLine2 = kInfoY + 17;  // Editor22: the first line's bottom 4 px were cut
 constexpr int kKeysY = 449, kKeysH = 31;
+constexpr int kMapY = 208;  // the pads' names while Instrument is held: from here to the info box
 
 const strFont& codeFont() { return fonts[2]; }   // Roboto Mono Regular 14 (the default font set)
 const strFont& smallFont() { return fonts[4]; }  // Regular 12
@@ -182,9 +184,11 @@ class TcCodeView : public TcControl
         // backgrounds are one rect per run of cells.
         const tc::Editor* ed = tidalEditorModel();
         const bool menu = ed && ed->menuOpen(), kbd = ed && ed->keyboardOpen(), offers = gOffers.n > 0;
+        const bool map = ed && ed->instrHeld();
         auto covered = [&](int x, int y) {
             if (kbd) return x >= 20 && x < 780 && y >= 40 - lh && y < 370;
             if (menu) return x >= 420 - adv && y >= 40 - lh && y < 40 + 13 * 22 + 34;
+            if (map) return y > kMapY - lh;
             if (offers) return x > gOffers.x - adv && x < gOffers.x + gOffers.w && y > gOffers.y - lh && y < gOffers.y + gOffers.h;
             return false;
         };
@@ -193,8 +197,8 @@ class TcCodeView : public TcControl
         // frame must stay under ~8 KB with the menu / keyboard appended last.
         // Past it the remaining lines are left out (never a broken frame).
         // text: per half (2 halves); backgrounds: one list (runs of cells)
-        const int budget = bgPart ? ((menu || kbd) ? 600 : offers ? 800 : 1000)
-                         : rectsHere ? ((menu || kbd) ? 1800 : offers ? 3000 : 3500) : ((menu || kbd) ? 1500 : offers ? 2500 : 3000);
+        const int budget = bgPart ? ((menu || kbd || map) ? 600 : offers ? 800 : 1000)
+                         : rectsHere ? ((menu || kbd || map) ? 1800 : offers ? 3000 : 3500) : ((menu || kbd || map) ? 1500 : offers ? 2500 : 3000);
         int used = 64;                                    // context, scissor, begin / end
         auto afford = [&](int bytes) {
             if (used + bytes > budget) return false;
@@ -392,6 +396,7 @@ class TcMenuView : public TcControl
         API_SAVE_CONTEXT();
         if (ed->keyboardOpen()) drawKeyboard(*ed);
         else if (ed->menuOpen()) drawMenu(*ed);
+        else if (ed->instrHeld()) drawBank(*ed);
         else if (gOffers.n) drawOffers(*ed);
         API_RESTORE_CONTEXT();
     }
@@ -426,6 +431,31 @@ class TcMenuView : public TcControl
             const tc::MenuItem& it = m[first + i];
             API_COLOR(first + i == ed.menuSel() ? 0xFFFFFF : it.checked ? col::text : col::dim);
             API_CMD_TEXT(mx + 10, my + 28 + i * rh, codeFont().handle, 0, it.label.c_str());
+        }
+    }
+
+    // Instrument held: the bank's slots, as the pads
+    void drawBank(const tc::Editor& ed)
+    {
+        const int cellW = 66, cellH = 40, here = ed.cursorInstrument();
+        API_BEGIN(RECTS);
+        rect(0, kMapY, 800, 405 - kMapY, 0x101216);
+        for (int i = 0; i < tc::kInstrumentSlots; i++) {
+            const bool used = tc::controlCommand(ed, tc::padCtl(i), false).label.size() > 0;
+            if (used)
+                rect(4 + i % 12 * cellW, kMapY + 26 + i / 12 * (cellH + 2), cellW - 2, cellH, i == here ? col::cursorTok : col::current);
+        }
+        API_END();
+        char t[64];
+        snprintf(t, sizeof t, "Bank %c: Screen keys pick another, a pad puts its sound in", tc::bankLetter(ed.bank()));
+        API_COLOR(col::accent);
+        API_CMD_TEXT(10, kMapY + 6, smallFont().handle, 0, t);
+        API_COLOR(col::text);
+        for (int i = 0; i < tc::kInstrumentSlots; i++) {
+            const tc::Str<24> name = tc::controlCommand(ed, tc::padCtl(i), false).label;
+            for (int l = 0; l < 2 && l * 8 < name.size(); l++)
+                API_CMD_TEXT(8 + i % 12 * cellW, kMapY + 31 + i / 12 * (cellH + 2) + l * 16, smallFont().handle, 0,
+                             name.substr(l * 8, 8).c_str());
         }
     }
 
@@ -533,6 +563,8 @@ void clearPads()
 
 bool shiftHeld() { return mtInterface.getPlatform()->getButtons()->isButtonPressed(interfaceButtonShift); }
 
+uint32_t gInstrMs = 0;  // Instrument went down
+
 // ---- input --------------------------------------------------------------------------------
 // An Original Tracker control (the Control enum is the firmware's button
 // order: interfaceButton0 .. interfaceButtonRight).
@@ -562,6 +594,12 @@ void handleControl(Control c, bool shift, uint8_t state)
                        (c >= Control::SmpLoad && c <= Control::SmpRec) ||
                        (c == Control::Config && !shift) || (c == Control::File && !shift);
     if (leave) {
+        if (state == buttonPress) ed->instrCancel();
+        // the sample screens start on the sound under the cursor
+        if (state == buttonPress && (c == Control::Params || (c >= Control::SmpLoad && c <= Control::SmpRec))) {
+            const int id = ed->cursorSound() ? banks::find(ed->cursorSound()) : -1;
+            if (id >= 0) banks::setCurrent(id);
+        }
         if (state == buttonPress) tidalEditorModule.eventFunct(eventSwitchModule, &tidalEditorModule, &button, 0);
         return;
     }
@@ -569,8 +607,9 @@ void handleControl(Control c, bool shift, uint8_t state)
         tidalEditorSetDirty();  // the soft keys show the Shift functions
         return;
     }
-    if (c == Control::Pattern) {  // the mute modifier acts on press and release (RC14: was Play)
+    if (c == Control::Pattern || c == Control::Instr) {  // the modifiers act on press and release (RC14: was Play)
         if (state == buttonPress) tc::press(*ed, c, shift);
+        if (state == buttonPress) gInstrMs = mtInterface.getPlatform()->getTimer()->millis();
         else if (state == buttonRelease) tc::release(*ed, c);
         tidalEditorSetDirty();
         return;
@@ -706,6 +745,7 @@ void cTidalEditorModule::stop()
 {
     moduleRefresh = 0;
     tidalEditorSetShown(false);
+    if (tc::Editor* ed = tidalEditorModel()) ed->instrCancel();
 #ifdef TRACKER_MINI
     mtInterface.initSpecialMiniTrackerButtons();  // the stock Fn / +-1 / +-10 keys for the other modules
 #endif
@@ -725,6 +765,13 @@ void cTidalEditorModule::update()
     if (tidalEditorStatusOpen() && ms - lastStatusMs_ >= 250) {  // live numbers
         lastStatusMs_ = ms;
         tidalEditorSetDirty();
+    }
+    tc::Editor* held = tidalEditorModel();
+    if (held && held->instrHeld() && ms - gInstrMs >= 400) held->instrLooked();  // letting go does nothing then
+    if (tidalEditorTakeFindSound()) {
+        uint8_t button = (uint8_t)Control::SmpLoad;
+        eventFunct(eventSwitchModule, this, &button, 0);
+        return;
     }
     if (ms - lastDrawMs_ < 30) return;  // at most ~33 redraws a second (one display frame each)
     if (tidalEditorTakeDirty()) {
@@ -776,7 +823,8 @@ void cTidalEditorModule::redraw()
     const tc::CodeScreen& scr = tidalEditorLayout(geometry());
     placeOffers(ed, scr);
     if (ed) fnDims_ = ed->fnDims();
-    const bool overlay = ed && (ed->menuOpen() || ed->keyboardOpen() || gOffers.n);
+    const bool overlay = ed && (ed->menuOpen() || ed->keyboardOpen() || ed->instrHeld() || gOffers.n);
+    const bool map = ed && ed->instrHeld();
     bool any = false;
     auto refresh = [&](hControl c) {
         display.refreshControl(c);
@@ -786,13 +834,13 @@ void cTidalEditorModule::redraw()
         Fnv t, b;
         t.num(scr.n);
         t.num(scr.scroll);
-        t.num(overlay);
+        t.num(overlay | map << 1);
         t.bytes(&gOffers, sizeof gOffers);  // no glyphs under the suggestions
         b.num(scr.n);
         b.num(scr.scroll);
         b.num(scr.contentH);
         b.num(scr.flash.on | scr.flash.ok << 1 | scr.flash.y << 2 | scr.flash.h << 12);
-        b.num(overlay);
+        b.num(overlay | map << 1);
         b.bytes(&gOffers, sizeof gOffers);
         b.num(scr.tokenMode);  // the cursor colour follows the mode
         for (int i = 0; i < scr.n; i++) {
@@ -854,7 +902,8 @@ void cTidalEditorModule::redraw()
     }
     if (overlay) {  // the menu / keyboard
         Fnv f;
-        f.num(ed->menuOpen());
+        f.num(ed->menuOpen() | (map ? 2 + ed->bank() : 0) << 1);
+        f.num(ed->cursorInstrument());
         f.bytes(&gOffers, sizeof gOffers);
         for (int i = 0; i < gOffers.n; i++) f.str(ed->menu()[gOffers.top + i].label.c_str());
         f.str(ed->menuTitle().c_str());

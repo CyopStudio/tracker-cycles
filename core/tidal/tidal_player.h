@@ -39,6 +39,10 @@ float tidalPlayerCps();
 int tidalPlayerAudioLoad();            // smoothed audio load, %
 // The words `s` names in what plays (and in a switch that is pending): `fn` for each.
 void tidalPlayerSounds(void (*fn)(void* ctx, const tc::Program& p, uint16_t node), void* ctx);
+// An instrument is called `to` from now on: the playing blocks that say `from` follow.
+void tidalPlayerRenameSound(const char* from, const char* to);
+// A program to read other code into on the main loop (nullptr before the player starts)
+tc::Program* tidalPlayerSpare();
 // us until the queued note of an engine slot that comes first; false: none is queued
 bool tidalPlayerNextStart(int slot, uint32_t& inUs);
 void tidalPlayerRefill();  // one round of queries, for a wait on the main loop

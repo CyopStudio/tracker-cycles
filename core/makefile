@@ -88,10 +88,13 @@ endif
 # screens that only do work on a key press are built for size (the code view,
 # the waveform screens and everything on the audio path stay at -O2).
 SIZE_OPT_DIRS = interface/fileBrowser interface/fileManager interface/infoViewer interface/projectEditor \
-	interface/configEditor interface/masterParams interface/instrumentEditor
+	interface/configEditor interface/masterParams interface/instrumentEditor interface/sampleImporter
+SIZE_OPT_FILES = source/ThemeManager interface/core/interfacePopups interface/core/interfaceMisc \
+	FileManager/SampleImport FileManager/InstrumentCopy FileManager/BeatSliceImport FileManager/fileManager \
+	FileManager/fileManagerProject FileManager/fileManagerInstrument
 ifneq ($(PLATFORM),IMX)
 ifndef DEBUG
-$(foreach d,$(SIZE_OPT_DIRS),$(OBJ_DIR)/$(d)/%.o) $(OBJ_DIR)/source/ThemeManager.o: COMPILER_OPTIONS += -Os
+$(foreach d,$(SIZE_OPT_DIRS),$(OBJ_DIR)/$(d)/%.o) $(foreach f,$(SIZE_OPT_FILES),$(OBJ_DIR)/$(f).o): COMPILER_OPTIONS += -Os
 endif
 endif
 

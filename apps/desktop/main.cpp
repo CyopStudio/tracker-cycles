@@ -99,7 +99,7 @@ struct Sounds {
     double checked = 0;
 
     bool update(tc::Editor& ed, std::string& err) {
-        for (int i = 0; i < tc::kInstrumentSlots; i++) ed.setInstrument(i, "");
+        for (int i = 0; i < tc::kBankSounds; i++) ed.setInstrument(i, "");
         std::vector<std::string> names;
         for (const auto& in : ins.list) {
             if (!in.error.empty()) continue;
@@ -644,12 +644,12 @@ int main(int argc, char** argv) {
         std::istringstream ls(text);
         std::string line;
         int i = 0;
-        while (i < tc::kInstrumentSlots && std::getline(ls, line)) {
+        while (i < tc::kBankSounds && std::getline(ls, line)) {
             while (!line.empty() && strchr("\r\n ", line.back())) line.pop_back();
             while (!line.empty() && line[0] == ' ') line.erase(0, 1);
             ed.setInstrument(i++, line.c_str());
         }
-        for (; i < tc::kInstrumentSlots; i++) ed.setInstrument(i, "");
+        for (; i < tc::kBankSounds; i++) ed.setInstrument(i, "");
     }
     if (!isProject)  // a project stays what the Tracker plays
         ed.act(tc::Action::ToggleTrackerMode);  // SuperDirt plays more controls than the Tracker (Ctrl+T turns the check on)

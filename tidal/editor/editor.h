@@ -297,6 +297,8 @@ public:
     // ---- instrument banks (editor_banks.cpp) ----
     int bank() const { return bank_; }  // the bank shown (the page's, unless Instrument is held)
     int bankUsed(int b) const;
+    const char* bankSound(int id) const { return banks_[bankOf(id)][bankSlot(id)]; }  // id 0 .. 383
+    const char* cursorSound() const { return cursorOnSample() && !midiSlot() ? prog_->str((int)prog_->at(cursor_).a) : nullptr; }
     int findSound(const char* name) const;  // its id, the bank shown first; -1
     void setPageBank(int b);
     void stepBank(int d);  // the next / previous bank for the page

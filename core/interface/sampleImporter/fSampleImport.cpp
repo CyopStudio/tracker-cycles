@@ -252,6 +252,12 @@ void cSampleImporter::update()
         }
     }
 
+    // Something got a number: added, pasted or renamed
+    if (managerStatus == 0 && !beatSliceMessagePending)
+    {
+        showNumberedName();
+    }
+
     // The progress popup shares its text with this one, so it has to be gone first.
     if (beatSliceMessagePending && beatSliceMessageDelay > 100)
     {
@@ -433,7 +439,16 @@ void cSampleImporter::start(uint32_t options)
 
     interfaceGlobals.refreshFileExplorer = false;
     bindExplorerScratch();
-    refreshExplorerList(true);
+    char wanted[16];
+    const bool looking = banks::takeWanted(wanted, sizeof(wanted));
+    if (looking)
+    {
+        openLibrary(wanted);
+    }
+    else
+    {
+        refreshExplorerList(true);
+    }
 
     setSelect();
     showFilesTree();
@@ -464,12 +479,58 @@ void cSampleImporter::start(uint32_t options)
     setDefaultScreenFunct();
 
     beatSliceMessagePending = false;
+    if (looking)
+    {
+        showLookingFor(wanted);
+    }
     cancelSelect(listFiles);
     cancelSelect(listInstruments);
 
     updateSelection();
     resetInstrSel();
     setSelect();
+}
+
+// "Find kick..." in the code editor: the shared sounds on the card, the
+// cursor on a file that would be called that, and an empty slot to put it in.
+void cSampleImporter::openLibrary(const char* wanted)
+{
+    if (newFileManager.getFileSystem()->exists(kLibraryPath))
+    {
+        snprintf(browserData().currentPath, sizeof(browserData().currentPath), "%s", kLibraryPath);
+    }
+    refreshExplorerList(false);
+    for (uint16_t row = 0; row < locationExplorerCount; row++)
+    {
+        char token[16];
+        if (!isFileRow(row))
+        {
+            continue;
+        }
+        tc::sampleToken(explorerRowName(row), token, sizeof(token));
+        if (strcasecmp(token, wanted) == 0)
+        {
+            selectedFile = row;
+            browserData().browserListPosition = row;
+            break;
+        }
+    }
+    selectedPlace = 0;
+    bank = banks::pageBank();
+    selectedSlot = getFirstEmptyInstrumentSlot().value_or(0);
+    banks::setCurrent(idOf(selectedSlot));
+}
+
+void cSampleImporter::showLookingFor(const char* wanted)
+{
+    snprintf(beatSliceMessage, sizeof(beatSliceMessage), "Looking for %s", wanted);
+    messageLine2[0] = '\0';
+    if (strcmp(browserData().currentPath, kLibraryPath) != 0)
+    {
+        snprintf(messageLine2, sizeof(messageLine2), "(no %s folder on the card)", kLibraryPath);
+    }
+    beatSliceMessagePending = true;
+    beatSliceMessageDelay = 0;
 }
 
 void cSampleImporter::stop()
@@ -659,6 +720,7 @@ static void functInstrumentDelete()
         else
             SI->firstLineDeleteInfoPopup =
               SI->firstLineDeletePopupOptions[cSampleImporter::oneInstrumentInfoPupupFirstLineText];
+        SI->warnUsed(deleteStart, deleteEnd);
         SI->setDeleteInstrumentHandlerFunctions();
         SI->showInfoPopupDeleteInstrument();
     }
@@ -1185,7 +1247,7 @@ static void functConfirmRename()
 
         if (allow)
         {
-            const bool numbered = banks::rename(SI->idOf(SI->selectedSlot), localName);
+            banks::rename(SI->idOf(SI->selectedSlot), localName);
 
             SI->showFileList();
 
@@ -1204,10 +1266,6 @@ static void functConfirmRename()
             //	fileManager.setInstrumentChangeFlag(mtProject.values.lastUsedInstrument);
 
             SI->keyboardManager.deactivateKeyboard();
-            if (numbered)
-            {
-                SI->showNumberedName(localName, SI->idOf(SI->selectedSlot));
-            }
         }
     }
 }
@@ -2106,13 +2164,29 @@ void cSampleImporter::showBank(int newBank)
     handleMemoryBar();
 }
 
+// The question before deleting says which pages use the sounds.
+void cSampleImporter::warnUsed(uint8_t from, uint8_t to)
+{
+    for (int slot = from; slot <= to; slot++)
+    {
+        char pages[48];
+        if (!isSound(slot) || !banks::pagesNaming(idOf(slot), pages, sizeof(pages)))
+        {
+            continue;
+        }
+        snprintf(usedOnPages, sizeof(usedOnPages), "%s is used on: %s", banks::name(idOf(slot)), pages);
+        firstLineDeleteInfoPopup = usedOnPages;
+        return;
+    }
+}
+
 // A second sound with a name gets a number: the name is what the code calls it by.
-void cSampleImporter::showNumberedName(const char* wanted, int id)
+void cSampleImporter::showNumberedName()
 {
     char token[16];
-    tc::sampleToken(wanted, token, sizeof(token));
-    const int other = banks::find(token);
-    if (other < 0)
+    const int id = banks::takeNumbered(token, sizeof(token));
+    const int other = id < 0 ? -1 : banks::find(token);
+    if (other < 0 || !banks::active(id))
     {
         return;
     }
@@ -2121,7 +2195,7 @@ void cSampleImporter::showNumberedName(const char* wanted, int id)
              "%s is in bank %c",
              token,
              tc::bankLetter(tc::bankOf(other)));
-    snprintf(messageLine2, sizeof(messageLine2), "added as %s", banks::info(id).sample.file_name);
+    snprintf(messageLine2, sizeof(messageLine2), "this one is %s", banks::name(id));
     beatSliceMessagePending = true;
     beatSliceMessageDelay = 0;
 }

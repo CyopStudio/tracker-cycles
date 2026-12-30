@@ -7,6 +7,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 #include <new>
 
@@ -411,6 +412,19 @@ void tidalPlayerSounds(void (*fn)(void* ctx, const tc::Program& p, uint16_t node
         if (next) tc::forEachSound(*live, next, fn, ctx);
     }
 }
+void tidalPlayerRenameSound(const char* from, const char* to) {
+    if (!gStarted) return;
+    struct Names {
+        const char* from;
+        int to;
+    } n{from, live->intern(to, (int)strlen(to))};
+    if (n.to < 0) return;  // no room for the name: the block goes quiet until it is evaluated again
+    tidalPlayerSounds([](void* ctx, const tc::Program& p, uint16_t node) {
+        const Names& n = *static_cast<Names*>(ctx);
+        if (!strcasecmp(p.str((int)p.at(node).a), n.from)) live->at(node).a = (uint32_t)n.to;
+    }, &n);
+}
+tc::Program* tidalPlayerSpare() { return edit; }
 bool tidalPlayerNextStart(int slot, uint32_t& inUs) {
     uint32_t block = 0;
     if (!gStarted || !sched->nextStart((uint8_t)slot, block)) return false;

@@ -211,7 +211,12 @@ class cSampleImporter : public ModuleBase
     void showBankTitle();
     void showBankKeys();
     void jumpToSlot(uint8_t slot);
-    void showNumberedName(const char* wanted, int id);
+    void showNumberedName();
+    void warnUsed(uint8_t from, uint8_t to);
+    void openLibrary(const char* wanted);
+    void showLookingFor(const char* wanted);
+    char usedOnPages[72];
+    static constexpr const char* kLibraryPath = "/Instruments";  // sounds shared by the projects
     bool bankKeysShown = false;
     uint8_t instrumentDimTab[kSampleInstrumentsCount] = {};
     uint32_t shownVersion = 0;
@@ -423,7 +428,7 @@ class cSampleImporter : public ModuleBase
     };
 
     const char* firstLineDeleteUnusedPopupOptions =
-      "This action will delete all unused instruments.";
+      "This deletes the sounds of this bank that no page uses.";
 
     const char* firstLineDeleteInfoPopup =
       firstLineDeletePopupOptions[oneInstrumentInfoPupupFirstLineText];

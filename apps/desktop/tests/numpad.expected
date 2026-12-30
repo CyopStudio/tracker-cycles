@@ -34,3 +34,6 @@ text: every |(fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1
 last: key Ctrl+Keypad 0 -> Insert -> Insert
 text: every |(fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1
 last: key Shift+Keypad . -> Delete -> Delete
+last: key Ctrl+Keypad * -> bank B
+last: key Ctrl+Keypad / -> bank A
+last: key Ctrl+Keypad / -> bank H

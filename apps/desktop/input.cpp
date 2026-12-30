@@ -119,6 +119,12 @@ bool KeyInput::trackCommand(const std::string& app, const std::string& via, uint
         last = via + (numpad ? " -> numpad: tracks" : " -> numpad: numbers");
         return true;
     }
+    if (app == "bankprev" || app == "banknext") {  // the page's instrument bank
+        if (ed_.menuOpen()) ed_.act(Action::Cancel);
+        ed_.stepBank(app == "banknext" ? 1 : -1);
+        last = via + " -> bank " + tc::bankLetter(ed_.bank());
+        return true;
+    }
     const bool slot = app.size() == 2 && (app[0] == 'd' || app[0] == 'm') && app[1] >= '1' && app[1] <= '8';
     if (!slot && app != "mute" && app != "pageprev" && app != "pagenext") return false;
     if (ed_.menuOpen()) ed_.act(Action::Cancel);

@@ -70,6 +70,26 @@ Bits gBad;     // couldn't be read, or doesn't fit: not tried again until someth
 Bits gNoRoom;  // of gBad: it doesn't fit
 Bits gSaved;   // audioIsSaved()
 Bits gSkip;    // no free room for it while nothing needs it
+int gNumbered = -1;  // takeNumbered()
+char gNumberedBase[kTokenLen + 1];
+char gWanted[kTokenLen + 1];
+
+// The names in every page's code, for named(): by hash, with the pages
+struct PageWord {
+    uint32_t hash, pages;  // a bit per page
+    bool lets;
+};
+constexpr int kPageWords = 640;
+__NOINIT(EXTERNAL_RAM) PageWord gWords[kPageWords];
+int gWordN = -1;     // -1: not read yet
+bool gWordsAll = false;  // else a page couldn't be read, or there are too many
+uint32_t gWordsAt = 0;   // the code's change count
+// stateOf(): what was found for the names asked last
+struct Known {
+    uint32_t hash, version;
+    State state;
+};
+__NOINIT(EXTERNAL_RAM) Known gKnown[64];
 
 enum class Phase : uint8_t { Idle, Room, Copy, Read, Peaks };
 Phase gPhase = Phase::Idle;
@@ -161,6 +181,51 @@ int findToken(const char* tok, int except = -1) {
     for (int id = 0; id < tc::kBankSounds; id++)
         if (t.hash[id] == h && id != except && !strcmp(t.name[id], tok)) return id;
     return -1;
+}
+
+// `name` as sampleToken writes it; false: too long to be one
+bool lower(const char* name, char* low) {
+    int n = 0;
+    for (; name[n]; n++) {
+        if (n == kTokenLen) return false;
+        low[n] = (char)(name[n] >= 'A' && name[n] <= 'Z' ? name[n] + 32 : name[n]);
+    }
+    low[n] = 0;
+    return true;
+}
+
+#ifdef TIDAL_EDITOR
+void addWord(void*, int page, const char* name) {
+    char low[kTokenLen + 1];
+    if (!lower(name, low)) return;
+    const uint32_t h = hashOf(low);
+    int i = 0;
+    while (i < gWordN && gWords[i].hash != h) i++;
+    if (i == kPageWords) {
+        gWordsAll = false;
+        return;
+    }
+    if (i == gWordN) gWords[gWordN++] = PageWord{h, 0, false};
+    if (page >= 0) gWords[i].pages |= 1u << page;
+    else gWords[i].lets = true;
+}
+#endif
+const PageWord* pageWord(int id) {
+#ifdef TIDAL_EDITOR
+    if (gNamesStale) refreshNames();
+    const uint32_t at = tidalEditorChanges();
+    if (gWordN < 0 || at != gWordsAt) {
+        gWordsAt = at;
+        gWordN = 0;
+        gWordsAll = true;
+        if (!tidalEditorAllSounds(addWord, nullptr)) gWordsAll = false;
+    }
+    for (int i = 0; i < gWordN; i++)
+        if (gWords[i].hash == T().hash[id]) return &gWords[i];
+#else
+    (void)id;
+#endif
+    return nullptr;
 }
 
 [[maybe_unused]] void addName(void* ctx, const tc::Program& p, uint16_t node) {
@@ -276,7 +341,7 @@ bool begin(int id, bool optional) {
     const int slot = take(id);
     if (slot < 0) {
         if (optional) gSkip.set(id);
-        else gBad.set(id), gNoRoom.set(id);
+        else gBad.set(id), gNoRoom.set(id), gVersion++;
         return false;
     }
     gL.id = id;
@@ -449,6 +514,8 @@ void init() {
     gSkip.clear();
     gNoRoom.clear();
     gSaved.clear();
+    gWordN = -1;
+    memset(gKnown, 0, sizeof gKnown);
     gL.id = -1;
     gL.file = nullptr;
     gGhost = tc::PoolBlock();
@@ -465,7 +532,7 @@ void clear() {
     }
     init();
     gBank = 0;
-    gInUse = gKeep = gOther = -1;
+    gInUse = gKeep = gOther = gNumbered = -1;
     gCurrent = 0;
     changed();
 }
@@ -493,20 +560,27 @@ uint32_t version() { return gVersion; }
 
 int find(const char* name) {
     char low[kTokenLen + 1];
-    int n = 0;
-    for (; name[n]; n++) {
-        if (n == kTokenLen) return -1;
-        low[n] = (char)(name[n] >= 'A' && name[n] <= 'Z' ? name[n] + 32 : name[n]);
-    }
-    low[n] = 0;
-    return findToken(low);
+    return lower(name, low) ? findToken(low) : -1;
+}
+const char* name(int id) {
+    if (gNamesStale) refreshNames();
+    return T().name[id];
 }
 
 bool freeName(char* out, int cap, const char* base, int id) {
     changed();
     tc::freeSoundName(out, cap, base,
                       [](void* except, const char* tok) { return findToken(tok, *static_cast<int*>(except)) >= 0; }, &id);
-    return strcmp(out, base) != 0;
+    if (!strcmp(out, base)) return false;
+    tc::sampleToken(base, gNumberedBase, sizeof gNumberedBase);
+    gNumbered = id;
+    return true;
+}
+int takeNumbered(char* base, int cap) {
+    const int id = gNumbered;
+    snprintf(base, (size_t)cap, "%s", gNumberedBase);
+    gNumbered = -1;
+    return id;
 }
 
 // ---- engine slots --------------------------------------------------------------
@@ -574,7 +648,24 @@ void drop(int id) {
 // ---- memory ----------------------------------------------------------------------
 bool playing(int id) { return gPlay.has(id); }
 bool onPage(int id) { return gPage.has(id); }
-bool named(int id) { return playing(id) || onPage(id); }
+bool named(int id) {
+    if (playing(id) || onPage(id)) return true;
+    return active(id) && (pageWord(id) || !gWordsAll);
+}
+int pagesNaming(int id, char* out, int cap) {
+    int n = 0, len = 0;
+    out[0] = 0;
+    const PageWord* w = active(id) ? pageWord(id) : nullptr;
+    for (int p = 0; w && p <= 32; p++) {
+        if (p < 32 ? !(w->pages >> p & 1) : !w->lets) continue;
+#ifdef TIDAL_EDITOR
+        const char* page = p < 32 ? tidalEditorPageName(p) : "lets";
+        if (len < cap) len += snprintf(out + len, (size_t)(cap - len), n ? ", %s" : "%s", page);
+#endif
+        n++;
+    }
+    return n;
+}
 uint32_t staysBytes(int exceptSlot) {
     look();
     uint32_t n = 0;
@@ -623,6 +714,20 @@ State state(int id) {
     if (!active(id)) return State::Missing;
     if (loaded(id)) return State::Loaded;
     return gNoRoom.has(id) ? State::NoRoom : gBad.has(id) ? State::Missing : State::Loading;
+}
+State stateOf(const char* name) {
+    char low[kTokenLen + 1];
+    if (!lower(name, low)) return State::Missing;
+    if (gNamesStale) refreshNames();
+    const uint32_t h = hashOf(low);
+    Known& k = gKnown[h % 64];
+    if (k.hash != h || k.version != gVersion) {
+        const int id = findToken(low);
+        k.hash = h;
+        k.state = id < 0 ? State::Missing : state(id);
+        k.version = gVersion;
+    }
+    return k.state;
 }
 bool busy() { return gPhase != Phase::Idle; }
 
@@ -738,14 +843,32 @@ bool openCurrent(bool load) {
 void closeCurrent() { gInUse = -1; }
 
 bool rename(int id, const char* name) {
-    char free[SAMPLE_NAME_SIZE + 1];
+    char free[SAMPLE_NAME_SIZE + 1], was[kTokenLen + 1], now[kTokenLen + 1];
+    snprintf(was, sizeof was, "%s", banks::name(id));
+    const bool theirs = was[0] && findToken(was) == id;  // else code means another one by it
     const bool numbered = freeName(free, sizeof free, name, id);
     const int slot = take(id);
     strInstrument& ins = slot >= 0 ? mtProject.instrument[slot] : T().ins[id];
     snprintf(ins.sample.file_name, sizeof free, "%s", free);
     if (slot >= 0) newFileManager.setInstrumentStructChanged(slot);
     changed();
+    tc::sampleToken(free, now, sizeof now);
+    if (theirs && now[0] && strcmp(was, now)) {
+#ifdef TC_TIDAL_PLAYER
+        tidalPlayerRenameSound(was, now);  // what plays goes on
+#endif
+#ifdef TIDAL_EDITOR
+        tidalEditorRenameSound(was, now);
+#endif
+    }
     return numbered;
+}
+
+void setWanted(const char* name) { snprintf(gWanted, sizeof gWanted, "%s", name); }
+bool takeWanted(char* out, int cap) {
+    snprintf(out, (size_t)cap, "%s", gWanted);
+    gWanted[0] = 0;
+    return out[0] != 0;
 }
 
 }  // namespace banks
