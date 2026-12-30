@@ -127,6 +127,10 @@ plays them itself. A cc of a MIDI device's own parameter comes as `ccNN`.
 - A line of the screen or a block that found no room is sent later, as it is
   then. Notes that find none are lost, for the visuals only.
 - No program has the port open: nothing is done at all.
+- Power off (`PlatformImpl::setPowerMode`): once the external RAM is off, all
+  interrupts are off and the main loop doesn't go on. It used to finish its pass:
+  with a program on the port the mirror then sent a packet, which turned the
+  interrupts on again, and the Tracker didn't wake up until its cable was pulled.
 - On other screens and in perform mode the code isn't drawn by the Tracker, so
   it is laid out for the mirror 10 times a second.
 
@@ -176,6 +180,7 @@ found, the view works, and the audio is as without it.
 To do on the real things:
 
 - [ ] The time from a note to its OSC, and to TouchDesigner.
+- [ ] Switch it off and on with the app running, also while it plays.
 - [ ] Restart the Tracker (or pull its cable) with the app running: it goes on by
       itself, in WSL too.
 - [ ] Spout into TouchDesigner, with its see-through background.
