@@ -815,7 +815,9 @@ void cTidalEditorModule::start(uint32_t from)  // 1 / 2: Perform / Song was pres
 {
     moduleRefresh = 1;
     tidalEditorSetShown(true);
-#ifndef TRACKER_MINI
+#ifdef TRACKER_MINI
+    (void)from;
+#else
     if (tc::Editor* ed = tidalEditorModel(); ed && from) {
         if (ed->menuOpen()) ed->act(tc::Action::Cancel);  // (left open by a key that shows another screen)
         // Song still down: a quick press or held, as in the code
