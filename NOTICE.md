@@ -57,3 +57,9 @@ Polyend Tracker Community Edition (CE) incorporates or links against the followi
 * **Location**: `synth/prebuilt/`
 * **License**: Polyend Precompiled Factory Synthesizer Plugins License (`synth/prebuilt/LICENSE-PROPRIETARY.txt`)
 * **Copyright**: Copyright (c) 2023-2026 Polyend Sp. z o.o. All rights reserved.
+
+## 10. mda Piano (`PIANO` synth plugin)
+* **Location**: `synth-plugin-sdk/engines/piano_dsp.h` and `piano_samples.bin` (its samples, packed)
+* **Source**: the JUCE version, https://github.com/hollance/mda-plugins-juce
+* **License**: MIT License (full text in `piano_dsp.h`)
+* **Copyright**: Copyright (c) 2008 Paul Kellett; Copyright (c) 2021-2025 M.I. Hollemans (JUCE version).
