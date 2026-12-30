@@ -80,6 +80,21 @@ private:
     char when_[kPerfWhens][18], whenCode_[kPerfWhens][28];
 };
 
+enum class PerfPage : uint8_t { Moves, Launch, Time };
+
+// What the Time page does to a track (docs/tidal_time.md), all 0: nothing
+struct TimePart {
+    uint16_t held;    // its pads that are down, a bit per column
+    uint16_t ver;     // counts its changes (Editor::perfSync)
+    uint8_t at, len;  // the part of the bar that repeats, in 1/64 (len 0: none)
+    int8_t jump;      // eighths ahead (len 0)
+    uint8_t fx, fxKeep;  // half, double, reverse; the ones that stay
+    bool keep;        // the part (or jump) stays
+    bool freeze;      // it is the freeze pad's
+    bool on() const { return len || jump || fx; }
+    void part(int from, int n) { at = (uint8_t)from, len = (uint8_t)n, jump = 0, freeze = false; }
+};
+
 // What the Perform keys do (Command::key of a Command::Perf)
 enum : int {
     kPerfPad0 = 0,     // 0-47: the pads
@@ -88,12 +103,14 @@ enum : int {
     kPerfDrop = 68,
     kPerfKeep,
     kPerfClear,
-    kPerfToggle,       // Perform: open / close
+    kPerfToggle,       // Perform: Moves, and from there Time
     kPerfMore,         // the wheel
     kPerfLess,
     kPerfMute,         // the Screen keys mute / are the tracks again
     kPerfLaunch,       // Song: Launch, open / close
     kPerfClose,        // back to the code
+    kPerfPrev,         // Time: Up / Down, the tracks
+    kPerfNext,
 };
 
 // A pad of the Launch page (docs/tidal_launch.md)
@@ -106,6 +123,10 @@ public:
     virtual void text(int x, int y, const char* s, int n, uint32_t c, Style st) = 0;
 };
 enum class PerfPart : uint8_t { Rects, Top, Grid };  // Top: the header, WHEN and the code's text
+// Bytes of the Tracker's display list each may take, what is over it isn't drawn
+// (Moves, Launch, Time). Launch: hardly anything above its pads, but up to 48
+// names in them. Time: up to 128 notes in the pads, and few words.
+constexpr uint16_t kPerfBudget[3][3] = {{1200, 3000, 3000}, {1200, 1200, 4800}, {2600, 2900, 1700}};
 // 800 x 404; adv / lineH: the code font's
 void drawPerform(const Editor& ed, PerfCanvas& cv, PerfPart part, int adv, int lineH);
 

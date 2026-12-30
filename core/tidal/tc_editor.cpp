@@ -19,6 +19,7 @@
 #include "../../tidal/editor/editor_banks.cpp"
 #include "../../tidal/editor/editor_perform.cpp"
 #include "../../tidal/editor/editor_launch.cpp"
+#include "../../tidal/editor/editor_time.cpp"
 #include "../../tidal/editor/perform_view.cpp"
 #include "../../tidal/editor/cursor.cpp"
 #include "../../tidal/editor/controls.cpp"

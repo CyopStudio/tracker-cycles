@@ -129,9 +129,10 @@ what's new). Main points:
 - Reserved / free keys: Params (instrument parameters), Master (master
   settings), Smp Play / Edit / Rec.
 - Perform = perform mode, Moves (docs/tidal_perform.md; editor_perform.cpp,
-  perform_view.cpp; not on the Mini yet). Its other page is Launch
-  (docs/tidal_launch.md, editor_launch.cpp): a quick press of Song on the
-  device, held = the launch menu.
+  perform_view.cpp; not on the Mini yet), again = Time (docs/tidal_time.md,
+  editor_time.cpp). Its third page is Launch (docs/tidal_launch.md,
+  editor_launch.cpp): a quick press of Song on the device, held = the launch
+  menu.
 
 ## Merged from CE after 1.1.1 (its main at 24e7d40)
 - Taken: GlobalFileBrowser, FileManagerModule, infoViewer (module slots 11,

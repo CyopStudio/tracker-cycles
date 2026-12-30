@@ -328,8 +328,11 @@ TypedAction performKey(const Editor& ed, const TypedKey& k) {
         const uint8_t v = k.value;
         if (v >= kNavF1 && v < kNavF1 + 8) return typedPress((Control)((int)Control::Screen0 + (v - kNavF1)), ctrl || (k.mods & kModShift));
         if (v >= kNavF1 + 8 && v < kNavF1 + 12) return typedPress((Control)((int)Control::Note + (v - kNavF1 - 8)));
-        if (v == kNavUp || v == kNavPageUp) return typedPress(Control::JogUp, ctrl);
-        if (v == kNavDown || v == kNavPageDown) return typedPress(Control::JogDown, ctrl);
+        const bool up = v == kNavUp || v == kNavPageUp, arrow = v == kNavUp || v == kNavDown;
+        if (up || v == kNavDown || v == kNavPageDown) {  // Launch: rows, Time: tracks; else the wheel
+            if (ed.launchOpen() || (arrow && ed.timeOpen())) return typedPress(up ? Control::Up : Control::Down, !arrow);
+            return typedPress(up ? Control::JogUp : Control::JogDown, ctrl);
+        }
         return v == kNavInsert ? typedPress(Control::Insert) : TypedAction();
     }
     const char c = (char)k.value;
@@ -376,7 +379,8 @@ bool runTyped(Editor& ed, const TypedAction& a) {
     switch (a.type) {
         case TypedAction::Press: {
             const bool did = press(ed, a.ctl, a.shift);
-            release(ed, a.ctl);
+            // (these keys tell no key ups: Time's pads stay down until the next press)
+            if (!ed.timeOpen() || !isPad(a.ctl)) release(ed, a.ctl);
             return did;
         }
         case TypedAction::Slot:

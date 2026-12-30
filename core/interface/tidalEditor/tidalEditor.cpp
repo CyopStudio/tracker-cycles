@@ -172,40 +172,54 @@ class TcCodeView : public TcControl
     // Perform mode in the same two controls: the rectangles below, the text's
     // halves = the tracks' code, the pads. Within the frame's list like the code.
     struct PerfDraw : tc::PerfCanvas {
-        int left;
+        int left;  // (counted the same way in tests/test_perform.cpp)
         uint32_t colour = 0xFFFFFFFE;
+        int shift = -1;  // the code's glyphs: their x offset, -1: not drawing them
         explicit PerfDraw(int budget) : left(budget) {}
+        bool room(int bytes) { return left >= bytes || (left = 0); }
         void setColour(uint32_t c) {
-            if (c != colour) API_COLOR(colour = c);
+            if (c != colour) API_COLOR(colour = c), left -= 4;
+        }
+        void glyphs(int to) {
+            if (to == shift) return;
+            if (shift < 0) API_BEGIN(BITMAPS), left -= 12;  // (with its end)
+            API_VERTEX_TRANSLATE_X((uint32_t)(to < 0 ? 0 : to * 16));
+            left -= 4;
+            if (to < 0) API_END();
+            shift = to;
         }
         void rect(int x, int y, int w, int h, uint32_t c) override {
-            if ((left -= 12) < 0) return;
+            if (!room(12)) return;
+            left -= 8;
             setColour(c);
             API_VERTEX2F(x, y);
             API_VERTEX2F(x + w, y + h);
         }
         void text(int x, int y, const char* s, int n, uint32_t c, Style st) override {
-            if ((left -= 24 + 4 * n) < 0) return;
+            if (!room(24 + 4 * n)) return;
             setColour(c);
-            if (st != Code) return API_CMD_TEXT(x, y, smallFont().handle, st == Centre ? OPT_CENTER : 0, s);
+            if (st != Code) {
+                glyphs(-1);
+                left -= 20 + 4 * n;
+                return API_CMD_TEXT(x, y, smallFont().handle, st == Centre ? OPT_CENTER : 0, s);
+            }
             const strFont& f = codeFont();
-            API_BEGIN(BITMAPS);
-            API_BITMAP_HANDLE((uint8_t)f.handle);
-            const int tx = x >= 384 ? 384 : 0;  // VERTEX2II reaches x 511 (a run is shorter than the rest)
-            API_VERTEX_TRANSLATE_X((uint32_t)(tx * 16));
-            for (int i = 0, first = firstChar(f); i < n; i++, x += advance())
-                if (s[i] > ' ' && s[i] >= first && x - tx < 512) API_VERTEX2II((uint16_t)(x - tx), (uint16_t)y, (uint8_t)f.handle, (uint8_t)s[i]);
-            API_VERTEX_TRANSLATE_X(0);
-            API_END();
+            for (int i = 0, first = firstChar(f); i < n; i++, x += advance()) {
+                if (s[i] <= ' ' || s[i] < first) continue;
+                const int tx = x >= 384 ? 384 : 0;  // VERTEX2II reaches x 511
+                glyphs(tx);
+                API_VERTEX2II((uint16_t)(x - tx), (uint16_t)y, (uint8_t)f.handle, (uint8_t)s[i]);
+                left -= 4;
+            }
         }
     };
     void drawMoves(const tc::Editor& ed, tc::PerfPart part)
     {
-        // Launch: hardly anything above its pads, but up to 48 names in them
-        PerfDraw d(part == tc::PerfPart::Rects ? 1200 : !ed.launchOpen() ? 3000 : part == tc::PerfPart::Grid ? 4800 : 1200);
+        PerfDraw d(tc::kPerfBudget[ed.timeOpen() ? 2 : ed.launchOpen()][(int)part]);
         API_SAVE_CONTEXT();
         if (part == tc::PerfPart::Rects) API_BEGIN(RECTS);
         tc::drawPerform(ed, d, part, advance(), lineH());
+        d.glyphs(-1);
         if (part == tc::PerfPart::Rects) API_END();
         API_RESTORE_CONTEXT();
     }

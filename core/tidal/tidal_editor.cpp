@@ -206,6 +206,7 @@ public:
         return tidalPlayerPunch(slots, code, from, tidalEditorRelinkPunch);
     }
     uint32_t punchFailed() override { return tidalPlayerPunchFailed(); }
+    uint32_t notes(int slot, uint32_t hold) override { return tidalPlayerNotes(slot, hold); }
     uint32_t requeue(uint32_t slots, Requeue how) override {
         if (how != Requeue::Done) slots = tidalPlayerRequeue(slots, how == Requeue::Now);
         if (how == Requeue::Cancel)  // its steps are the old code's again

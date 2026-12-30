@@ -112,16 +112,21 @@ static Command performCommand(const Editor& ed, Control c, bool shift) {
             k.key = i;
             return k;
         }
-        const PerfMove& m = (shift ? ed.perfPrepared() : ed.perfMoves())[col];
         k.key = kPerfPad0 + i;
-        l = perfLabel(col, row, m.row == row ? &m : nullptr);
+        if (ed.timeOpen()) {
+            if (ed.timeRow(row) < 0) return k;
+            l = timeColumn(col);
+        } else {
+            const PerfMove& m = (shift ? ed.perfPrepared() : ed.perfMoves())[col];
+            l = perfLabel(col, row, m.row == row ? &m : nullptr);
+        }
     } else if (c <= Control::Screen7) {
         k.slot = (int)c + (shift != ed.launchMidi() ? kSampleSlots : 0);
         k.key = kPerfTrack0 + k.slot;
-        const bool held = ed.perfMuting() || ed.launchOpen();
+        const bool page = ed.launchOpen() || ed.timeOpen(), held = ed.perfMuting() || page;
         k.type = held ? Command::Mute : Command::Perf;
         k.label.printf("%s%s%s", !held ? "" : ed.muted(k.slot) ? "unmute "
-                       : ed.launchOpen() && ed.slotState(k.slot) != SlotState::Playing ? "" : "mute ", slotName(k.slot).c_str(),
+                       : page && ed.slotState(k.slot) != SlotState::Playing ? "" : "mute ", slotName(k.slot).c_str(),
                        !held && ed.perfIn(k.slot) ? " in" : "");
         return k;
     } else {
@@ -130,7 +135,7 @@ static Command performCommand(const Editor& ed, Control c, bool shift) {
             uint8_t key;
             const char* label;
         } kKeys[] = {{Control::Play, kPerfDrop, "DROP"},         {Control::Insert, kPerfKeep, "keep in code"},
-                     {Control::Delete, kPerfClear, "clear all"}, {Control::Perform, kPerfToggle, "exit"},
+                     {Control::Delete, kPerfClear, "clear all"}, {Control::Perform, kPerfToggle, "Time"},
                      {Control::JogUp, kPerfMore, "more"},        {Control::JogDown, kPerfLess, "less"},
                      {Control::Rec, kPerfMute, "mute"},          {Control::Song, kPerfLaunch, "Launch"},
                      // from here on: Launch
@@ -139,10 +144,17 @@ static Command performCommand(const Editor& ed, Control c, bool shift) {
                      {Control::JogUp, kPerfMore, "down"},        {Control::JogDown, kPerfLess, "up"},
                      {Control::Down, kPerfMore, "down"},         {Control::Up, kPerfLess, "up"},
                      {Control::Rec, kPerfMute, "m tracks"},      {Control::Song, kPerfLaunch, "exit"},
-                     {Control::Perform, kPerfToggle, "Moves"}};
-        constexpr int kLaunchFrom = 8, kKeyCount = sizeof kKeys / sizeof *kKeys;
-        const bool launch = ed.launchOpen();
-        for (int i = launch ? kLaunchFrom : 0; i < (launch ? kKeyCount : kLaunchFrom); i++)
+                     {Control::Perform, kPerfToggle, "Moves"},
+                     // and Time
+                     {Control::Play, kPerfDrop, "in time"},      {Control::Insert, kPerfKeep, "keep in code"},
+                     {Control::Delete, kPerfClear, "in time"},   {Control::Perform, kPerfToggle, "Moves"},
+                     {Control::JogUp, kPerfMore, "longer"},      {Control::JogDown, kPerfLess, "shorter"},
+                     {Control::Down, kPerfNext, "tracks"},       {Control::Up, kPerfPrev, "tracks"},
+                     {Control::Song, kPerfLaunch, "Launch"}};
+        constexpr uint8_t kFrom[] = {0, 8, 19, sizeof kKeys / sizeof *kKeys};  // by PerfPage
+        const bool launch = ed.launchOpen(), time = ed.timeOpen();
+        const int page = time ? 2 : launch;
+        for (int i = kFrom[page]; i < kFrom[page + 1]; i++)
             if (kKeys[i].c == c) k.key = kKeys[i].key, l = kKeys[i].label;
         if (c == Control::Rec && ed.perfMuting()) l = "tracks";
         if (c == Control::Rec && ed.launchMidi()) l = "d tracks";
@@ -150,7 +162,7 @@ static Command performCommand(const Editor& ed, Control c, bool shift) {
         if (c >= Control::Note && c <= Control::Fx2) {
             const int w = (int)c - (int)Control::Note;
             k.key = kPerfWhen0 + w;
-            l = launch ? launchWhenName(w) : perfWhenName(w);
+            l = launch ? launchWhenName(w) : time ? timeWhenName(ed, w) : perfWhenName(w);
         }
         if (k.key < 0) return k;
     }
@@ -481,6 +493,11 @@ PadLight padLight(const Editor& ed, int pad, bool shift) {
                 const LaunchCell l = ed.launchCell(pad, name);
                 return l == LaunchCell::Playing ? PadLight::Front : l == LaunchCell::Queued ? PadLight::Blink
                      : l == LaunchCell::Ready ? PadLight::Dim : PadLight::Off;
+            }
+            if (ed.timeOpen()) {
+                const int row = pad / kPadCols, cell = ed.timeHead(row) >> 2, col = pad % kPadCols;
+                return ed.timeLit(pad) ? PadLight::Front : col == cell ? PadLight::Back
+                     : col < kSampleSlots && ed.timeNotes(row) >> (col * 4) & 15 ? PadLight::Dim : PadLight::Off;
             }
             if (ed.perfMoves()[pad % kPadCols].row == pad / kPadCols) return PadLight::Front;
             return ed.perfPrepared()[pad % kPadCols].row == pad / kPadCols ? PadLight::Dim : PadLight::Off;

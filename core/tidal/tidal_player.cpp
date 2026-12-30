@@ -309,6 +309,11 @@ uint32_t tidalPlayerPunch(uint32_t slots, const char* code, int32_t fromCycle, v
 
 tc::Program& tidalPlayerScratch() { return *edit; }
 
+uint32_t tidalPlayerNotes(int slot, uint32_t hold) {
+    sched->holdNotes(hold);
+    return sched->notes(slot);
+}
+
 uint32_t tidalPlayerPunchFailed() { return sched->takePunchFailed(); }
 
 uint16_t tidalPlayerPunchRoot(int slot) { return sched->punchRoot(slot); }
