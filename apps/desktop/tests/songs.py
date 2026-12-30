@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+# Tracker Cycles. Copyright (C) 2026 CyopStudio and Tracker Cycles contributors.
+# GPL-3.0-or-later, with an additional permission for Polyend Tracker CE (tidal/LICENSE).
+# Open / import Tidal song in the desktop app: its page is driven by headless
+# key sessions, with a made-up song and samples.
+# Usage: tests/songs.py build/tidal-desktop
+import math, os, shutil, struct, subprocess, sys, tempfile, wave
+
+APP = os.path.abspath(sys.argv[1])
+failed = 0
+
+
+def check(what, ok, detail=""):
+    global failed
+    print(("ok   " if ok else "FAIL ") + what + ("" if ok else "  " + str(detail)))
+    failed += not ok
+
+
+def wav(path, hz):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with wave.open(path, "wb") as w:
+        w.setparams((1, 2, 44100, 0, "NONE", ""))
+        w.writeframes(b"".join(struct.pack("<h", int(9000 * math.sin(i * hz / 7018))) for i in range(4000)))
+
+
+def tree(d):
+    return {os.path.relpath(os.path.join(r, f), d): open(os.path.join(r, f), "rb").read() for r, _, fs in os.walk(d) for f in fs}
+
+
+tmp = tempfile.mkdtemp()
+EDIT = "End text:%20#%20pan%200.2 Return "
+samples, songs, projects = tmp + "/samples", tmp + "/songs", tmp + "/projects"
+wav(samples + "/kick/a.wav", 100)
+wav(samples + "/kit/a.wav", 200)
+wav(samples + "/kit/b.wav", 300)
+os.makedirs(songs)
+open(songs + "/alpha.tidal", "w").write('setcps 0.6\n\nd1 $ s "kick*4"\n\nd2 $ foo bar\n')
+open(songs + "/beta.tidal", "w").write('setcps 0.7\n\nd1 $ s "kit:1 kick"\n')
+open(songs + "/gamma.tidal", "w").write('d1 $ foo bar\n')
+
+
+def app(file, keys, *options):
+    r = subprocess.run([APP, "--backend", "print", "--samples", samples, "--songs", songs, "--projects", projects, *options,
+                        *([file] if file else []), "--keys", keys], capture_output=True, text=True, timeout=60)
+    return r.stdout + r.stderr
+
+
+# from nothing: the first song is selected
+o = app("", "opensong songpage:%s/page.png songkey:Return last msg songpage:%s/report.png" % (tmp, tmp))
+p = projects + "/alpha"
+check("open: a project", os.path.exists(p + "/Pages/01-alpha.tidal") and os.path.exists(p + "/conversion.txt"), o)
+check("open: it is in the editor", "converted" in o, o)
+
+# the same song again gets a name of its own
+app("", "opensong songkey:Return")
+check("open: never over another", os.path.isdir(projects + "/alpha 2") and sorted(os.listdir(projects)) == ["alpha", "alpha 2"], os.listdir(projects))
+
+# into the open project, which has an unsaved edit: that is saved, the rest stays
+before = tree(p)
+o = app(p, EDIT + "importsong songkey:Down songkey:Return songpage:%s/unsaved.png songkey:Return msg" % tmp)
+after = tree(p)
+gone = [f for f in before if before[f] != after.get(f) and f != "conversion.txt"]
+check("import: a new page", "Pages/02-beta.tidal" in after, o)
+check("import: what was there stays, with the edit saved", gone == ["Pages/01-alpha.tidal"] and b"# pan 0.2" in after[gone[0]], gone)
+check("import: the sound it had is used", sum(f.endswith("kick.pti") for f in after) == 1 and any(f.endswith("kit.pti") for f in after), sorted(after))
+
+# the new page is the one on the screen: saving an edit there changes only it
+before = after
+o = app(p, "importsong songkey:Down songkey:Return " + EDIT + "ctrl+S msg")
+after = tree(p)
+check("import: once more", "Pages/03-beta.tidal" in after and not [f for f in before if before[f] != after.get(f)], o)
+check("import: it is the page on the screen", after["Pages/03-beta.tidal"] != before["Pages/02-beta.tidal"], after["Pages/03-beta.tidal"])
+
+# a song with nothing in it: the reason, and nothing written
+before = after
+o = app(p, "importsong songkey:End songkey:Return songpage:%s/problem.png msg" % tmp)
+check("import: nothing to convert", tree(p) == before and "nothing in it could be converted" in o, o)
+
+# no sample folder: asked about before a project without sounds is made
+o = subprocess.run(
+    [APP, "--backend", "print", "--samples", tmp + "/nowhere", "--songs", songs, "--projects", projects, "--keys",
+     "opensong songkey:Return songpage:%s/nosamples.png" % tmp], capture_output=True, text=True).stderr
+check("open: no sample folder is said first", sorted(os.listdir(projects)) == ["alpha", "alpha 2"], o)
+
+# no project: importing opens one instead
+shutil.rmtree(projects)
+app("", "importsong songkey:Return")
+check("import without a project makes one", os.path.isdir(projects + "/alpha"))
+
+# a plain .tidal file with a change is saved before the song replaces it
+plain = tmp + "/live.tidal"
+open(plain, "w").write('d1 $ s "bd"\n')
+text = open(plain).read()
+o = app(plain, "opensong songkey:Return")
+check("open: an unchanged file isn't written", open(plain).read() == text, o)
+o = app(plain, EDIT + "opensong songkey:Return")
+check("open: with unsaved changes it asks first", open(plain).read() == text and len(os.listdir(projects)) == 2, o)
+o = app(plain, EDIT + "opensong songkey:Return songkey:Return")
+check("open: a changed one is saved first", open(plain).read() != text and len(os.listdir(projects)) == 3, o)
+print("%s" % ("all ok" if not failed else "%d failed" % failed))
+if len(sys.argv) > 2:
+    for f in ("page", "report", "problem", "unsaved", "nosamples"):
+        shutil.copy(tmp + "/" + f + ".png", sys.argv[2])
+shutil.rmtree(tmp)
+sys.exit(failed > 0)

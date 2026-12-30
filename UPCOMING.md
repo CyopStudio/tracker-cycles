@@ -6,6 +6,18 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+### Bring your Tidal songs (1.2, on the computer)
+
+- `apps/convert`: `tidal2tracker` turns `.tidal` files written for SuperDirt and
+  the sample folders they use into projects: pages, instruments and all. A
+  project per song, or several songs as pages of one (`--into`).
+- Synths become MIDI blocks for the Tracker Synths engines on a Mini or
+  Tracker+. Every note is compared with the original, and what can't be
+  converted is listed. apps/convert/README.md has the details.
+- In the desktop app: Ctrl+N opens a Tidal song as a new project, Ctrl+I imports
+  one as new pages of the open project. The project's own pages, instruments and
+  MIDI files stay as they are, and a sound it has already is used again.
+
 ### Config menu: perform mode and new projects (1.2)
 
 - **Config > Perform** (Original Tracker): when Launch's Note / Instrument /

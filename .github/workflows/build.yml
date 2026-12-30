@@ -51,6 +51,9 @@ jobs:
       - name: Host tests (Tidal engine, editor, golden cases)
         run: make -C tidal test
 
+      - name: Song converter tests
+        run: make -C apps/convert test
+
       - name: Build Original Tracker firmware
         env:
           TEST_DEFINES: ${{ inputs.defines }}

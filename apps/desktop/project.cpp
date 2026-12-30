@@ -391,6 +391,8 @@ bool ProjectOutput::save(const tc::Program&, tc::Label& msg) {
     if (!blank)
         for (size_t i = 0; i < names.size(); i++)
             any |= i >= pagePath_.size() || disk_[pagePath_[i]] != textOf((int)i);
+    unsaved = any;
+    if (dry) return true;
     if (!any) return msg = "nothing changed since the last save", true;
 
     // the files as they should be. A page keeps its file's name unless the

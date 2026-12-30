@@ -15,7 +15,8 @@ SDL_CFLAGS := $(shell sdl2-config --cflags 2>/dev/null || echo -I/usr/include/SD
 SDL_LIBS   := $(shell sdl2-config --libs 2>/dev/null || echo -lSDL2)
 
 SRC  := main.cpp keymap.cpp input.cpp pti.cpp project.cpp mirror.cpp \
-        visuals.cpp show_page.cpp projector.cpp spout_out.cpp tracker_port.cpp
+        visuals.cpp show_page.cpp projector.cpp spout_out.cpp tracker_port.cpp \
+        song_page.cpp
 OBJ  := $(SRC:%.cpp=$(BUILD)/%.o) $(BUILD)/embed.o
 LIBS := $(TBUILD)/libtidal_host.a $(TBUILD)/libtidal.a
 INC  := -I$(TIDAL)/core -I$(TIDAL)/editor -I$(TIDAL)/host -I$(TIDAL)/../core/libs -I.
@@ -24,8 +25,8 @@ INC  := -I$(TIDAL)/core -I$(TIDAL)/editor -I$(TIDAL)/host -I$(TIDAL)/../core/lib
 MINGW ?= $(firstword $(foreach c,x86_64-w64-mingw32-g++-posix x86_64-w64-mingw32-g++,$(shell command -v $(c) 2>/dev/null)))
 FONT  := third_party/RobotoMono-Regular.ttf
 
-.PHONY: all test run clean tidal-libs spout
-all: $(BUILD)/tidal-desktop $(if $(MINGW),$(BUILD)/tc-spout.exe)
+.PHONY: all test run clean tidal-libs spout song-converter
+all: $(BUILD)/tidal-desktop song-converter $(if $(MINGW),$(BUILD)/tc-spout.exe)
 
 # the shared code (tidal/core, tidal/editor, tidal/host); its own Makefile
 # knows when to rebuild
@@ -36,6 +37,12 @@ $(LIBS): tidal-libs
 
 $(BUILD)/tidal-desktop: $(OBJ) $(LIBS)
 	$(CXX) $(CXXFLAGS) -o $@ $(OBJ) $(LIBS) $(SDL_LIBS) -pthread
+
+# Tidal songs -> projects (apps/convert), beside the app, which runs it
+song-converter: $(LIBS)
+	$(MAKE) -s -C ../convert
+	@mkdir -p $(BUILD)/midi
+	@cp -u ../convert/build/tidal2tracker $(BUILD)/ && cp -u ../convert/midi/*.txt $(BUILD)/midi/
 
 $(BUILD)/%.o: %.cpp
 	@mkdir -p $(dir $@)
@@ -64,10 +71,11 @@ $(BUILD)/embed.o: $(BUILD)/embed.cpp
 $(BUILD)/mirror_test: $(BUILD)/tests/mirror_test.o $(BUILD)/visuals.o $(BUILD)/tracker_port.o $(LIBS)
 	$(CXX) $(CXXFLAGS) -o $@ $^ -pthread
 
-test: $(BUILD)/tidal-desktop $(BUILD)/mirror_test
+test: $(BUILD)/tidal-desktop $(BUILD)/mirror_test song-converter
 	$(BUILD)/mirror_test
 	tests/run.sh $(BUILD)/tidal-desktop
 	python3 -I tests/project.py $(BUILD)/tidal-desktop
+	python3 -I tests/songs.py $(BUILD)/tidal-desktop
 	python3 -I tests/osc.py $(BUILD)/tidal-desktop
 	python3 -I tests/supercollider.py
 

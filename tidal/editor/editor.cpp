@@ -332,7 +332,7 @@ static int layersOf(const Program& p, uint16_t list) {
     return list && p.at(list).kind == Kind::List ? p.childCount(list) : 1;
 }
 
-static int voicesNeeded(const Program& p, uint16_t n) {
+int voicesNeeded(const Program& p, uint16_t n) {
     if (!n) return 1;
     const Node& x = p.at(n);
     int inner = 1;
