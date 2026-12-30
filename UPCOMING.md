@@ -89,6 +89,13 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 - Code nested too deeply for the Tracker's memory now shows an error instead of
   risking a crash (on the Mini too), and `(0.25 <~) $ ...` and `(rev . fast 2) $ ...` play.
 
+### `jux` in stereo (1.2, Original Tracker)
+
+- Notes that sound together on a track each keep their own pan. The two copies of
+  a `jux` came out on one side, both on the last one's. It needs `# voices 2`,
+  or only one copy plays. The Mini has one voice per track, so not there.
+- A note panned to one side no longer clicks on the other.
+
 ### Functions light up while they do something (1.2)
 
 - `every`, `every'`, `whenmod`, `foldEvery`, `somecycles`, `someCyclesBy`,

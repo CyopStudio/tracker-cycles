@@ -32,23 +32,24 @@ AUDIO_CORE_FLASH void MonoToStereo::update(void)
     audio_block_t* block[Channel::channelCount];
 
     block[Channel::left] = receiveWritable(0);
+    block[Channel::right] = receiveWritable(1);  // Tracker Cycles: a track split into two sides
 
-    if (block[Channel::left] == nullptr)
+    if (block[Channel::left] != nullptr && block[Channel::right] == nullptr)
     {
-        return;
-    }
+        block[Channel::right] = allocate();
+        if (block[Channel::right] == nullptr)
+        {
+            release(block[Channel::left]);
+            return;
+        }
 
-    block[Channel::right] = allocate();
-    if (block[Channel::right] == nullptr)
-    {
-        release(block[Channel::left]);
-        return;
+        memcpy(block[Channel::right]->data, block[Channel::left]->data, AUDIO_BLOCK_SAMPLES * 2);
     }
-
-    memcpy(block[Channel::right]->data, block[Channel::left]->data, AUDIO_BLOCK_SAMPLES * 2);
 
     for (int channel = 0; channel < Channel::channelCount; channel++)
     {
+        if (block[channel] == nullptr)
+            continue;
         applyGain(block[channel]->data, multiplier[channel], previous_multiplier[channel]);
         transmit(block[channel], channel);
         release(block[channel]);

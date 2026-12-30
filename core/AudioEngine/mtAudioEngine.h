@@ -276,8 +276,8 @@ class playerEngine
     // track's sample player that plays it (picked by the caller); the note's
     // volume becomes that player's gain into the track's shared chain, so
     // the track amp / sends run at unity (tidalVolume). Pitch, start / end,
-    // slice, reverse and the amp envelope are per player; filter, crush,
-    // drive, pan and sends are per track (the latest note's).
+    // slice, reverse, pan and the amp envelope are per player; filter, crush,
+    // drive and sends are per track (the latest note's).
 #ifndef PLATFORM_IMX
     static constexpr int kTidalPlayers = 3;
 #else
@@ -517,9 +517,7 @@ class playerEngine
     friend audioEngine;
 
     AudioVoice audioVoice;
-#ifndef PLATFORM_IMX
-    MonoToStereo* monoToStereoPtr;
-#else
+#ifdef PLATFORM_IMX
     std::vector<AudioAmplifier*> panningAmplifierPtr;
 #endif
     std::vector<AudioPlayMemory*> playMemPtr;
