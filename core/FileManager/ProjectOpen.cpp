@@ -28,7 +28,10 @@ void ProjectOpen::update()
         }
         case ProjectOpenStep::loadProjectFile:
         {
-            loadProjectFileFromSd();
+            if (!loadProjectFileFromSd())
+            {
+                return;
+            }
             // clean flag because project is always updated in this moment
             mtProject.values.projectNotSavedFlag = 0;
             nextStep = ProjectOpenStep::saveProjectFile;
@@ -141,7 +144,7 @@ void ProjectOpen::openProjectInit()
     newFileManager.createWorkspaceDirs();
 }
 
-void ProjectOpen::loadProjectFileFromSd()
+bool ProjectOpen::loadProjectFileFromSd()
 {
     char projectFilePath[PATCH_SIZE];
     strProjectFile fileManagerProjectBuffer;
@@ -156,17 +159,13 @@ void ProjectOpen::loadProjectFileFromSd()
     uint8_t loadStatus = fileTransfer.loadFileToMemory(
       projectFilePath, (uint8_t*)&fileManagerProjectBuffer, sizeof(strProjectFile), fileWholeOnce);
 
-    if (loadStatus == fileTransferEnd)
+    if (loadStatus == fileTransferEnd &&
+        newFileManager.loadProjectFileFormFileStruct(&mtProject, &fileManagerProjectBuffer))
     {
-        if (!newFileManager.loadProjectFileFormFileStruct(&mtProject, &fileManagerProjectBuffer))
-        {
-            operationError();
-        }
+        return true;
     }
-    else if (loadStatus >= fileTransferError)
-    {
-        operationError();
-    }
+    operationError();
+    return false;
 }
 
 bool ProjectOpen::copyPaterns(int& idx)
@@ -368,14 +367,11 @@ bool ProjectOpen::openProject(char* path, char* name)
     if (newFileManager.getCurrentOperation() != fmNoOperation)
         return false;
 
-    if (strlen(name) >= PROJECT_NAME_SIZE)
+    // Tracker Cycles: the project that is open stays as it is, and the screen says why
+    if (strlen(name) >= PROJECT_NAME_SIZE || !newFileManager.projectCanBeOpened(path, name))
     {
-        return false;
-    }
-
-    if (!newFileManager.projectExist(path, name))
-    {
-        return false;
+        newFileManager.setStatus(fmLoadError);
+        return true;
     }
 
     newFileManager.addCurrentProjectToRecentList();
@@ -440,7 +436,12 @@ void ProjectOpen::clearInstrumentList()
 void ProjectOpen::operationError()
 {
     clearInstrumentList();
-    stopOperationWithError(fmLoadError);
+    // Tracker Cycles: the working copy is gone by now, and the name is the new project's. With
+    // the code of the one before still in the editor, a save would write it into the new one.
+    newFileManager.getCurrentProjectName()[0] = 0;
+    newFileManager.createNewProjectInWorkspace();
+    newFileManager.loadProjectValues();
+    stopOperationWithError(fmError);
 }
 
 //=================================================================================================

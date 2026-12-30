@@ -303,6 +303,14 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 - The Sample Loader, the popups and the file manager's steps are built for size:
   6 KB less.
 
+### Fixed: a project that can't be opened no longer mixes two projects (1.2)
+
+- The Tracker checks a project's `project.mt` before it lets go of the one that is
+  open. If it is missing or damaged, a message says so and nothing changes. Before,
+  the old code stayed on screen under the new project's name, with no message, and
+  a save wrote it over the new project and deleted its instruments.
+- If the card fails later on, you get a message and a new, empty project.
+
 ### Fixed: the sample menu left out instruments past the 40th (1.2)
 
 - Instrument on a sample name lists each instrument once, so all 48 are in

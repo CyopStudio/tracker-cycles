@@ -48,23 +48,37 @@ void cFileManager::saveProjectFileToWorkspace()
 //-----------------------------------------------------------
 //------------------------------------------------------------------------------------------------------------------
 
-bool cFileManager::loadProjectFileFormFileStruct(strMtProject* project, strProjectFile* pFile)
+static bool isProjectHeader(const strProjectFileHeader& header)
 {
-    if (pFile->projectDataAndHeader.projectHeader.type != fileTypeProject)
-        return false;
-
     // Structure versions start at 1. translateProject() calls one function per version
     // from a table whose first entry belongs to version 1.
-    if (pFile->projectDataAndHeader.projectHeader.fileStructureVersion[0] == 0)
-        return false;
+    return header.type == fileTypeProject && header.fileStructureVersion[0] != 0 &&
+           header.size >= sizeof(strProjectFileHeader) + sizeof(uint32_t) &&
+           header.size <= sizeof(strProjectFile);
+}
 
-    uint16_t projectFileSize = pFile->projectDataAndHeader.projectHeader.size;
-    if (projectFileSize < sizeof(strProjectFileHeader) + sizeof(uint32_t) ||
-        projectFileSize > sizeof(strProjectFile))
+// Tracker Cycles: asked before the open project is let go.
+bool cFileManager::projectCanBeOpened(const char* path, const char* name)
+{
+    char file[PATCH_SIZE];
+    snprintf(file, sizeof(file), cProjectFileInProjectsFormat, path, name);
+    auto [isOpen, handle] = fileSystem->openFile(file, FileSystem::FileOpenMode::kRead);
+    if (!isOpen)
     {
         return false;
     }
+    strProjectFileHeader header;
+    const bool isRead = fileSystem->readFile(&header, sizeof(header), handle) == (int32_t)sizeof(header);
+    fileSystem->closeFile(handle);
+    return isRead && isProjectHeader(header);
+}
 
+bool cFileManager::loadProjectFileFormFileStruct(strMtProject* project, strProjectFile* pFile)
+{
+    if (!isProjectHeader(pFile->projectDataAndHeader.projectHeader))
+        return false;
+
+    uint16_t projectFileSize = pFile->projectDataAndHeader.projectHeader.size;
     uint16_t projectDataSize = projectFileSize - sizeof(uint32_t);
     uint32_t storedCRC;
     memcpy(&storedCRC, (uint8_t*)pFile + projectDataSize, sizeof(storedCRC));
@@ -801,15 +815,6 @@ bool cFileManager::openRecentProject(int indexOnRecentList)
     assert(indexOnRecentList >= 0 && indexOnRecentList < kRecentProjectListLength);
 
     char* projectFullPath = externalRamRecentProjectsList.project[indexOnRecentList].fullPath;
-
-    char projectFilePath[PATCH_SIZE];
-    volatile int pathSize = sizeof(projectFilePath);
-    snprintf(projectFilePath, pathSize, "%s/%s", projectFullPath, cProjectFileName);
-
-    if (!fileSystem->exists(projectFilePath))
-    {
-        return false;
-    }
 
     int pathLen = strlen(projectFullPath);
 
