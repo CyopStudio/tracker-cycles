@@ -302,7 +302,7 @@ class TcCodeView : public TcControl
                 const bool sel = c.flags & tc::kCellSel;
                 glyph(kCodeX + L.col[i] * adv, y, c.ch,
                       sel ? 0xFFFFFF : (c.flags & tc::kCellHold) ? col::bg
-                          : (c.flags & (tc::kCellField | tc::kCellDim)) || (code && L.dim) ? col::dim : kStyle[(int)c.style]);
+                          : (c.flags & (tc::kCellField | tc::kCellDim)) || (code && L.dim && c.style != tc::CodeStyle::SlotErr) ? col::dim : kStyle[(int)c.style]);
             }
         }
         API_END();

@@ -1145,6 +1145,7 @@ void testMidiMenus(int& pass, int& fail);  // test_editor.cpp
 void testWavParse(int& pass, int& fail);     // test_wav.cpp
 void testSamplePool(int& pass, int& fail);   // test_sample_pool.cpp
 void testSoundBanks(int& pass, int& fail);   // test_sound_banks.cpp
+void testEditorBanks(int& pass, int& fail);  // test_banks.cpp
 void testMiniInput(int& pass, int& fail);    // test_mini.cpp
 void testIdentities(int& pass, int& fail);   // test_ident.cpp
 void testTyping(int& pass, int& fail);       // test_typing.cpp
@@ -1175,6 +1176,7 @@ int main() {
     testWavParse(gPass, gFail);
     testSamplePool(gPass, gFail);
     testSoundBanks(gPass, gFail);
+    testEditorBanks(gPass, gFail);
     testMiniInput(gPass, gFail);
     testIdentities(gPass, gFail);
     testTyping(gPass, gFail);

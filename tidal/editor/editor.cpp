@@ -138,14 +138,10 @@ Editor::Editor(Program& prog, Checkpoint& cp, uint8_t* undoArena, int undoBytes)
     memset(tokSpans_, 0, sizeof tokSpans_);  // kept zero from here on (cursor.cpp clears what it used)
     // 48 instrument slots, one per pad (the Tracker has 48 sample
     // instruments). Default: Dirt-Samples folders, so SuperDirt plays them.
+    memset(banks_, 0, sizeof banks_);
     for (int i = 0; i < kInstrumentSlots; i++) setInstrument(i, kDefaultInstruments[i]);
     memset(midiNames_, 0, sizeof midiNames_);
     info("ready");
-}
-
-void Editor::setInstrument(int i, const char* name) {
-    if (i < 0 || i >= kInstrumentSlots) return;
-    snprintf(samples_[i], sizeof samples_[i], "%s", name ? name : "");
 }
 
 void Editor::setMidiIdentity(int i, const char* name) {
@@ -685,6 +681,20 @@ Label Editor::cursorInfo() const {
     if (cps_ && cursor_ == prog_->cpsExpr && prog_->at(cursor_).kind != Kind::Num)
         return "setcps (Right: its numbers, Down: the blocks, jog: the BPM, Play sends it)";
     const Node& n = prog_->at(cursor_);
+    if (n.kind == Kind::MWord && !midiSlot() && cursorOnSample()) {  // where the sound lives
+        const char* w = prog_->str((int)n.a);
+        const EditorOutput::Sound st = soundState(w);
+        const int id = findSound(w);
+        Label m;
+        if (st == EditorOutput::Sound::Missing)
+            return m.printf(out_->canFindSounds() ? "%s: not in the project (Instrument: find it)" : "%s: not in the project", w), m;
+        if (id >= 0)
+            return m.printf("%s: bank %c, slot %d%s", w, bankLetter(bankOf(id)), bankSlot(id) + 1,
+                            st == EditorOutput::Sound::Loading  ? " (loading)"
+                            : st == EditorOutput::Sound::NoRoom ? " (doesn't fit in the sample memory beside what plays)"
+                                                                : ""),
+                   m;
+    }
     if (n.kind == Kind::Block) {  // the block's top: Up / Down = other blocks, Right = into it
         int k = 0, count = 0;
         for (int i = 0; i < prog_->blockCount(); i++)

@@ -152,6 +152,23 @@ static bool runKeys(Editor& ed, Framebuffer& fb, const std::string& keys) {
                 }
                 continue;
             }
+            if (id.rfind("instr+", 0) == 0) {  // hw:instr+s2+pad3 = pressed in turn while Instrument is held
+                press(ed, Control::Instr, false);
+                for (size_t at = 6; at <= id.size();) {
+                    size_t plus = id.find('+', at);
+                    if (plus == std::string::npos) plus = id.size();
+                    Control c2;
+                    if (!ctlFromId(id.substr(at, plus - at).c_str(), c2)) {
+                        fprintf(stderr, "unknown control '%s'\n", id.c_str());
+                        return false;
+                    }
+                    press(ed, c2, false);
+                    release(ed, c2);
+                    at = plus + 1;
+                }
+                release(ed, Control::Instr);
+                continue;
+            }
             // hw:pad20+pad24+pad27 = pads pressed in turn and held together
             // (a chord), released at the end; every press is released
             std::vector<Control> held;

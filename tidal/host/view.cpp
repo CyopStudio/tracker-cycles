@@ -117,7 +117,7 @@ void drawEditor(const Editor& ed, Framebuffer& fb, bool shift) {
             else if (lit || (c.flags & kCellFade)) fb.rect(px, yy - 1, adv, lineH, lit ? col::lit : col::litFade);
             if (c.flags & kCellGap) fb.rect(px - 3, yy - 1, 3, lineH, col::accent);  // gap cursor
             char ch[2] = {c.ch, 0};
-            fb.text(px, yy, ch, c.flags & kCellHold ? col::bg : sel ? 0xFFFFFF : (c.flags & (kCellField | kCellDim)) || (code && L.dim) ? col::dim : kStyle[(int)c.style]);
+            fb.text(px, yy, ch, c.flags & kCellHold ? col::bg : sel ? 0xFFFFFF : (c.flags & (kCellField | kCellDim)) || (code && L.dim && c.style != CodeStyle::SlotErr) ? col::dim : kStyle[(int)c.style]);
         }
     }
 

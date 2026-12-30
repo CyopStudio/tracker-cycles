@@ -12,6 +12,7 @@
 #include "fixed.h"
 #include "../core/tree.h"
 #include "../core/render.h"
+#include "../core/sound_banks.h"
 
 // Free typing (editor_text.cpp, editor_fields.cpp: ~28 KB of flash).
 // -DTC_FREE_TYPING=0 leaves it out.
@@ -80,9 +81,23 @@ public:
         cap = 0;
         return nullptr;
     }
+    // ---- instruments (1.2, docs/tidal_instruments.md) ----
+    // The sound code calls `name`: a block that names one still loading is
+    // grey, missing ones (and ones with no room) are red.
+    enum class Sound : uint8_t { Ready, Loading, NoRoom, Missing };
+    virtual Sound sound(const char* name) {
+        (void)name;
+        return Sound::Ready;
+    }
+    // Look for a missing sound among files ("Find kick..."); false: can't here
+    virtual bool canFindSounds() const { return false; }
+    virtual void findSound(const char* name) { (void)name; }
+    // room for another page's code (Editor::pageSounds / renameSound), nullptr: none
+    virtual Program* spareProgram() { return nullptr; }
+    virtual void betweenPages() {}  // between two pages of those: the music goes on
 };
 
-constexpr int kInstrumentSlots = 48;
+constexpr int kInstrumentSlots = kBankSlots;
 // Pages (1.1, docs/tidal_pages.md): a project's code in several .tidal files
 // that share the lets (lets.tidal) and the instruments
 constexpr int kMaxPages = 32;
@@ -91,6 +106,9 @@ constexpr int kPageNameLen = 15;
 int parsePageNames(const char* t, int len, char (*names)[kPageNameLen + 1]);
 constexpr int kLetsFile = -1;      // EditorOutput::readFile / writeFile ids: the lets
 constexpr int kPageListFile = -2;  // the page names, one per line (pages.txt)
+constexpr int kPageBanksFile = -3;  // the pages' banks, a letter each (banks.txt)
+// a sound named on page `page` (kLetsFile: in a let)
+using PageSoundFn = void (*)(void* ctx, int page, const char* name);
 constexpr int kMenuMax = 160;
 using NodeList = FixVec<uint16_t, 512>;
 
@@ -173,6 +191,7 @@ struct EditSpec {
     Str<4> op;
 };
 
+constexpr const char* kFindSoundLabel = "Find ";  // + the name and "..."
 constexpr const char* kDrumVoiceLabel = "+ drum voice (stack)";
 
 struct MenuItem {
@@ -272,12 +291,35 @@ public:
     bool insertAddsBlock() const;
     bool newBlockArmed() const { return newBlockArmed_; }
     void enterInstrument(int slot);
-    // instrument slot names (48, "" = empty), for pads and menus
+    // instrument slot names (48 of the bank shown, "" = empty), for pads and menus
     const char* instrument(int i) const { return i >= 0 && i < kInstrumentSlots ? samples_[i] : ""; }
-    void setInstrument(int i, const char* name);
+    void setInstrument(int id, const char* name);  // id: bank * 48 + slot
+    // ---- instrument banks (editor_banks.cpp) ----
+    int bank() const { return bank_; }  // the bank shown (the page's, unless Instrument is held)
+    int bankUsed(int b) const;
+    int findSound(const char* name) const;  // its id, the bank shown first; -1
+    void setPageBank(int b);
+    void stepBank(int d);  // the next / previous bank for the page
+    // Instrument is a modifier while held: Screen 1-8 = the banks (the page's
+    // from then on), a pad = that slot's sound into the code (the page keeps
+    // its bank). A short press acts on release, as before 1.2 on press.
+    void instrDown();
+    void instrUp();
+    void instrCancel();                      // the screen is left meanwhile
+    void instrLooked() { instrUsed_ = true; }  // held a while: no short press any more
+    bool instrHeld() const { return instrHeld_; }
+    void pressBankKey(int b);
+    void borrowInstrument(int slot);
+    // Every page's sample blocks and the lets: the names given to s / sound
+    // (a name used twice comes twice). False: a page couldn't be read.
+    bool pageSounds(PageSoundFn fn, void* ctx);
+    // `from` is now called `to`, in the code of every page; false: not in all of it
+    bool renameSound(const char* from, const char* to);
+    EditorOutput::Sound soundState(const char* name) const { return out_ ? out_->sound(name) : EditorOutput::Sound::Ready; }
     // MIDI identity names (docs/tidal_midi_identities.md): on MIDI blocks the
     // s pattern names a device, so pads / menus / jog offer these instead
     void setMidiIdentity(int i, const char* name);
+    const char* midiName(int i) const { return i >= 0 && i < kInstrumentSlots ? midiNames_[i] : ""; }
     // The identities themselves (their parameters' ranges and which device
     // has which, for the # / FX2 menus on MIDI blocks); nullptr = none.
     void setIdentities(const IdentitySet* ids) { ids_ = ids; drumValid_ = false; }
@@ -904,7 +946,16 @@ private:
     void setMuted(int s, bool on);
     bool trackerMode_ = true;
     EditorOutput* out_ = nullptr;
-    char samples_[kInstrumentSlots][16];
+    char banks_[kBanks][kInstrumentSlots][16];
+    char (*samples_)[16] = banks_[0];  // the bank shown
+    int bank_ = 0;
+    int8_t pageBank_[kMaxPages] = {};
+    bool instrHeld_ = false, instrUsed_ = false, instrPad_ = false;
+    void showBank(int b);
+    void bankMessage();
+    bool writeBanks(Label& msg);
+    void readBanks();
+    bool readSpare(Program& p, int page);
     char midiNames_[kInstrumentSlots][16];
     // the names an s pattern takes in the current block
     const char (*sounds() const)[16];  // editor_pads.cpp (a drum pattern: the device's drum sounds)

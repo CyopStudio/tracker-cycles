@@ -6,6 +6,7 @@
 // indented by 4; the current block scrolled into view by its pixel height.
 #include "layout.h"
 #include "../core/engine.h"
+#include "../core/sample_pool.h"
 #include "wrap.h"
 
 #include <stdio.h>
@@ -146,10 +147,32 @@ int typedText(const Editor& ed, bool cps, LayoutScratch& s, int n) {
     return n;
 }
 
+// The sounds a sample block names: missing ones red; returns whether one is
+// still being loaded (the block is grey).
+struct SoundPaint {
+    const Editor& ed;
+    uint16_t blk;
+    LayoutScratch& s;
+    int n;
+    bool loading;
+};
+bool paintSounds(const Editor& ed, uint16_t blk, LayoutScratch& s, int n) {
+    SoundPaint c{ed, blk, s, n, false};
+    forEachSound(ed.prog(), blk, [](void* ctx, const Program& p, uint16_t node) {
+        SoundPaint& c = *static_cast<SoundPaint*>(ctx);
+        const EditorOutput::Sound st = c.ed.soundState(p.str((int)p.at(node).a));
+        if (st == EditorOutput::Sound::Loading) c.loading = true;
+        if (st != EditorOutput::Sound::Missing && st != EditorOutput::Sound::NoRoom) return;
+        const Span& sp = c.s.spans[node];  // (0, 0: in a let's own code)
+        for (int i = sp.start; i < sp.end && i < c.n; i++) c.s.style[i] = CodeStyle::SlotErr;
+    }, &c);
+    return c.loading;
+}
+
 // One block (or the setcps line) into s: text, styles, flags, rows /
 // columns. Returns the character count; rows = wrapped line count.
 int layoutText(const Editor& ed, uint16_t blk, bool cps, bool cur, bool lit, int slot, double now, int cols,
-               LayoutScratch& s, int& rows) {
+               LayoutScratch& s, int& rows, bool* waiting = nullptr) {
     const Program& p = ed.prog();
     if (s.clean != kSpansClean) {  // the first use (raw storage on the device)
         memset(s.spans, 0, sizeof s.spans);
@@ -187,6 +210,8 @@ int layoutText(const Editor& ed, uint16_t blk, bool cps, bool cur, bool lit, int
         }
         for (int i = 0; i < n && s.text[i] != ' '; i++) s.style[i] = st;
     }
+    // (measuring its height doesn't ask for them)
+    if (waiting) *waiting = !cps && blk && (slot == kLetSlot || slot < kSampleSlots) && paintSounds(ed, blk, s, n);
     if (lit) paintFns(ed, slot, now, s, n);
     if (lit)  // steps whose events sound now (only on the slot's playing block)
         for (const Editor::LitStep& l : ed.litSteps()) {
@@ -449,7 +474,8 @@ void layoutCode(const Editor& ed, double now, const CodeGeometry& gIn, CodeScree
             } else {
                 const bool cps = rw.idx == -2;
                 int lines = 1;
-                const int n = layoutText(ed, rw.blk, cps, cur, !cps && litFor(rw), rw.slot, now, g.cols, s, lines);
+                bool waiting = false;
+                const int n = layoutText(ed, rw.blk, cps, cur, !cps && litFor(rw), rw.slot, now, g.cols, s, lines, &waiting);
                 const bool selected = cps || p.block[rw.slot] == rw.blk;  // dN's selected alternative
                 const LineBar bar = cps ? (ed.cpsSent() ? LineBar::CpsSent : LineBar::CpsEdited)
                                         : cur && ed.textTyping() && ed.textRefused() ? LineBar::Refused
@@ -460,7 +486,7 @@ void layoutCode(const Editor& ed, double now, const CodeGeometry& gIn, CodeScree
                     CodeLine* l = newLine(out, yy + r * g.lineH, cps ? LineKind::Cps : LineKind::Code);
                     if (!l) break;
                     l->bar = bar;
-                    l->dim = !selected;
+                    l->dim = !selected || waiting;
                     while (i < n && s.row[i] == r) {
                         if (l->n < kCodeCols) {
                             CodeCell& c = l->cell[l->n];

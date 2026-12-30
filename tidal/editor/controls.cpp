@@ -164,6 +164,21 @@ Command controlCommand(const Editor& ed, Control c, bool shift) {
         }
         return {};
     }
+    if (ed.instrHeld()) {  // Instrument held: Screen 1-8 = banks A-H, the pads = the bank's slots
+        Command k;
+        if (c >= Control::Screen0 && c <= Control::Screen7) {
+            k.type = Command::Bank;
+            k.key = (int)c - (int)Control::Screen0;
+            const int used = ed.bankUsed(k.key);
+            k.label.printf(k.key == ed.bank() ? "[Bank %c]" : "Bank %c", bankLetter(k.key));
+            if (used) k.label += " " + Str<24>(tnum(used).c_str());
+        } else if (isPad(c)) {
+            k.type = Command::Instrument;
+            k.instrument = padIndex(c);
+            k.label = ed.midiSlot() ? ed.midiName(k.instrument) : ed.instrument(k.instrument);
+        }
+        return k;
+    }
     if (isPad(c)) {
         int i = padIndex(c), row = i / kPadCols, col = i % kPadCols;
         if (!shift && ed.padInstruments()) {
@@ -335,6 +350,10 @@ bool press(Editor& ed, Control c, bool shift) {
         ed.playDown(shift);
         return true;
     }
+    if (c == Control::Instr && !shift && !ed.menuOpen() && !ed.keyboardOpen() && !ed.playHeld() && !ed.instrHeld()) {
+        ed.instrDown();  // what it did before 1.2 on release, if nothing was picked
+        return true;
+    }
     Command k = controlCommand(ed, c, shift);
     switch (k.type) {
         case Command::Act: ed.act(k.action); return true;
@@ -344,11 +363,13 @@ bool press(Editor& ed, Control c, bool shift) {
             if (!k.rest) ed.entryPadDown(padIndex(c));  // held: the next pads make a chord
             return true;
         case Command::Instrument:
-            ed.enterInstrument(k.instrument);
+            if (ed.instrHeld()) ed.borrowInstrument(k.instrument);
+            else ed.enterInstrument(k.instrument);
             ed.entryPadDown(padIndex(c));
             return true;
         case Command::Mute: ed.mutePad(k.slot); return true;
         case Command::Page: ed.pressPageKey(k.key); return true;
+        case Command::Bank: ed.pressBankKey(k.key); return true;
         case Command::Key: ed.kbdKey(k.key); return true;
         default: return false;
     }
@@ -356,6 +377,7 @@ bool press(Editor& ed, Control c, bool shift) {
 
 void release(Editor& ed, Control c) {
     if (c == Control::Pattern) ed.playUp();
+    if (c == Control::Instr) ed.instrUp();
     if (isPad(c)) ed.entryPadUp(padIndex(c));
 }
 

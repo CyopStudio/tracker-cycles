@@ -41,6 +41,9 @@ void pageDefaultName(char* out, int n) { snprintf(out, kPageNameLen + 1, "page%d
 void Editor::resetPages() {
     pages_ = 1;
     page_ = pageScroll_ = 0;
+    memset(pageBank_, 0, sizeof pageBank_);
+    instrHeld_ = false;
+    showBank(0);
     memset(pageNames_, 0, sizeof pageNames_);
     pageDefaultName(pageNames_[0], 1);
     for (int s = 0; s < kSlots; s++) playPage_[s] = -1;
@@ -101,6 +104,8 @@ bool Editor::loadProject(Label& err) {
         const int n = parsePageNames(text, len, pageNames_);
         if (n > 0) pages_ = n;
     }
+    readBanks();
+    showBank(pageBank_[0]);
     const bool ok = readProgram(0, err);
     if (!ok) prog_->clear();
     afterLoad();
@@ -121,7 +126,7 @@ bool Editor::writePages(Label& msg) {
     char list[kMaxPages * (kPageNameLen + 1) + 1];
     int n = 0;
     for (int i = 0; i < pages_; i++) n += snprintf(list + n, sizeof list - n, "%s\n", pageNames_[i]);
-    return out_->writeFile(kPageListFile, nullptr, list, n, msg);
+    return out_->writeFile(kPageListFile, nullptr, list, n, msg) && writeBanks(msg);
 }
 
 void Editor::gotoPage(int i) {
@@ -155,6 +160,8 @@ void Editor::gotoPage(int i) {
         i = from;
     }
     page_ = i;
+    instrHeld_ = false;
+    showBank(pageBank_[i]);
     afterLoad();
     // the blocks of this page that play: theirs again (and their highlights)
     for (int s = 0; s < kSlots; s++) {
@@ -219,6 +226,7 @@ void Editor::newPage() {
     Label m;
     if (!out_->writeFile(pages_, nullptr, "", 0, m)) return error(m);  // empty (not a file left from before)
     memcpy(pageNames_[pages_], name, sizeof name);
+    pageBank_[pages_] = (int8_t)bank_;
     pages_++;
     gotoPage(pages_ - 1);
     if (page_ == pages_ - 1) info(Text("new page ") + name + " (Pattern + Shift+Config renames it)");
@@ -244,7 +252,10 @@ void Editor::deletePage() {
     }
     out_->writeFile(pages_ - 1, nullptr, "", 0, m);
     const Text gone = pageNames_[page_];
-    for (int j = page_; j + 1 < pages_; j++) memcpy(pageNames_[j], pageNames_[j + 1], sizeof pageNames_[j]);
+    for (int j = page_; j + 1 < pages_; j++) {
+        memcpy(pageNames_[j], pageNames_[j + 1], sizeof pageNames_[j]);
+        pageBank_[j] = pageBank_[j + 1];
+    }
     pages_--;
     memset(pageNames_[pages_], 0, sizeof pageNames_[pages_]);
     for (int s = 0; s < kSlots; s++)
@@ -253,6 +264,7 @@ void Editor::deletePage() {
     Label err;
     if (!readProgram(to, err)) prog_->clear();
     page_ = to;
+    showBank(pageBank_[to]);
     afterLoad();
     for (int s = 0; s < kSlots; s++) {
         if (playPage_[s] < 0) continue;

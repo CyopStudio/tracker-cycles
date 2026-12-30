@@ -178,6 +178,10 @@ void Editor::applyMenuItem(int i, bool wasOnOp) {
         return textWrapFn(s);
     }
     MenuItem& it = menu_[i];
+    if (it.label.startsWith(kFindSoundLabel)) {
+        menuOpen_ = false;
+        return out_->findSound(it.label.substr((int)strlen(kFindSoundLabel), it.label.size() - (int)strlen(kFindSoundLabel) - 3).c_str());
+    }
     if (it.label.startsWith("# ")) lastControl_ = it.label.substr(2);
     menuOpen_ = false;
     uint16_t nn = 0;
@@ -236,6 +240,11 @@ void Editor::openSamples() {
     if (!cursor_) return;
     MenuList& items = menuBuild();
     bool mini = isMiniKind(prog_->at(cursor_).kind);
+    if (out_ && out_->canFindSounds() && !midiSlot() && prog_->at(cursor_).kind == Kind::MWord && padInstruments()) {
+        const Text w = prog_->str((int)prog_->at(cursor_).a);
+        if (soundState(w.c_str()) == EditorOutput::Sound::Missing)  // (as an edit it changes nothing)
+            addReplaceItems(items, kFindSoundLabel + w + "...", w, true);
+    }
     for (int si = 0; si < kInstrumentSlots; si++) {
         const Text s = sounds()[si];
         if (s.empty()) continue;
