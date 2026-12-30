@@ -6,6 +6,14 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+### Buttons that stopped working come back (1.2, Original Tracker)
+
+- One failed message to the chip that reads the buttons could leave every
+  button dead while the wheel, sound and screen went on, sometimes until the
+  USB cable was pulled (the power button doesn't cut the chip's power). The
+  Tracker now notices and sets the chip up again within about a second, also
+  at start-up. The pads have the same chip and the same fix.
+
 ### Eight banks of instruments, loaded as you need them (1.2)
 
 - A project has eight banks, A to H, of 48 instruments: 384 sounds. Only what
