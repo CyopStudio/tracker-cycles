@@ -11,6 +11,8 @@
 
 #if FILEMANAGER_HANDLE_SYNTH == 1
 #include "Synth.h"
+#elif defined(FEATURE_TB303)
+#include "../tb303/tb303_synth.h"
 #endif
 
 #include <string.h>
@@ -369,6 +371,8 @@ void cFileManager::getDefaultProject(struct strMtProject* source)
     {
         synth->initSynthPartSettings(part, source->values.synthPart[part]);
     }
+#elif defined(FEATURE_TB303)
+    tb303NewProject(source->values.synthPart[0]);
 #endif
 }
 

@@ -10,6 +10,9 @@
 
 #ifdef GUI_HANDLE_SYNTH
 #include "Synth.h"
+#ifdef FEATURE_TB303
+#include "../tb303/tb303_synth.h"
+#endif
 #endif
 
 #include "config.h"
@@ -426,14 +429,14 @@ int InterfacePopups::convertInstrumentIdxToPopupListPos(enumStepPopups stepPopup
 
     if (stepPopupType == stepPopupInstr)
     {
-#if GUI_HANDLE_SYNTH
-        listPos = instrIdx < SYNTH_INSTRUMENTS_START_IDX ? instrIdx + kSynthInstrumentsCount
+#ifdef HAS_SYNTH_PARTS
+        listPos = instrIdx < SYNTH_INSTRUMENTS_START_IDX ? instrIdx + kSynthParts
                                                          : instrIdx - SYNTH_INSTRUMENTS_START_IDX;
 #else
         listPos = instrIdx;
 #endif
     }
-#if GUI_HANDLE_SYNTH
+#ifdef HAS_SYNTH_PARTS
     else if (stepPopupType == stepPopupOnlyMidiInstr)
 #else
     else if (stepPopupType == stepPopupOnlyMidiInstr ||
@@ -447,7 +450,7 @@ int InterfacePopups::convertInstrumentIdxToPopupListPos(enumStepPopups stepPopup
         }
         listPos = instrIdx - MIDI_INSTRUMENTS_START_IDX;
     }
-#if GUI_HANDLE_SYNTH
+#ifdef HAS_SYNTH_PARTS
     else if (stepPopupType == stepPopupOnlySynthAndMidiInstr)
     {
         if (instrIdx < MIDI_INSTRUMENTS_START_IDX)
@@ -456,7 +459,7 @@ int InterfacePopups::convertInstrumentIdxToPopupListPos(enumStepPopups stepPopup
         }
         listPos = instrIdx >= SYNTH_INSTRUMENTS_START_IDX
                     ? instrIdx - SYNTH_INSTRUMENTS_START_IDX
-                    : instrIdx - MIDI_INSTRUMENTS_START_IDX + kSynthInstrumentsCount;
+                    : instrIdx - MIDI_INSTRUMENTS_START_IDX + kSynthParts;
     }
 #endif
     return listPos;
@@ -683,14 +686,14 @@ void InterfacePopups::setStepPopupValue(int16_t value)
         {
             value = clamp<int8_t>(value, 0, kTotalInstrumentsCount - 1);
             selectedActualItem = value;
-#if GUI_HANDLE_SYNTH
-            if (value < kSynthInstrumentsCount)
+#ifdef HAS_SYNTH_PARTS
+            if (value < kSynthParts)
             {
                 mtProject.values.lastUsedInstrument = SYNTH_INSTRUMENTS_START_IDX + value;
             }
             else
             {
-                mtProject.values.lastUsedInstrument = value - kSynthInstrumentsCount;
+                mtProject.values.lastUsedInstrument = value - kSynthParts;
             }
 #else
             mtProject.values.lastUsedInstrument = value;
@@ -705,14 +708,14 @@ void InterfacePopups::setStepPopupValue(int16_t value)
             value = clamp<int8_t>(value,
                                   0,
                                   kMidiInstrumentsCount
-#if GUI_HANDLE_SYNTH
-                                    + kSynthInstrumentsCount
+#ifdef HAS_SYNTH_PARTS
+                                    + kSynthParts
 #endif
                                     - 1);
 
             selectedActualItem = value;
-#if GUI_HANDLE_SYNTH
-            if (selectedActualItem < kSynthInstrumentsCount)
+#ifdef HAS_SYNTH_PARTS
+            if (selectedActualItem < kSynthParts)
             {
                 mtProject.values.lastUsedInstrument =
                   SYNTH_INSTRUMENTS_START_IDX + selectedActualItem;
@@ -720,7 +723,7 @@ void InterfacePopups::setStepPopupValue(int16_t value)
             else
             {
                 mtProject.values.lastUsedInstrument =
-                  MIDI_INSTRUMENTS_START_IDX + (selectedActualItem - kSynthInstrumentsCount);
+                  MIDI_INSTRUMENTS_START_IDX + (selectedActualItem - kSynthParts);
             }
 #else
             mtProject.values.lastUsedInstrument = MIDI_INSTRUMENTS_START_IDX + (selectedActualItem);
@@ -812,15 +815,15 @@ void InterfacePopups::changeStepPopupValue(int16_t value, InterfacePopups::Popup
             selectedActualItem =
               clamp<int8_t>(selectedActualItem + value, 0, kTotalInstrumentsCount - 1);
 
-#if GUI_HANDLE_SYNTH
-            if (selectedActualItem < kSynthInstrumentsCount)
+#ifdef HAS_SYNTH_PARTS
+            if (selectedActualItem < kSynthParts)
             {
                 mtProject.values.lastUsedInstrument =
                   SYNTH_INSTRUMENTS_START_IDX + selectedActualItem;
             }
             else
             {
-                mtProject.values.lastUsedInstrument = selectedActualItem - kSynthInstrumentsCount;
+                mtProject.values.lastUsedInstrument = selectedActualItem - kSynthParts;
             }
 #else
             mtProject.values.lastUsedInstrument = selectedActualItem;
@@ -834,10 +837,10 @@ void InterfacePopups::changeStepPopupValue(int16_t value, InterfacePopups::Popup
         case stepPopupOnlySynthAndMidiInstr:
         {
             selectedActualItem = clamp<int8_t>(
-              selectedActualItem + value, 0, kSynthInstrumentsCount + kMidiInstrumentsCount - 1);
+              selectedActualItem + value, 0, kSynthParts + kMidiInstrumentsCount - 1);
 
-#if GUI_HANDLE_SYNTH
-            if (selectedActualItem < kSynthInstrumentsCount)
+#ifdef HAS_SYNTH_PARTS
+            if (selectedActualItem < kSynthParts)
             {
                 mtProject.values.lastUsedInstrument =
                   SYNTH_INSTRUMENTS_START_IDX + selectedActualItem;
@@ -845,7 +848,7 @@ void InterfacePopups::changeStepPopupValue(int16_t value, InterfacePopups::Popup
             else
             {
                 mtProject.values.lastUsedInstrument =
-                  MIDI_INSTRUMENTS_START_IDX + (selectedActualItem - kSynthInstrumentsCount);
+                  MIDI_INSTRUMENTS_START_IDX + (selectedActualItem - kSynthParts);
             }
 #else
             mtProject.values.lastUsedInstrument = MIDI_INSTRUMENTS_START_IDX + selectedActualItem;
@@ -964,13 +967,17 @@ int InterfacePopups::listInstruments(enumStepPopups mode)
 {
     int instrIdx = 0;
 
-#if GUI_HANDLE_SYNTH
+#ifdef HAS_SYNTH_PARTS
     if (mode != stepPopupOnlyMidiInstr)
     {
-        for (uint8_t i = 0; i < kSynthInstrumentsCount; i++)
+        for (uint8_t i = 0; i < kSynthParts; i++)
         {
             strncpy(&interfaceGlobals.intrumentsNames[instrIdx][0],
+#ifdef FEATURE_TB303
+                    tb303DisplayName(),
+#else
                     mtInterface.synth->getSynthName(i).c_str(),
+#endif
                     SAMPLE_NAME_SIZE);
             interfaceGlobals.intrumentsNames[instrIdx][SAMPLE_NAME_SIZE] = 0;
             interfaceGlobals.ptrIntrumentsNames[instrIdx] =

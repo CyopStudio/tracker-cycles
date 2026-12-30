@@ -5159,9 +5159,9 @@ void cPatternEditor::refreshLastUsedInstrument()
     {
         mtProject.values.lastUsedNote = actualStep->note;
 
-#if GUI_HANDLE_SYNTH
+#ifdef HAS_SYNTH_PARTS
         int kMaxInstruments =
-          kSampleInstrumentsCount + kMidiInstrumentsCount + kSynthInstrumentsCount - 1;
+          kSampleInstrumentsCount + kMidiInstrumentsCount + kSynthParts - 1;
 #else
         int kMaxInstruments = kSampleInstrumentsCount + kMidiInstrumentsCount - 1;
 #endif

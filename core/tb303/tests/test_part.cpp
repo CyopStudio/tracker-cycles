@@ -1,0 +1,263 @@
+// Runs the TB303 part on a PC: make -C core/tb303/tests [PATCHES=<folder with TB303 .patch files>]
+#include "../tb303_part.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <vector>
+
+using namespace tb303;
+
+static int failed = 0;
+#define CHECK(what)                                                                                \
+    do                                                                                             \
+    {                                                                                              \
+        if (!(what))                                                                               \
+        {                                                                                          \
+            printf("%s:%d: %s\n", __FILE__, __LINE__, #what);                                      \
+            failed++;                                                                              \
+        }                                                                                          \
+    } while (0)
+
+static constexpr float kRate = 44117.647f;
+
+static float loudness(Part& part, int blocks)
+{
+    float sum = 0.0f;
+    float buffer[128];
+    for (int b = 0; b < blocks; b++)
+    {
+        part.render(buffer, 128);
+        for (float x : buffer)
+        {
+            CHECK(std::isfinite(x) && std::fabs(x) < 4.0f);
+            sum += x * x;
+        }
+    }
+    return std::sqrt(sum / (128.0f * blocks));
+}
+
+// The pitch in Hz, from the rising zero crossings of a second.
+static float pitch(Part& part)
+{
+    int crossings = 0;
+    float last = 0.0f;
+    float buffer[128];
+    for (int b = 0; b < 344; b++)
+    {
+        part.render(buffer, 128);
+        for (float x : buffer)
+        {
+            crossings += last < 0.0f && x >= 0.0f;
+            last = x;
+        }
+    }
+    return static_cast<float>(crossings) * kRate / (344.0f * 128.0f);
+}
+
+static void dull(Part& part) // a plain tone, so that crossings are cycles
+{
+    part.setParam(kCutoff, 300.0f);
+    part.setParam(kResonance, 0.0f);
+    part.setParam(kEnvMod, 0.0f);
+    part.setParam(kAccent, 0.0f);
+    part.setParam(kDrift, 0.0f);
+    part.setParam(kQuirk, 0.0f);
+    part.setParam(kSlideTime, 0.01f);
+}
+
+static void testParams()
+{
+    char text[24];
+    for (int id = 0; id < kParamCount; id++)
+    {
+        const ParamInfo& p = paramInfo(id);
+        CHECK(std::fabs(fromKnob(id, toKnob(id, p.init)) - p.init) < (p.max - p.min) * 2e-4f);
+        CHECK(std::fabs(fromKnob(id, -1.0f) - p.min) < 1e-4f);
+        CHECK(std::fabs(fromKnob(id, 2.0f) - p.max) < (p.max - p.min) * 1e-4f);
+        for (int other = 0; other < id; other++)
+        {
+            CHECK(paramInfo(other).cc != p.cc);
+        }
+        for (float v : { p.min, p.init, p.max })
+        {
+            formatParam(id, v, text, sizeof(text));
+            CHECK(strlen(text) > 0 && strlen(text) < 12);
+        }
+    }
+    formatParam(kAttack, 0.004f, text, sizeof(text));
+    CHECK(!strcmp(text, "4.0 ms"));
+    formatParam(kDecay, 0.9f, text, sizeof(text));
+    CHECK(!strcmp(text, "0.90 s"));
+    formatParam(kSquareBias, -0.05f, text, sizeof(text));
+    CHECK(!strcmp(text, "-5 %"));
+    formatParam(kStepOctave, -2.0f, text, sizeof(text));
+    CHECK(!strcmp(text, "-2 oct"));
+    CHECK(std::fabs(dbToAmplitude(-6.0f) - 0.501187f) < 1e-4f);
+    CHECK(dbToAmplitude(-96.0f) == 0.0f);
+
+    Part part(kRate);
+    part.setParam(kCutoff, NAN);
+    CHECK(part.param(kCutoff) == 20.0f);
+    part.setParam(kUnit, 3.6f);
+    CHECK(part.param(kUnit) == 4.0f);
+    part.setParam(99, 1.0f);
+}
+
+static void testPatches(const char* folder)
+{
+    CHECK(kPresetCount == 11);
+    uint8_t data[kPatchMaxSize];
+    for (int i = 0; i < kPresetCount; i++)
+    {
+        Patch patch;
+        memcpy(patch.values, kPresets[i].values, sizeof(patch.values));
+        const size_t size = writePatch(patch, data, sizeof(data));
+        CHECK(size > 400);
+        Patch back;
+        CHECK(readPatch(data, size, back));
+        CHECK(!memcmp(back.values, patch.values, sizeof(patch.values)));
+        if (folder)
+        {
+            std::ifstream file(std::string(folder) + "/" + kPresets[i].name + ".patch", std::ios::binary);
+            const std::vector<char> theirs((std::istreambuf_iterator<char>(file)), {});
+            CHECK(theirs.size() == size && !memcmp(theirs.data(), data, size));
+        }
+    }
+    if (folder)
+    {
+        printf("the same files as in %s\n", folder);
+    }
+
+    Patch patch;
+    memcpy(patch.values, kPresets[0].values, sizeof(patch.values));
+    patch.typeId = 300;
+    const size_t size = writePatch(patch, data, sizeof(data));
+    Patch back;
+    CHECK(readPatch(data, size, back) && back.typeId == 300);
+    CHECK(writePatch(patch, data, 100) == 0);
+    // Cut off or damaged anywhere: refused or read, but never out of range.
+    writePatch(patch, data, sizeof(data));
+    for (size_t n = 0; n < size; n++)
+    {
+        Patch part;
+        if (readPatch(data, n, part))
+        {
+            CHECK(!memcmp(part.values, patch.values, sizeof(part.values)) || n >= 7 * kOldParamCount);
+        }
+        std::vector<uint8_t> bad(data, data + size);
+        bad[n] ^= 0x55;
+        Patch from;
+        if (readPatch(bad.data(), size, from))
+        {
+            for (int id = 0; id < kParamCount; id++)
+            {
+                CHECK(from.values[id] >= paramInfo(id).min && from.values[id] <= paramInfo(id).max);
+            }
+        }
+    }
+    CHECK(!readPatch(nullptr, 0, back));
+}
+
+static void testNotes()
+{
+    Part part(kRate);
+    dull(part);
+    CHECK(!part.active());
+    part.noteOn(57, 100); // 220 Hz
+    CHECK(std::fabs(pitch(part) - 220.0f) < 2.0f);
+    part.noteOn(69, 100); // slides up
+    loudness(part, 40);
+    CHECK(std::fabs(pitch(part) - 440.0f) < 2.0f);
+    part.noteOff(69); // and back to the one still held
+    loudness(part, 40);
+    CHECK(std::fabs(pitch(part) - 220.0f) < 2.0f);
+    part.pitchBend(8191);
+    CHECK(std::fabs(pitch(part) - 246.9f) < 2.0f);
+    part.pitchBend(0);
+    part.noteOff(57);
+    loudness(part, 4);
+    CHECK(loudness(part, 4) == 0.0f);
+
+    // Releasing a lower one in a stack changes nothing; more notes than fit don't hang.
+    for (int n = 40; n < 60; n++)
+    {
+        part.noteOn(static_cast<uint8_t>(n), 100);
+    }
+    for (int n = 40; n < 60; n++)
+    {
+        CHECK(loudness(part, 1) > 0.0f);
+        part.noteOff(static_cast<uint8_t>(n));
+    }
+    loudness(part, 4);
+    CHECK(loudness(part, 2) == 0.0f);
+    part.noteOn(50, 100);
+    part.noteOn(52, 100);
+    part.controlChange(123, 0);
+    loudness(part, 4);
+    CHECK(loudness(part, 2) == 0.0f);
+    part.noteOn(50, 100);
+    part.noteOn(50, 0); // a note off
+    loudness(part, 4);
+    CHECK(loudness(part, 2) == 0.0f);
+}
+
+static void testAccent()
+{
+    const auto play = [](uint8_t velocity, int macroCc, uint8_t value)
+    {
+        Part part(kRate);
+        part.setParam(kDrift, 0.0f);
+        part.noteOn(45, velocity);
+        if (macroCc)
+        {
+            part.controlChange(static_cast<uint8_t>(macroCc), value); // just after, as the Tracker does
+        }
+        const float level = loudness(part, 12);
+        return level;
+    };
+    const float plain = play(100, 0, 0);
+    CHECK(play(101, 0, 0) > plain * 1.05f);
+    CHECK(play(100, kMacroCc + 4, 127) == play(127, 0, 0));
+    CHECK(play(100, kMacroCc + 4, 63) == plain);
+    CHECK(play(100, kMacroCc + 0, 63) == plain && play(100, kMacroCc + 0, 64) == plain);
+    CHECK(play(100, kMacroCc + 0, 127) != plain);
+}
+
+static void testMacros()
+{
+    Part part(kRate);
+    dull(part);
+    const struct { uint8_t value; float hz; } octaves[] = {
+        { 0, 55.0f }, { 32, 110.0f }, { 63, 220.0f }, { 64, 220.0f }, { 96, 440.0f }, { 127, 880.0f }
+    };
+    for (const auto& o : octaves)
+    {
+        part.controlChange(kMacroCc + 5, o.value);
+        part.noteOn(57, 100);
+        loudness(part, 20);
+        CHECK(std::fabs(pitch(part) - o.hz) < 2.0f);
+        part.noteOff(57);
+        loudness(part, 200);
+    }
+    // A macro doesn't change what is saved.
+    CHECK(part.param(kStepOctave) == 0.0f);
+    part.controlChange(74, 127);
+    CHECK(std::fabs(part.param(kCutoff) - 10000.0f) < 5.0f);
+    part.controlChange(20, 127);
+    CHECK(part.param(kWave) == 1.0f);
+}
+
+int main(int argc, char** argv)
+{
+    testParams();
+    testPatches(argc > 1 ? argv[1] : nullptr);
+    testNotes();
+    testAccent();
+    testMacros();
+    printf(failed ? "%d checks failed\n" : "all checks passed\n", failed);
+    return failed != 0;
+}

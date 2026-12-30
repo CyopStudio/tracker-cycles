@@ -2761,6 +2761,14 @@ void cInstrumentEditor::cancelPopups()
     if (mtPopups.getStepPopupState() != stepPopupNone)
     {
         mtPopups.hideStepPopups();
+#ifdef FEATURE_TB303
+        if (isSynthInstrument(mtProject.values.lastUsedInstrument))
+        {
+            mtInterface.deactivateModule(this);
+            mtInterface.activateModule(this, 0); // opens the TB303's screen
+            return;
+        }
+#endif
 
         if (isSampleInstrument(mtProject.values.lastUsedInstrument) && isEffectsWindow)
         {
@@ -2992,6 +3000,12 @@ static void functInstrument(uint8_t state)
             IE->editorInstrument = &mtProject.instrument[mtProject.values.lastUsedInstrument];
         }
         IE->cancelPopups();
+#ifdef FEATURE_TB303
+        if (!mtInterface.isInstrumentParamsScreenActive())
+        {
+            return; // the TB303 was picked
+        }
+#endif
 
         IE->lightUpPadBoard();
     }

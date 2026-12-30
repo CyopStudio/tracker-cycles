@@ -3,7 +3,7 @@
 
 #include "AudioStream.h"
 
-#ifdef FEATURE_SYNTH
+#ifdef HAS_SYNTH_PARTS
 constexpr uint8_t MUX_SIZE = 10 + kSynthParts;
 #else
 constexpr uint8_t MUX_SIZE = 10;

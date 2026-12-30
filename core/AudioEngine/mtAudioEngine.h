@@ -51,7 +51,7 @@ class audioEngine
     void connectVoiceToOutput(AudioVoice* voice, AudioOutput* output, int idx);
     void connectInputToOutput(AudioInput* input, AudioOutput* output);
     void connectMixerToOutput(MixerAndFxs<kVoices>* mixerAndFxs, AudioOutput* output);
-#ifdef FEATURE_SYNTH
+#ifdef HAS_SYNTH_PARTS
     void connectSynthToMixer(MixerAndFxs<kVoices>* mixerAndFxs, SynthVoice* synth);
     void connectSynthToExportQueue(SynthVoice* synth, ExportQueues* exportQueues);
     void connectSynthToOutput(SynthVoice* synth, AudioOutput* output);
@@ -89,7 +89,7 @@ class audioEngine
     void setLimiterRelease(float release);
     void setLimiterThreshold(uint16_t threshold);
     void setLimiterSidechain(uint8_t sidechain);
-#ifdef FEATURE_SYNTH
+#ifdef HAS_SYNTH_PARTS
     enum SynthValuesSource
     {
         kInstrument,
@@ -130,7 +130,9 @@ class audioEngine
     bool isSynthFx(uint8_t fx_id);
     void seqSynthFx(uint8_t fx_id, uint8_t fx_val, uint8_t fx_n, uint8_t synthIdx);
     void refreshSynthInstrumentParams(SynthPartSettings& synthSettings, int synthIdx);
+#ifdef FEATURE_SYNTH
     float getSynthVoiceRMS(uint8_t channel, int synthIdx);
+#endif
 #endif
     void muteTrack(uint8_t channel, uint8_t state);
     void soloTrack(uint8_t channel, uint8_t state);
@@ -193,7 +195,7 @@ class audioEngine
     friend class playerEngine;
 
   private:
-#ifdef FEATURE_SYNTH
+#ifdef HAS_SYNTH_PARTS
     void updateSynthParams();
     void updateSynthParam(int synthIdx, SynthParam param);
     void applySynthValue(int synthIdx, SynthParam param, float value);
@@ -233,10 +235,16 @@ class audioEngine
     AudioPlaySdWav playerWavFromSD;
     AudioSynthWaveform testWaveform;
     AudioPlayMemory metronomeTick;
+#ifdef FEATURE_TB303
+    // Before the mixer, as the nodes run in the order they are made: its blocks are used at once.
+    SynthVoice synthVoice;
+#endif
     MixerAndFxs<kVoices> mixerAndFxs;
 
-#ifdef FEATURE_SYNTH
+#ifdef HAS_SYNTH_PARTS
+#ifndef FEATURE_TB303
     SynthVoice synthVoice;
+#endif
     std::optional<float> synthParams[kSynthParts][SynthParam::kSynthParamsCount]
                                     [SynthValuesSource::kSynthValuesSourceCount] = {};
     std::bitset<SynthParam::kSynthParamsCount>

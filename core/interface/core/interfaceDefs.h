@@ -456,6 +456,13 @@ class InterfaceGlobals
                                                                   "d - CC D / MACRO 4",
                                                                   "e - CC E / MACRO 5",
                                                                   "f - CC F / MACRO 6",
+#elif defined(FEATURE_TB303)
+                                                                  "a - CC A / 303 Cutoff",
+                                                                  "b - CC B / 303 Reso",
+                                                                  "c - CC C / 303 Env Mod",
+                                                                  "d - CC D / 303 Slide",
+                                                                  "e - CC E / 303 Accent",
+                                                                  "f - CC F / 303 Octave",
 #else
                                                                   "a - CC A",
                                                                   "b - CC B",
@@ -512,6 +519,13 @@ class InterfaceGlobals
                                                                        "CC D / MACRO 4",
                                                                        "CC E / MACRO 5",
                                                                        "CC F / MACRO 6",
+#elif defined(FEATURE_TB303)
+                                                                       "CC A / 303 Cutoff",
+                                                                       "CC B / 303 Reso",
+                                                                       "CC C / 303 Env Mod",
+                                                                       "CC D / 303 Slide",
+                                                                       "CC E / 303 Accent",
+                                                                       "CC F / 303 Octave",
 #else
                                                                        "CC A",
                                                                        "CC B",

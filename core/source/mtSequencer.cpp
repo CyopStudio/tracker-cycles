@@ -539,7 +539,7 @@ AUDIO_CORE_RAM void Sequencer::play_microStep(int row)
                 _fx.value = randomisedValue;
                 stepToSend.fx[fxIndex].value = _fx.value;
             }
-#ifdef FEATURE_SYNTH
+#ifdef HAS_SYNTH_PARTS
             if (isSynthInstrument(stepToSend.instrument) && engine.isSynthFx(_fx.type))
             {
                 int synthIdx = instrumentIdxToMidiChannel(stepToSend.instrument) - 1;
@@ -596,7 +596,7 @@ AUDIO_CORE_RAM void Sequencer::play_microStep(int row)
                         playerRow.cancelStep = 0;
                         playerRow.roll.reset();
                     }
-#ifdef FEATURE_SYNTH
+#ifdef HAS_SYNTH_PARTS
                     if (isSynthInstrument(stepSent.instrument) && engine.isSynthFx(_fx.type))
                     {
                         int synthIdx = instrumentIdxToMidiChannel(stepSent.instrument) - 1;
@@ -808,7 +808,7 @@ AUDIO_CORE_RAM void Sequencer::play_microStep(int row)
                     case fx.FX_TYPE_ARP: playerRow.arp.reset(); break;
 
                     default: killFxOnSlot(row, fxIndex);
-#ifdef FEATURE_SYNTH
+#ifdef HAS_SYNTH_PARTS
                         if (isSynthInstrument(stepSent.instrument) && engine.isSynthFx(_fx.type))
                         {
                             int synthIdx = instrumentIdxToMidiChannel(stepSent.instrument) - 1;
@@ -997,7 +997,7 @@ AUDIO_CORE_RAM void Sequencer::play_microStep(int row)
                         static constexpr int kSynthInstrumentStartIdx =
                           kSampleInstrumentsCount + kMidiInstrumentsCount;
                         static constexpr int kSynthInstrumentEndIdx =
-                          kSynthInstrumentStartIdx + kSynthInstrumentsCount - 1;
+                          kSynthInstrumentStartIdx + (kSynthParts > 0 ? kSynthParts : 1) - 1;
 
                         stepToSend.instrument =
                           clamp<int>(utilMathRandom::random(stepToSend.instrument - _fx.value,

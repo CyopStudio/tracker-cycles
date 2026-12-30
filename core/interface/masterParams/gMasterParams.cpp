@@ -2119,7 +2119,7 @@ void cMasterParams::hideControlUnderMenu()
             display.refreshControl(trackNameLabel[idx]);
         }
 
-        for (int barIdx = 0; barIdx < 8 + kSynthParts; barIdx++)
+        for (int barIdx = 0; barIdx < (int)std::size(barControl); barIdx++)
         {
             display.setControlHide(barControl[barIdx]);
             display.refreshControl(barControl[barIdx]);

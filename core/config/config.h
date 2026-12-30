@@ -19,6 +19,8 @@ static constexpr int kMaxFileNameLen = 80;
 // definition
 #ifdef FEATURE_SYNTH
 static constexpr int kSynthParts = 3;
+#elif defined(FEATURE_TB303)
+static constexpr int kSynthParts = 1; // the TB303 of the Original Tracker (core/tb303)
 #else
 static constexpr int kSynthParts = 0;
 #endif

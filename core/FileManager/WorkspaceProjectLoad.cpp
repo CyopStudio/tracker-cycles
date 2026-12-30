@@ -6,6 +6,8 @@
 
 #if FILEMANAGER_HANDLE_SYNTH == 1
 #include "Synth.h"
+#elif defined(FEATURE_TB303)
+#include "../tb303/tb303_synth.h"
 #endif
 
 #include "log.h"
@@ -183,6 +185,8 @@ void WorkspaceProjectLoad::loadProjectFromWorkspaceFinish()
                                                                  mtProject.values.synthPart[part]);
         }
     }
+#elif defined(FEATURE_TB303)
+    tb303LoadWorkspacePatch();
 #endif
 
     newFileManager.loadProjectValues();

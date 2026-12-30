@@ -27,7 +27,16 @@ audioEngine engine;
 uint8_t isBlockedInstrument[48];
 uint8_t isBlockedNoteOn[48];
 
+#ifdef HAS_SYNTH_PARTS
+static float synthDbToAmplitude(float db)
+{
 #ifdef FEATURE_SYNTH
+    return polysynth::sdk::dbToAmplitude(db);
+#else
+    return tb303::dbToAmplitude(db);
+#endif
+}
+
 const audioEngine::SynthParamBoundaries
   audioEngine::synthParamsBoundaries[SynthParam::kSynthParamsCount] = {
       { -100.0f, 100.0f },
@@ -137,7 +146,7 @@ audioEngine::audioEngine()
         connectVoiceToExportQueue(
           instrumentPlayer[voiceIdx].getAudioVoice(), &exportQueues, voiceIdx);
     }
-#ifdef FEATURE_SYNTH
+#ifdef HAS_SYNTH_PARTS
     connectSynthToMixer(&mixerAndFxs, &synthVoice);
     connectSynthToExportQueue(&synthVoice, &exportQueues);
     connectSynthToOutput(&synthVoice, &output);
@@ -185,7 +194,7 @@ void audioEngine::init(Platform* platform, [[maybe_unused]] Synth* synth)
     AudioPlayMemory::initGranularShapeLookup();
     AudioPlayMemory::initNotesLookup();
     AudioFilterStateVariable::initCutoffLookup();
-#ifdef FEATURE_SYNTH
+#ifdef HAS_SYNTH_PARTS
     synthVoice.init(synth);
 #endif
 
@@ -302,7 +311,7 @@ AUDIO_CORE_RAM void audioEngine::update()
             instrumentPlayer[i].update();
         }
 
-#ifdef FEATURE_SYNTH
+#ifdef HAS_SYNTH_PARTS
         updateSynthParams();
 #endif
     }
@@ -538,7 +547,7 @@ void audioEngine::connectMixerToOutput(MixerAndFxs<kVoices>* mixerAndFxs, AudioO
                                               kDelayRightUsbStreamIdx));
 #endif
 }
-#ifdef FEATURE_SYNTH
+#ifdef HAS_SYNTH_PARTS
 void audioEngine::connectSynthToMixer(MixerAndFxs<kVoices>* mixerAndFxs, SynthVoice* synth)
 {
     constexpr int kFirstSynthMixerChannel = 2 + 2 * kVoices;
@@ -582,6 +591,7 @@ void audioEngine::connectSynthToMixer(MixerAndFxs<kVoices>* mixerAndFxs, SynthVo
           mixerAndFxs->getTracksMixer(MixerAndFxChannelType::kRight),
           kVoices + synthChannel));
 
+#ifdef FEATURE_SYNTH
         connections.push_back(
           new AudioConnection(synth->getPolySynth(), // UI shows only mono
                               SynthVoice::kPostFaderLeftChannelOffset + synthChannel,
@@ -592,6 +602,7 @@ void audioEngine::connectSynthToMixer(MixerAndFxs<kVoices>* mixerAndFxs, SynthVo
                               SynthVoice::kPostFaderRightChannelOffset + synthChannel,
                               mixerAndFxs->getSynthRMS(synthChannel, MixerAndFxChannelType::kRight),
                               0));
+#endif
     }
 }
 
@@ -636,6 +647,7 @@ void audioEngine::connectSynthToOutput(SynthVoice* synth, AudioOutput* output)
                               output->getLimiterSidechainMux(AudioOutput::OutputChannels::kRight),
                               kLimiterSidechainMuxInputIdx));
 
+#ifdef FEATURE_SYNTH // the Original sends only the mix over USB
         static constexpr int kSynthUsbOffset = 20;
         int leftSynthUsbIdx =
           kSynthUsbOffset + AudioOutput::OutputChannels::kChannelsCount * synthPartIdx;
@@ -651,6 +663,7 @@ void audioEngine::connectSynthToOutput(SynthVoice* synth, AudioOutput* output)
           0,
           output->getUsbStream(),
           rightSynthUsbIdx));
+#endif
     }
 }
 
@@ -756,7 +769,7 @@ AUDIO_CORE_RAM void audioEngine::endAllFx(bool synthOnly)
             instrumentPlayer[i].endFx(instrumentPlayer[i].lastSeqFx[1], 1);
         }
     }
-#ifdef FEATURE_SYNTH
+#ifdef HAS_SYNTH_PARTS
     for (int synthIdx = 0; synthIdx < kSynthParts; synthIdx++)
     {
         for (auto& fxIdAndSynthParam : fxIdToSynthParam)
@@ -833,7 +846,7 @@ void audioEngine::refreshReverbVolume()
     {
         instrumentPlayer[track].setRefreshBit(REVERB_SEND_MASK);
     }
-#ifdef FEATURE_SYNTH
+#ifdef HAS_SYNTH_PARTS
     refreshSynthParam(SynthParam::kReverbSend);
 #endif
 }
@@ -843,7 +856,7 @@ void audioEngine::refreshDelayVolume()
     {
         instrumentPlayer[track].setRefreshBit(DELAY_SEND_MASK);
     }
-#ifdef FEATURE_SYNTH
+#ifdef HAS_SYNTH_PARTS
     refreshSynthParam(SynthParam::kDelaySend);
 #endif
 }
@@ -1052,7 +1065,7 @@ void audioEngine::setLimiterSidechain(uint8_t sidechain)
     limiter[AudioOutput::OutputChannels::kLeft]->setSidechainEnable((bool)sidechain);
     limiter[AudioOutput::OutputChannels::kRight]->setSidechainEnable((bool)sidechain);
 }
-#ifdef FEATURE_SYNTH
+#ifdef HAS_SYNTH_PARTS
 
 AUDIO_CORE_RAM bool audioEngine::isSynthFx(uint8_t fx_id)
 {
@@ -1078,7 +1091,8 @@ AUDIO_CORE_RAM void audioEngine::seqSynthFx(uint8_t fx_id,
                                             uint8_t synthIdx)
 {
 
-    if (!isSynthFx(fx_id))
+    // A project from a Tracker with three synths can use parts that this one doesn't have.
+    if (!isSynthFx(fx_id) || synthIdx >= kSynthParts)
     {
         return;
     }
@@ -1110,7 +1124,8 @@ AUDIO_CORE_RAM void audioEngine::seqSynthFx(uint8_t fx_id,
 
 AUDIO_CORE_RAM void audioEngine::endSynthFx(uint8_t fx_id, uint8_t fx_n, uint8_t synthIdx)
 {
-    if (!isSynthFx(fx_id))
+    // A project from a Tracker with three synths can use parts that this one doesn't have.
+    if (!isSynthFx(fx_id) || synthIdx >= kSynthParts)
     {
         return;
     }
@@ -1138,6 +1153,7 @@ void audioEngine::refreshSynthInstrumentParams(SynthPartSettings& synthSettings,
     }
 }
 
+#ifdef FEATURE_SYNTH
 float audioEngine::getSynthVoiceRMS(uint8_t channel, int synthIdx)
 {
     if (channel > 1)
@@ -1152,6 +1168,7 @@ float audioEngine::getSynthVoiceRMS(uint8_t channel, int synthIdx)
     }
     return localVal;
 }
+#endif
 
 void audioEngine::setSynthParam(SynthParam param,
                                 int synthIdx,
@@ -1197,7 +1214,7 @@ AUDIO_CORE_RAM void audioEngine::setSynthDelaySend(int synthIdx, float value)
         float gainFromDelay =
           sendsAmpLogValues[(int)value] * mixAmpLogValues[mtProject.values.delayVolume];
         float gainFromVolume =
-          polysynth::sdk::dbToAmplitude(calculateParamValue(synthIdx, SynthParam::kVolume));
+          synthDbToAmplitude(calculateParamValue(synthIdx, SynthParam::kVolume));
 
         gain = mtProject.values.delayMute ? AMP_MUTED : gainFromDelay * gainFromVolume;
     }
@@ -1221,7 +1238,7 @@ AUDIO_CORE_RAM void audioEngine::setSynthReverbSend(int synthIdx, float value)
         float gainFromReverb =
           sendsAmpLogValues[(int)value] * mixAmpLogValues[mtProject.values.reverbVolume];
         float gainFromVolume =
-          polysynth::sdk::dbToAmplitude(calculateParamValue(synthIdx, SynthParam::kVolume));
+          synthDbToAmplitude(calculateParamValue(synthIdx, SynthParam::kVolume));
 
         gain = mtProject.values.reverbMute ? AMP_MUTED : gainFromReverb * gainFromVolume;
     }
@@ -2280,7 +2297,7 @@ void audioEngine::clearDelay()
     {
         instrumentPlayer[channel].modDelaySend(AMP_MUTED);
     }
-#ifdef FEATURE_SYNTH
+#ifdef HAS_SYNTH_PARTS
     for (int synthIdx = 0; synthIdx < kSynthParts; synthIdx++)
     {
         setSynthDelaySend(synthIdx, AMP_MUTED);
@@ -2294,7 +2311,7 @@ void audioEngine::clearReverb()
     {
         instrumentPlayer[channel].modReverbSend(AMP_MUTED);
     }
-#ifdef FEATURE_SYNTH
+#ifdef HAS_SYNTH_PARTS
     for (int synthIdx = 0; synthIdx < kSynthParts; synthIdx++)
     {
         setSynthReverbSend(synthIdx, AMP_MUTED);

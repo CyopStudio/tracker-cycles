@@ -23,6 +23,9 @@
 #include "samplePlayback/samplePlayback.h"
 #include "sampleRecorder/sampleRecorder.h"
 #include "songEditor/songEditor.h"
+#ifdef FEATURE_TB303
+#include "../tb303/ui/tb303_screen.h"
+#endif
 
 #include "fileManager.h"
 #include "mtConfig.h"
@@ -502,6 +505,13 @@ void Interface::refreshInterfaceControlsColors()
 //=======================================================================
 void Interface::activateModule(hModule module, uint32_t options)
 {
+#ifdef FEATURE_TB303
+    // The TB303 has a screen of its own.
+    if (module == &instrumentEditor && isSynthInstrument(mtProject.values.lastUsedInstrument))
+    {
+        module = &tb303Screen;
+    }
+#endif
     ip->clearAllButtons();
     ip->clearAllPots();
     ip->clearGlobalPads();

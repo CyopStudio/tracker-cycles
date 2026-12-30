@@ -30,6 +30,9 @@
 #include "util_math.h"
 #include "util_string.h"
 
+#ifdef FEATURE_TB303
+#include "../tb303/tb303_synth.h"
+#endif
 #ifdef GUI_HANDLE_SYNTH
 #include "Synth.h"
 #endif
@@ -577,6 +580,8 @@ uint8_t cProjectEditor::loadProjectValues()
 
         engine.refreshSynthInstrumentParams(mtProject.values.synthPart[part], part);
     }
+#elif defined(FEATURE_TB303)
+    tb303ApplySettings();
 #endif
 
     applyProjectMaxTracks();

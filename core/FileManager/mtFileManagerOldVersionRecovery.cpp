@@ -8,6 +8,8 @@
 
 #if FILEMANAGER_HANDLE_SYNTH == 1
 #include "Synth.h"
+#elif defined(FEATURE_TB303)
+#include "../tb303/tb303_synth.h"
 #endif
 
 static void recoveryProjectVersion1();
@@ -375,6 +377,8 @@ static void recoveryProjectVersion15()
         TrackerImpl::getInstance()->getSynth().initSynthPartSettings(
           part, newProject->values.synthPart[part]);
     }
+#elif defined(FEATURE_TB303)
+    tb303InitSettings(newProject->values.synthPart[0]);
 #endif
 }
 

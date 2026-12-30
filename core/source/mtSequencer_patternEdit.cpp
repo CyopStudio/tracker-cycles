@@ -1100,9 +1100,9 @@ uint8_t Sequencer::changeInstrumentInSpecificOrder(int8_t actualValue,
               kSampleInstrumentsCount + kMidiInstrumentsCount - pos - 1;
         }
 
-#ifdef FEATURE_SYNTH
+#ifdef HAS_SYNTH_PARTS
         int synthInstrIdx = kSampleInstrumentsCount + kMidiInstrumentsCount;
-        for (; pos < kMidiInstrumentsCount + kSynthInstrumentsCount; pos++, synthInstrIdx++)
+        for (; pos < kMidiInstrumentsCount + kSynthParts; pos++, synthInstrIdx++)
         {
             uiChangeInstrumentOrder[pos] = synthInstrIdx;
         }

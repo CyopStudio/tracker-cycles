@@ -12,6 +12,9 @@
 #include "TrackerImpl.h"
 #include "core/interface.h"
 #include "util_math.h"
+#ifdef FEATURE_TB303
+#include "../tb303/tb303_synth.h"
+#endif
 #include <cmath>
 
 extern cPatternEditor patternEditor;
@@ -564,6 +567,8 @@ AUDIO_CORE_RAM void sendCC(uint8_t index, uint8_t value, uint8_t channel, bool t
 #ifdef FEATURE_SYNTH
         TrackerImpl::getInstance()->getSynth().getVirtualMidiPort()->sendControlChange(
           index, value, channel);
+#elif defined(FEATURE_TB303)
+        tb303ControlChange(index, value, channel);
 #endif
         return;
     }
@@ -685,6 +690,8 @@ void sendPitchbend(int16_t value, int8_t channel, bool toSynth)
     {
 #ifdef FEATURE_SYNTH
         TrackerImpl::getInstance()->getSynth().getVirtualMidiPort()->sendPitchBend(value, channel);
+#elif defined(FEATURE_TB303)
+        tb303PitchBend(value, channel);
 #endif
         return;
     }
@@ -716,6 +723,8 @@ void sendMidiNoteOn(uint8_t note, uint8_t velo, uint8_t channel, bool toSynth)
 #ifdef FEATURE_SYNTH
         TrackerImpl::getInstance()->getSynth().getVirtualMidiPort()->sendNoteOn(
           note, velo, channel);
+#elif defined(FEATURE_TB303)
+        tb303NoteOn(note, velo, channel);
 #endif
         return;
     }
@@ -747,6 +756,8 @@ void sendMidiNoteOff(uint8_t note, [[maybe_unused]] uint8_t velo, uint8_t channe
     {
 #ifdef FEATURE_SYNTH
         TrackerImpl::getInstance()->getSynth().getVirtualMidiPort()->sendNoteOff(note, 0, channel);
+#elif defined(FEATURE_TB303)
+        tb303NoteOff(note, channel);
 #endif
         return;
     }

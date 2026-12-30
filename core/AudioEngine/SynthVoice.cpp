@@ -1,4 +1,4 @@
-#ifdef FEATURE_SYNTH
+#ifdef HAS_SYNTH_PARTS
 #include "SynthVoice.h"
 
 SynthVoice::SynthVoice()
@@ -10,7 +10,7 @@ void SynthVoice::init(Synth* synth)
     polySynth.init(synth);
 }
 
-PolySynth* SynthVoice::getPolySynth()
+SynthSource* SynthVoice::getPolySynth()
 {
     return &polySynth;
 }

@@ -108,8 +108,8 @@ static constexpr uint8_t kSampleInstrumentsCount = 48;
 static constexpr uint8_t kMidiInstrumentsCount = 16;
 static constexpr uint8_t kSynthInstrumentsCount = 3;
 static constexpr uint8_t kTotalInstrumentsCount =
-#ifdef FEATURE_SYNTH
-  kSynthInstrumentsCount +
+#ifdef HAS_SYNTH_PARTS
+  kSynthParts +
 #endif
   kMidiInstrumentsCount + kSampleInstrumentsCount;
 
@@ -331,7 +331,7 @@ const uint16_t LIMITER_THRESHOLD_MAX = 32767;
 const uint16_t LIMITER_THRESHOLD_DEFAULT = 30200;
 
 const uint8_t LIMITER_SIDECHAIN_MIN = 0;
-#ifdef FEATURE_SYNTH
+#ifdef HAS_SYNTH_PARTS
 const uint8_t LIMITER_SIDECHAIN_MAX = 10 + kSynthParts;
 #else
 const uint8_t LIMITER_SIDECHAIN_MAX = 10;

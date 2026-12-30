@@ -6,6 +6,9 @@
 #include "Profiler.h"
 #include "Synth.h"
 #endif
+#ifdef FEATURE_TB303
+#include "../tb303/tb303_synth.h"
+#endif
 
 TitleBar titleBar;
 
@@ -148,6 +151,9 @@ void TitleBar::showCurrentInstrumentOnRightLabel()
         strncpy(actualInstrName,
                 synth->getSynthName((idx - SYNTH_INSTRUMENTS_START_IDX)).c_str(),
                 SAMPLE_NAME_SIZE);
+        actualInstrName[SAMPLE_NAME_SIZE] = 0;
+#elif defined(FEATURE_TB303)
+        strncpy(actualInstrName, tb303DisplayName(), SAMPLE_NAME_SIZE);
         actualInstrName[SAMPLE_NAME_SIZE] = 0;
 #endif
     }

@@ -62,6 +62,8 @@ class mtAudioExport
         stem_synth_1,
         stem_synth_2,
         stem_synth_3,
+#elif defined(FEATURE_TB303)
+        stem_synth_1,
 #endif
 
         stem_reverb,

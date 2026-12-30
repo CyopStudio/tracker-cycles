@@ -21,6 +21,7 @@ CPP_SRCS 	+= $(shell find ./FileManager/ -name *.cpp)
 CPP_SRCS 	+= $(shell find ./Exporter/ -name *.cpp)
 CPP_SRCS 	+= $(shell find ./AudioEngine/ -name *.cpp)
 CPP_SRCS 	+= $(shell find ./synth/ -name *.cpp)
+CPP_SRCS 	+= $(shell find ./tb303/ -name *.cpp -not -path "*/tests/*")
 C_SRCS 	 	+= $(shell find ./libs/ -name *.c)
 
 _CPP_OBJS	= $(patsubst ./%.cpp, %.o, $(CPP_SRCS))
@@ -52,9 +53,14 @@ DEFINES += $(FW_VERSION_DEFINES) $(CUSTOM_DEFINES)
 
 ifeq ($(PLATFORM), MK66)
 COMPILER_OPTIONS+=-mcpu=cortex-m4 -mfpu=fpv4-sp-d16 
+# The Original Tracker has one built-in synth, the TB303 (core/tb303). TB303=0 leaves it out.
+TB303 ?= 1
+ifeq ($(TB303), 1)
+DEFINES+=-DFEATURE_TB303 -DHAS_SYNTH_PARTS
+endif
 else ifeq ($(PLATFORM), IMX)
 COMPILER_OPTIONS+=-mcpu=cortex-m7 -mfpu=fpv5-sp-d16 -mfp16-format=ieee
-DEFINES+=-DPLATFORM_IMX -DFEATURE_SYNTH
+DEFINES+=-DPLATFORM_IMX -DFEATURE_SYNTH -DHAS_SYNTH_PARTS
 else 
 $(error Invalid PLATFORM value $(PLATFORM))
 endif

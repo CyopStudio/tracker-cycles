@@ -7,6 +7,8 @@
 
 #if FILEMANAGER_HANDLE_SYNTH == 1
 #include "Synth.h"
+#elif defined(FEATURE_TB303)
+#include "../tb303/tb303_synth.h"
 #endif
 
 #include <cstring>
@@ -120,6 +122,8 @@ void WorkspaceProjectSave::saveProjectToWorkspaceFinish()
 {
 #if FILEMANAGER_HANDLE_SYNTH == 1
     newFileManager.getSynth()->saveDirtyWorkspacePatches();
+#elif defined(FEATURE_TB303)
+    tb303SaveWorkspacePatch();
 #endif
 
     if (newFileManager.getStatus() == fmSavingProjectToProjects) // przejdz do kopiowania projektu
@@ -158,6 +162,8 @@ bool WorkspaceProjectSave::saveProjectToWorkspace(bool forceSaveAll)
         {
             saveSynthPatchesToWorkspace = true;
         }
+#elif defined(FEATURE_TB303)
+        saveSynthPatchesToWorkspace = tb303PatchDirty();
 #endif
         if (!saveSynthPatchesToWorkspace && !newFileManager.isProjectChanged())
         {

@@ -171,6 +171,10 @@ template class AudioMixer<7>;
 template class AudioMixer<8>;
 template class AudioMixer<10>;
 template class AudioMixer<18>;
+#ifdef FEATURE_TB303
+template class AudioMixer<9>;
+template class AudioMixer<19>;
+#endif
 #ifdef PLATFORM_IMX
 template class AudioMixer<11>;
 template class AudioMixer<21>;

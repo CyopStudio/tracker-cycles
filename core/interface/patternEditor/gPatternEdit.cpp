@@ -7,6 +7,9 @@
 #include "performanceMode/performanceMode.h"
 #include "scales.h"
 
+#ifdef FEATURE_TB303
+#include "../tb303/tb303_synth.h"
+#endif
 #ifdef GUI_HANDLE_SYNTH
 #include "Synth.h"
 #endif
@@ -498,6 +501,10 @@ void cPatternEditor::fillInstrumentNames()
 
         interfaceGlobals.ptrIntrumentsNames[listPos] = interfaceGlobals.intrumentsNames[listPos];
     }
+#elif defined(FEATURE_TB303)
+    char* synthName = interfaceGlobals.intrumentsNames[SYNTH_INSTRUMENTS_START_IDX];
+    snprintf(synthName, SAMPLE_NAME_SIZE, "%s", tb303DisplayName());
+    interfaceGlobals.ptrIntrumentsNames[SYNTH_INSTRUMENTS_START_IDX] = synthName;
 #endif
 }
 

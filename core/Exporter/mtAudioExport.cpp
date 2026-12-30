@@ -206,6 +206,8 @@ void mtAudioExport::start(const char* path, uint8_t mode)
             case stem_synth_3:
                 sprintf(stemsPaths[stemIdx], "%s/synth_%d.wav", path, stemIdx - stem_synth_1 + 1);
                 break;
+#elif defined(FEATURE_TB303)
+            case stem_synth_1: sprintf(stemsPaths[stemIdx], "%s/tb303.wav", path); break;
 #endif
 
             default: sprintf(stemsPaths[stemIdx], "%s/track%d.wav", path, stemIdx + 1); break;

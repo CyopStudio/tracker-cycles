@@ -353,7 +353,7 @@ class cMasterParams : public ModuleBase
         (char*)"Synth 3"
     };
 #else
-    const char* const limiterSidechainListTxt[11] = { (char*)"Disable",
+    const char* const limiterSidechainListTxt[11 + kSynthParts] = { (char*)"Disable",
                                                       (char*)&mtProject.values.TrackNames[0],
                                                       (char*)&mtProject.values.TrackNames[1],
                                                       (char*)&mtProject.values.TrackNames[2],
@@ -363,7 +363,11 @@ class cMasterParams : public ModuleBase
                                                       (char*)&mtProject.values.TrackNames[6],
                                                       (char*)&mtProject.values.TrackNames[7],
                                                       (char*)"Line in L",
-                                                      (char*)"Line in R" };
+                                                      (char*)"Line in R",
+#ifdef FEATURE_TB303
+                                                      (char*)"TB303",
+#endif
+    };
 
 #endif
 

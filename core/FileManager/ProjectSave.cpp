@@ -7,6 +7,8 @@
 
 #if FILEMANAGER_HANDLE_SYNTH == 1
 #include "Synth.h"
+#elif defined(FEATURE_TB303)
+#include "../tb303/tb303_synth.h"
 #endif
 
 #include "log.h"
@@ -540,6 +542,14 @@ void ProjectSave::saveProjectFinish()
              newFileManager.getCurrentProjectName());
 
     newFileManager.getSynth()->copyWorkspacePatches(cWorkspacePath, destFilePath);
+#elif defined(FEATURE_TB303)
+    snprintf(destFilePath,
+             pathSize,
+             cProjectsPathFormat,
+             newFileManager.getCurrentProjectPath(),
+             newFileManager.getCurrentProjectName());
+
+    tb303CopyProjectPatch(cWorkspacePath, destFilePath);
 #endif
 
     //-----------------------------------
