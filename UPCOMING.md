@@ -42,13 +42,14 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 - **Clock sync correction** plays earlier or later than the clock.
 - docs/tidal_midi_clock.md. Not tried on a Tracker Mini yet.
 
-### Buttons that stopped working come back (1.2, Original Tracker)
+### Buttons that stopped working come back (1.2)
 
 - One failed message to the chip that reads the buttons could leave every
   button dead while the wheel, sound and screen went on, sometimes until the
   USB cable was pulled (the power button doesn't cut the chip's power). The
   Tracker now notices and sets the chip up again within about a second, also
   at start-up. The pads have the same chip and the same fix.
+- The Tracker Mini and Tracker+ have it too.
 
 ### Eight banks of instruments, loaded as you need them (1.2)
 

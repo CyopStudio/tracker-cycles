@@ -1186,6 +1186,7 @@ void testLaunch(int& pass, int& fail);      // test_launch.cpp
 void testTime(int& pass, int& fail);        // test_time.cpp
 void testMirror(int& pass, int& fail);      // test_mirror.cpp
 void testKeys(int& pass, int& fail);
+void testKeysImx(int& pass, int& fail);
 
 int main() {
     testNodeSize();
@@ -1225,6 +1226,7 @@ int main() {
     testTime(gPass, gFail);
     testMirror(gPass, gFail);
     testKeys(gPass, gFail);
+    testKeysImx(gPass, gFail);
     printf("%d passed, %d failed\n", gPass, gFail);
     return gFail ? 1 : 0;
 }

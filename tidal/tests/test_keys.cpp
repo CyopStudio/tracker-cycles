@@ -1,11 +1,25 @@
 // Tracker Cycles. Copyright (C) 2026 CyopStudio and Tracker Cycles contributors.
 // GPL-3.0-or-later, with an additional permission for Polyend Tracker CE (tidal/LICENSE).
-// The Original's button driver (platforms/mk66/3rdparty/Buttons) on a made-up
-// TCA8418: whatever fails on the bus, the buttons come back by themselves.
+// The button driver on a made-up TCA8418: whatever fails on the bus, the
+// buttons come back by themselves. Built twice: the Original's
+// (platforms/mk66/3rdparty/Buttons) here, the Mini's and Tracker+'s
+// (platforms/imx/source/Drivers) by test_keys_imx.cpp.
 #include <stdio.h>
 #include <string.h>
 
+#ifndef KEYS_IMX
+#define KEYS_NS keys_mk66
+#define KEYS_TEST testKeys
+#define KEYS_NAME "Original"
+namespace KEYS_NS {
 #include "../../platforms/mk66/3rdparty/Buttons/Keys.cpp"
+#else
+#define KEYS_NS keys_imx
+#define KEYS_TEST testKeysImx
+#define KEYS_NAME "Mini, Tracker+"
+namespace KEYS_NS {
+#include "../../platforms/imx/source/Drivers/Keys.cpp"
+#endif
 
 namespace {
 
@@ -36,32 +50,46 @@ struct Chip : I2cBusController {
     void init() override {}
     void setTimeout(uint32_t) override {}
     bool isBusIdle() override { return true; }
+    void write(uint8_t r, uint8_t v) {
+        reg[r] = r == INT_STAT ? (uint8_t)(reg[r] & ~v) : v;
+        line();
+        if (r == INT_STAT && n) reg[r] |= 1, line();  // 50 us later (INT_CFG)
+    }
+    uint8_t take(uint8_t r) {
+        if (r != KEY_EVENT_A) return r == KEY_LCK_EC ? (uint8_t)n : reg[r];
+        const uint8_t e = n ? fifo[0] : 0;
+        if (n) memmove(fifo, fifo + 1, (size_t)--n);
+        return e;
+    }
+#ifndef KEYS_IMX
     bool startTransmission(uint8_t) override { return ntx = 0, true; }
     void sendByte(uint8_t d) override { tx[ntx++] = d; }
     OperationResult finishTransmission(bool, int*) override {
         if (fails()) return kError;
         at = tx[0];
-        if (ntx < 2) return kOK;
-        if (at == INT_STAT) {
-            reg[INT_STAT] &= (uint8_t)~tx[1];
-            line();
-            if (n) reg[INT_STAT] |= 1;  // 50 us later (INT_CFG)
-        } else reg[at] = tx[1];
-        line();
+        if (ntx > 1) write(at, tx[1]);
         return kOK;
     }
     OperationResult sendTransmission(bool) override { return kOK; }
     OperationResult request(uint8_t, size_t) override {
         if (fails()) return kError;
-        rx = at == KEY_LCK_EC ? (uint8_t)n : reg[at];
-        if (at == KEY_EVENT_A) {
-            rx = n ? fifo[0] : 0;
-            if (n) memmove(fifo, fifo + 1, (size_t)--n);
-        }
+        rx = take(at);
         return kOK;
     }
     uint8_t read() override { return rx; }
     bool isDataToReceive() override { return false; }
+#else
+    OperationResult sendData(uint8_t, uint32_t r, uint32_t, void* d, uint32_t) override {
+        if (fails()) return kError;
+        write((uint8_t)r, *(uint8_t*)d);
+        return kOK;
+    }
+    OperationResult receiveData(uint8_t, uint32_t r, uint32_t, void* d, uint32_t) override {
+        if (fails()) return kError;
+        *(uint8_t*)d = take((uint8_t)r);
+        return kOK;
+    }
+#endif
     void unblockBus() override {}
 };
 
@@ -84,12 +112,22 @@ bool works() {  // a press and a release arrive
 }  // namespace
 
 uint32_t millis() { return gMs; }
+#ifndef KEYS_IMX
 uint8_t digitalRead(uint8_t) { return !gChip->low; }
 void pinMode(uint8_t, uint8_t) {}
 void attachInterrupt(uint8_t, void (*f)(void), int) { gIsr = f; }
 void detachInterrupt(uint8_t) { gIsr = nullptr; }
+#else
+uint32_t GPIO_PinRead(int port, uint32_t pin) { return port != 2 || pin != 25 || !gChip->low; }
+uint32_t GPIO_GetPinsInterruptFlags(int) { return 0; }
+void GPIO_ClearPinsInterruptFlags(int, uint32_t) {}
+#endif
 
-void testKeys(int& pass, int& fail) {
+}  // namespace KEYS_NS
+
+using namespace KEYS_NS;
+
+void KEYS_TEST(int& pass, int& fail) {
     auto check = [&](bool ok, const char* what, int k = 0) {
         if (ok) pass++;
         else fail++, printf("FAIL keys: %s (%d)\n", what, k);
@@ -103,8 +141,15 @@ void testKeys(int& pass, int& fail) {
         k.setOnPush([](uint8_t) { gPresses++; });
         k.setOnRelease([](uint8_t) { gReleases++; });
         k.setOnHold([](uint8_t) {});
+#ifndef KEYS_IMX
         k.begin(255, 511, cfg, &chip, gTable, nullptr);
         k.enableInterrupt(0, [] { gKeys->keyInt = 1; });
+#else
+        k.setController(&chip);
+        k.begin(127, 255, cfg, gTable);
+        k.enableInterrupt([] { gKeys->keyInt = 1; }, Keys::KeyType::kButtons);
+        gIsr = buttonsInterruptHandler;
+#endif
     };
     Keys a;
     start(a);
@@ -131,5 +176,5 @@ void testKeys(int& pass, int& fail) {
     gKeys->keyInt = 0;  // its edge was missed
     run(30);
     check(works(), "after a restart");
-    printf("keys: ok\n");
+    printf("keys (%s): ok\n", KEYS_NAME);
 }
