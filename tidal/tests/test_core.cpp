@@ -1142,6 +1142,7 @@ void testTemplates(int& pass, int& fail);  // test_editor.cpp
 void testLets(int& pass, int& fail);       // test_editor.cpp
 void testPages(int& pass, int& fail);      // test_editor.cpp
 void testMidiMenus(int& pass, int& fail);  // test_editor.cpp
+void testSampleMenu(int& pass, int& fail);  // test_editor.cpp
 void testWavParse(int& pass, int& fail);     // test_wav.cpp
 void testMiniInput(int& pass, int& fail);    // test_mini.cpp
 void testIdentities(int& pass, int& fail);   // test_ident.cpp
@@ -1171,6 +1172,7 @@ int main() {
     testLets(gPass, gFail);
     testPages(gPass, gFail);
     testMidiMenus(gPass, gFail);
+    testSampleMenu(gPass, gFail);
     testWavParse(gPass, gFail);
     testMiniInput(gPass, gFail);
     testIdentities(gPass, gFail);

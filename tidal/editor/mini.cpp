@@ -147,15 +147,32 @@ MiniTarget MiniInput::map(const Editor& ed, MiniKey k, bool shift) {
 
 MiniTarget MiniInput::press(const Editor& ed, MiniKey k, bool shift) {
     if (k >= MiniKey::Count) return {};
-    const MiniTarget t = map(ed, k, shift);
+    MiniTarget t = map(ed, k, shift);
+    if (k == MiniKey::Instr) {
+        instrShift_ = shift && !overlay(ed);
+        if (instrShift_ && ed.cursorOnSample()) {  // + / - may follow: stay on the sample until the release
+            t.late = true;
+            down_[(int)k] = t;
+            return {};
+        }
+    }
     down_[(int)k] = t;
     return t;
+}
+
+MiniInput::PlusMinus MiniInput::plusMinus(const Editor& ed, bool shift) {
+    MiniTarget& instr = down_[(int)MiniKey::Instr];
+    if (instr.late) instr = MiniTarget{};  // used with + / -: the release does nothing
+    if (!shift) return PlusMinus::Wheel;
+    if (!instrShift_) return PlusMinus::Volume;
+    return ed.cursorOnSample() ? PlusMinus::Slices : PlusMinus::Nothing;
 }
 
 MiniTarget MiniInput::release(MiniKey k) {
     if (k >= MiniKey::Count) return {};
     const MiniTarget t = down_[(int)k];
     down_[(int)k] = MiniTarget{};
+    if (k == MiniKey::Instr) instrShift_ = false;
     return t;
 }
 

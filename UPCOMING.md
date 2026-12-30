@@ -184,3 +184,12 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 ### Fixed: functions missing from the menus on MIDI blocks (was planned as 1.1.1)
 
 `off`, `echoWith`, `fix`, `unfix` and `contrast` are now in the function menus of MIDI blocks (m1-m8). They always worked there, but their ready-made arguments used `crush` or `speed`, which only sample tracks play, so the menus left them out. MIDI blocks now get arguments that work there, such as `off 0.25 (|+ n 12)`. Sample blocks are unchanged.
+
+### Fixed: the sample menu left out instruments past the 40th (1.2)
+
+- Instrument on a sample name lists each instrument once, so all 48 are in
+  the menu. It had four lines for each (`kick`, `kick:1`, `kick:2`, `kick:3`)
+  and room for 160.
+- Slices are reached another way: `# n 2`, or Shift + jog on the name
+  (`kick:2`). On the Mini: hold Shift+Instrument and press + / - (10 slices
+  at a time with +10 / -10). Shift with + / - is still the master volume.

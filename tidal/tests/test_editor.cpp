@@ -1465,3 +1465,45 @@ void testMidiMenus(int& pass, int& fail) {
                code.c_str(), err.c_str(), te.msg);
     }
 }
+
+// Instrument on a name in an s pattern: one entry for each sample, all 48
+// slots (four entries each once left out the last 8).
+void testSampleMenu(int& pass, int& fail) {
+    static Program p;
+    static Checkpoint c;
+    static uint8_t undo[64 * 1024];
+    static Editor e(p, c, undo, (int)sizeof undo);
+    static RecOutput out;
+    e.setOutput(&out);
+    std::vector<std::string> names;
+    for (int i = 0; i < kInstrumentSlots; i++) {
+        names.push_back("smp" + std::to_string(i + 1));
+        e.setInstrument(i, names.back().c_str());
+    }
+    Label err;
+    const char* code = "d1 $ s \"smp1:2 smp3\"\n";
+    EXPECT(e.loadText(code, (int)strlen(code), err), "load: %s", err.c_str());
+    e.gotoSlot(0);
+    e.act(Action::JumpSamples);  // the first step, smp1:2
+    EXPECT(e.cursorOnSample() && e.cursorInstrument() == 0, "on the first sample (%d)", e.cursorInstrument());
+    e.act(Action::MenuSamples);
+    EXPECT(e.menuOpen() && labels(e) == names, "one entry a sample: %d items, last %s", (int)e.menu().size(),
+           labels(e).empty() ? "-" : labels(e).back().c_str());
+    e.selectMenu(kInstrumentSlots - 1);
+    e.act(Action::Confirm);
+    EXPECT(fileOf(e).find("d1 $ s \"smp48 smp3\"") != std::string::npos, "the last one picked: %s", fileOf(e).c_str());
+    // the slices: Shift + wheel on the name
+    e.act(Action::WheelUpFast);
+    e.act(Action::WheelUpFast);
+    EXPECT(fileOf(e).find("d1 $ s \"smp48:1 smp3\"") != std::string::npos, "Shift + wheel: %s", fileOf(e).c_str());
+    // on the pattern itself: s "name", one a sample too
+    const char* code2 = "d1 $ s \"smp1\"\n";
+    EXPECT(e.loadText(code2, (int)strlen(code2), err), "load: %s", err.c_str());
+    e.gotoSlot(0);
+    e.act(Action::Home);
+    e.act(Action::Right);  // the expression
+    e.act(Action::MenuSamples);
+    const std::vector<std::string> l = labels(e);
+    EXPECT(e.menuOpen() && (int)l.size() == kInstrumentSlots && l.back() == "s \"smp48\"", "whole patterns: %d items",
+           (int)l.size());
+}
