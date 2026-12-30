@@ -38,7 +38,8 @@ engines and patches are loaded from there. To go back, flash any other firmware 
 | `wtfm` | 16 | Scanner Darkly | FM |
 
 That is how it starts. Every slot can have any engine of the SD card, also one that another slot
-has. OXIDE isn't among the first eight, because it plays samples.
+has. OXIDE isn't among the first eight, because it plays samples, and neither is
+[TB303](#tb303).
 
 ## From tracker-cycles
 
@@ -584,6 +585,48 @@ No tracker-cycles file, so its parameters have only numbers.
 | 117 |  | Src 5 | 0 Env Amp, 1 Env Filter, 2 Env Aux, 3 LFO 1, 4 LFO 2 |
 | 118 |  | Dest 5 | 0 Osc1 Pitch, 1 Osc2 Pitch, 2 Osc1 XMod, 3 Osc1 YMod, 4 Osc2 XMod, 5 Osc2 YMod, 6 Osc Mix, 7 Filter Cutoff, 8 Env Amp S, 9 Env Filter S, 10 Env Aux S, 11 Env Filter D, 12 Osc1 Shape, 13 Osc2 Shape, 14 Volume |
 | 119 |  | Amt 5 | -4 to 4 |
+
+### tb303
+
+A 303 with one voice, made to sound like the SuperCollider synth `tb303` it is named after. It isn't in
+the first setup: give it to a synth under More > Engine, and set the channel to 8, which is the one in
+its tracker-cycles file. It also runs in the normal Community Edition firmware.
+
+- **Slide**: play the next note before the last one ends (`slid`).
+- **Accent**: a velocity of Accent From or more (`acc`). It starts at 101, so that notes without
+  an accent, which are often 100, stay normal. 128 turns accents off.
+- **Accent Build**: accents in a row get stronger, as on the hardware.
+- **Type**: 0 is a transistor ladder, 1 a diode ladder. Diode Drive and Diode Res Limit only do something on 1.
+- **Unit** and **Quirk**: eight slightly different units, and how much of the difference to use.
+
+In the tracker-cycles file the values are the real ones (`# dec 0.4`), except the cutoff: 40 is 100 Hz,
+54 is 200, 67 is 400, 85 is 1000 and 101 is 2400.
+
+| CC | Name | Parameter | Values |
+| --- | --- | --- | --- |
+| 20 | `wave` | Wave (oscillator) | 0 saw, 1 square |
+| 21 | `sawcurve` | Saw Curve (oscillator) | 0 to 0.5 |
+| 22 | `sqbias` | Square Bias (oscillator) | -0.5 to 0.5 |
+| 23 | `sqslope` | Square Slope (oscillator) | 0 to 0.5 |
+| 24 |  | Tune (oscillator) | -24 to 24 |
+| 74 | `cutoff` | Cutoff (filter) | 20 to 10000 |
+| 71 | `res` | Resonance (filter) | 0 to 1 |
+| 77 | `env` | Env Mod (filter) | 0 to 1 |
+| 81 | `dec` | Decay (filter) | 0.02 to 2 |
+| 80 | `fatk` | Attack (filter) | 0 to 0.05 |
+| 70 | `ftype` | Type (filter) | 0 Ladder, 1 Diode |
+| 30 | `fdrive` | Diode Drive (filter) | 0.1 to 10 |
+| 31 | `resmax` | Diode Res Limit (filter) | 0.03 to 0.4 |
+| 25 | `accamt` | Accent | 0 to 1 |
+| 26 | `accbuild` | Accent Build | 0 to 1 |
+| 87 |  | Accent From | 1 to 128 |
+| 27 | `slidetime` | Slide Time | 0.001 to 0.5 |
+| 28 | `drive` | Drive | 0.1 to 10 |
+| 29 | `asym` | Asymmetry | 0 to 0.6 |
+| 54 | `drift` | Drift | 0 to 1 |
+| 85 | `quirk` | Quirk | 0 to 1 |
+| 86 | `unitnr` | Unit | 0 to 7 |
+| 84 |  | Volume | 0 to 2 |
 
 ### vap
 

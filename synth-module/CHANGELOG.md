@@ -1,5 +1,11 @@
 # Changelog of Tracker Synths
 
+## Unreleased
+
+- A new engine, TB303, with 11 patches and a tracker-cycles file: a 303 with one voice, slides and accents, made
+  after the SuperCollider synth `tb303`. It is one file on the SD card and needs no new firmware. It
+  hasn't been played on a Mini or a Tracker+ yet.
+
 ## [1.0.0] - 2026-12-27
 
 First release, for the Tracker+ and the Tracker Mini, built on Polyend Tracker Community Edition

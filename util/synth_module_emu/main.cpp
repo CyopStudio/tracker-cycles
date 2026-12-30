@@ -668,6 +668,97 @@ void testMute()
     expect(peakOf(0) > 0.05f && peakOf(2) > 0.05f, "no solo");
 }
 
+// The TB303: one voice, overlapping notes slide, high velocities are accents, and what it costs.
+void testTb303()
+{
+    const int slot = 1;
+    module.loadSetup({ "slot 1 engine ACD channel 7 voices 1 level 60 patch Kaini\n"
+                       "slot 2 engine TB303 channel 8 voices 4 level 60 patch Clean Unit\n",
+                       "" });
+    play(40);
+    printf("%s", module.describeControls(slot).c_str());
+    expect(strcmp(module.name(slot), "TB303") == 0 && module.state(slot) == State::kReady, "engine", slot);
+    expect(module.voices(slot) == 1, "more than one voice", slot);
+    expect(module.patchName(slot) == "Clean Unit" && module.patchCount(slot) == 11, "patches", slot);
+
+    const auto rms = [](int blocks)
+    {
+        float sum = 0;
+        for (int b = 0; b < blocks; b++)
+        {
+            play(1);
+            for (const float x : out[0])
+            {
+                sum += x * x;
+            }
+        }
+        return std::sqrt(sum / static_cast<float>(blocks * polysynth::kAudioBufferSize));
+    };
+    for (int p = 0; p < module.patchCount(slot); p++)
+    {
+        module.selectPatch(slot, p);
+        play(400);
+        float level[2];
+        for (const int accent : { 0, 1 })
+        {
+            send(slot, Message::kNoteOn, 36, accent ? 127 : 80);
+            level[accent] = (play(4), rms(40));
+            send(slot, Message::kNoteOff, 36);
+            play(600);
+        }
+        printf("%-12s rms %.3f, accented %.3f\n", module.patchName(slot).c_str(), level[0], level[1]);
+        expect(level[0] > 0.02f && level[1] > level[0] * 1.05f, "accent", slot);
+        expect(play(20).peak() < 0.001f, "a note hangs", slot);
+    }
+
+    // A slide glides, and ends on the new note. Without an overlap the note starts there.
+    for (int p = 0; p < module.patchCount(slot); p++)
+    {
+        if (module.patchName(slot, p) == "Clean Unit")
+        {
+            module.selectPatch(slot, p);
+        }
+    }
+    play(400);
+    send(slot, Message::kNoteOn, 48, 80);
+    play(40);
+    send(slot, Message::kNoteOn, 60, 80);
+    send(slot, Message::kNoteOff, 48);
+    play(60);
+    const float slid = pitch();
+    send(slot, Message::kNoteOff, 60);
+    play(100);
+    printf("slid from 48 to 60: %.0f Hz\n", slid);
+    expect(std::fabs(slid - 261.6f) < 6, "slide", slot);
+    expect(play(20).peak() < 0.001f, "a note hangs after a slide", slot);
+
+    // Instructions in a block, with one held note. "None" is what the module itself takes.
+    const auto cost = [](int s)
+    {
+        if (s >= 0)
+        {
+            send(s, Message::kNoteOn, 40, 100);
+        }
+        play(20);
+        const uint32_t from = cycles();
+        play(100);
+        const uint32_t used = (cycles() - from) / 100;
+        if (s >= 0)
+        {
+            send(s, Message::kNoteOff, 40);
+        }
+        play(1500);
+        return static_cast<int>(used);
+    };
+    const int none = cost(-1);
+    const int saw = cost(slot) - none;
+    send(slot, Message::kControl, 20, 127);
+    send(slot, Message::kControl, 70, 127);
+    const int most = cost(slot) - none;
+    const int acd = cost(0) - none; // last: it fades out for a long time
+    printf("instructions a block: ACD %d, TB303 %d, with square and diode %d\n", acd, saw, most);
+}
+
 // What the screen shows.
 void testView()
 {
@@ -998,6 +1089,10 @@ int main()
     if (strchr(TESTS, '9') != nullptr)
     {
         testSetups();
+    }
+    if (strchr(TESTS, 'A') != nullptr)
+    {
+        testTb303();
     }
     if (strchr(TESTS, '3') != nullptr)
     {
