@@ -239,6 +239,8 @@ public:
     void mute(int slot, bool on) override { tidalPlayerMute(slot, on); }
     void unmuteAll() override { tidalPlayerUnmuteAll(); }
     void setCps(const tc::Program& p) override { tidalPlayerSetCps(p); }
+    bool tempoFollows() override { return tidalPlayerFollows(); }
+    bool waitsForStart() override { return tidalPlayerWaits(); }
     // Shift+File: the code into the project folder and the working copy
     // (instruments and settings save from the File screen, which writes the
     // code too: tidalProjectSaved)

@@ -346,6 +346,31 @@ void Scheduler::hush() {
     hushReq_ = hushReq_ + 1;
 }
 
+// the pending switch happens
+void Scheduler::takeNext(Slot& s) {
+    if (s.punched != s.next) s.punched = 0;  // not a punch: an evaluate over one
+    if (s.expr) live_->freeTree(s.expr);
+    s.expr = s.next;
+    s.next = 0;
+    s.pending = false;
+    if (!s.keepTrig) s.trig = s.at;
+    s.keepTrig = false;
+}
+
+void Scheduler::restart(Q at) {
+    idleValid_ = false;
+    const int64_t now = (int64_t)block_ * kBlockSamples;
+    cur_ = makeAnchor(at, now, 0, cps());
+    hasPrev_ = pendingCps_ = false;
+    for (int i = 0; i < kSlots; i++) {
+        Slot& s = slot_[i];
+        truncate(i, now);
+        ring_[i].head = ring_[i].tail;  // (starts the cap had put off)
+        if (s.pending) takeNext(s);
+        s.h = s.at = s.trig = at;
+    }
+}
+
 void Scheduler::setCps(Q c) {
     if (c.n <= 0 || c.d <= 0) return;
     idleValid_ = false;
@@ -576,13 +601,7 @@ int Scheduler::update(uint32_t (*clockUs)(), uint32_t budgetUs) {
             stats_.skips++;
         }
         if (s.pending && !(s.h < s.at)) {
-            if (s.punched != s.next) s.punched = 0;  // not a punch: an evaluate over one
-            if (s.expr) live_->freeTree(s.expr);
-            s.expr = s.next;
-            s.next = 0;
-            s.pending = false;
-            if (!s.keepTrig) s.trig = s.at;
-            s.keepTrig = false;
+            takeNext(s);
             if (s.h > s.at) truncate(i, sampleAt(s.at));  // after a skip
         }
         if (!s.expr) {  // silent until the switch (or for good)
@@ -661,13 +680,17 @@ void Scheduler::recordLit(int i, uint32_t h, const Entry& e) {
     litTail_ = litTail_ + 1;
 }
 
+void Scheduler::quiet(Voice& v) {
+    memset(off_, 0, sizeof off_);
+    memset(nOff_, 0, sizeof nOff_);
+    v.allOff();
+}
+
 void Scheduler::tick(Voice& v) {
     const uint32_t b = block_;
     if (hushReq_ != hushSeen_) {
         hushSeen_ = hushReq_;
-        memset(off_, 0, sizeof off_);
-        memset(nOff_, 0, sizeof nOff_);
-        v.allOff();
+        quiet(v);
     }
     // MIDI slots (docs/tidal_acid.md): a due note-off waits for this
     // block's note-ons when it slides into the next note (Slide) or a Tie on

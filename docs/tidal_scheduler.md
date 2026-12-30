@@ -247,8 +247,8 @@ slot ~9%. Everything else in the main loop gets the rest.
    samples just play out).
 2. Sub-block start offsets for sample voices (needs the player to start
    mid-block): worth it if 2.9 ms jitter is audible on dense patterns.
-3. MIDI clock out from the cycle clock (24 ppqn per cycle / 4 beats?)
-   and external clock in (follow MIDI clock by adjusting cps).
+3. (done) MIDI clock out from the cycle clock and external clock in:
+   docs/tidal_midi_clock.md.
 4. Two voices per sample slot (Polyphony plan): the queue entry gets a
    voice field, the allocator lives on the main loop side.
 5. W and L defaults: confirm on the device with the real UI running.

@@ -22,6 +22,7 @@
 #include "tidal_config.h"
 #include "../../tidal/core/check.h"
 #include "../../tidal/core/parse.h"
+#include "../../tidal/core/clock_follow.h"
 #include "../../tidal/core/scheduler.h"
 #include "../../tidal/core/sample_pool.h"
 #include "../../tidal/editor/usb_mirror.h"
@@ -96,7 +97,8 @@ void irqOn() { __asm volatile("cpsie i" ::: "memory"); }
 // and sends a pulse whenever it crosses one, with its offset inside the block.
 struct ClockSnap {
     int64_t s0;
-    float pulse0;
+    int32_t base;  // whole pulses (hours of music: too many for a float)
+    float pulse0;  // the rest, and pulseAt(): from there
     float pulsesPerSample;
 };
 ClockSnap gSnap[2];
@@ -105,14 +107,18 @@ volatile bool gClockArmed = false;  // send Start at gStartPulse
 volatile bool gClockRunning = false;
 volatile int32_t gStartPulse = 0;
 int32_t gLastPulse = 0;             // interrupt only
+tc::ClockFollow gFollow;            // the outside clock (docs/tidal_midi_clock.md)
+constexpr float kBlocksPerSecond = kSampleRate / tc::kBlockSamples;
 
 void publishSnap() {
     const int64_t s0 = (int64_t)(sched->block() + 1) * tc::kBlockSamples;
     const tc::Q c = sched->cycleAt(s0);
-    const tc::Q cps = sched->cps();
+    const tc::Q cps = sched->cpsAt(c);
     ClockSnap& n = gSnap[gSnapIdx ^ 1];
     n.s0 = s0;
-    n.pulse0 = (float)((double)c.n * kPulsesPerCycle / c.d);
+    const int64_t p = (int64_t)c.n * kPulsesPerCycle;
+    n.base = (int32_t)(p / c.d);
+    n.pulse0 = (float)(p % c.d) / (float)c.d;
     n.pulsesPerSample = (float)cps.n / (float)cps.d * kPulsesPerCycle / kSampleRate;
     gSnapIdx = (uint8_t)(gSnapIdx ^ 1);
 }
@@ -221,15 +227,13 @@ namespace {
 void armClockIfStarting(bool wasPlaying) {
     if (wasPlaying || gClockRunning) return;
     publishSnap();
-    const ClockSnap& s = gSnap[gSnapIdx];
-    const int32_t now = (int32_t)floorf(s.pulse0);
-    gStartPulse = (now / kPulsesPerCycle + 1) * kPulsesPerCycle;
+    gStartPulse = gFollow.held() ? gSnap[gSnapIdx].base : (gSnap[gSnapIdx].base / kPulsesPerCycle + 1) * kPulsesPerCycle;
     gClockArmed = true;
 }
 }  // namespace
 
 void tidalPlayerSetCps(const tc::Program& p) {
-    if (!gStarted || !p.cpsExpr) return;
+    if (!gStarted || !p.cpsExpr || gFollow.following()) return;
     tc::Event* buf = reinterpret_cast<tc::Event*>(bufRaw);
     tc::Error qe;
     int q = tc::queryPattern(p, p.cpsExpr, tc::Arc{tc::Q{0, 1}, tc::Q{1, 1}}, buf, kQueryCap, qe);
@@ -245,6 +249,7 @@ bool tidalPlayerEvaluate(const tc::Program& p, int slot, char* msg, int msgLen, 
     const bool wasPlaying = tidalPlayerAnyPlaying();
     tc::Error err;
     if (!sched->evaluate(p, slot, err, liveRoot)) return snprintf(msg, msgLen, "%s", err.msg), false;
+    if (gFollow.held()) sched->switchNow(slot, 0);  // from the first beat after Start on
     gSlotError[slot][0] = 0;
     armClockIfStarting(wasPlaying);
     return true;
@@ -310,6 +315,43 @@ uint32_t tidalPlayerPunch(uint32_t slots, const char* code, int32_t fromCycle, v
 
 tc::Program& tidalPlayerScratch() { return *edit; }
 
+void tidalPlayerMidiIn(TidalMidiIn what, int beats) {
+    switch (what) {
+        case TidalMidiIn::Clock: return gFollow.clock();
+        case TidalMidiIn::Start: return gFollow.start();
+        case TidalMidiIn::Stop: return gFollow.stop();
+        case TidalMidiIn::Continue: return gFollow.resume();
+        case TidalMidiIn::Position: return gFollow.songPosition(beats);
+    }
+}
+bool tidalPlayerFollows() { return gFollow.following(); }
+bool tidalPlayerWaits() { return gFollow.held(); }
+
+// Main loop: the music from where the outside transport wants it, and its tempo
+static void followClock() {
+    uint32_t id;
+    int32_t at;
+    if (gFollow.wanted(id, at)) {
+        const uint32_t t0 = clockUs();
+        sched->restart(tc::qmake(at, kPulsesPerCycle));
+        fillAhead(0xFFFF, t0);
+        publishSnap();
+        if (tidalPlayerAnyPlaying()) {  // clock out: Start on this bar, or the next
+            gStartPulse = (at + kPulsesPerCycle - 1) / kPulsesPerCycle * kPulsesPerCycle;
+            gClockArmed = true;
+        }
+        gFollow.ready(id);
+    }
+    if (!gFollow.settled()) return;
+    // setcps goes along, in steps of 0.1 BPM: what is queued from now on is
+    // made for the right tempo, and step() has little to do
+    const int bpm10 = (int)(gFollow.perBlock() * kBlocksPerSecond * 25.0f + 0.5f);
+    const tc::Q cps = sched->cps();
+    if (fabsf((float)cps.n / (float)cps.d * 2400.0f - (float)bpm10) < 2.5f) return;
+    sched->setCps(tc::qmake(bpm10, 2400));
+    setTempoFromCps();
+}
+
 uint32_t tidalPlayerNotes(int slot, uint32_t hold) {
     sched->holdNotes(hold);
     return sched->notes(slot);
@@ -337,7 +379,9 @@ int tidalPlayerTakeLit(tc::LitRecord* out, int cap, int64_t& nowSample) {
 }
 
 void tidalPlayerSilence(int slot) {
-    if (gStarted) sched->silence(slot);
+    if (!gStarted) return;
+    sched->silence(slot);
+    if (gFollow.held()) sched->switchNow(slot, 0);
 }
 void tidalPlayerMute(int slot, bool on) {
     if (gStarted) sched->setMuted(slot, on);
@@ -389,20 +433,14 @@ bool tidalPlayerReload() {
         }
     }
     setTempoFromCps();
-    if (!wasPlaying && !gClockRunning) {
-        // MIDI Start on the next cycle boundary (where `dN $` switches)
-        publishSnap();
-        const ClockSnap& s = gSnap[gSnapIdx];
-        const int32_t now = (int32_t)floorf(s.pulse0);
-        gStartPulse = (now / kPulsesPerCycle + 1) * kPulsesPerCycle;
-        gClockArmed = true;
-    }
+    armClockIfStarting(wasPlaying);
     return true;
 }
 
 void tidalPlayerHush() {
     if (!gStarted) return;
     sched->hush();
+    gFollow.release();
     gClockArmed = false;
     if (gClockRunning) {
         gClockRunning = false;
@@ -544,6 +582,7 @@ void tidalPlayerUpdate(Platform* platform) {
     // what the evaluator puts on top between two checks
     tc::engineSetStackFloor((uintptr_t)__brkval + 4096);
 #endif
+    followClock();
     refill();
     if (ms - gLastSnapMs >= 20) {  // the MIDI clock's view of the cycle clock (soft double: not every pass)
         gLastSnapMs = ms;
@@ -562,25 +601,35 @@ void tidalPlayerUpdate(Platform* platform) {
 void tidalPlayerTick() {
     if (!gStarted) return;
     voice.blockLoad(Profiler::getInstance()->lastAudioUs());
-    sched->tick(voice);
+    const ClockSnap& s = gSnap[gSnapIdx];
+    int n = gFollow.step(s.base, pulseAt(s, (int64_t)sched->block() * tc::kBlockSamples),
+                         s.pulsesPerSample * tc::kBlockSamples,
+                         (float)(mtConfig.midi.slaveClockComp - kExternalClockCompDefaultVal),
+                         mtConfig.midi.clkIn != clockIn_Internal, mtConfig.midi.transportIn != clockIn_Internal);
+    if (gFollow.takeCut()) {
+        sched->quiet(voice);
+        gClockArmed = false;
+        if (gClockRunning) gClockRunning = false, sendMidiStop();
+    }
+    if (!n) return;
+    while (n--) sched->tick(voice);
 
     // MIDI clock out
     if (!gClockArmed && !gClockRunning) return;
-    const ClockSnap& s = gSnap[gSnapIdx];
     const int64_t b0 = (int64_t)(sched->block() - 1) * tc::kBlockSamples;  // the block tick() just played
     const float p1 = pulseAt(s, b0 + tc::kBlockSamples);
     if (gClockArmed) {
-        if (p1 < (float)gStartPulse) return;
+        if (p1 < (float)(gStartPulse - s.base)) return;
         gClockArmed = false;
         gClockRunning = true;
         gLastPulse = gStartPulse - 1;
         sendMidiStart();
     }
-    const int32_t last = (int32_t)floorf(p1);
+    const int32_t last = s.base + (int32_t)floorf(p1);
     if (last - gLastPulse > 8) gLastPulse = last - 1;  // a jump (cps change, stall): don't burst
     while (gLastPulse < last) {
         gLastPulse++;
-        const float atSample = (float)(s.s0 - b0) + ((float)gLastPulse - s.pulse0) / s.pulsesPerSample;
+        const float atSample = (float)(s.s0 - b0) + ((float)(gLastPulse - s.base) - s.pulse0) / s.pulsesPerSample;
         const float us = atSample < 0 ? 0 : atSample / kSampleRate * 1e6f;
         midiSetClockSubBlockOffsetUs((uint32_t)us);
         sendMidiClock();
