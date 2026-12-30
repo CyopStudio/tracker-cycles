@@ -136,6 +136,10 @@ what's new). Main points:
   editor_launch.cpp): a quick press of Song on the device, held = the launch
   menu.
 
+- The USB mirror (docs/tidal_mirror.md): tidal/editor/usb_mirror.* makes the
+  stream (Tracker and app), apps/desktop/visuals.* reads it. A change to
+  `Entry` or to its messages changes the stream: raise `kMirrorVersion`.
+
 ## Merged from CE after 1.1.1 (its main at 24e7d40)
 - Taken: GlobalFileBrowser, FileManagerModule, infoViewer (module slots 11,
   13, 10), the Sample Loader list, `.ptfx` from any folder + presets, the new

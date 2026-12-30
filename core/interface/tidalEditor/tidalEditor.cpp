@@ -707,6 +707,7 @@ void handleControl(Control c, bool shift, uint8_t state)
 void functButton(uint8_t button, uint8_t state)
 {
     if (button > (uint8_t)Control::Right) return;
+    if (state == buttonPress || state == buttonRelease) tidalMirrorKey(button, shiftHeld(), state == buttonPress);
     handleControl((Control)button, shiftHeld(), state);
 }
 
@@ -803,6 +804,7 @@ void functPads(uint8_t pad, uint8_t state, int16_t)
 {
     tc::Editor* ed = tidalEditorModel();
     if (!ed || pad >= tc::kPadCols * tc::kPadRows) return;
+    if (state == buttonPress || state == buttonRelease) tidalMirrorKey((uint8_t)tc::padCtl(pad), shiftHeld(), state == buttonPress);
     if (state == buttonRelease) {
         tc::release(*ed, tc::padCtl(pad));  // ends a held chord, a held move
         if (ed->performOpen()) tidalEditorSetDirty();
@@ -817,6 +819,7 @@ void functPot(int16_t value)
 {
     tc::Editor* ed = tidalEditorModel();
     if (!ed || !value || ed->instrHeld()) return;
+    tidalMirrorKey((uint8_t)Control::JogUp, shiftHeld(), value);
     // collected and applied once per main-loop pass (tidalEditorUpdate): a
     // fast spin ran up to 16 full edits per event and dropped audio
     // (1.0.0 device pass)

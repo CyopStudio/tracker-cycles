@@ -1132,6 +1132,9 @@ void usb_isr(void)
 		USB0_ADDR = 0;
 		usb_configuration = 0;
 		usb_suspended = 0;
+#if defined(CDC_STATUS_INTERFACE)
+		usb_cdc_line_rtsdtr = 0; // nobody has the serial port open yet (the mirror)
+#endif
 #ifdef AUDIO_INTERFACE
 		usb_audio_transmit_setting = 0;
 		usb_audio_receive_setting = 0;

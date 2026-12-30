@@ -13,6 +13,8 @@ class UsbImpl final : public Usb
     virtual void setClassState(Usb::ClassType type, bool enable) override;
     virtual bool getClassState(Usb::ClassType type) override;
     virtual bool isAttached() override;
+    virtual uint32_t serialListener() override;
+    virtual int serialSend(const uint8_t* data, int len) override;
 
   private:
     bool midiEnabled = true;

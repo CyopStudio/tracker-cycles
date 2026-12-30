@@ -27,4 +27,7 @@
 #include "../../tidal/editor/layout.cpp"
 #include "../../tidal/editor/templates.cpp"
 #include "../../tidal/editor/typing.cpp"
+#ifndef PLATFORM_IMX
+#include "../../tidal/editor/usb_mirror.cpp"
+#endif
 #endif

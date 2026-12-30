@@ -28,6 +28,7 @@
 #include "../../tidal/core/scheduler.h"
 #include "../../tidal/editor/editor.h"
 #include "../../tidal/editor/layout.h"
+#include "../../tidal/editor/usb_mirror.h"
 #include "../../tidal/editor/templates.h"
 #include "../../tidal/editor/typing.h"
 
@@ -119,6 +120,16 @@ void mapLive(const tc::Program& p, int slot, uint16_t liveRoot) {
         if (gLiveSteps[k] < tc::kMaxNodes) gLiveToEd[gLiveSteps[k]] = gEdSteps[k];
 }
 
+#ifndef PLATFORM_IMX
+// ---- the mirror: what plays and shows, to a computer over USB (docs/tidal_mirror.md) ----
+constexpr int kMirrorBytes = 8192;
+__NOINIT(EXTERNAL_RAM) uint8_t gMirrorBuf[kMirrorBytes];
+__NOINIT(EXTERNAL_RAM) uint8_t gMirrorTmp[tc::Mirror::kScratch];
+tc::Mirror gMirror;
+uint32_t gListener = 0;  // Usb::serialListener() the mirror was started for, 0 = nobody listens
+#endif
+tc::CodeGeometry gGeometry{};  // of the last layout
+
 // The editor's results go to the Tidal player.
 class DeviceOutput : public tc::EditorOutput {
 public:
@@ -133,7 +144,11 @@ public:
             }, &waits);
             if (waits) return msg.printf("%s is still being loaded", waits), false;
         }
-        if (!tidalPlayerEvaluate(p, slot, m, sizeof m, &liveRoot)) {
+        const bool ok = tidalPlayerEvaluate(p, slot, m, sizeof m, &liveRoot);
+#ifndef PLATFORM_IMX
+        if (gListener) gMirror.eval(slot, ok);
+#endif
+        if (!ok) {
             msg = m;
             return false;
         }
@@ -203,7 +218,11 @@ public:
 #endif
     }
     uint32_t punch(uint32_t slots, const char* code, int32_t from) override {
-        return tidalPlayerPunch(slots, code, from, tidalEditorRelinkPunch);
+        slots = tidalPlayerPunch(slots, code, from, tidalEditorRelinkPunch);
+#ifndef PLATFORM_IMX
+        if (gListener && slots) gMirror.move(slots, from, code);
+#endif
+        return slots;
     }
     uint32_t punchFailed() override { return tidalPlayerPunchFailed(); }
     uint32_t notes(int slot, uint32_t hold) override { return tidalPlayerNotes(slot, hold); }
@@ -956,6 +975,10 @@ void tidalEditorToggleStatus() {
 
 const tc::CodeScreen& tidalEditorLayout(const tc::CodeGeometry& g) {
     tc::CodeScreen& scr = *reinterpret_cast<tc::CodeScreen*>(scrRaw);
+    gGeometry = g;
+#ifndef PLATFORM_IMX
+    gMirror.screenChanged();
+#endif
     if (gEd) gEd->setWrapCols(g.cols);  // cursor mode's Up / Down by the rows on screen
     if (gEd) gEd->textSync();  // free typing: the text follows edits made on the Tracker
     if (gEd) tc::layoutCode(*gEd, nowSeconds(), g, scr, *reinterpret_cast<tc::LayoutScratch*>(scratchRaw));
@@ -991,6 +1014,48 @@ static void updateTyping() {
     }
 }
 
+#ifndef PLATFORM_IMX
+void tidalMirrorKey(uint8_t control, bool shift, int n) {
+    if (gListener) gMirror.key(control, shift, n);
+}
+
+// Notes and the clock always; what is shown only while the music is well
+// ahead, a quarter of a millisecond of it per pass.
+static void updateMirror() {
+    Usb* usb = gPlatform->getUsb();
+    const uint32_t ms = gPlatform->getTimer()->millis(), listener = usb->serialListener();
+    static uint32_t clockMs = 0, checkMs = 0, layoutMs = 0;
+    const bool start = listener != gListener;
+    gListener = listener;
+    if (!listener) return;
+    if (start) gMirror.start(0, (float)kTidalSampleRate), gMirror.moves(*gEd);
+    const bool clock = start || ms - clockMs >= 40;
+    if (clock) clockMs = ms;
+    tidalPlayerMirror(gMirror, gLiveToEd, start, clock);
+    if (tidalPlayerAheadSeconds() >= 0.15f && gGeometry.cols) {
+        if (ms - checkMs >= 2000) checkMs = ms, gMirror.recheck();
+        // another screen is up, or perform mode: nobody else lays the code out
+        if ((!gShown || gEd->performOpen()) && ms - layoutMs >= 100) layoutMs = ms, tidalEditorLayout(gGeometry);
+        const uint32_t t0 = gPlatform->getTimer()->micros();
+        while (gMirror.step(*gEd, *reinterpret_cast<tc::CodeScreen*>(scrRaw), gGeometry,
+                            [](int i, uint8_t& volume) -> const char* {
+                                const auto& in = mtProject.instrument[i];
+                                volume = in.volume;
+                                return in.isActive ? in.sample.file_name : "";
+                            }) &&
+               gPlatform->getTimer()->micros() - t0 < 250) {}
+    }
+    static uint8_t packet[63];
+    static int left = 0;  // of a packet that found no room
+    if (start) left = 0;
+    for (int k = 0; k < 4; k++) {
+        if (!left) left = gMirror.take(packet, sizeof packet);
+        if (!left || !usb->serialSend(packet, left)) break;
+        left = 0;
+    }
+}
+#endif
+
 void tidalEditorUpdate(Platform* platform) {
     gPlatform = platform;
     if (!gEd) {
@@ -1002,6 +1067,9 @@ void tidalEditorUpdate(Platform* platform) {
         gEd->setLazyMenus(true);  // menu items checked a few per pass (editor bench v1)
         gEd->setCursorMode(true);  // cursor mode at boot (UI v3 D, user); Rec switches
         memset(gLiveToEd, 0, sizeof gLiveToEd);
+#ifndef PLATFORM_IMX
+        gMirror.init(gMirrorBuf, kMirrorBytes, gMirrorTmp);
+#endif
         gDirty = true;
         paintStack();
     }
@@ -1182,5 +1250,8 @@ void tidalEditorUpdate(Platform* platform) {
         perfShown = gEd->perfShown();
         gDirty = true;
     }
+#ifndef PLATFORM_IMX
+    updateMirror();
+#endif
 }
 #endif
