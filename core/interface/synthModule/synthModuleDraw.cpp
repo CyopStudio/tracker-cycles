@@ -184,6 +184,28 @@ Rect acidCell(int param)
     return cellRect(p * 200 + 1, 198, kBottom, kAcidPanels[p].count, param - kAcidPanels[p].first);
 }
 
+// A kit's nine drums are in the space of the envelopes, and what they share in that of the LFOs.
+constexpr int kPadBars = kRowSplit + 56;
+constexpr int kPadBarsHeight = kBottom - kPadBars - 19;
+
+Rect padRect(int drum)
+{
+    const int left = kLfoX * drum / SynthModuleView::kKitDrums;
+    const int right = kLfoX * (drum + 1) / SynthModuleView::kKitDrums;
+    return { left + 1, kRowSplit, right - left - 2, kBottom - kRowSplit };
+}
+
+int padBarMiddle(int drum, int param)
+{
+    const Rect pad = padRect(drum);
+    return pad.x + pad.w / 2 + (param - SynthModuleView::kDrumDecay) * 20;
+}
+
+int masterMiddle(int i)
+{
+    return kLfoX + 1 + 20 + i * 39;
+}
+
 // The cursor, when it is on one of these.
 void cursor(const Synth& s, int first, int last)
 {
@@ -223,9 +245,8 @@ void seconds(char (&string)[8], float s)
 }
 
 // Breaks a name into lines at spaces, or anywhere when a word is too long.
-void wrapped(int x, int y, int width, int maxLines, Font font, uint32_t color, const char* string)
+void wrapped(int x, int y, int width, int maxLines, Font font, uint32_t color, const char* string, int lineHeight = 18)
 {
-    constexpr int kLineHeight = 18;
     char line[40];
     for (int i = 0; i < maxLines && string[0] != '\0'; i++)
     {
@@ -249,7 +270,7 @@ void wrapped(int x, int y, int width, int maxLines, Font font, uint32_t color, c
         length = std::min(length, left);
         memcpy(line, string, length);
         line[length] = '\0';
-        text(x, y + i * kLineHeight, font, color, line, 0, OPT_CENTERX);
+        text(x, y + i * lineHeight, font, color, line, 0, OPT_CENTERX);
         string += length;
     }
 }
@@ -391,7 +412,17 @@ void wave(const void* view)
     constexpr int kHeight = kRowSplit - kTop - 2;
     char note[5];
     noteName(note, s.note);
-    panel(1, kTop, kWidth, kHeight, "Waveform");
+    if (s.view.kit)
+    {
+        // The scope has all that plays, the values are the drum's.
+        char title[24];
+        snprintf(title, sizeof(title), "%d %s", s.view.kitDrum + 1, s.view.pads[s.view.kitDrum].sound);
+        panel(1, kTop, kWidth, kHeight, title);
+    }
+    else
+    {
+        panel(1, kTop, kWidth, kHeight, "Waveform");
+    }
     text(kWidth - 8,
          kTop + 4,
          kBold17,
@@ -428,9 +459,66 @@ void wave(const void* view)
     endCurve();
 }
 
+namespace
+{
+// How the drum at the top starts and dies away, and how far its pitch falls. Not to scale: the
+// engine gives the decay in percent only.
+void kitDrum(const Synth& s)
+{
+    using View = SynthModuleView;
+    constexpr int kX = kFilterX + 1;
+    constexpr int kWidth = kSendsX - kFilterX - 2;
+    constexpr int kHeight = kRowSplit - kTop - 2;
+    const auto& v = s.view;
+    panel(kX, kTop, kWidth, kHeight, "Level");
+    text(kX + kWidth - 8, kTop + 6, kSmall, colors.accent, "pitch", 0, OPT_RIGHTX);
+    constexpr float kPlotTop = kTop + 30;
+    constexpr float kPlotBottom = kTop + kHeight - kCellHeight - 6;
+    constexpr float kLength = kWidth - 16;
+    constexpr int kSteps = 24;
+    const auto& pad = v.pads[v.kitDrum];
+    const float rise = v.drumAttack * 0.15f;
+    box(kX + 8, static_cast<int>(kPlotBottom), kWidth - 16, 1, colors.faint);
+    for (const bool pitch : { true, false })
+    {
+        const float height = (pitch ? v.pitchEnv : pad.level) * (kPlotBottom - kPlotTop);
+        const float fall = pitch ? 0.02f + 0.2f * v.pitchDecay : 0.04f + 0.9f * pad.decay * pad.decay;
+        const float start = pitch ? 0 : rise;
+        if (pitch && v.pitchEnv <= 0)
+        {
+            continue;
+        }
+        curve(pitch ? colors.accent : colors.wave, 24);
+        point(kX + 8, kPlotBottom);
+        for (int i = 0; i <= kSteps; i++)
+        {
+            const float t = static_cast<float>(i * i) / (kSteps * kSteps) * (1 - start);
+            point(kX + 8 + (start + t) * kLength, kPlotBottom - height * std::exp(-3.0f * t / fall));
+        }
+        endCurve();
+    }
+    static constexpr const char* kNames[] = { "Filter", "P.Env", "P.Decay", "Pan" };
+    for (int i = 0; i < 4; i++)
+    {
+        const int spot = i == 0 ? static_cast<int>(View::kCutoffSpot) : View::kKitDrumSpots + i - 1;
+        if (v.paramAt(spot) >= 0)
+        {
+            cell(spotRect(s, spot), kNames[i], i == 0 ? v.filter.cutoff.text : v.drumValues[i - 1].text);
+        }
+    }
+    cursor(s, View::kCutoffSpot, View::kCutoffSpot);
+    cursor(s, View::kKitDrumSpots, View::kMasterSpots - 1);
+}
+}
+
 void filter(const void* view)
 {
     const auto& s = *static_cast<const Synth*>(view);
+    if (s.view.kit)
+    {
+        kitDrum(s);
+        return;
+    }
     const auto& f = s.view.filter;
     constexpr int kX = kFilterX + 1;
     constexpr int kWidth = kSendsX - kFilterX - 2;
@@ -544,6 +632,116 @@ void drums(const Synth& s)
             text(middle, kY + kHeight - 20, kSmall, colors.dim, names[v], 0, OPT_CENTERX);
         }
     }
+}
+
+// The bars of all pads, those of a color together: a frame has room for 2048 commands.
+void padBars(const Synth& s)
+{
+    using View = SynthModuleView;
+    auto bars = [](uint32_t color, auto&& each)
+    {
+        API_COLOR(color);
+        API_LINE_WIDTH(16);
+        API_BEGIN(RECTS);
+        for (int d = 0; d < View::kKitDrums; d++)
+        {
+            each(d);
+        }
+    };
+    auto bar = [](int d, int param, int y, int h)
+    {
+        if (h > 0)
+        {
+            const int x = padBarMiddle(d, param) - 6;
+            API_VERTEX2F(x, y);
+            API_VERTEX2F(x + 11, y + h - 1);
+        }
+    };
+    auto fill = [&](int d, int param, float value)
+    {
+        const int h = static_cast<int>(std::lround(std::clamp(value, 0.0f, 1.0f) * kPadBarsHeight));
+        bar(d, param, kPadBars + kPadBarsHeight - h, h);
+    };
+    bars(colors.faint,
+         [&](int d)
+         {
+             for (const int param : { View::kTune, View::kDrumDecay, View::kDrumLevel })
+             {
+                 bar(d, param, kPadBars, kPadBarsHeight);
+             }
+         });
+    bars(colors.wave,
+         [&](int d)
+         {
+             // The tuning goes up or down from the middle.
+             const auto& pad = s.view.pads[d];
+             const int offset = static_cast<int>(std::lround((pad.tune - 0.5f) * (kPadBarsHeight - 2)));
+             bar(d, View::kTune, kPadBars + kPadBarsHeight / 2 - std::max(offset, 0) - 1, std::abs(offset) + 2);
+             fill(d, View::kDrumDecay, pad.decay);
+         });
+    bars(colors.text, [&](int d) { fill(d, View::kDrumLevel, s.view.pads[d].level); });
+}
+
+void pads(const Synth& s)
+{
+    using View = SynthModuleView;
+    const int playing = !s.noteOn ? -1 : View::drumOf(s.note) >= 0 ? View::drumOf(s.note) : View::kPitchedDrum;
+    for (int d = 0; d < View::kKitDrums; d++)
+    {
+        const auto& pad = s.view.pads[d];
+        const Rect at = padRect(d);
+        const bool chosen = d == s.view.kitDrum;
+        const int middle = at.x + at.w / 2;
+        box(at.x, at.y, at.w, at.h, colors.panel);
+        if (d == playing || chosen)
+        {
+            box(at.x, at.y, at.w, 3, d == playing ? colors.wave : colors.dim);
+        }
+        const char number[] = { static_cast<char>('1' + d), '\0' };
+        text(middle, at.y + 4, kSmall, colors.dim, number, 0, OPT_CENTERX);
+        wrapped(middle, at.y + 18, at.w - 2, 2, kSmall, chosen ? colors.text : colors.dim, pad.sound, 15);
+
+        const int spot = s.spot - View::kPadSpots;
+        if (spot >= 0 && spot / View::kPadParams == d && spot % View::kPadParams != View::kSound)
+        {
+            text(middle, kBottom - 16, kSmall, colors.text, s.view.padText, at.w, OPT_CENTERX);
+            continue;
+        }
+        static constexpr const char* kNames[] = { "T", "D", "L" };
+        for (int i = 0; i < 3; i++)
+        {
+            text(padBarMiddle(d, View::kTune + i), kBottom - 16, kSmall, colors.dim, kNames[i], 0, OPT_CENTERX);
+        }
+    }
+    padBars(s);
+}
+
+void kitMasters(const Synth& s)
+{
+    using View = SynthModuleView;
+    constexpr int kHeight = kBottom - kRowSplit;
+    panel(kLfoX + 1, kRowSplit, 800 - kLfoX - 2, kHeight, "Kit");
+    static constexpr const char* kNames[] = { "Decay", "Sqsh", "Drive", "Sat", "Vol" };
+    for (int i = 0; i < View::kMasters; i++)
+    {
+        const auto& value = s.view.masters[i];
+        if (value.param < 0)
+        {
+            continue;
+        }
+        const int middle = masterMiddle(i);
+        text(middle, kRowSplit + 26, kSmall, colors.dim, kNames[i], 38, OPT_CENTERX);
+        levelBar(middle - 8, kRowSplit + 44, 16, kHeight - 64, value.position, 0, colors.text);
+        // "50 %" is short enough, "100 %" isn't.
+        char number[8];
+        snprintf(number, sizeof(number), "%s", value.text);
+        if (char* space = strchr(number, ' '); space != nullptr)
+        {
+            *space = '\0';
+        }
+        text(middle, kBottom - 16, kSmall, colors.text, number, 38, OPT_CENTERX);
+    }
+    cursor(s, View::kMasterSpots, View::kSpots - 1);
 }
 
 void envelope(const SynthModuleView::Envelope& e, int x, int width)
@@ -820,6 +1018,12 @@ void lfo(const SynthModuleView::Lfo& l, int y, int height)
 void envelopes(const void* view)
 {
     const auto& s = *static_cast<const Synth*>(view);
+    if (s.view.kit)
+    {
+        pads(s);
+        cursor(s, SynthModuleView::kPadSpots, SynthModuleView::kKitDrumSpots - 1);
+        return;
+    }
     if (s.view.acid)
     {
         acidSweep(s);
@@ -877,6 +1081,11 @@ void lfos(const void* view)
         frame(kX, kRowSplit, kWidth, kHeight, colors.accent);
         return;
     }
+    if (s.view.kit)
+    {
+        kitMasters(s);
+        return;
+    }
     if (s.view.acid)
     {
         acidUnit(s);
@@ -918,6 +1127,25 @@ Rect spotRect(const Synth& s, int spot)
     if (view.paramAt(spot) < 0)
     {
         return {};
+    }
+    if (spot >= View::kMasterSpots)
+    {
+        return s.showEngines ? Rect{}
+                             : Rect{ masterMiddle(spot - View::kMasterSpots) - 19, kRowSplit + 23, 38, kBottom - kRowSplit - 24 };
+    }
+    if (view.kit && (spot == View::kCutoffSpot || spot >= View::kKitDrumSpots))
+    {
+        const int i = spot == View::kCutoffSpot ? 0 : spot - View::kKitDrumSpots + 1;
+        return cellRect(kFilterX + 1, kSendsX - kFilterX - 2, kUpperBottom, 4, i);
+    }
+    if (spot >= View::kPadSpots)
+    {
+        const int drum = (spot - View::kPadSpots) / View::kPadParams;
+        const int param = (spot - View::kPadSpots) % View::kPadParams;
+        const Rect pad = padRect(drum);
+        return param == View::kSound
+                 ? Rect{ pad.x, pad.y, pad.w, kPadBars - kRowSplit - 3 }
+                 : Rect{ padBarMiddle(drum, param) - 9, kPadBars - 2, 18, kPadBarsHeight + 4 };
     }
     if (spot >= View::kAcidSpots)
     {

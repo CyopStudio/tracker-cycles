@@ -5,6 +5,7 @@
 # TESTS=12 runs only some: C (print the CC numbers), 1 engines, 2 controls, 3 stress, 4 settings,
 # 5 sends and the patch editor's calls, 6 what the screen shows,
 # 7 loudness, 8 mute and solo, 9 setups, A the TB303.
+# EXTRA=DRMS.psyn also puts this engine on the card, for one that isn't in the repository.
 # OUT=dir builds and runs somewhere else, so that several can run at once.
 set -e
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -15,6 +16,7 @@ rm -rf "$out/sd"
 mkdir -p "$out/sd/A"
 cp -r "$root/sd-card/System/Synths" "$out/sd/Synths"
 cp "$root"/synth/prebuilt/*.psyn "$root"/synth-plugin-sdk/build/*.psyn "$out/sd/Synths/"
+[ -z "$EXTRA" ] || cp "$EXTRA" "$out/sd/Synths/"
 find "$out/sd/Synths" -type d | while read -r d; do (cd "$d" && ls > index.txt); done
 "${cc}g++" -std=c++20 -includecstdint -O2 -Wall -Wextra -Wno-psabi -mcpu=cortex-m7 -mthumb -mfloat-abi=hard \
     -mfpu=fpv5-sp-d16 -mfp16-format=ieee -fno-exceptions -fno-rtti -ffast-math -fsingle-precision-constant \

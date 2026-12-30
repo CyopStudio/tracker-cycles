@@ -11,6 +11,8 @@
   after the SuperCollider synth `tb303`. It is one file on the SD card and also plays without this update.
 - The TB303 has slide, accent and octave as macros, for the steps of a pattern.
 - The TB303 has its own pictures on the synth's screen: filter sweep, accents and slide, drive, and unit.
+- DRMS has its own screen: its nine drums with tuning, decay and level, the chosen drum's own values, and the kit's.
+  The button for the test note plays the chosen drum. DRMS itself isn't included.
 - Leaving USB storage mode no longer freezes after a synth with very many parameters was added or
   changed on the card.
 
