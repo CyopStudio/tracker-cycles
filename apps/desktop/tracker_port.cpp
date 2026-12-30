@@ -84,10 +84,14 @@ $p.ReadTimeout = 1000
 try { $p.Open() } catch { exit 4 }
 $o = [Console]::OpenStandardOutput()
 $b = New-Object byte[] 4096
+$quiet = 0; $any = $false
 while ($true) {
   $n = 0
   try { $n = $p.BaseStream.Read($b, 0, 4096) }
   catch { if ($_.Exception.GetBaseException() -isnot [TimeoutException]) { exit 5 } }
+  # a port that went away may only ever time out: let go of it, or its name stays taken
+  if ($n -gt 0) { $quiet = 0; $any = $true }
+  elseif (++$quiet -ge 3 -and ($any -or [System.IO.Ports.SerialPort]::GetPortNames() -notcontains $name)) { exit 5 }
   if ($n -gt 0) { $o.Write($b, 0, $n); $o.Flush() }
 }
 )PS";

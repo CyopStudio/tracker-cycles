@@ -98,7 +98,7 @@ private:
     };
     struct Glow {
         int slot;
-        double on, off;
+        int64_t on, off;  // samples of the sender's clock
         std::vector<uint16_t> steps;
     };
     void build(Block& b);  // text, from, step

@@ -414,10 +414,10 @@ void Visuals::compose() {
 }
 
 bool Visuals::light(double now) {
-    glow_.erase(std::remove_if(glow_.begin(), glow_.end(), [&](const Glow& g) { return g.off <= now; }), glow_.end());
+    glow_.erase(std::remove_if(glow_.begin(), glow_.end(), [&](const Glow& g) { return heardAt(g.off) <= now; }), glow_.end());
     std::string key;  // what is lit
     for (const Glow& g : glow_)
-        if (g.on <= now && !(state_.muted >> g.slot & 1)) {
+        if (heardAt(g.on) <= now && !(state_.muted >> g.slot & 1)) {
             key += (char)('A' + g.slot);
             for (const uint16_t s : g.steps) key += std::to_string(s) + ",";
         }
@@ -444,7 +444,7 @@ bool Visuals::light(double now) {
         };
         for (const Step& s : b.step) mark(s, 1);
         for (const Glow& g : glow_)
-            if (g.slot == slot && g.on <= now && !(state_.muted >> slot & 1))
+            if (g.slot == slot && heardAt(g.on) <= now && !(state_.muted >> slot & 1))
                 for (const uint16_t node : g.steps)
                     for (const Step& s : b.step)
                         if (s.node == node) mark(s, 2);
@@ -476,7 +476,14 @@ void Visuals::message(MirrorMsg type, const uint8_t* d, int n, double now) {
         for (auto& l : least_) l = {0, 0};
         clockAt_ = 0;
         again_ = now + 10;
-        for (int i = 0; i < kSlots; i++) setMove(i, "");
+        // (it may have been restarted: nothing from before counts)
+        glow_.clear();
+        dropAt_ = 0;
+        for (int i = 0; i < kSlots; i++) {
+            setMove(i, "");
+            block_[i] = Block();
+        }
+        for (auto& name : sound_) name.clear();
         return;
     }
     if (!synced_) return;
@@ -504,10 +511,10 @@ void Visuals::message(MirrorMsg type, const uint8_t* d, int n, double now) {
             due_.insert(at, x);
             if (x.known && x.e.kind == EntryKind::Note) {
                 // as the editor lights them (Editor::pollHighlights)
-                Glow g{x.slot, heardAt(x.at), 0, x.steps};
-                g.off = g.on + std::max(x.e.dur ? x.e.dur / rate_ : 0.25, 0.08);
+                Glow g{x.slot, x.at, 0, x.steps};
+                g.off = g.on + (int64_t)(std::max(x.e.dur ? x.e.dur / rate_ : 0.25, 0.08) * rate_);
                 for (Glow& o : glow_)
-                    if (o.slot == g.slot && o.on < g.on - 0.001 && o.off > g.on) o.off = g.on;
+                    if (o.slot == g.slot && o.on < g.on && o.off > g.on) o.off = g.on;
                 glow_.push_back(g);
             }
             break;
@@ -519,7 +526,7 @@ void Visuals::message(MirrorMsg type, const uint8_t* d, int n, double now) {
             const int64_t from = (int64_t)block * kBlockSamples + d[1];
             const int slot = d[0];
             due_.erase(std::remove_if(due_.begin(), due_.end(), [&](const Due& x) { return x.slot == slot && x.at >= from; }), due_.end());
-            glow_.erase(std::remove_if(glow_.begin(), glow_.end(), [&](const Glow& x) { return x.slot == slot && x.on >= heardAt(from) - 0.001; }), glow_.end());
+            glow_.erase(std::remove_if(glow_.begin(), glow_.end(), [&](const Glow& x) { return x.slot == slot && x.on >= from; }), glow_.end());
             break;
         }
         case MirrorMsg::Clock: {
@@ -808,7 +815,7 @@ void Visuals::run() {
             if (pulse_[i].off <= now) send(Osc(pulse_[i].address).i(0)), pulse_.erase(pulse_.begin() + (long)i);
             else i++;
         size_t k = 0;
-        for (; k < due_.size() && heardAt(due_[k].at) - oscLead_ <= now; k++)
+        for (; clockAt_ > 0 && k < due_.size() && heardAt(due_[k].at) - oscLead_ <= now; k++)
             if (now - heardAt(due_[k].at) + oscLead_ < 0.5) note(due_[k]);  // (older: they came too late)
         due_.erase(due_.begin(), due_.begin() + (long)k);
         if (clockAt_ > 0 && now >= tick) {
@@ -829,7 +836,7 @@ void Visuals::run() {
         }
         double next = now + 0.1;
         if (clockAt_ > 0) next = std::min(next, tick);
-        if (!due_.empty()) next = std::min(next, heardAt(due_[0].at) - oscLead_);
+        if (clockAt_ > 0 && !due_.empty()) next = std::min(next, heardAt(due_[0].at) - oscLead_);
         for (const Pulse& p : pulse_) next = std::min(next, p.off);
         wake_.wait_for(g, std::chrono::duration<double>(std::max(next - now, 0.0005)));
     }

@@ -32,7 +32,9 @@ Both open a page with a small picture of the code and
 - **OSC goes**: the same for the notes and the clock, "on the note" at first.
 
 It remembers all of it but what was started. The Tracker needs the firmware of
-the same version as the app. The cable can be pulled and put back. With
+the same version as the app. Pulling the cable restarts the Original (it is its
+power): the app keeps the last code on the projector, says it waits, and goes on
+by itself with what the Tracker shows once it is back. With
 `--tracker` closing the page ends the app; in the editor what was started goes
 on. In the projector's window a double click or F11 is full screen and back;
 with `--tracker` Esc closes it.
@@ -161,7 +163,8 @@ with the moves that are on.
   evaluates, moves and hushes; a slow reader ends with the right screen.
 - `make -C apps/desktop test`: a stand-in Tracker on a pseudo serial port: every
   note's OSC within about 3 ms of the note, steps lit within about 3 ms of it, 50
-  ms early when set so; moves in the code, also for a listener that comes later.
+  ms early when set so; moves in the code, also for a listener that comes later. The
+  stand-in restarts while it plays: found again, nothing of before is left.
 - The PowerShell script with PowerShell 7 on Linux, on that same port.
 - `tc-spout.exe` in Wine: Spout's own library finds the sender, its size and
   format, and it leaves the list at the end. Wine can't share textures, so the
@@ -173,5 +176,6 @@ found, the view works, and the audio is as without it.
 To do on the real things:
 
 - [ ] The time from a note to its OSC, and to TouchDesigner.
-- [ ] Pull the cable and put it back.
+- [ ] Restart the Tracker (or pull its cable) with the app running: it goes on by
+      itself, in WSL too.
 - [ ] Spout into TouchDesigner, with its see-through background.

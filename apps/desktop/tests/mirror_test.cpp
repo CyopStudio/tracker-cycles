@@ -270,7 +270,10 @@ int main(int argc, char** argv) {
     };
     int lost = 0;
     {
-        desk::TrackerPort p(port, false, [](const uint8_t* d, int n) { v.push(d, n); }, [&] { v.lost(), lost++; });
+        const std::string link = "/tmp/mirror_test_port_" + std::to_string(getpid());  // the port's name stays
+        unlink(link.c_str());
+        if (symlink(port.c_str(), link.c_str())) return 1;
+        desk::TrackerPort p(link, false, [](const uint8_t* d, int n) { v.push(d, n); }, [&] { v.lost(), lost++; });
         usleep(200000);
         const char* const kCode = "d1 $ s \"bd_01 ~ bd_01 ~\" # cutoff 1000 # pan 0.25\n\nd2 $ s \"hh*8\" # gain 1\n\nd9 $ n \"0 4\" # legato 0.5\n";
         play(t, kCode);
@@ -365,27 +368,64 @@ int main(int argc, char** argv) {
         usleep(200000);
         check(sent("/tc/drop"), "the drop");
 
-        // each note played has its OSC, and when
-        std::lock_guard<std::mutex> g(t.mu);
-        std::lock_guard<std::mutex> g2(gMu);
-        double worst = 0, sum = 0;
-        int n = 0, missing = 0;
-        std::multimap<double, std::string> osc = gOsc;
-        const double end = steadySeconds() - 0.1;
-        const double begin = t.played.empty() ? 0 : t.played.begin()->first;
-        for (const auto& x : t.played) {
-            if (x.first > end || x.first < begin + 0.5 || (x.second == "d2" && x.first > mutedAt - 0.3)) continue;
-            double best = 1;
-            for (const auto& o : osc)
-                if (o.second == "/tc/trig/" + x.second + " 1" && fabs(o.first - x.first) < fabs(best)) best = o.first - x.first;
-            if (fabs(best) > 0.05) missing++;
-            else n++, sum += best, worst = std::max(worst, fabs(best));
+        {
+            // each note played has its OSC, and when
+            std::lock_guard<std::mutex> g(t.mu);
+            std::lock_guard<std::mutex> g2(gMu);
+            double worst = 0, sum = 0;
+            int n = 0, missing = 0;
+            std::multimap<double, std::string> osc = gOsc;
+            const double end = steadySeconds() - 0.1;
+            const double begin = t.played.empty() ? 0 : t.played.begin()->first;
+            for (const auto& x : t.played) {
+                if (x.first > end || x.first < begin + 0.5 || (x.second == "d2" && x.first > mutedAt - 0.3)) continue;
+                double best = 1;
+                for (const auto& o : osc)
+                    if (o.second == "/tc/trig/" + x.second + " 1" && fabs(o.first - x.first) < fabs(best)) best = o.first - x.first;
+                if (fabs(best) > 0.05) missing++;
+                else n++, sum += best, worst = std::max(worst, fabs(best));
+            }
+            char r[120];
+            snprintf(r, sizeof r, "%d notes, %d missing, OSC after the note by %.1f ms on average, %.1f at most", n, missing, 1000 * sum / (n ? n : 1), 1000 * worst);
+            check(n > 30 && !missing && worst < 0.03, "every note, on time", r);
         }
-        char r[120];
-        snprintf(r, sizeof r, "%d notes, %d missing, OSC after the note by %.1f ms on average, %.1f at most", n, missing, 1000 * sum / (n ? n : 1), 1000 * worst);
-        check(n > 30 && !missing && worst < 0.03, "every note, on time", r);
+
+        // The Tracker restarts (the Original does when its cable is pulled) while
+        // a move is on, a drop is to come and notes are queued: another program,
+        // its clock from 0
+        {
+            std::lock_guard<std::mutex> g(t.mu);
+            t.punch(1, "ply 2 $ silence", 0);
+            t.mirror.move(1, 100000, "rev $ silence");
+        }
+        check(shows("d1 $ ply 2 $ s \"bd_01 ~ bd_01 ~\" # cutoff 1000 # pan 0.25"), "a move before the restart");
+        t.stop();
+        close(fd);
+        for (int k = 0; k < 30 && p.connected(); k++) usleep(100000);
+        check(!p.connected() && !p.status().empty(), "a restart is noticed", p.status());
+        const double gone = steadySeconds();
+        usleep(500000);
+        const int fd2 = openPty(port);
+        unlink(link.c_str());
+        if (fd2 < 0 || symlink(port.c_str(), link.c_str())) return 1;
+        static FakeTracker t2(fd2);
+        play(t2, "d1 $ s \"sn ~ hh ~\"\n");
+        t2.sched.setCps(Q{1, 1});
+        t2.start();
+        for (int k = 0; k < 50 && !p.connected(); k++) usleep(100000);
+        check(p.connected(), "it is found again by itself");
+        usleep(800000);
+        check(shows("d1 $ s \"sn ~ hh ~\"") && f.line.size() == 1, "its code, nothing of before");
+        check(!sent("/tc/trig/d2 1", gone) && !sent("/tc/trig/m1 1", gone) && !sent("/tc/sound/d1 bd_01", gone), "no old notes");
+        late = litAfter(t2, v);
+        snprintf(ms, sizeof ms, "%.1f ms after it", late * 1000);
+        check(fabs(late) < 0.012, "its steps light with their notes", ms);
+        check(sent("/tc/sound/d1 sn", gone) && sent("/tc/moves/d1 ", gone - 1) && sent("/tc/code/d2 ", gone), "its notes, no moves, no old code by OSC");
+        t2.stop();
+        close(fd2);
+        unlink(link.c_str());
+        for (int k = 0; k < 30 && lost < 2; k++) usleep(100000);
     }
-    check(lost == 1, "the end is noticed");
-    t.stop();
+    check(lost == 2, "the end is noticed");
     return failed ? 1 : 0;
 }
