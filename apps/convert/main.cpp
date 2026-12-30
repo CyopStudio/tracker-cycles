@@ -1361,9 +1361,11 @@ string report(const Project& pr) {
         for (const auto& s : pr.swaps) r += "  " + s.first + " -> " + s.second + "\n";
     }
     if (!pr.missing.empty()) {
-        r += "\nNo sample folder or synth found for:";
+        r += "\nSILENT, no sample folder or synth found for:";
         for (const auto& m : pr.missing) r += " " + m;
-        r += "\n";
+        r += opt.samples.empty() ? "\nNo folder of samples was given (--samples, or \"Add a folder\" in the desktop app).\n"
+                                 : "\nThey aren't in the project's instruments. Folders searched:\n";
+        for (const auto& d : opt.samples) r += "  " + d + "\n";
     }
     if (!pr.warnings.empty()) {
         r += "\nLook at:\n";
@@ -1475,6 +1477,11 @@ bool convert(const vector<string>& songs, const string& name) {
     for (const auto& s : pr.songs) left += (int)s.left.size();
     printf("%-18s %2d pages %3d blocks %3d instruments %6d notes compared, %d differ, %d pieces not converted\n", name.c_str(), (int)pr.pages.size(), blocks,
            (int)std::count_if(pr.made.begin(), pr.made.end(), [](const Made& m) { return m.id >= 0; }), pr.compared, pr.differ, left);
+    if (!pr.missing.empty()) {
+        printf("  silent, no sample folder found for:");
+        for (const auto& m : pr.missing) printf(" %s", m.c_str());
+        printf("\n");
+    }
     if (pr.old || opt.newName)  // for the desktop app
         printf("project: %s\npage: %d\nreport: %s\n", pr.dir.c_str(), pr.old ? pr.old->count + 1 : 1, reportPath.c_str());
     return true;
@@ -1505,7 +1512,10 @@ int main(int argc, char** argv) {
             if (i + 1 >= argc) usage(), exit(2);
             return argv[++i];
         };
-        if (a == "--samples") opt.samples.push_back(next());
+        if (a == "--samples") {
+            opt.samples.push_back(next());
+            if (!fs::is_directory(opt.samples.back())) return fprintf(stderr, "--samples %s: no such folder\n", opt.samples.back().c_str()), 1;
+        }
         else if (a == "--out") opt.out = next();
         else if (a == "--into") opt.into = next();
         else if (a == "--midi") opt.midi = next();

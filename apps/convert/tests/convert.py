@@ -132,7 +132,7 @@ check("dropped controls are listed", "sawcurve" in r and "squiz" in r, r)
 check("squiz is gone", 'd2 $ s "kick"' in pg, pg)
 check("d12 with a synth is a MIDI track", 'm4 $ note "[3, 7, 12]"' in pg and '"wtfm"' in pg and "# room 64" in pg, pg)
 check("d10 finds a free track", 'd1 $ s "nosuch kick"' in pg and "plays on d1" in r, pg)
-check("the missing folder is named", "found for: nosuch" in r, r)
+check("the missing folder is named", "SILENT" in r and "found for: nosuch" in r, r)
 check("engine files", sorted(os.listdir(p + "/Midi")) == ["acd.txt", "wtfm.txt"])
 
 # scraps are listed, the rest converts
@@ -246,6 +246,12 @@ path = tmp + "/songs/synth.tidal"
 r = subprocess.run([tool, "--samples", tmp + "/samples", "--out", tmp + "/out", "--new-name", "--tidal", tmp + "/card", path], capture_output=True, text=True)
 check("new name", r.returncode == 0 and "project: " + tmp + "/out/synth 2\n" in r.stdout, r.stdout + r.stderr)
 check("the card's engine file isn't copied", os.listdir(tmp + "/out/synth 2/Midi") == ["wtfm.txt"])
+
+# no samples: said on the screen as well, and a wrong folder is an error
+r = subprocess.run([tool, "--out", tmp + "/out", "--new-name", tmp + "/songs/mine.tidal"], capture_output=True, text=True)
+check("no sample folders is said", "silent, no sample folder found for: kick" in r.stdout, r.stdout + r.stderr)
+r = subprocess.run([tool, "--samples", tmp + "/nowhere", "--out", tmp + "/out", tmp + "/songs/mine.tidal"], capture_output=True, text=True)
+check("a wrong samples folder", r.returncode == 1 and "no such folder" in r.stderr, r.stderr)
 
 print("%d passed, %d failed" % (passed, failed))
 sys.exit(failed > 0)

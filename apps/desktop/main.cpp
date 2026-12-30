@@ -478,7 +478,10 @@ std::string saveFirst(bool sure) {
 std::string startSong(const std::string& song, bool import, bool again) {
     if (gSongJob.running()) return "Still converting the last one.";
     if (import && !gApp.isProject) return "No project is open.";
-    const std::string bad = saveFirst(again);
+    std::string bad = saveFirst(again);
+    bool sounds = false;
+    for (const auto& d : gSongs.set.samples) sounds |= isDir(d);
+    if (!sounds && !again) bad = "No sample folder is set, so the project gets no instruments: use \"Add a folder\". " + (bad.empty() ? "Enter again goes on without." : bad);
     if (!bad.empty()) return bad;
     if (!import && !makeDirs(gSongs.set.projects)) return "Can't make the folder " + gSongs.set.projects;
     std::string card = gShared;  // of the open project
@@ -505,6 +508,8 @@ bool pollSong() {
         r.text = r.project + " doesn't open: " + err;
     }
     gSongs.done(r);
+    const size_t silent = r.text.find("  silent, ");
+    if (r.ok && silent != std::string::npos) r.text = r.text.substr(silent + 2);
     gApp.ed->showMessage(tc::Label(r.ok ? ("converted: " + r.text.substr(0, r.text.find('\n'))).c_str() : r.text.c_str()), !r.ok);
     return true;
 }

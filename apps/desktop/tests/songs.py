@@ -76,6 +76,12 @@ before = after
 o = app(p, "importsong songkey:End songkey:Return songpage:%s/problem.png msg" % tmp)
 check("import: nothing to convert", tree(p) == before and "nothing in it could be converted" in o, o)
 
+# no sample folder: asked about before a project without sounds is made
+o = subprocess.run(
+    [APP, "--backend", "print", "--samples", tmp + "/nowhere", "--songs", songs, "--projects", projects, "--keys",
+     "opensong songkey:Return songpage:%s/nosamples.png" % tmp], capture_output=True, text=True).stderr
+check("open: no sample folder is said first", sorted(os.listdir(projects)) == ["alpha", "alpha 2"], o)
+
 # no project: importing opens one instead
 shutil.rmtree(projects)
 app("", "importsong songkey:Return")
@@ -93,7 +99,7 @@ o = app(plain, EDIT + "opensong songkey:Return songkey:Return")
 check("open: a changed one is saved first", open(plain).read() != text and len(os.listdir(projects)) == 3, o)
 print("%s" % ("all ok" if not failed else "%d failed" % failed))
 if len(sys.argv) > 2:
-    for f in ("page", "report", "problem", "unsaved"):
+    for f in ("page", "report", "problem", "unsaved", "nosamples"):
         shutil.copy(tmp + "/" + f + ".png", sys.argv[2])
 shutil.rmtree(tmp)
 sys.exit(failed > 0)
