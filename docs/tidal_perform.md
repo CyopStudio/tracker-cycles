@@ -43,13 +43,15 @@ you like. A pad without a line keeps its built-in move.
 column 8 "Echo"
 fx1 "every 4 bars" = every 4
 32 "echo 3" 0.125 time = echo 3 @ 0.7
+9 "+12" 12 note step 12 = |+ n @
 4 "rev" = rev
 34 "900" 900 cutoff = # cutoff @
 ```
 
 `note`, `instrument`, `fx1` and `fx2` lines are what those keys put around the
 next moves, `every 4 (rev)`; `note "always" =` puts nothing. A pad's line is: the pad (1-48 from the top left), its name, the number the wheel starts
-at and how it steps, and the code with `@` where the number goes (`bd@3` stays
+at, how it steps (a kind, and `step N` for an increment of your own: here
+octaves), and the code with `@` where the number goes (`bd@3` stays
 mini-notation). Every line is checked as the file loads, on a sample and a MIDI
 track, with and without a "when". A line that doesn't fit is skipped and the
 first one is reported with its number. A move only one kind of track can play is

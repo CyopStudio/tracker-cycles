@@ -336,9 +336,22 @@ void testPerform(int& pass, int& fail) {
         d.press(Control::Note), d.tap(0);
         EXPECT(d.out.take().find("ply 2") != std::string::npos, "a pad not in the file: built in");
         EXPECT(!strcmp(set.column(2), "Mess") && !set.column(0), "the headings");
+        EXPECT(load("9 \"+12\" 12 note step 12 = |+ n @\n12 \"room\" 0.3 step 0.01 = # room @\n10 \"cut\" 900 cutoff step 50 = # cutoff @\n"
+                    "2 \"loop\" 0.5 time step 0.1 = linger @") == "ok", "%d %s", err.line, err.msg);
+        struct { int pad, up; const char* want; } const steps[] = {{8, 1, "|+ n 24"}, {8, 9, "|+ n 36"}, {8, -2, "|- n 12"}, {11, 1, "# room 0.31"},
+                                                                   {9, -1, "# cutoff 850"}, {1, 2, "linger 0.7"}, {1, -9, "linger 0.0156"}};
+        for (const auto& x : steps) {
+            Desk k;
+            k.ed.setMoves(&set);
+            k.press(Control::Perform), k.tap(x.pad);
+            for (int i = 0; i < abs(x.up); i++) k.press(x.up > 0 ? Control::JogUp : Control::JogDown);
+            k.poll(0.2);
+            got = k.out.take();
+            EXPECT(got.find(x.want) != std::string::npos, "%s: %s", x.want, got.c_str());
+        }
         d.ed.setMoves(nullptr);
         for (const char* bad : {"49 \"x\" = rev", "rev", "column 13 \"x\"", "1 x = rev", "1 \"x\" rev", "1 \"x\" =", "1 \"x\" = fast @", "1 \"x\" 2 = rev",
-                                "1 \"x\" 99 = fast @", "1 \"x\" 2 beats = fast @", "1 \"x\" = nonsense 3", "1 \"x\" = rev $ fast 2", "1 \"x\" = const silence",
+                                "1 \"x\" 99 = fast @", "1 \"x\" 2 beats = fast @", "1 \"x\" 2 step 0 = fast @", "1 \"x\" 2 note step 0.5 = fast @", "1 \"x\" 2 step = fast @", "1 \"x\" = nonsense 3", "1 \"x\" = rev $ fast 2", "1 \"x\" = const silence",
                                 "1 \"x\" = every 4 (every 3 (every 2 (every 5 (fast 2 . rev))))", "1 \"x", "fx1 \"x\" =", "fx2 \"x\" = rev", "instrument = every 4", "note \"x\" = every", "1 \"x\" 2", "1"}) {
             const std::string line = std::string(bad) + "\n2 \"ok\" = rev";
             const std::string r = load(line.c_str());

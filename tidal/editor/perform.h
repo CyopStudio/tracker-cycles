@@ -42,6 +42,7 @@ struct PerfCell {
     int16_t v;         // the number: 1/10000 for the kinds with a point, else as it is
     uint8_t step;      // how the wheel steps it
     uint8_t skip;      // 1: not for sample tracks, 2: not for MIDI tracks
+    int16_t by;        // one click of the wheel, as v; 0: as the kind steps
 };
 
 // The user's own moves (Moves.txt, docs/tidal_perform.md): a pad the file
@@ -53,6 +54,7 @@ struct PerfCell {
 //   column 8 "Echo"
 //   fx1 "every 4 bars" = every 4
 //   32 "echo 3" 0.125 time = echo 3 @ 0.7
+//   9 "+12" 12 note step 12 = |+ n @
 //   4 "rev" = rev
 //
 // No constructor, so it can live in SDRAM: call clear() first.

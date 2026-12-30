@@ -1,7 +1,7 @@
 -- Moves.txt: the pads of perform mode. These are the built-in ones: change what
 -- you like. A pad that isn't in the file keeps its built-in move.
 --
---   pad "name" number kind = code
+--   pad "name" number kind step = code
 --
 -- pad:    1-12 the top row, 13-24, 25-36, 37-48 the bottom row. One pad of a
 --         column is on at a time.
@@ -10,9 +10,13 @@
 --         without a number has no @ and nothing for the wheel.
 -- kind:   how the wheel steps:
 --           count   1, 2 .. 16          note    -36 .. 36 semitones
---           steps   1 .. 7              time    1/16 .. 1 cycle
---           chance  0.05 .. 0.95        speed   0.25 .. 3 (to 4 by wheel)
+--           steps   1 .. 7              time    0.0625, 0.125 .. 1 cycle
+--           chance  0.05 .. 0.95        speed   0.25 .. 4 (starts at 3 at most)
 --           amount  0 .. 1              cutoff  100 .. 12000
+-- step:   one click of the wheel, if the kind's own isn't what you want:
+--           9 "+12" 12 note step 12 = |+ n @          (octaves)
+--           34 "900" 900 cutoff step 50 = # cutoff @
+--         Shift + wheel is 4 clicks. Leave it out for the kind's own.
 -- code:   a function ("rev", "every 4 (fast 2)", "rev . fast 2") goes in front of
 --         the track; an operator with a control ("# speed 2", "|+ n 12") behind it.
 --         Join two with a dot, not a $: "rev . ply 2", "(# crush 4) . (# room 0.3)".

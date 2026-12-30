@@ -21,7 +21,7 @@ namespace {
 enum : uint8_t { kFixed, kCount, kEuclid, kShare, kAmount, kSemi, kTime, kRate, kCutoff };
 
 constexpr PerfCell cell(const char* label, const char* code, float v, uint8_t step) {
-    return PerfCell{label, code, (int16_t)(step >= kShare && step != kSemi && step != kCutoff ? v * 10000 + 0.5f : v), step, (uint8_t)(code[0] == '#' ? 2 : 0)};
+    return PerfCell{label, code, (int16_t)(step >= kShare && step != kSemi && step != kCutoff ? v * 10000 + 0.5f : v), step, (uint8_t)(code[0] == '#' ? 2 : 0), 0};
 }
 const PerfCell kPerfCell[kPerfRows][kPerfCols] = {
     {cell("ply 2", "ply @", 2, kCount), cell("1/2", "linger @", 0.5f, kTime), cell("fast 2", "fast @", 2, kRate),
@@ -58,12 +58,23 @@ bool perfPoint(uint8_t step) { return step >= kShare && step != kSemi && step !=
 const struct {
     int16_t step, lo, hi;
 } kLine[] = {{0, 0, 0}, {1, 1, 16}, {1, 1, 7}, {500, 500, 9500}, {500, 0, 10000}, {1, -36, 36}};
-int32_t perfStep(uint8_t kind, int32_t v, int dir) {
+// (time, speed, cutoff)
+const struct {
+    uint16_t lo, hi;
+} kRange[] = {{156, 10000}, {2500, 40000}, {100, 12000}};
+bool perfClamp(uint8_t kind, int32_t& v) {  // true: it was in the wheel's range
+    const int32_t was = v, lo = kind <= kSemi ? kLine[kind].lo : kRange[kind - kTime].lo;
+    const int32_t hi = kind <= kSemi ? kLine[kind].hi : kRange[kind - kTime].hi;
+    v = v < lo ? lo : v > hi ? hi : v;
+    return v == was;
+}
+int32_t perfStep(const PerfCell& c, int32_t v, int dir) {
+    const uint8_t kind = c.step;
     if (kind == kFixed) return v;
-    if (kind <= kSemi) {
-        const auto& l = kLine[kind];
-        const int32_t x = v + dir * l.step;
-        return x < l.lo ? l.lo : x > l.hi ? l.hi : x;
+    if (c.by || kind <= kSemi) {
+        v += dir * (c.by ? c.by : kLine[kind].step);
+        perfClamp(kind, v);
+        return v;
     }
     const uint16_t* const l = kind == kTime ? kPerfTimes : kind == kRate ? kPerfRates : kPerfCuts;
     const int n = kind == kCutoff ? 14 : 8;
@@ -162,34 +173,45 @@ const char* MoveSet::add(const char* s, const char* end, Program& scratch) {
     if (column) return strcpy(col_[pad], name), nullptr;
     PerfCell c;
     c.step = kFixed;
-    c.v = 0;
+    c.v = c.by = 0;
     blanks();
     if (s < end && *s != '=') {  // where the number starts, and how the wheel steps it
+        bool point = false;
+        auto number = [&] {  // 1/10000
+            int32_t v = digits(), unit = 10000;
+            v *= unit;
+            point = s < end && *s == '.';
+            if (point)
+                for (s++; s < end && *s >= '0' && *s <= '9'; s++) v += (*s - '0') * (unit /= 10);
+            blanks();
+            return v;
+        };
+        auto step = [&] { return end - s > 4 && !memcmp(s, "step", 4) && s[4] != 's'; };  // (not the kind)
         const bool neg = *s == '-';
         if (neg) s++;
-        int32_t v = digits(), unit = 10000;
-        const bool point = s < end && *s == '.';
-        v *= unit;
-        if (point)
-            for (s++; s < end && *s >= '0' && *s <= '9'; s++) v += (*s - '0') * (unit /= 10);
+        int32_t v = number();
         if (neg) v = -v;
-        blanks();
         static const char* const kKinds[] = {"count", "steps", "chance", "amount", "note", "time", "speed", "cutoff"};
         c.step = point ? kAmount : kCount;
-        if (s < end && *s != '=') {
+        if (s < end && *s != '=' && !step()) {
             const char* w = s;
             while (s < end && *s >= 'a' && *s <= 'z') s++;
             c.step = kFixed;
             for (int k = 0; k < 8; k++)
                 if ((int)strlen(kKinds[k]) == s - w && !memcmp(w, kKinds[k], (size_t)(s - w))) c.step = (uint8_t)(kCount + k);
             if (c.step == kFixed) return "count, steps, chance, amount, note, time, speed or cutoff after the number";
+            blanks();
         }
-        if (!perfPoint(c.step)) v /= 10000;
-        const int32_t lo = c.step <= kSemi ? kLine[c.step].lo : c.step == kTime ? 1 : c.step == kRate ? 2500 : 100;
-        const int32_t hi = c.step <= kSemi ? kLine[c.step].hi : c.step == kTime ? 10000 : c.step == kRate ? 30000 : 12000;
-        if (v < lo || v > hi) return "the number is too low or too high for the wheel";
+        const int32_t div = perfPoint(c.step) ? 1 : 10000;
+        v /= div;
+        if (!perfClamp(c.step, v) || v > INT16_MAX) return "the number is too low or too high for the wheel";
         c.v = (int16_t)v;
-        blanks();
+        if (step()) {
+            s += 4, blanks();
+            v = number() / div;
+            if (v < 1 || v > INT16_MAX) return "step needs a number above 0 (a whole one for count, steps, note, cutoff)";
+            c.by = (int16_t)v;
+        }
     }
     if (s >= end || *s++ != '=') return "= goes between the name and the code";
     blanks();
@@ -433,7 +455,7 @@ void Editor::perfWheel(int n) {
     if (perfLast_ < 0 || !mv[perfLast_].on()) return info("the wheel changes the last move you pressed");
     PerfMove& m = mv[perfLast_];
     const int32_t was = m.value;
-    for (; n; n += n > 0 ? -1 : 1) m.value = perfStep(perfCell(perfLast_, m).step, m.value, n > 0 ? 1 : -1);
+    for (; n; n += n > 0 ? -1 : 1) m.value = perfStep(perfCell(perfLast_, m), m.value, n > 0 ? 1 : -1);
     bool suffix;
     info(perfCode(perfLast_, m, suffix));
     if (m.value == was) return;
