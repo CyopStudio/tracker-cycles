@@ -464,7 +464,7 @@ void SynthModule::mapControls(int i)
 {
     auto& slot = slots[i];
     const auto& metadata = slot.patchData->getMetadata();
-    const int count = static_cast<int>(metadata.params.size());
+    const int count = std::min<int>(metadata.params.size(), kNoParam);
     slot.params.fill(kNoParam);
     if (slot.drums)
     {
@@ -474,7 +474,7 @@ void SynthModule::mapControls(int i)
         }
         return;
     }
-    std::bitset<kControls> mapped;
+    std::bitset<kNoParam> mapped; // by parameter
     for (int p = 0; p < count; p++)
     {
         const auto cc = metadata.params[p].midiCC;
