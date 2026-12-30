@@ -199,6 +199,7 @@ class cFileManager
 
     // getery
     bool projectExist(char* path, char* name);
+    bool projectCanBeOpened(const char* path, const char* name);
     uint8_t getProjectsList(char*** list);
     uint8_t getModsList(char*** list);
     uint8_t getFirmwaresList(char*** list);

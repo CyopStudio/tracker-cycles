@@ -148,6 +148,13 @@ void cProjectEditor::update()
         showDefaultScreen();
         ip->unblockAllInputs();
         newFileManager.clearStatus();
+        if (managerStatus <= fmLoadError)
+        {
+            mtPopups.show(0,
+                          "Can't open this project",
+                          managerStatus == fmLoadError ? "Its project.mt is missing or damaged"
+                                                       : "Card error: this is a new, empty one");
+        }
     }
     else if (managerStatus >= fmLoadEnd) // catch rest of ends
     {

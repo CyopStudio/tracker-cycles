@@ -38,7 +38,7 @@ class ProjectOpen : public FileManagerOperation
 
 
     void openProjectInit();
-    void loadProjectFileFromSd();
+    bool loadProjectFileFromSd();
     bool copyPaterns(int& idx);
     bool copyInstruments(int idx, uint8_t& copyState);
     bool copySamples(int idx, uint8_t& copyState);
