@@ -306,7 +306,8 @@ error).
   an event sounds, the mini-notation steps that made it are lit (orange)
   in the slot's playing block: words, numbers, notes, chords, booleans,
   a whole `a .. b` range; `#` / `|+` / struct join both sides (`s "bd sd"
-  # n "<1 2>"` lights `bd` and `1`). At least 80 ms, from when it is heard
+  # n "<1 2>"` lights `bd` and `1`); so do the numbers that pick a piece in
+  `slice`, `splice`, `bite`, `chew` and `squeeze`. At least 80 ms, from when it is heard
   (latency included) to its end. Muted slots don't light. A step edited
   since the evaluate stops lighting; the others keep going. How: the
   engine tags each event with its atoms' node ids (`TC_EVENT_SRC`, kMaxSrc

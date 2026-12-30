@@ -797,6 +797,18 @@ private:
 #else
     void markFn(int, uint16_t, bool) {}
 #endif
+    // The events [from, top) also come from `by` (slice's index and count,
+    // the number that picked a bite): its steps and marks after their own.
+#if TC_EVENT_SRC
+    __attribute__((noinline)) void alsoFrom(int from, const Ev& by) {
+        for (int i = from; i < top; i++) {
+            const Ev own = gArena[i];
+            joinSrc(gArena[i], own, by);
+        }
+    }
+#else
+    void alsoFrom(int, const Ev&) {}
+#endif
     // f applied to x, or x as it is; the events marked with it
     void applyIf(bool on, uint16_t f, const Pat& x, uint16_t at, Arc a) {
         const int m = top;
@@ -1817,6 +1829,8 @@ void Eval::qSplice(const Pat& bits, const Pat& idx, const Pat& x, Arc a, bool wi
                     }
                 });
             }
+            alsoFrom(x1, gArena[i]);
+            alsoFrom(x1, gArena[j]);
             drop(x0, x1);
         }
         drop(b0, b1);
@@ -2099,7 +2113,9 @@ void Eval::qBite(const Pat& x, int64_t n, const Pat& idx, Arc a) {
         z.x = &x;
         z.q = qlazy(k, n);
         z.q2 = qlazy(k + 1, n);
+        const int made = top;
         qSqueeze(z, gArena[i].whole, gArena[i].part);
+        alsoFrom(made, gArena[i]);
     }
     drop(m, ie);
 }
@@ -2112,7 +2128,11 @@ void Eval::qSqueezeList(const Pat& idx, uint16_t list, Arc a) {
     query(idx, a);
     const int ie = top;
     for (int i = m; i < ie && !bad(); i++)
-        if (gArena[i].hasWhole) qSqueeze(listAt(list, (int)imod(intOf(gArena[i].v), n)), gArena[i].whole, gArena[i].part);
+        if (gArena[i].hasWhole) {
+            const int made = top;
+            qSqueeze(listAt(list, (int)imod(intOf(gArena[i].v), n)), gArena[i].whole, gArena[i].part);
+            alsoFrom(made, gArena[i]);
+        }
     drop(m, ie);
 }
 
@@ -3562,7 +3582,9 @@ void Eval::qChew(const Pat& x, int64_t n, const Pat& idx, Arc a) {
         sp.x = &z;
         sp.key = speed;
         sp.v = numF((1.0f / (float)n) / qfloat(d));
+        const int made = top;
         qSqueeze(sp, gArena[i].whole, gArena[i].part);
+        alsoFrom(made, gArena[i]);
     }
     drop(m, ie);
 }
