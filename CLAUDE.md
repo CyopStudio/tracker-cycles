@@ -11,8 +11,8 @@ Mini keys via tidal/editor/mini.h; test images
 `build/TrackerMini_<Name>RC<n>.ptf`, the Mini updater wants a `TrackerMini`
 prefix).
 
-Status: **1.0.1 released** (2026-11-13; 1.0.0 on 2026-11-12). Work for 1.1
-is on branches off `develop`; changes go in UPCOMING.md as they land.
+Status: **1.2.0** (1.1.0 released 2026-12-27; 1.1.1 was never released).
+New work is on branches off `develop`; changes go in UPCOMING.md as they land.
 The development log (RC1-RC25, benches, tick tests, plan steps 0-4e) is in
 **docs/history.md**: read it when you need the why behind a design or a
 past measurement.
