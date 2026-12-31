@@ -62,11 +62,11 @@ lib: $(BUILD)/libtidal.a $(BUILD)/libtidal_host.a
 
 $(BUILD)/libtidal.a: $(CORE_OBJ) $(EDITOR_OBJ)
 	rm -f $@
-	ar rcs $@ $^
+	$(AR) rcs $@ $^
 
 $(BUILD)/libtidal_host.a: $(HOST_OBJ) $(FONT_OBJ)
 	rm -f $@
-	ar rcs $@ $^
+	$(AR) rcs $@ $^
 
 run:
 	./run_proto.sh

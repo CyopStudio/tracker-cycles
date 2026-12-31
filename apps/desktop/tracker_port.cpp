@@ -3,24 +3,61 @@
 // See tracker_port.h.
 #include "tracker_port.h"
 
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+#ifdef _WIN32
+#include "os.h"
+#include <windows.h>
+#include <setupapi.h>
+#else
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
-#include <string.h>
 #include <sys/ioctl.h>
 #include <sys/wait.h>
 #include <termios.h>
-#include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <fstream>
 #include <vector>
 
+#include "backend.h"
+
 namespace desk {
 
+using proto::steadySeconds;
+
 namespace {
+
+#ifdef _WIN32
+
+// The Tracker's port, "" = none: the ports that are there now, by USB id
+std::string findPort() {
+    static const GUID kPorts = {0x4d36e978, 0xe325, 0x11ce, {0xbf, 0xc1, 0x08, 0x00, 0x2b, 0xe1, 0x03, 0x18}};  // GUID_DEVCLASS_PORTS
+    std::string found;
+    HDEVINFO set = SetupDiGetClassDevsA(&kPorts, nullptr, nullptr, DIGCF_PRESENT);
+    if (set == INVALID_HANDLE_VALUE) return "";
+    SP_DEVINFO_DATA dev{};
+    dev.cbSize = sizeof dev;
+    for (DWORD i = 0; found.empty() && SetupDiEnumDeviceInfo(set, i, &dev); i++) {
+        char id[512] = {}, port[32] = {};
+        if (!SetupDiGetDeviceInstanceIdA(set, &dev, id, sizeof id - 1, nullptr) || strncasecmp(id, "USB\\VID_16D0&PID_0E9F", 21)) continue;
+        HKEY key = SetupDiOpenDevRegKey(set, &dev, DICS_FLAG_GLOBAL, 0, DIREG_DEV, KEY_READ);
+        if (key == INVALID_HANDLE_VALUE) continue;
+        DWORD size = sizeof port - 1;
+        if (RegQueryValueExA(key, "PortName", nullptr, nullptr, (BYTE*)port, &size) == ERROR_SUCCESS && !strncmp(port, "COM", 3)) found = port;
+        RegCloseKey(key);
+    }
+    SetupDiDestroyDeviceInfoList(set);
+    return found;
+}
+
+#else
 
 std::string firstLine(const std::string& path) {
     std::ifstream f(path);
@@ -96,6 +133,8 @@ while ($true) {
 }
 )PS";
 
+#endif
+
 }  // namespace
 
 TrackerPort::TrackerPort(const std::string& name, bool wsl, std::function<void(const uint8_t*, int)> got, std::function<void()> lost)
@@ -116,6 +155,52 @@ void TrackerPort::say(const std::string& s) {
     if (s != status_ && !s.empty()) fprintf(stderr, "%s\n", s.c_str());
     status_ = s;
 }
+
+#ifdef _WIN32
+
+intptr_t TrackerPort::openPort(std::string& why) {
+    std::string name = name_.empty() ? findPort() : name_;
+    if (name.empty()) {
+        why = "Waiting for the Tracker: connect it with USB";
+        return -1;
+    }
+    const std::string path = name.compare(0, 4, "\\\\.\\") ? "\\\\.\\" + name : name;  // (COM10 and up need it)
+    HANDLE h = CreateFileA(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE) {
+        const DWORD e = GetLastError();
+        why = e == ERROR_ACCESS_DENIED || e == ERROR_SHARING_VIOLATION ? "The Tracker's port is in use by another program"
+              : e == ERROR_FILE_NOT_FOUND ? "Waiting for the Tracker: there is no port " + name
+                                          : "Can't open " + name + " (Windows error " + std::to_string(e) + ")";
+        return -1;
+    }
+    SetupComm(h, 65536, 4096);
+    DCB d{};
+    d.DCBlength = sizeof d;
+    GetCommState(h, &d);
+    d.BaudRate = 115200, d.ByteSize = 8, d.Parity = NOPARITY, d.StopBits = ONESTOPBIT;
+    d.fBinary = TRUE, d.fParity = FALSE, d.fNull = FALSE, d.fAbortOnError = FALSE;
+    d.fOutX = d.fInX = d.fOutxCtsFlow = d.fOutxDsrFlow = d.fDsrSensitivity = FALSE;
+    d.fDtrControl = DTR_CONTROL_ENABLE, d.fRtsControl = RTS_CONTROL_ENABLE;  // "someone listens": the Tracker starts to send
+    COMMTIMEOUTS t{};
+    t.ReadIntervalTimeout = t.ReadTotalTimeoutMultiplier = MAXDWORD;  // what is there at once, else
+    t.ReadTotalTimeoutConstant = 100;                                 // the first byte within 100 ms
+    if (!SetCommState(h, &d) || !SetCommTimeouts(h, &t)) {
+        why = name + " can't be set up as a serial port";
+        CloseHandle(h);
+        return -1;
+    }
+    return (intptr_t)h;
+}
+
+int TrackerPort::readPort(intptr_t port, uint8_t* b, int size) {
+    DWORD n = 0;
+    if (!ReadFile((HANDLE)port, b, (DWORD)size, &n, nullptr)) return 0;
+    return n ? (int)n : -1;
+}
+
+void TrackerPort::closePort(intptr_t port, std::string&) { CloseHandle((HANDLE)port); }
+
+#else
 
 int TrackerPort::openWindows(std::string& why) {
     std::string script = kWindowsReader;
@@ -150,7 +235,7 @@ int TrackerPort::openWindows(std::string& why) {
     return fd[0];
 }
 
-int TrackerPort::openPort(std::string& why) {
+intptr_t TrackerPort::openPort(std::string& why) {
     std::string path = name_;
     if (path.empty()) path = findPort();
     if (wsl_ && (path.empty() || path[0] != '/')) return openWindows(why);
@@ -176,42 +261,52 @@ int TrackerPort::openPort(std::string& why) {
     return fd;
 }
 
+int TrackerPort::readPort(intptr_t port, uint8_t* b, int size) {
+    pollfd p{(int)port, POLLIN, 0};
+    if (poll(&p, 1, 100) == 0) return -1;
+    const ssize_t n = read((int)port, b, (size_t)size);
+    return n >= 0 ? (int)n : errno == EAGAIN || errno == EINTR ? -1 : 0;
+}
+
+void TrackerPort::closePort(intptr_t port, std::string& why) {
+    close((int)port);
+    if (child_ <= 0) return;
+    int status = 0;
+    kill(child_, SIGTERM);
+    waitpid(child_, &status, 0);
+    child_ = -1;
+    if (WIFEXITED(status) && WEXITSTATUS(status) == 4) why = "The Tracker's port is in use by another program";
+    if (WIFEXITED(status) && WEXITSTATUS(status) == 127) why = "Can't start powershell.exe, which reads the Tracker's port on Windows";
+}
+
+#endif
+
 void TrackerPort::run() {
     std::vector<uint8_t> buf(16384);
     say("Looking for the Tracker ...");
     while (!quit_) {
         std::string why;
-        const int fd = openPort(why);
+        const intptr_t port = openPort(why);
         bool any = false;
-        int quiet = 0;
-        while (fd >= 0 && !quit_) {
-            pollfd p{fd, POLLIN, 0};
-            if (poll(&p, 1, 100) == 0) {
+        double heard = steadySeconds();
+        while (port >= 0 && !quit_) {
+            const int n = readPort(port, buf.data(), (int)buf.size());
+            if (n == 0) break;
+            const double now = steadySeconds();
+            if (n < 0) {
                 // the clock comes 25 times a second: silence is a pulled cable
                 // that wasn't told of
-                quiet++;
-                if (any && quiet >= 30) break;
-                if (!any && quiet == 80) say("The Tracker is there, but sends nothing. The mirror needs Tracker Cycles 1.2 on it");
+                if (any && now - heard >= 3) break;
+                if (!any && now - heard >= 8) say("The Tracker is there, but sends nothing. The mirror needs Tracker Cycles 1.2 on it");
                 continue;
             }
-            quiet = 0;
-            const ssize_t n = read(fd, buf.data(), buf.size());
-            if (n < 0 && (errno == EAGAIN || errno == EINTR)) continue;
-            if (n <= 0) break;
+            heard = now;
             any = true;
             connected_ = true;
             say("");
-            got_(buf.data(), (int)n);
+            got_(buf.data(), n);
         }
-        if (fd >= 0) close(fd);
-        int status = 0;
-        if (child_ > 0) {
-            kill(child_, SIGTERM);
-            waitpid(child_, &status, 0);
-            child_ = -1;
-            if (WIFEXITED(status) && WEXITSTATUS(status) == 4) why = "The Tracker's port is in use by another program";
-            if (WIFEXITED(status) && WEXITSTATUS(status) == 127) why = "Can't start powershell.exe, which reads the Tracker's port on Windows";
-        }
+        if (port >= 0) closePort(port, why);
         if (connected_) lost_();
         connected_ = false;
         if (quit_) break;

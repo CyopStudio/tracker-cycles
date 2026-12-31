@@ -1,0 +1,26 @@
+// Tracker Cycles. Copyright (C) 2026 CyopStudio and Tracker Cycles contributors.
+// GPL-3.0-or-later, with an additional permission for Polyend Tracker CE (tidal/LICENSE).
+#include <windows.h>
+1 ICON "windows/app.ico"
+1 RT_MANIFEST "windows/app.manifest"
+1 VERSIONINFO
+FILEVERSION VER_NUM
+PRODUCTVERSION VER_NUM
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "CyopStudio"
+      VALUE "FileDescription", "Tracker Cycles"
+      VALUE "FileVersion", VER_TEXT
+      VALUE "LegalCopyright", "GPL-3.0-or-later, see licences"
+      VALUE "ProductName", "Tracker Cycles"
+      VALUE "ProductVersion", VER_TEXT
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

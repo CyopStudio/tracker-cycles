@@ -4,13 +4,10 @@
 #include "song_page.h"
 
 #include <ctype.h>
-#include <fcntl.h>
-#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
-#include <sys/wait.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -43,10 +40,30 @@ std::string fitted(float size, const std::string& t, float w) {  // its end is w
     return ".." + t.substr(at);
 }
 
+std::string homeFolder() {
+#ifdef _WIN32
+    const char* h = getenv("USERPROFILE");
+#else
+    const char* h = getenv("HOME");
+#endif
+    return h ? proto::slashes(h) : "/";
+}
+
+// Windows: "/" is the list of drives, "C:" the root of one
+std::string joined(const std::string& dir, const std::string& name) {
+#ifdef _WIN32
+    if (dir == "/") return name;
+#endif
+    return (dir == "/" ? "" : dir) + "/" + name;
+}
+
 // Dirt-Samples where SuperCollider's quarks are
 std::string dirtSamples(bool wsl) {
     std::vector<std::string> at;
-    if (const char* h = getenv("HOME")) at.push_back(std::string(h) + "/.local/share/SuperCollider");
+#ifdef _WIN32
+    at.push_back(proto::knownFolder(false) + "/SuperCollider");
+#endif
+    at.push_back(homeFolder() + "/.local/share/SuperCollider");
     if (wsl)
         for (const auto& u : listDir("/mnt/c/Users")) at.push_back("/mnt/c/Users/" + u + "/AppData/Local/SuperCollider");
     for (const auto& d : at)
@@ -78,12 +95,11 @@ void SongSettings::save(const std::string& path) const {
 }
 
 // ---- the converter -----------------------------------------------------------------
-SongJob::~SongJob() {
-    if (fd_ >= 0) close(fd_);
-    if (pid_ > 0) {  // (it removes what it began only on an error of its own: let it end)
-        int st;
-        waitpid(pid_, &st, 0);
-    }
+SongJob::~SongJob() {  // (it removes what it began only on an error of its own: let it end)
+    char b[4096];
+    for (int n; (n = child_.read(b, sizeof b)) != 0;)
+        if (n < 0) usleep(10000);
+    child_.wait();
 }
 
 bool SongJob::start(const std::string& program, const std::string& song, const SongSettings& set, const std::string& addTo, const std::string& tidal) {
@@ -94,43 +110,26 @@ bool SongJob::start(const std::string& program, const std::string& song, const S
     if (addTo.empty()) a.push_back("--out"), a.push_back(set.projects);
     else a.push_back("--add-to"), a.push_back(addTo);
     a.push_back(song);
-    std::vector<char*> argv;
-    for (auto& s : a) argv.push_back(&s[0]);
-    argv.push_back(nullptr);
-    int p[2];
-    if (running() || access(program.c_str(), X_OK) != 0 || pipe2(p, O_CLOEXEC) != 0) return false;
-    pid_ = fork();
-    if (pid_ == 0) {
-        dup2(p[1], 1), dup2(p[1], 2);
-        execv(program.c_str(), argv.data());
-        _exit(127);
-    }
-    close(p[1]);
-    if (pid_ < 0) return close(p[0]), false;
-    fd_ = p[0];
-    fcntl(fd_, F_SETFL, O_NONBLOCK);
+    if (running() || access(program.c_str(), F_OK) != 0) return false;
     out_.clear();
-    return true;
+    return child_.start(a, proto::Child::kOut | proto::Child::kErr);
 }
 
 bool SongJob::poll(Result& r) {
     if (!running()) return false;
     char b[4096];
-    ssize_t n;
-    while ((n = read(fd_, b, sizeof b)) > 0) out_.append(b, (size_t)n);
+    int n;
+    while ((n = child_.read(b, sizeof b)) > 0) out_.append(b, (size_t)n);
     if (n != 0) return false;  // more to come
-    close(fd_), fd_ = -1;
-    int st = 0;
-    waitpid(pid_, &st, 0);
-    pid_ = -1;
+    child_.wait();
     r = Result();
-    r.ok = WIFEXITED(st) && WEXITSTATUS(st) == 0;
+    r.ok = child_.code == 0;
     std::istringstream ls(out_);
     std::string l;
     while (std::getline(ls, l)) {
-        if (l.rfind("project: ", 0) == 0) r.project = l.substr(9);
+        if (l.rfind("project: ", 0) == 0) r.project = proto::slashes(l.substr(9));
         else if (l.rfind("page: ", 0) == 0) r.page = atoi(l.c_str() + 6);
-        else if (l.rfind("report: ", 0) == 0) r.report = l.substr(8);
+        else if (l.rfind("report: ", 0) == 0) r.report = proto::slashes(l.substr(8));
         else r.text += l + "\n";
     }
     r.ok &= !r.project.empty();
@@ -140,6 +139,12 @@ bool SongJob::poll(Result& r) {
 
 // ---- the page -----------------------------------------------------------------------
 std::string SongPage::shown(const std::string& p) const {
+#ifdef _WIN32
+    if (p == "/") return "This PC";
+    std::string w = p.size() == 2 && p[1] == ':' ? p + "/" : p;
+    std::replace(w.begin(), w.end(), '/', '\\');
+    return w;
+#endif
     if (!wsl || p.size() < 6 || p.compare(0, 5, "/mnt/") || (p.size() > 6 && p[6] != '/')) return p;
     std::string s = std::string(1, (char)toupper((unsigned char)p[5])) + ":" + (p.size() > 6 ? p.substr(6) : "/");
     std::replace(s.begin(), s.end(), '/', '\\');
@@ -160,7 +165,7 @@ bool SongPage::open(bool import, const std::string& project, bool window) {
         if (!d.empty()) set.samples.push_back(d);
     }
     std::string at = set.songs;
-    if (!isDir(at)) at = wsl && isDir("/mnt/c") ? "/mnt/c" : getenv("HOME") ? getenv("HOME") : "/";
+    if (!isDir(at)) at = wsl && isDir("/mnt/c") ? "/mnt/c" : homeFolder();
     go(at);
     problem_ = import && project.empty() ? "No project is open. This opens the song as a new one." : "";
     if (import && project.empty()) import_ = false;
@@ -192,7 +197,7 @@ void SongPage::go(const std::string& dir, const std::string& select) {
     if (dir_ != "/") rows_.push_back({"..", true});
     const size_t first = rows_.size();
     for (const auto& n : listDir(dir_)) {
-        const bool d = isDir(dir_ + "/" + n);
+        const bool d = isDir(joined(dir_, n));
         if (d || (mode_ == Mode::Song && isSong(n))) rows_.push_back({n, d});
     }
     std::sort(rows_.begin() + (std::ptrdiff_t)first, rows_.end(), [](const Row& a, const Row& b) {
@@ -248,7 +253,7 @@ void SongPage::enter() {
     if (sel_ >= (int)rows_.size()) return;
     const Row r = rows_[(size_t)sel_];
     if (r.name == "..") return go(parent(dir_), base(dir_));
-    const std::string path = (dir_ == "/" ? "" : dir_) + "/" + r.name;
+    const std::string path = joined(dir_, r.name);
     if (r.folder) return go(path);
     set.songs = dir_;
     set.projects = projectsFolder();
@@ -264,12 +269,13 @@ void SongPage::paste() {  // a path, as Windows' "Copy as path" gives it
     std::string t = c ? c : "";
     SDL_free(c);
     t.erase(std::remove_if(t.begin(), t.end(), [](char x) { return x == '"' || x == '\n' || x == '\r'; }), t.end());
+    t = proto::slashes(t);
     if (wsl && t.size() > 2 && t[1] == ':') {
         t = "/mnt/" + std::string(1, (char)tolower((unsigned char)t[0])) + t.substr(2);
         std::replace(t.begin(), t.end(), '\\', '/');
     }
     if (isDir(t)) go(t);
-    else if (!t.empty() && t[0] == '/' && isDir(parent(t))) go(parent(t), base(t));
+    else if (t.find('/') != std::string::npos && (t[0] == '/' || t[1] == ':') && isDir(parent(t))) go(parent(t), base(t));
 }
 
 void SongPage::key(int k, bool shift) {

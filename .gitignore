@@ -35,6 +35,7 @@ __pycache__/
 tidal/build/
 tidal/build-*/
 apps/convert/build/
+apps/convert/build-*/
 
 # Tracker Cycles prototype: personal working file
 tidal/work.tidal

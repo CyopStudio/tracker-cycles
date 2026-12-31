@@ -78,9 +78,10 @@ try:
         code, _, err = run(path)
         check("not there: " + what, code == 1 and "no such file or folder" in err, err)
     check("a new .tidal file is fine", run(top + "/new.tidal")[0] == 0)
-    r = subprocess.run([APP, "--backend", "print", "--keys", "msg", "C:\\No Such\\Song"], capture_output=True, text=True,
-                       timeout=30, env=dict(os.environ, WSL_DISTRO_NAME="Test"))
-    check("a Windows path in WSL", "/mnt/c/No Such/Song: no such" in r.stderr, r.stderr)
+    if os.name != "nt":
+        r = subprocess.run([APP, "--backend", "print", "--keys", "msg", "C:\\No Such\\Song"], capture_output=True, text=True,
+                           timeout=30, env=dict(os.environ, WSL_DISTRO_NAME="Test"))
+        check("a Windows path in WSL", "/mnt/c/No Such/Song: no such" in r.stderr, r.stderr)
     put(top + "/mt/project.mt", "x")
     code, _, err = run(top + "/mt/project.mt", keys="msg")
     check("project.mt opens its folder", code == 0 and "0 instruments" in err, err)

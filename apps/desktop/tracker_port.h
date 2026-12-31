@@ -4,6 +4,8 @@
 // it, reads it, and waits for it again when the cable is pulled. In WSL,
 // which can't see the PC's ports, a hidden PowerShell reads it on Windows.
 #pragma once
+#include <stdint.h>
+
 #include <atomic>
 #include <functional>
 #include <mutex>
@@ -14,7 +16,7 @@ namespace desk {
 
 class TrackerPort {
 public:
-    // name: /dev/ttyACM0, COM5 (WSL), any file or pipe; "" = look for a Tracker
+    // name: /dev/ttyACM0, COM5 (Windows, WSL), any file or pipe; "" = look for a Tracker
     TrackerPort(const std::string& name, bool wsl, std::function<void(const uint8_t*, int)> got, std::function<void()> lost);
     ~TrackerPort();
     bool connected() const { return connected_; }
@@ -22,7 +24,9 @@ public:
 
 private:
     void run();
-    int openPort(std::string& why);
+    intptr_t openPort(std::string& why);  // -1: none, and why
+    int readPort(intptr_t port, uint8_t* b, int size);  // bytes, 0 = it is gone, -1 = nothing for a moment
+    void closePort(intptr_t port, std::string& why);
     int openWindows(std::string& why);
     void say(const std::string& s);
 

@@ -12,12 +12,14 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <filesystem>
 #include <fstream>
 #include <memory>
 #include <set>
 #include <sstream>
 
 #include "check.h"
+#include "os.h"
 #include "parse.h"
 #include "render.h"
 
@@ -27,6 +29,10 @@ namespace desk {
 
 bool isDir(const std::string& path) {
     struct stat st;
+#ifdef _WIN32
+    if (path.size() == 2 && path[1] == ':') return isDir(path + "/");
+    if (path.size() > 3 && path.back() == '/') return isDir(path.substr(0, path.size() - 1));  // (its stat finds none with a / at the end)
+#endif
     return stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
 }
 
@@ -50,13 +56,21 @@ bool writeText(const std::string& path, const std::string& text) {
             return false;
         }
     }
-    if (rename(tmp.c_str(), path.c_str()) == 0) return true;
+    if (proto::replaceFile(tmp, path)) return true;
     unlink(tmp.c_str());
     return false;
 }
 
 std::vector<std::string> listDir(const std::string& dir) {
     std::vector<std::string> v;
+#ifdef _WIN32
+    if (dir == "/") {  // the drives, for the song page
+        for (int i = 0; i < 26; i++)
+            if (GetLogicalDrives() >> i & 1) v.push_back(std::string(1, (char)('A' + i)) + ":");
+        return v;
+    }
+    if (dir.size() == 2 && dir[1] == ':') return listDir(dir + "/");
+#endif
     if (DIR* d = opendir(dir.c_str())) {
         while (dirent* e = readdir(d))
             if (e->d_name[0] != '.') v.push_back(e->d_name);
@@ -85,8 +99,15 @@ std::string stampOf(const std::string& path) {
     struct stat st;
     if (stat(path.c_str(), &st) != 0) return "";
     char b[80];
+#ifdef _WIN32
+    std::error_code ec;  // (stat's times are whole seconds there)
+    const auto t = std::filesystem::last_write_time(path, ec).time_since_epoch().count();
+    snprintf(b, sizeof b, "%lld %lld", (long long)st.st_size, (long long)t);
+    return b;
+#else
     snprintf(b, sizeof b, "%lld %lld.%09ld", (long long)st.st_size, (long long)st.st_mtim.tv_sec, st.st_mtim.tv_nsec);
     return b;
+#endif
 }
 
 // Page file names, as the Tracker's pageFileName / pageNameOf (core/tidal/tidal_editor.cpp)
@@ -230,8 +251,7 @@ std::vector<std::string> Instruments::problems() const {
 bool ProjectOutput::open(const std::string& dir, std::string& err) {
     dir_ = dir;
     while (dir_.size() > 1 && dir_.back() == '/') dir_.pop_back();
-    char real[PATH_MAX];
-    if (realpath(dir_.c_str(), real)) dir_ = real;
+    dir_ = proto::fullPath(dir_);
     const std::string base = dir_.substr(dir_.find_last_of('/') + 1);
 
     files_.clear(), disk_.clear(), pagePath_.clear(), names_.clear(), asked_.clear();
@@ -439,7 +459,7 @@ bool ProjectOutput::save(const tc::Program&, tc::Label& msg) {
     }
     asked_.clear();
 
-    if (!blank && !isDir(dir_ + "/" + pagesDir)) mkdir((dir_ + "/" + pagesDir).c_str(), 0777);
+    if (!blank && !isDir(dir_ + "/" + pagesDir)) proto::makeDir(dir_ + "/" + pagesDir);
     for (const auto& w : writes) {
         if (!writeText(dir_ + "/" + w, want[w])) return msg = ("can't write " + w).c_str(), false;
         disk_[w] = want[w];

@@ -3,14 +3,9 @@
 // See mirror.h.
 #include "mirror.h"
 
-#include <arpa/inet.h>
-#include <fcntl.h>
-#include <netdb.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/socket.h>
-#include <sys/stat.h>
 #include <unistd.h>
 
 #include <locale>
@@ -67,11 +62,15 @@ bool oscGet(const char* b, int n, int& at, std::string& s) {
 
 bool makeDirs(const std::string& path) {
     for (size_t i = 1; i <= path.size(); i++)
-        if (i == path.size() || path[i] == '/') mkdir(path.substr(0, i).c_str(), 0777);
+        if (i == path.size() || path[i] == '/') proto::makeDir(path.substr(0, i));
     return isDir(path);
 }
 
 std::string mirrorRoot(const std::string& prefDir, bool wsl) {
+#ifdef _WIN32
+    const std::string local = proto::knownFolder(false);
+    if (!local.empty()) return local + "/TrackerCycles";
+#endif
     if (wsl) {
         // from /mnt/c, or cmd.exe complains about the Linux folder it starts in
         if (FILE* p = popen("cd /mnt/c 2>/dev/null && /mnt/c/Windows/System32/cmd.exe /c 'echo %LOCALAPPDATA%' "
@@ -130,7 +129,7 @@ bool Mirror::update(const Instruments& ins, std::string& err) {
                 if (!have.empty()) list += line;
                 continue;
             }
-            mkdir(d.c_str(), 0777);
+            proto::makeDir(d);
             unlink((d + "/settings.txt").c_str());  // last, so half a mirror is never taken for a whole one
             if (!writeWav(d + "/audio.wav", p) || !writeText(d + "/settings.txt", want))
                 return err = "can't write " + d, false;
@@ -145,19 +144,12 @@ bool Mirror::update(const Instruments& ins, std::string& err) {
 }
 
 SuperColliderLink::SuperColliderLink(const std::string& host, int port) {
-    addrinfo hints{}, *res = nullptr;
-    hints.ai_family = AF_UNSPEC;
-    hints.ai_socktype = SOCK_DGRAM;
-    if (getaddrinfo(host.c_str(), std::to_string(port).c_str(), &hints, &res) != 0 || !res) return;
-    sock_ = socket(res->ai_family, SOCK_DGRAM, 0);
-    memcpy(&addr_, res->ai_addr, res->ai_addrlen);
-    addrLen_ = res->ai_addrlen;
-    freeaddrinfo(res);
-    if (sock_ >= 0) fcntl(sock_, F_SETFL, O_NONBLOCK);
+    sock_ = proto::udpSocket(host, port, addr_, addrLen_);
+    if (sock_ >= 0) proto::dontWait(sock_);
 }
 
 SuperColliderLink::~SuperColliderLink() {
-    if (sock_ >= 0) close(sock_);
+    if (sock_ >= 0) proto::closeSocket(sock_);
 }
 
 void SuperColliderLink::send() {

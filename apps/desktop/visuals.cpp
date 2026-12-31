@@ -3,12 +3,8 @@
 // See visuals.h; the messages: docs/tidal_mirror.md.
 #include "visuals.h"
 
-#include <arpa/inet.h>
 #include <math.h>
-#include <netdb.h>
 #include <string.h>
-#include <sys/socket.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <map>
@@ -134,20 +130,12 @@ void Visuals::pulse(const std::string& address, double now) {
 
 bool Visuals::setOsc(const std::string& host, int port, std::string& err) {
     std::lock_guard<std::mutex> g(mu_);
-    if (sock_ >= 0) close(sock_);
+    if (sock_ >= 0) proto::closeSocket(sock_);
     sock_ = -1;
     if (host.empty()) return true;
-    addrinfo hints{}, *res = nullptr;
-    hints.ai_family = AF_UNSPEC;
-    hints.ai_socktype = SOCK_DGRAM;
-    if (getaddrinfo(host.c_str(), std::to_string(port).c_str(), &hints, &res) == 0 && res) {
-        sock_ = socket(res->ai_family, SOCK_DGRAM, 0);
-        memcpy(&to_, res->ai_addr, res->ai_addrlen);
-        toLen_ = (socklen_t)res->ai_addrlen;
-        freeaddrinfo(res);
-        const int on = 1;
-        if (sock_ >= 0) setsockopt(sock_, SOL_SOCKET, SO_BROADCAST, &on, sizeof on);
-    }
+    sock_ = proto::udpSocket(host, port, to_, toLen_);
+    const int on = 1;
+    if (sock_ >= 0) setsockopt(sock_, SOL_SOCKET, SO_BROADCAST, (const char*)&on, sizeof on);
     if (sock_ < 0) err = "can't send OSC to " + host + ":" + std::to_string(port);
     if (sock_ >= 0) again_ = 0;  // the states, for the new one
     return sock_ >= 0;
@@ -175,7 +163,7 @@ Visuals::~Visuals() {
     }
     wake_.notify_all();
     thread_.join();
-    if (sock_ >= 0) close(sock_);
+    if (sock_ >= 0) proto::closeSocket(sock_);
 }
 
 void Visuals::push(const uint8_t* data, int n) {

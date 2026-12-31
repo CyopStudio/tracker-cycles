@@ -4,11 +4,11 @@
 // each .pti, in a folder of our own (never in the project), and the messages
 // that tell supercollider/tracker.scd to load them.
 #pragma once
-#include <netinet/in.h>
 #include <stdint.h>
 
 #include <string>
 
+#include "os.h"
 #include "project.h"
 
 namespace desk {
@@ -16,7 +16,7 @@ namespace desk {
 bool makeDirs(const std::string& path);  // with its parents; true: it is there
 
 // Where the mirrors go: a folder SuperCollider can read. In WSL it is on
-// Windows (%LOCALAPPDATA%\TrackerCycles), else `prefDir`.
+// Windows, as in the Windows app (%LOCALAPPDATA%\TrackerCycles), else `prefDir`.
 std::string mirrorRoot(const std::string& prefDir, bool wsl);
 // The same path as SuperCollider sees it (/mnt/c/x -> C:/x)
 std::string superColliderPath(const std::string& path, bool wsl);

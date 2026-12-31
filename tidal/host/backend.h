@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "engine.h"
+#include "os.h"
 #include "tree.h"
 
 namespace tc {
@@ -111,8 +112,7 @@ public:
     void send(const std::string& stmt) override;
     void poll() override;
 private:
-    int pid_ = -1;
-    int in_ = -1, out_ = -1;
+    mutable Child child_;
     std::string partial_;
 };
 

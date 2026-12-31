@@ -9,6 +9,7 @@
 #include <string>
 #include <thread>
 
+#include "os.h"
 #include "projector.h"
 
 namespace desk {
@@ -28,7 +29,7 @@ private:
     std::condition_variable wake_;
     MirrorFrame next_;
     bool have_ = true, quit_ = false;  // (an empty picture first: the sender is there from the start)
-    int in_ = -1, child_ = -1;
+    proto::Child child_;
     std::thread thread_;
 };
 

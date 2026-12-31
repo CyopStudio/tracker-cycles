@@ -14,7 +14,7 @@
 //                                 as on the card)
 //     --mirror FOLDER             where SuperCollider's copies of the
 //                                 instruments go (default: the settings folder;
-//                                 in WSL %LOCALAPPDATA%\\TrackerCycles on Windows)
+//                                 on Windows and in WSL %LOCALAPPDATA%\\TrackerCycles)
 //     --backend engine|tidal|print|none   where evaluated code goes (default
 //                                 engine: our engine -> SuperDirt OSC; tidal =
 //                                 real Tidal in GHCi, also called ghci)
@@ -65,6 +65,10 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 #include <fstream>
 #include <memory>
@@ -81,6 +85,7 @@
 #include "keymap.h"
 #include "midi_ident.h"
 #include "mirror.h"
+#include "os.h"
 #include "output.h"
 #include "panel.h"
 #include "project.h"
@@ -101,6 +106,12 @@ extern const char* const kTrackerScd;    // supercollider/tracker.scd, compiled 
 }
 
 namespace {
+
+#ifdef _WIN32
+const char* const kConverter = "tidal2tracker.exe";
+#else
+const char* const kConverter = "tidal2tracker";
+#endif
 
 const Keymap* gKeymap = nullptr;
 const KeyInput* gInput = nullptr;
@@ -230,6 +241,9 @@ bool readFile(const std::string& path, std::string& out) {
 }
 
 bool runningInWsl() {
+#ifdef _WIN32
+    return false;
+#endif
     if (getenv("WSL_DISTRO_NAME")) return true;
     std::string v;
     return readFile("/proc/version", v) && (v.find("microsoft") != std::string::npos ||
@@ -300,8 +314,51 @@ std::string prefDir() {
     char* p = SDL_GetPrefPath("CyopStudio", "TrackerCycles");
     std::string s = p ? p : "./";
     SDL_free(p);
-    return s;
+    return proto::slashes(s);
 }
+
+#ifdef _WIN32
+// A Windows program without a console: what it says goes to the prompt or pipe
+// it was started from, else to a file, and why it can't start into a box too.
+std::string gLog;
+bool usable(DWORD which) {
+    HANDLE h = GetStdHandle(which);
+    return h && h != INVALID_HANDLE_VALUE && GetFileType(h) != FILE_TYPE_UNKNOWN;
+}
+void openLog() {
+    const bool out = usable(STD_OUTPUT_HANDLE), err = usable(STD_ERROR_HANDLE);
+    if (out) _setmode(1, _O_BINARY);
+    if (err) _setmode(2, _O_BINARY);
+    if (out || err) return;
+    if (AttachConsole(ATTACH_PARENT_PROCESS)) {
+        freopen("CONOUT$", "w", stdout);
+        freopen("CONOUT$", "w", stderr);
+        return;
+    }
+    const std::string dir = proto::knownFolder(false) + "/TrackerCycles";
+    makeDirs(dir);
+    if (freopen((dir + "/log.txt").c_str(), "w", stderr)) gLog = dir + "/log.txt";
+    setvbuf(stderr, nullptr, _IONBF, 0);
+}
+void showWhy() {
+    std::string t;
+    fflush(stderr);
+    if (gLog.empty() || !readFile(gLog, t)) return;
+    if (t.size() > 1500) t = t.substr(t.size() - 1500);
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Tracker Cycles can't start", t.c_str(), nullptr);
+}
+
+// Started without a file: Documents/Tracker Cycles/work.tidal, at first our example
+std::string workFile() {
+    const std::string docs = proto::knownFolder(true), dir = docs + "/Tracker Cycles", f = dir + "/work.tidal";
+    if (docs.empty() || !makeDirs(dir)) return "";
+    std::string text;
+    char* base = SDL_GetBasePath();
+    if (access(f.c_str(), F_OK) != 0 && base && readFile(proto::slashes(base) + "example.tidal", text)) writeText(f, text);
+    SDL_free(base);
+    return f;
+}
+#endif
 
 uint8_t modsOf(SDL_Keymod m) {
     uint8_t r = 0;
@@ -768,9 +825,7 @@ int runTracker(const std::string& port, bool wsl, bool window, const std::string
     return 0;
 }
 
-}  // namespace
-
-int main(int argc, char** argv) {
+int run(int argc, char** argv) {
     std::string backendName = "engine", ghci = "ghci", boot, superdirt, keymapPath = "default", keys, shot, file,
                 instruments, keyboard, tidalDir, mirrorDir, trackerPort, osc, songDir, projectsDir;
     bool tracker = false, spout = false;
@@ -839,6 +894,12 @@ int main(int argc, char** argv) {
         for (std::string& p : ptis) p = fromWindows(p);
         for (std::string& p : songSamples) p = fromWindows(p);
     }
+#ifdef _WIN32
+    for (std::string* p : {&file, &tidalDir, &mirrorDir, &songDir, &projectsDir}) *p = proto::slashes(*p);
+    for (std::string& p : ptis) p = proto::slashes(p);
+    for (std::string& p : songSamples) p = proto::slashes(p);
+    if (file.empty() && keys.empty() && shot.empty() && !tracker) file = workFile();
+#endif
     if (!file.empty() && !canOpen(file)) {
         fprintf(stderr, "%s: no such file or folder\n", file.c_str());
         return 1;
@@ -851,7 +912,8 @@ int main(int argc, char** argv) {
     }
     const bool headless = !keys.empty() || !shot.empty();
     // video for key names under the OS layout; headless runs use the dummy driver
-    if (headless && !getenv("SDL_VIDEODRIVER")) setenv("SDL_VIDEODRIVER", "dummy", 1);
+    if (headless && !getenv("SDL_VIDEODRIVER")) SDL_setenv("SDL_VIDEODRIVER", "dummy", 1);
+    SDL_SetHint(SDL_HINT_WINDOWS_DPI_SCALING, "1");  // sharp on a scaled screen
     if (SDL_Init(SDL_INIT_VIDEO) != 0) {
         fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
         return 1;
@@ -861,7 +923,7 @@ int main(int argc, char** argv) {
     // the views for others
     if (headless) gShows.settingsPath.clear();
     if (show.oscHost.empty()) show.oscHost = autoSuperDirtHost();
-    if (char* base = SDL_GetBasePath()) gShows.spoutProgram = std::string(base) + "tc-spout.exe", SDL_free(base);
+    if (char* base = SDL_GetBasePath()) gShows.spoutProgram = proto::slashes(base) + "tc-spout.exe", SDL_free(base);
     if (!osc.empty()) {
         const size_t colon = osc.rfind(':');
         show.oscHost = colon == std::string::npos ? autoSuperDirtHost() : osc.substr(0, colon);
@@ -941,7 +1003,7 @@ int main(int argc, char** argv) {
     ed.setOutput(&out);
     gApp.ed = &ed, gApp.project = &project, gApp.file = &fileOut, gApp.isProject = isProject;
     gApp.tidalDir = tidalDir, gApp.wsl = wsl, gApp.link = link, gApp.host = host, gApp.port = port;
-    if (char* base = SDL_GetBasePath()) gApp.converter = std::string(base) + "tidal2tracker", SDL_free(base);
+    if (char* base = SDL_GetBasePath()) gApp.converter = proto::slashes(base) + kConverter, SDL_free(base);
     gSongs.wsl = wsl;
     gSongs.onSong = startSong;
     if (!headless) gSongs.set.load(gSongs.settingsPath = prefDir() + "songs");
@@ -1054,4 +1116,17 @@ int main(int argc, char** argv) {
     const int result = runWindow(ed, input, *screen, panel, title);
     gShows.close();
     return result;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+#ifdef _WIN32
+    openLog();
+    const int r = run(argc, argv);
+    if (r) showWhy();
+    return r;
+#else
+    return run(argc, argv);
+#endif
 }
