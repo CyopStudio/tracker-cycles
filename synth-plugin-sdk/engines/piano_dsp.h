@@ -1,6 +1,6 @@
 #pragma once
 /**
- * The sound of the PIANO engine, without the SDK so that it also builds on a PC.
+ * The sound of the CPiano engine, without the SDK so that it also builds on a PC.
  *
  * It is mda Piano by Paul Kellett, which SuperDirt's `superpiano` plays: 15 looped samples with an
  * envelope, a low-pass filter and a comb filter for the width. One Voice here is one note.

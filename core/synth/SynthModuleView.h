@@ -29,7 +29,7 @@ struct SynthModuleView
     static constexpr int kUnit = 10;
     static constexpr int kQuirk = 11;
     static constexpr int kDrift = 12;
-    static constexpr int kGate = 13; // not in the first version of the TB303
+    static constexpr int kGate = 13; // not in the first version of the CP303
     // Nor has the piano, which shows these.
     static constexpr int kStringDecay = 0;
     static constexpr int kStringRelease = 1;

@@ -668,16 +668,16 @@ void testMute()
     expect(peakOf(0) > 0.05f && peakOf(2) > 0.05f, "no solo");
 }
 
-// The TB303: one voice, overlapping notes slide, high velocities are accents, and what it costs.
+// The CP303: one voice, overlapping notes slide, high velocities are accents, and what it costs.
 void testTb303()
 {
     const int slot = 1;
     module.loadSetup({ "slot 1 engine ACD channel 7 voices 1 level 60 patch Kaini\n"
-                       "slot 2 engine TB303 channel 8 voices 4 level 60 patch Clean Unit\n",
+                       "slot 2 engine TB303 channel 8 voices 4 level 60 patch Clean Unit\n" // its first name,
                        "" });
     play(40);
     printf("%s", module.describeControls(slot).c_str());
-    expect(strcmp(module.name(slot), "TB303") == 0 && module.state(slot) == State::kReady, "engine", slot);
+    expect(strcmp(module.name(slot), "CP303") == 0 && module.state(slot) == State::kReady, "engine", slot);
     expect(module.voices(slot) == 1, "more than one voice", slot);
     expect(module.patchName(slot) == "Clean Unit" && module.patchCount(slot) == 11, "patches", slot);
 
@@ -904,7 +904,7 @@ void testTb303()
     send(slot, Message::kControl, 70, 127);
     const int most = cost(slot) - none;
     const int acd = cost(0) - none; // last: it fades out for a long time
-    printf("instructions a block: ACD %d, TB303 %d, with square and diode %d\n", acd, saw, most);
+    printf("instructions a block: ACD %d, CP303 %d, with square and diode %d\n", acd, saw, most);
 }
 
 // The piano: its patches, chords, the pedal, bends, and what it costs. All other engines are loaded.
@@ -937,7 +937,7 @@ void testMemory()
         play(60);
         std::atomic<bool> busy = false;
         const SynthModule::Loan loan = module.beginEdit(slot, &busy);
-        for (const char* wanted : { "PERC", "TB303", "PIANO" })
+        for (const char* wanted : { "PERC", "CP303", "CPiano" })
         {
             busy = true;
             play(4);
@@ -970,7 +970,7 @@ void testPiano()
 {
     const int slot = 1;
     module.loadSetup({ "slot 1 engine ACD channel 7 voices 1 level 60 patch Kaini\n"
-                       "slot 2 engine PIANO channel 8 voices 4 level 60 patch SuperPiano\n"
+                       "slot 2 engine CPiano channel 8 voices 4 level 60 patch SuperPiano\n"
                        "slot 3 engine PERC channel 9 voices 1 level 60\n"
                        "slot 4 engine PHZ channel 10 voices 1 level 60\n"
                        "slot 5 engine WTFM channel 11 voices 1 level 60\n"
@@ -984,7 +984,7 @@ void testPiano()
     {
         expect(module.state(s) == State::kReady, "doesn't fit next to the others", s);
     }
-    expect(strcmp(module.name(slot), "PIANO") == 0, "engine", slot);
+    expect(strcmp(module.name(slot), "CPiano") == 0, "engine", slot);
     expect(module.voices(slot) == 4 && module.patchCount(slot) == 11, "voices and patches", slot);
     for (int p = 0; p < module.patchCount(slot); p++)
     {
@@ -1080,16 +1080,16 @@ void testPiano()
     printf("instructions a block: one note %d, four %d, four high ones %d\n", one, four, high);
 }
 
-// The DX7: patches, pitch, macros after the note, stolen voices, and what it costs.
+// The CX7: patches, pitch, macros after the note, stolen voices, and what it costs.
 void testDx7()
 {
     const int slot = 1;
     module.loadSetup({ "slot 1 engine ACD channel 7 voices 1 level 60 patch Kaini\n"
-                       "slot 2 engine DX7 channel 8 voices 8 level 60 patch Organ\n",
+                       "slot 2 engine CX7 channel 8 voices 8 level 60 patch Organ\n",
                        "" });
     play(60);
     printf("%s", module.describeControls(slot).c_str());
-    expect(strcmp(module.name(slot), "DX7") == 0 && module.state(slot) == State::kReady, "engine", slot);
+    expect(strcmp(module.name(slot), "CX7") == 0 && module.state(slot) == State::kReady, "engine", slot);
     expect(module.voices(slot) == 8 && module.patchCount(slot) == 14, "voices and patches", slot);
     for (int p = 0; p < module.patchCount(slot); p++)
     {
@@ -1387,17 +1387,17 @@ void testViews()
         testKit();
     }
     // The ninth picture. It has panels of its own.
-    module.loadSetup({ "slot 1 engine TB303 channel 8 voices 1 level 60 patch Cyop 303\n", "" });
+    module.loadSetup({ "slot 1 engine CP303 channel 8 voices 1 level 60 patch Cyop 303\n", "" });
     play(40);
     testView(0, 9);
-    module.loadSetup({ "slot 1 engine PIANO channel 9 voices 4 level 60 patch SuperPiano\n", "" });
+    module.loadSetup({ "slot 1 engine CPiano channel 9 voices 4 level 60 patch SuperPiano\n", "" });
     play(40);
     testView(0, 10);
     // An operator goes wherever its algorithm sends it, or anywhere at all.
-    module.loadSetup({ "slot 1 engine DX7 channel 7 voices 4 level 60 patch Tine Piano\n", "" });
+    module.loadSetup({ "slot 1 engine CX7 channel 7 voices 4 level 60 patch Tine Piano\n", "" });
     play(40);
     testView(0, 12);
-    module.loadSetup({ "slot 1 engine DX7 channel 7 voices 4 level 60 patch Free Growl\n", "" });
+    module.loadSetup({ "slot 1 engine CX7 channel 7 voices 4 level 60 patch Free Growl\n", "" });
     play(40);
     testView(0, 13);
     module.loadSetup({ "slot 1 engine ACD channel 7 voices 1 level 60 patch Kaini\n", "" });

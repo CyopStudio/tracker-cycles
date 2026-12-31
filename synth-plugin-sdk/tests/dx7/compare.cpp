@@ -1,4 +1,4 @@
-// Plays the same notes on the DX7 engine and on Dexed's msfa, and prints how far apart they are.
+// Plays the same notes on the CX7 engine and on Dexed's msfa, and prints how far apart they are.
 //
 //   git clone https://github.com/asb2m10/dexed
 //   compare.sh dexed/source/msfa [bank.syx]

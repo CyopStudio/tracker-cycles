@@ -1,5 +1,5 @@
 /**
- * DX7: six operators, with the settings of Yamaha's DX7 and its voice banks (see tools/dx7_banks.html).
+ * DX7: six operators, with the settings of Yamaha's DX7 and its voice banks (see tools/cx7_banks.html).
  * Its algorithm 33 is free modulation: each operator modulates any other, as in SuperDirt's `superfm`.
  * The sound is in dx7_dsp.h.
  *

@@ -58,14 +58,14 @@ Polyend Tracker Community Edition (CE) incorporates or links against the followi
 * **License**: Polyend Precompiled Factory Synthesizer Plugins License (`synth/prebuilt/LICENSE-PROPRIETARY.txt`)
 * **Copyright**: Copyright (c) 2023-2026 Polyend Sp. z o.o. All rights reserved.
 
-## 10. mda Piano (`PIANO` synth plugin)
+## 10. mda Piano (`CPiano` synth plugin)
 * **Location**: `synth-plugin-sdk/engines/piano_dsp.h` and `piano_samples.bin` (its samples, packed)
 * **Source**: the JUCE version, https://github.com/hollance/mda-plugins-juce
 * **License**: MIT License (full text in `piano_dsp.h`)
 * **Copyright**: Copyright (c) 2008 Paul Kellett; Copyright (c) 2021-2025 M.I. Hollemans (JUCE version).
 
-## 11. msfa, "Music Synthesizer for Android" (`DX7` synth plugin)
-* **Location**: `synth-plugin-sdk/engines/dx7_dsp.h` (changed: see the list at its start), and `DX7.psyn` built from it
+## 11. msfa, "Music Synthesizer for Android" (`CX7` synth plugin)
+* **Location**: `synth-plugin-sdk/engines/dx7_dsp.h` (changed: see the list at its start), and `CX7.psyn` built from it
 * **Source**: https://github.com/google/music-synthesizer-for-android, as it is in `Source/msfa` of https://github.com/asb2m10/dexed. Nothing of Dexed outside of msfa is used.
 * **License**: Apache License 2.0 (`synth-plugin-sdk/engines/LICENSE-APACHE-2.0.txt`)
 * **Copyright**: Copyright 2012-2013 Google Inc.; Copyright 2016-2025 Pascal Gauthier.

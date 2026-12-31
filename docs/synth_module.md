@@ -39,7 +39,21 @@ engines and patches are loaded from there. To go back, flash any other firmware 
 
 That is how it starts. Every slot can have any engine of the SD card, also one that another slot
 has. OXIDE isn't among the first eight, because it plays samples, and neither are
-[TB303](#tb303), [PIANO](#piano) and [DX7](#dx7).
+[CP303](#cp303), [CPiano](#cpiano) and [CX7](#cx7).
+
+These three were TB303, PIANO and DX7 at first. Setups with those names load them. Patches that you saved
+yourself have to move to the folders with the new names, in `System/Synths/Patches`.
+
+### In the normal Community Edition firmware
+
+CP303, CPiano and CX7 are plugins as the others, so the normal firmware for the Tracker+ and the Mini loads them
+too: copy their `.psyn` files to `System/Synths` and their patch folders to `System/Synths/Patches`. This was tested in
+an emulator with the plugin host of CE's main branch (24e7d40), not on a device. One difference counts:
+
+- The normal firmware keeps patches in its internal memory, 135 KB for everything. A patch takes 7 KB (CP303), 4 KB
+  (CPiano), 26 KB (CX7), or 7 to 15 KB (the engines that come with it). **Use CX7 on one of the three synth tracks
+  only.** Three of them ran out of memory in the test, which stops the firmware, and two come close.
+- Tracker Synths keeps them in the external memory, so there CX7 can be on every synth.
 
 ## From tracker-cycles
 
@@ -613,10 +627,10 @@ under More > Engine. Its parameters have no CC numbers.
   and above them. The button for the test note plays the chosen drum.
 - The rest, such as chokes, velocity and pads, is in the patch editor.
 
-### piano
+### cpiano
 
 The piano of SuperDirt's `superpiano`, which is mda Piano by Paul Kellett. With the patch SuperPiano it sounds
-the same as in SuperCollider. Its samples are in the plugin. Like TB303 it isn't in the first setup: give it to a
+the same as in SuperCollider. Its samples are in the plugin. Like CP303 it isn't in the first setup: give it to a
 synth under More > Engine, and set the channel to 10, which is the one in its tracker-cycles file. It also runs in
 the normal Community Edition firmware (Mini, Tracker+).
 
@@ -651,17 +665,17 @@ the normal Community Edition firmware (Mini, Tracker+).
 | 26 | `randtune` | Random (tuning) | 0 to 1 |
 | 27 | `detune` | Stretch (tuning) | 0 to 1 (0.5 is none) |
 
-### dx7
+### cx7
 
 FM with six operators, as in Yamaha's DX7, whose voices it plays. Its sound was compared with that of Dexed, a DX7
 for computers: with 604 voices of random settings the difference is about as small as rounding makes it. Give it to a
 synth under More > Engine, and set the channel to 9, which is the one in its tracker-cycles file (and CHIP's in the
-first setup). It hasn't been tried on the normal Community Edition firmware.
+first setup).
 
-- **A DX7's banks**: open `synth-plugin-sdk/tools/dx7_banks.html` in a browser, on a computer. Drop `.syx` files of 32
-  voices on it, and unpack the zip that you get into `System/Synths/Patches/DX7` on the SD card. The page works without
+- **A DX7's banks**: open `synth-plugin-sdk/tools/cx7_banks.html` in a browser, on a computer. Drop `.syx` files of 32
+  voices on it, and unpack the zip that you get into `System/Synths/Patches/CX7` on the SD card. The page works without
   the internet and sends nothing. Patches in a folder of their own are found with the patch browser. Only those
-  directly in `DX7` have a program number.
+  directly in `CX7` have a program number.
 - **Values** are the DX7's own, 0 to 99 for most. The patch editor has all of them.
 - **FM** makes all modulation stronger or weaker, so it is the brightness. **Attack**, **Decay** and **Release** are
   added to all envelopes: 0 is as in the patch, and more is longer.
@@ -696,7 +710,7 @@ first setup). It hasn't been tried on the normal Community Edition firmware.
 
 The module also gives the free numbers, 85 to 101 and 108 to 119, to envelope settings of operators 6 and 5.
 
-### tb303
+### cp303
 
 A 303 with one voice, made to sound like the SuperCollider synth `tb303` it is named after. It isn't in
 the first setup: give it to a synth under More > Engine, and set the channel to 8, which is the one in

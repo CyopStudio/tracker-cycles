@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes the TB303 patches to sd-card/System/Synths/Patches/TB303.
+"""Writes the CP303 patches to sd-card/System/Synths/Patches/CP303.
 
 The numbers are the SynthDef's, so that a Tidal line can be copied over: its fixed values, and the
 middle of what it sweeps. Update PARAMS when the engine's parameters change.
@@ -8,7 +8,7 @@ import os
 import struct
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../..")
-OUT = os.path.join(ROOT, "sd-card/System/Synths/Patches/TB303")
+OUT = os.path.join(ROOT, "sd-card/System/Synths/Patches/CP303")
 
 # In the order of Tb303ParamId, with the defaults.
 PARAMS = {

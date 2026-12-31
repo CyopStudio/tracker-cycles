@@ -1,5 +1,5 @@
 #!/bin/bash
-# Compares the DX7 engine with Dexed's msfa: compare.sh <dexed/source/msfa> [bank.syx]
+# Compares the CX7 engine with Dexed's msfa: compare.sh <dexed/source/msfa> [bank.syx]
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 msfa=$(cd "$1" && pwd)

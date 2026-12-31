@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compares the PIANO engine with SuperCollider's MdaPiano, which SuperDirt's superpiano plays.
+"""Compares the CPiano engine with SuperCollider's MdaPiano, which SuperDirt's superpiano plays.
 
     compare.py [--wav DIR]
 

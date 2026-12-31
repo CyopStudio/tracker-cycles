@@ -1,4 +1,4 @@
-// Plays a list of steps on the TB303 engine's sound code on a PC, for compare.py.
+// Plays a list of steps on the CP303 engine's sound code on a PC, for compare.py.
 // stdin: "rate <Hz>", "set <name> <value>", "on <second> <note> <accent> <slid>",
 // "off <second>", "end <second>"; stdout: 32-bit float samples, mono.
 #include "../../engines/tb303_dsp.h"

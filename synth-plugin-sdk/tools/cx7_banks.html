@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Turns DX7 banks (.syx) and SuperFM settings into patches for the DX7 engine. Runs in the browser, offline. -->
+<!-- Turns DX7 banks (.syx) and SuperFM settings into patches for the CX7 engine. Runs in the browser, offline. -->
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
@@ -25,7 +25,7 @@ ol { columns: 14rem; padding-left: 2.2rem; } .bad { color: #c22; }
 but program changes and the patch number only reach patches outside them.</label></p>
 <p><button id="save" disabled>Save the patches (.zip)</button></p>
 <p>Unzip, and copy the <code>System</code> folder to the SD card. The patches go to
-<code>System/Synths/Patches/DX7</code>.</p>
+<code>System/Synths/Patches/CX7</code>.</p>
 
 <h2>From SuperFM in TidalCycles</h2>
 <p>Paste the settings of a <code>superfm</code> sound, with one number each. The result is close, not the same: it uses
@@ -184,7 +184,7 @@ function patchFiles() {
       settings.forEach((x, n) => values[n] = x);
       const file = `${String(i + 1).padStart(2, "0")} ${name}.patch`;
       const place = $("folders").checked ? title + "/" : banks.length > 1 ? title + " " : "";
-      files.push({ path: `System/Synths/Patches/DX7/${place}${file}`, data: patch(values) });
+      files.push({ path: `System/Synths/Patches/CX7/${place}${file}`, data: patch(values) });
     });
   }
   return files;
@@ -258,11 +258,11 @@ for (const type of ["dragover", "dragleave", "drop"]) {
     if (type === "drop") open(e.dataTransfer.files);
   });
 }
-$("save").addEventListener("click", () => download(zip(patchFiles()), "DX7 patches.zip"));
+$("save").addEventListener("click", () => download(zip(patchFiles()), "CX7 patches.zip"));
 $("convert").addEventListener("click", () => {
   const { values, count, unknown } = fromSuperFm($("tidal").value, Math.max(0.05, +$("length").value || 0.5));
   $("note").textContent = `${count} settings used.` + (unknown.length ? ` Not used: ${unknown.join(", ")}.` : "")
-    + " Copy the file to System/Synths/Patches/DX7 on the SD card.";
+    + " Copy the file to System/Synths/Patches/CX7 on the SD card.";
   download(new Blob([patch(values)]), (cleanName($("name").value) || "SuperFM") + ".patch");
 });
 </script>

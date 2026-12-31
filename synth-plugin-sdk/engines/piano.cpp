@@ -1,9 +1,9 @@
 /**
- * PIANO: the piano of SuperDirt's `superpiano`, which is mda Piano. The sound is in piano_dsp.h.
+ * CPiano: the piano of SuperDirt's `superpiano`, which is mda Piano. The sound is in piano_dsp.h.
  *
  * Its samples are in the plugin (piano_samples.bin), so there is nothing else to copy to the card.
  *
- * Build: make -C synth-plugin-sdk, then copy build/PIANO.psyn to /System/Synths/ on the SD card.
+ * Build: make -C synth-plugin-sdk, then copy build/CPiano.psyn to /System/Synths/ on the SD card.
  */
 
 #include "psyn/psyn_cpp_bridge.h"
