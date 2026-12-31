@@ -1,9 +1,9 @@
--- DX7 on Tracker Synths: FM, 6 operators, like a DX7
+-- CX7 on Tracker Synths: FM, 6 operators, like a DX7
 -- Values are the DX7's own: # alg 5, # amp2 78. Two are different: ratio 0 is 0.5, and
 -- detune is -7 to 7. Patches: # progNum N, with the number that the module shows.
 -- Not one of the module's first eight engines: give it to a synth there, on this channel,
 -- which is CHIP's in the first setup.
-name    dx7
+name    cx7
 type    poly
 channel 9
 

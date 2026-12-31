@@ -77,8 +77,8 @@ open(tmp + "/synths/delta.tidal", "w").write('d1 $ n "0 3" # s "tb303" # ffreq 1
 o = app("", "opensong songkey:Return Ctrl+Return msg", "--songs", tmp + "/synths")
 d = projects + "/delta"
 code = open(d + "/Pages/01-delta.tidal").read() if os.path.isdir(d) else ""
-check("synths: tb303, piano and dx7", all(c in code for c in ('# s "tb303" # cutoff 85 # res 0.5', '# s "piano" # muffle 0.5', '# s "dx7"')), code + o)
-check("synths: their MIDI files", os.path.isdir(d) and sorted(os.listdir(d + "/Midi")) == ["dx7.txt", "piano.txt", "tb303.txt"], o)
+check("synths: cp303, cpiano and cx7", all(c in code for c in ('# s "cp303" # cutoff 85 # res 0.5', '# s "cpiano" # muffle 0.5', '# s "cx7"')), code + o)
+check("synths: their MIDI files", os.path.isdir(d) and sorted(os.listdir(d + "/Midi")) == ["cp303.txt", "cpiano.txt", "cx7.txt"], o)
 check("synths: a block plays", "m1 evaluated" in o, o)
 shutil.rmtree(d)
 

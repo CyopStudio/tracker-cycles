@@ -18,7 +18,7 @@ That makes a project per song. Copy the folders to `/Projects` on the card.
 | Option | |
 | :--- | :--- |
 | `--into NAME` | all songs in one project: a page or more each, sharing their samples, each page with its own tempo (up to 32 pages, 384 instruments) |
-| `--synth NAME=ENGINE` | which engine plays a synth: `acd chip dirt dx7 fat perc phz piano tb303 vap wtfm` |
+| `--synth NAME=ENGINE` | which engine plays a synth: `acd chip cp303 cpiano cx7 dirt fat perc phz vap wtfm` |
 | `--used-only` | only the samples the code plays, not all of a small folder |
 | `--cycles N` | how many cycles are read and compared (128) |
 | `--add-to PROJECT` | new pages in a project you have already. Its pages, instruments, lets and `Midi` files aren't changed; a sound that is there just the same is used again, and an edited one is left alone (the song's gets a number: `kit2`). The song and its report go in the project's `original` folder |
@@ -48,16 +48,16 @@ add them to a project with `--add-to`.
   with `cut` doesn't, and neither do a loop's slices running into each other.
 - Synths become MIDI blocks (`m1` to `m8`) for the Tracker Synths engines, which
   run on a Mini or Tracker+. The project has the engines' MIDI files.
-  - `tb303` is TB303, with the same controls and values; only `ffreq` becomes
+  - `tb303` is CP303, with the same controls and values; only `ffreq` becomes
     `cutoff`, 0 to 127. A note carries 8 controls: of a longer list, the ones
     that never change are for the patch, and `conversion.txt` has their values.
-  - `superpiano` is PIANO, with the same controls.
-  - `superfm` is DX7. Its sound (`amp`, `ratio`, `mod`, `eg`...) is a patch:
-    Tracker Synths' `dx7_banks.html` makes one from those settings.
+  - `superpiano` is CPiano, with the same controls.
+  - `superfm` is CX7. Its sound (`amp`, `ratio`, `mod`, `eg`...) is a patch:
+    Tracker Synths' `cx7_banks.html` makes one from those settings.
   - The others get the nearest engine (`--synth` changes it), and their sound
     is the patch set there.
-  - TB303, PIANO and DX7 aren't among the module's first eight engines: put them
-    on a synth there. DX7 and CHIP share channel 9 until you move one.
+  - CP303, CPiano and CX7 aren't among the module's first eight engines: put them
+    on a synth there. CX7 and CHIP share channel 9 until you move one.
 - What the Tracker has no control for (`squiz`, `orbit`...) goes.
 - `conversion.txt` lists all of that, and the code that couldn't be converted,
   with its line. `original/` keeps the song.
