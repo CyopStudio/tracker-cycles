@@ -13,6 +13,7 @@
 #include <array>
 #include <cctype>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <deque>
 #include <string>
@@ -1202,6 +1203,15 @@ std::optional<uint32_t> computePsynPayloadHash(FileSystem& fs,
     return hash;
 }
 
+char s_pluginError[64]{};
+bool s_hasPluginError = false;
+
+void setPluginError(const PluginRecord& rec, const char* what)
+{
+    snprintf(s_pluginError, sizeof(s_pluginError), "%.10s: %s", rec.header.code_name, what);
+    s_hasPluginError = true;
+}
+
 const PsynPluginApi* ensurePluginLoaded(PluginRecord& rec)
 {
     rec.lastUsedTick = ++s_tickCounter;
@@ -1225,12 +1235,14 @@ const PsynPluginApi* ensurePluginLoaded(PluginRecord& rec)
     auto* imageBase = static_cast<uint8_t*>(allocWithEviction(totalMemSize, 32, &rec, rec.index));
     if (imageBase == nullptr)
     {
+        setPluginError(rec, "not enough memory");
         return nullptr;
     }
 
     auto fhOpt = openPsynFile(*s_synthsFs, rec.filename);
     if (!fhOpt)
     {
+        setPluginError(rec, "can't open the file");
         s_arena.free(imageBase);
         return nullptr;
     }
@@ -1251,6 +1263,7 @@ const PsynPluginApi* ensurePluginLoaded(PluginRecord& rec)
     if (static_cast<size_t>(s_synthsFs->read(fh, std::span<uint8_t>(imageBase, loadedSize))) !=
         loadedSize)
     {
+        setPluginError(rec, "the file is damaged");
         s_arena.free(imageBase);
         return nullptr;
     }
@@ -2058,6 +2071,16 @@ void maybePreloadPlugin(PluginRecord& rec)
 }
 
 } // namespace
+
+const char* takePluginError()
+{
+    if (!s_hasPluginError)
+    {
+        return nullptr;
+    }
+    s_hasPluginError = false;
+    return s_pluginError;
+}
 
 std::unique_ptr<InstrumentType> PsynLoader::createFallbackSynth()
 {

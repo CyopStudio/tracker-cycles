@@ -8,9 +8,10 @@
 #include "SdPaths.h"
 #include "Synth.h"
 #include "TrackerImpl.h"
+#include "core/interfacePopups.h"
+#include "fileManager.h"
 #include "interruptsControl.h"
 #include "mtAudioEngine.h"
-#include "fileManager.h"
 #include "mtMasterEnhancer.h"
 #include "mtStructs.h"
 
@@ -412,6 +413,10 @@ void synthModuleUpdate()
     if (!cardSuspended && platform()->getFileSystem()->isSdCardInserted())
     {
         module.update();
+    }
+    if (const char* error = polysynth::takePluginError())
+    {
+        mtPopups.show(0, error);
     }
 }
 

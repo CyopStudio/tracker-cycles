@@ -167,7 +167,7 @@ class HostFiles : public polysynth::FileSystem
     std::vector<std::string> names;
 };
 
-__attribute__((section(".psram"), aligned(32))) uint8_t pool[6 * 1024 * 1024];
+__attribute__((section(".psram"), aligned(32))) uint8_t pool[7 * 1024 * 1024];
 __attribute__((section(".psram"), aligned(32))) uint8_t moduleHeap[1024 * 1024];
 size_t poolUsed = 0;
 
@@ -828,6 +828,64 @@ void testTb303()
 }
 
 // The piano: its patches, chords, the pedal, bends, and what it costs. All other engines are loaded.
+// The two largest plugins and six others, whose voices keep them in memory. For EXTRA=DRMS.psyn.
+void testMemory()
+{
+    const auto typeOf = [](const char* engine)
+    {
+        int type = 0;
+        for (int id : synth->getInstrumentTypeIds())
+        {
+            type = synth->getInstrumentName(id) == engine ? id : type;
+        }
+        return type;
+    };
+    if (typeOf("DRMS") == 0)
+    {
+        printf("no DRMS, so memory isn't tested\n");
+        return;
+    }
+    const char* engines[SynthModule::kSlots] = { "ACD", "CHIP", "DIRT", "FAT", "DRMS", "PHZ", "VAP", "WTFM" };
+    std::string setup;
+    for (int s = 0; s < SynthModule::kSlots; s++)
+    {
+        setup += "slot " + std::to_string(s + 1) + " engine " + engines[s] + " voices 8 level 60\n";
+    }
+    for (const int slot : { 2, 7 })
+    {
+        module.loadSetup({ setup, "" });
+        play(60);
+        std::atomic<bool> busy = false;
+        const SynthModule::Loan loan = module.beginEdit(slot, &busy);
+        for (const char* wanted : { "PERC", "TB303", "PIANO" })
+        {
+            busy = true;
+            play(4);
+            loan.instrument->setVoiceCount(0);
+            std::shared_ptr<polysynth::Patch> patch;
+            {
+                SynthModuleHeap::Scope heap(SynthModuleHeap::Memory::kFast);
+                patch = store->createPatch(typeOf(wanted));
+            }
+            module.adoptPatch(typeOf(wanted), patch, "Init");
+            loan.instrument->assignPatch(patch);
+            {
+                SynthModuleHeap::Scope heap(SynthModuleHeap::Memory::kFastVoice);
+                loan.instrument->setVoiceCount(1);
+            }
+            busy = false;
+            play(4);
+            const char* error = polysynth::takePluginError();
+            printf("slot %d: %d parameters, %s\n",
+                   slot + 1,
+                   static_cast<int>(patch->getMetadata().params.size()),
+                   error != nullptr ? error : wanted);
+            expect(error == nullptr && !patch->getMetadata().params.empty(), "doesn't fit next to DRMS", slot);
+        }
+        module.endEdit(false);
+    }
+}
+
 void testPiano()
 {
     const int slot = 1;
@@ -1389,6 +1447,7 @@ int main()
     }
     if (strchr(TESTS, 'B') != nullptr)
     {
+        testMemory(); // first, while the piano isn't in memory
         testPiano();
     }
     if (strchr(TESTS, '3') != nullptr)

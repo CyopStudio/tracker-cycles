@@ -17,6 +17,9 @@
   The button for the test note plays the chosen drum. DRMS itself isn't included.
 - Leaving USB storage mode no longer freezes after a synth with very many parameters was added or
   changed on the card.
+- More memory for synth plugins (3 MB, from 1.9), so that PIANO fits next to DRMS and the others. Before, it
+  could be silent, without a screen and with "Error loading patch". Sample memory is 1.1 MB smaller for it.
+- A synth that can't be loaded now says why.
 
 ## [1.0.0] - 2026-12-27
 
