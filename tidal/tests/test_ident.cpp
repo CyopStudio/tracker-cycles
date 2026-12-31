@@ -226,44 +226,45 @@ void testProjectOverride() {
     IEXPECT(!load(*set, "name y\nchannel 5\n", err, true) && strstr(err.msg, "too many"), "full: %s", err.msg);
 }
 
-// Config > MIDI devices: channels set on the device (/Tidal/Channels.txt)
+// Config > MIDI devices: a device per channel (/Tidal/Channels.txt)
 void testDeviceChannels() {
-    static IdentitySet sets[2];
+    static IdentitySet set;
     IdentError err;
-    IdentitySet* set = &sets[0];
-    set->clear();
-    IEXPECT(load(*set, "name td3\nchannel 2\n", err) && load(*set, "name mono\nchannel 3 4\n", err) &&
-                load(*set, "name xmono\nchannel 3\n", err), "three devices: %s", err.msg);
-    char text[100] = "";
-    set->storeChannels(text, sizeof text);
-    IEXPECT(!text[0], "nothing changed: no lines (got %s)", text);
-    *set->channel(0) = 4;
-    *set->channel(1) = 15;
-    set->storeChannels(text, sizeof text);
-    IEXPECT(strcmp(text, "td3             02 05\nmono            03 16\n") == 0, "the list: %s", text);
-    IEXPECT(set->at(1).chan[1] == 0, "the second channel moves along, 16 -> 1");
-    // changed again: the same line; back to the file's: it says so
-    *set->channel(1) = 2;
-    set->storeChannels(text, sizeof text);
-    IEXPECT(strcmp(text, "td3             02 05\nmono            03 03\n") == 0 && set->at(1).chan[1] == 3, "again: %s", text);
-    // the next load: td3 as set; a file edited since keeps its own channel
-    set = &sets[1];
-    set->clear();
-    load(*set, "name xmono\nchannel 3\n", err);
-    load(*set, "name td3\nchannel 2\n", err);
-    set->applyChannels("mono            03 16\ntd3             02 05\r\n");
-    IEXPECT(set->find("td3")->chan[0] == 4 && set->find("xmono")->chan[0] == 2, "applied by name (a CRLF file too)");
-    set->clear();
-    load(*set, "name td3\nchannel 7\n", err);
-    set->applyChannels(text);
-    IEXPECT(set->at(0).chan[0] == 6, "the file changed: its channel");
-    set->applyChannels("td3             07 99\n");
-    IEXPECT(set->at(0).chan[0] == 6, "not a channel: ignored");
-    // full: the oldest line goes
-    char small[50] = "a               01 02\nb               01 02\n";
-    *set->channel(0) = 0;
-    set->storeChannels(small, sizeof small);
-    IEXPECT(strcmp(small, "b               01 02\ntd3             07 01\n") == 0, "full: %s", small);
+    char text[400];
+    auto files = [&] {
+        set.clear();
+        return load(set, "name td3\nchannel 2\n", err) && load(set, "name mono\nchannel 3 4\n", err) &&
+               load(set, "name mb33\nchannel 2\n", err);
+    };
+    IEXPECT(files(), "three devices: %s", err.msg);
+    set.readChannels("");
+    IEXPECT(set.deviceOn(0) == -1 && set.deviceOn(1) == 0 && set.deviceOn(2) == 1 && set.deviceOn(3) == 1,
+            "as the files say, a second channel too");
+    IEXPECT(set.writeChannels(text, sizeof text) == 0, "nothing set: no lines (got %s)", text);
+    // the other device of a shared channel; then it moves on
+    set.setDevice(1, 2);
+    IEXPECT(set.deviceOn(1) == 2, "mb33 on 2");
+    set.setDevice(6, 2);
+    IEXPECT(set.deviceOn(6) == 2 && set.at(2).chan[0] == 6 && set.deviceOn(1) == 0, "mb33 on 7, td3 is 2's again");
+    // two channels: both move, 16 -> 1
+    set.setDevice(15, 1);
+    IEXPECT(set.at(1).chan[0] == 15 && set.at(1).chan[1] == 0 && set.deviceOn(0) == 1 && set.deviceOn(2) == -1, "mono on 16, 1");
+    set.writeChannels(text, sizeof text);
+    IEXPECT(strcmp(text, "07 mb33\n16 mono\n") == 0, "the list: %s", text);
+    // replaced: back to its file's channel; none: the same
+    set.setDevice(6, 0);
+    IEXPECT(set.deviceOn(6) == 0 && set.at(2).chan[0] == 1 && set.deviceOn(1) == 2, "td3 on 7, mb33 back on 2");
+    set.setDevice(6, -1);
+    IEXPECT(set.deviceOn(6) == -1 && set.at(0).chan[0] == 1, "none on 7: td3 back on 2");
+    // the next load, a CRLF file, junk, a device this project doesn't have
+    IEXPECT(files(), "again: %s", err.msg);
+    set.readChannels("junk\r\n05 td3\r\n99 mono\n08 other\n\n");
+    IEXPECT(set.at(0).chan[0] == 4 && set.at(1).chan[0] == 2 && set.deviceOn(7) == -1, "read back");
+    set.writeChannels(text, sizeof text);
+    IEXPECT(strcmp(text, "05 td3\n08 other\n") == 0, "the missing device keeps its line: %s", text);
+    files();
+    set.applyChannels();
+    IEXPECT(set.at(0).chan[0] == 4, "they outlive clear()");
 }
 
 }  // namespace

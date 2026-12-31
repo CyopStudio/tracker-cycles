@@ -97,15 +97,16 @@ m4 $ n "0" # s "td3" # midichan 9              -- explicit midichan still wins
   `name` line does. The status screen marks the project's own with `*`
   (`mono* (3,4)`). Two files with one name in the same place are an
   error, as before.
-- **Config > MIDI devices** lists the loaded devices and sets their channel
-  (user, 2026-12-31). The files aren't touched: `/Tidal/Channels.txt` keeps a
-  line per changed device (its name, the channel in its file, the one to
-  use: `td3             02 05`), read after the files. It goes for every project
-  whose file has that name and that channel, so once you edit the file's
-  `channel` line the file's channel is used again. A two-channel device's
-  second channel moves by as much as the first (3 4 set to 5: 5 6; past 16
-  it goes on at 1). `# midichan` still wins. Notes already queued (up to
-  0.25 s) keep the old channel.
+- **Config > MIDI devices** lists the channels, CH1 to CH16, and picks the
+  device on each (user, 2026-12-31). The files aren't touched:
+  `/Tidal/Channels.txt` keeps a line per channel that was set (`05 td3`), read
+  after the files, for every project. A device is on one channel: put on
+  another, it leaves the old one. A device on no line (never set, replaced by
+  another, or `-` picked) plays on its file's channel, and the list shows it
+  there. A two-channel device's second channel moves by as much as the first
+  (3 4 put on 5: 5 6; past 16 it goes on at 1) and shows its name too.
+  `# midichan` still wins. Notes already queued (up to 0.25 s) keep the old
+  channel.
 - Plain text, UTF-8 / ASCII, one statement per line, words separated by
   spaces or tabs. Upper / lower case matter in names (Tidal is case
   sensitive); keywords are lower case.

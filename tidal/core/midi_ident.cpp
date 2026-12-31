@@ -138,52 +138,60 @@ const Identity* IdentitySet::find(const char* name) const {
     return nullptr;
 }
 
-namespace {
-constexpr int kChanKey = kIdentNameLen + 4;   // "name            02 "
-constexpr int kChanLine = kChanKey + 3;       // "05\n"
-// the device's line in the list of channels, nullptr: none. Names are padded,
-// so one can't be found inside another
-char* chanLine(const Identity& id, const char* text, char* key) {
-    snprintf(key, kChanLine + 1, "%-15s %02d %02d\n", id.name, id.fileChan[0] + 1, id.chan[0] + 1);
-    const char c = key[kChanKey];
-    key[kChanKey] = 0;
-    char* p = const_cast<char*>(strstr(text, key));
-    key[kChanKey] = c;
-    return p;
-}
-void moveSecond(Identity& id) { id.chan[1] = (uint8_t)((id.fileChan[1] - id.fileChan[0] + id.chan[0]) & 15); }
-}  // namespace
-
-void IdentitySet::applyChannels(const char* text) {
-    char key[kChanLine + 1];
-    for (int i = 0; i < n_; i++) {
-        const char* p = chanLine(id_[i], text, key);
-        if (!p) continue;
-        const int c = (p[kChanKey] - '0') * 10 + p[kChanKey + 1] - '1';
-        if (c < 0 || c > 15) continue;
-        id_[i].chan[0] = (uint8_t)c;
-        moveSecond(id_[i]);
-    }
-}
-
-void IdentitySet::storeChannels(char* text, int cap) {
-    char key[kChanLine + 1];
-    for (int i = 0; i < n_; i++) {
-        Identity& id = id_[i];
-        moveSecond(id);
-        if (char* p = chanLine(id, text, key)) {
-            memcpy(p, key, kChanLine - 1);
-        } else if (id.chan[0] != id.fileChan[0]) {
-            int n = (int)strlen(text);
-            while (n + kChanLine >= cap) {  // full: the oldest goes
-                const char* e = strchr(text, '\n');
-                const int k = e ? (int)(e - text) + 1 : n;
-                memmove(text, text + k, (size_t)(n - k) + 1);
-                n -= k;
-            }
-            strcpy(text + n, key);
+int IdentitySet::deviceOn(int ch) const {
+    int first = -1, second = -1;
+    for (int i = n_ - 1; i >= 0; i--) {
+        const Identity& id = id_[i];
+        if (id.chan[0] == ch) {
+            if (strcmp(id.name, onChan_[ch]) == 0) return i;
+            first = i;
+        } else if (id.nchan == 2 && id.chan[1] == ch) {
+            second = i;
         }
     }
+    return first >= 0 ? first : second;
+}
+
+void IdentitySet::setDevice(int ch, int i) {
+    const char* name = i >= 0 ? id_[i].name : "";
+    for (auto& c : onChan_)  // it was on another channel: it moves
+        if (strcmp(c, name) == 0) c[0] = 0;
+    strcpy(onChan_[ch], name);
+    applyChannels();
+}
+
+void IdentitySet::applyChannels() {
+    for (int i = 0; i < n_; i++) {
+        Identity& id = id_[i];
+        id.chan[0] = id.fileChan[0];
+        for (int c = 0; c < 16; c++)
+            if (strcmp(onChan_[c], id.name) == 0) id.chan[0] = (uint8_t)c;
+        id.chan[1] = (uint8_t)((id.fileChan[1] - id.fileChan[0] + id.chan[0]) & 15);
+    }
+}
+
+void IdentitySet::readChannels(const char* p) {
+    memset(onChan_, 0, sizeof onChan_);
+    while (*p) {
+        int c = -1;
+        if (isdigit((unsigned char)p[0]) && isdigit((unsigned char)p[1]) && p[2] == ' ') {
+            c = (p[0] - '0') * 10 + p[1] - '1';
+            p += 3;
+        }
+        int n = 0;
+        while (isalnum((unsigned char)p[n]) || p[n] == '_') n++;
+        if (c >= 0 && c < 16 && n <= kIdentNameLen) memcpy(onChan_[c], p, (size_t)n);
+        while (*p && *p++ != '\n') {}
+    }
+    applyChannels();
+}
+
+int IdentitySet::writeChannels(char* text, int cap) const {
+    int n = 0;
+    text[0] = 0;
+    for (int c = 0; c < 16; c++)
+        if (onChan_[c][0] && n < cap) n += snprintf(text + n, (size_t)(cap - n), "%02d %s\n", c + 1, onChan_[c]);
+    return n < cap ? n : cap - 1;
 }
 
 bool IdentitySet::load(const char* text, int len, IdentError& err, bool project, bool* replaced) {

@@ -23,7 +23,6 @@ __NOINIT(EXTERNAL_RAM) unsigned char gSetRaw[sizeof(tc::IdentitySet)] __attribut
 __NOINIT(EXTERNAL_RAM) char gNames[kMaxFiles * (kMaxName + 2)];
 __NOINIT(EXTERNAL_RAM) char* gList[kMaxFiles];
 constexpr const char* kChannels = "/Tidal/Channels.txt";  // set in Config > MIDI devices
-__NOINIT(EXTERNAL_RAM) char gChannels[1600];              // that file: ~70 devices
 bool gChannelsDirty = false;                              // not written yet
 tc::IdentitySet* gSet = nullptr;
 char gStatusLine[96];
@@ -97,24 +96,19 @@ int tidalIdentitiesLoad(Platform* platform, const char* projectDir, char* msg, i
         const char* text = nullptr;
         int len = 0;
         char m[96];
-        gChannels[0] = 0;
-        if (tidalPlayerReadText(kChannels, text, len, m, sizeof m)) snprintf(gChannels, sizeof gChannels, "%s", text);
+        s.readChannels(tidalPlayerReadText(kChannels, text, len, m, sizeof m) ? text : "");
+    } else {
+        s.applyChannels();
     }
-    s.applyChannels(gChannels);
     if (failed) snprintf(gStatusLine, sizeof gStatusLine, "%d file%s not loaded, first: %s", failed,
                          failed == 1 ? "" : "s", msg);
     return s.count();
 }
 
-const char* tidalDeviceChannel(int i, uint8_t*& chan) {
-    tc::IdentitySet& s = set();
-    if (i >= s.count()) return nullptr;
-    chan = s.channel(i);
-    return s.at(i).name;
-}
-
-void tidalDeviceChannelsChanged() {
-    set().storeChannels(gChannels, sizeof gChannels);
+const char* tidalDeviceName(int i) { return i < set().count() ? set().at(i).name : nullptr; }
+int tidalDeviceOnChannel(int ch) { return set().deviceOn(ch); }
+void tidalDeviceSetChannel(int ch, int i) {
+    set().setDevice(ch, i);
     gChannelsDirty = true;
 }
 
@@ -122,7 +116,8 @@ bool tidalDeviceChannelsUpdate(Platform* platform, char* msg, int cap) {
     if (!gChannelsDirty) return true;
     gChannelsDirty = false;  // also on a failure: don't retry every pass
     platform->getFileSystem()->mkdir(0, "/Tidal");  // (devices only in the project's folder)
-    return tidalPlayerWriteText(kChannels, gChannels, (int)strlen(gChannels), msg, cap);
+    char text[16 * (3 + tc::kIdentNameLen + 1) + 1];
+    return tidalPlayerWriteText(kChannels, text, set().writeChannels(text, sizeof text), msg, cap);
 }
 
 int tidalIdentitiesStatus(char* buf, int cap) {

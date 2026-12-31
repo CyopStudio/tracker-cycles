@@ -327,30 +327,47 @@ cMenuItem melPerf7(menuPerform, "Time: FX2", timeDesc, menuTypeItemListText, &se
 const strItemTypeListValues setupNewTempo{ &mtConfig.general.newTempo, 60, 200, 1, 0 };
 cMenuItem melNewTempo(menuGeneral, "New project tempo", newTempoDesc, menuTypeItemListValues, &setupNewTempo);
 
-// Tracker Cycles: the MIDI devices (/Tidal/Midi/*.txt and the project's own) and
-// their channels, listed again each time Config opens
+// Tracker Cycles: the MIDI channels and the device (/Tidal/Midi/*.txt and the
+// project's own) on each, looked up again each time Config opens
 constexpr int kMaxDevices = 16; // tc::kMaxIdents
-struct DeviceItem
+struct ChannelItem
 {
     strItemTypeListTextWithAction setup;
     cMenuItem item;
 };
 // raw storage: SDRAM isn't up when static constructors run
-__NOINIT(EXTERNAL_RAM) static uint8_t deviceItems[kMaxDevices][sizeof(DeviceItem)] __attribute__((aligned(8)));
+__NOINIT(EXTERNAL_RAM) static uint8_t channelItems[16][sizeof(ChannelItem)] __attribute__((aligned(8)));
+static const char* deviceNames[1 + kMaxDevices] = { "-" };
+static uint8_t channelDevice[16]; // the menu's values: 0 = none, else device + 1
 
-static void listDevices()
+static void channelDevicesRefresh()
 {
-    menuDevices.clear();
-    uint8_t* chan;
-    int i = 0;
-    for (const char* name; i < kMaxDevices && (name = tidalDeviceChannel(i, chan)); i++)
+    for (int c = 0; c < 16; c++) channelDevice[c] = (uint8_t)(tidalDeviceOnChannel(c) + 1);
+}
+
+static void channelDeviceApply()
+{
+    for (int c = 0; c < 16; c++)
     {
-        DeviceItem* d = (DeviceItem*)deviceItems[i];
-        new (&d->setup) strItemTypeListTextWithAction{ chan, 16, &notesChannel[1], tidalDeviceChannelsChanged };
-        new (&d->item) cMenuItem(menuDevices, name, midiDeviceDesc, menuTypeItemListTextWithAction, &d->setup);
+        if (channelDevice[c] == tidalDeviceOnChannel(c) + 1) continue;
+        tidalDeviceSetChannel(c, channelDevice[c] - 1);
+        break; // one row changed; the others follow
     }
-    if (!i) new (deviceItems[0]) cMenuItem(menuDevices, "No files in /Tidal/Midi", nullptr, menuItemTypeEmpty, nullptr);
-    menuDevices.select(0);
+    channelDevicesRefresh();
+}
+
+static void listChannels()
+{
+    uint8_t n = 1;
+    for (const char* name; n <= kMaxDevices && (name = tidalDeviceName(n - 1)); n++) deviceNames[n] = name;
+    channelDevicesRefresh();
+    const bool first = !menuDevices.getCount();
+    for (int c = 0; c < 16; c++)
+    {
+        ChannelItem* d = (ChannelItem*)channelItems[c];
+        new (&d->setup) strItemTypeListTextWithAction{ &channelDevice[c], n, deviceNames, channelDeviceApply };
+        if (first) new (&d->item) cMenuItem(menuDevices, notesChannel[c + 1], midiDeviceDesc, menuTypeItemListTextWithAction, &d->setup);
+    }
 }
 
 // clang-format on
@@ -365,7 +382,7 @@ hMenuItem activeSubmenu;
 
 void cConfigEditor::createConfigMenu()
 {
-    listDevices();
+    listChannels();
     activeSubmenu = menuBase.getSelChild();
 
     createMenuBaseList();
