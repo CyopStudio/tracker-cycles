@@ -133,7 +133,7 @@ check("many files", "all the same sample, pitch and time" in r and len(pitches(i
 # synths, their controls, and things a Tracker doesn't have
 p = run("synth", '''d1 $ every' 4 3 (const $ n "0 12") $ n "0 0 3"
   -- a comment in the middle
-  # s "tb303" # ffreq (range 200 2000 sine) # res 0.5 # slide "0 1"
+  # s "tb303" # ffreq (range 200 2400 sine) # res 0.5 # slide "0 1"
   # wave 1 # sawcurve 0.4 # orbit 2
 
 d2 $ jux (# squiz 2) $ s "kick" # squiz 3
@@ -144,14 +144,38 @@ d10 $ s "nosuch kick"
 ''')
 r, pg = read(p + "/conversion.txt"), pages(p)["01-synth.tidal"]
 check("synth notes", "all the same sample, pitch and time" in r, r)
-check("tb303", 'm1 $ sew "<0!3 1>" (n "0 12") $ n "0 0 3"' in pg and '# s "acd"' in pg and "# cutoff (range 42 84 sine)" in pg
-      and "# resonance 64" in pg and '# slid "0 1"' in pg and "wave" not in pg, pg)
-check("dropped controls are listed", "sawcurve" in r and "squiz" in r, r)
+check("tb303", 'm1 $ sew "<0!3 1>" (n "0 12") $ n "0 0 3"' in pg and '# s "tb303"' in pg and "# cutoff (range 54 101 sine)" in pg
+      and "# res 0.5" in pg and '# slid "0 1"' in pg and "# wave 1" in pg and "# sawcurve 0.4" in pg, pg)
+check("dropped controls are listed", "orbit" in r and "squiz" in r, r)
 check("squiz is gone", 'd2 $ s "kick"' in pg, pg)
-check("d12 with a synth is a MIDI track", 'm4 $ note "[3, 7, 12]"' in pg and '"wtfm"' in pg and "# room 64" in pg, pg)
+check("d12 with a synth is a MIDI track", 'm4 $ note "[3, 7, 12]"' in pg and '"piano"' in pg and "# room 64" in pg, pg)
 check("d10 finds a free track", 'd1 $ s "nosuch kick"' in pg and "plays on d1" in r, pg)
 check("the missing folder is named", "SILENT" in r and "found for: nosuch" in r, r)
-check("engine files", sorted(os.listdir(p + "/Midi")) == ["acd.txt", "wtfm.txt"])
+check("engine files", sorted(os.listdir(p + "/Midi")) == ["piano.txt", "tb303.txt"])
+
+check("the module's extra engines", "tb303 isn't one of the module's first eight engines" in r and "on channel 8" in r and "on channel 10" in r, r)
+
+# a synth's sound beyond what a note carries, and one that is a patch
+p = run("sounds", '''d1 $ n "0 3" # s "tb303" # acc "0 1" # oct 1 # unit 2 # wave 1 # sawcurve 0.4 # sqbias 0.2 # sqslope 0.3
+  # quirk "0.1 0.7" # fatk 0.01 # ftype 1 # fdrive 2 # drive 2 # asym 0.3 # drift 0.1 # accamt 0.5 # accbuild 0.6
+  # ffreq (range 100 1000 sine) # res 0.5 # env 0.4 # dec 0.3 # gatelen 0.6 # room 0.2 # delay 0.1 # sz 0.7 # delayfb 0.2 # shape 0.3 # lock 1
+
+d2 $ note "0 7" # s "superfm" # amp2 1 # mod12 "1 2" # ratio2 1.5 # voice 0 # room 0.5 # lpf 2000
+
+d3 $ n "0" # s "superpiano" # muffle 0.5 # stereo 0.3 # detune 0.2
+
+d4 $ n "0" # s "superchip"
+''')
+r, pg = read(p + "/conversion.txt"), pages(p)["01-sounds.tidal"]
+tb = pg.split("m2 $")[0]
+check("tb303: 8 controls a note", all("# " + c in tb for c in ("cutoff (range 40 85 sine)", "res 0.5", "env 0.4", "dec 0.3", 'quirk "0.1 0.7"', "room 25", "delay 13", "legato 0.6"))
+      and "unitnr" not in tb and "asym" not in tb and "more effects" not in r, tb + r)
+check("tb303: the rest is for the patch", "tb303 patch: " in r and "unitnr 2" in r and "sqslope 0.3" in r, r)
+check("dx7: its sound is a patch", '# s "dx7" # room 64' in pg and "dx7_banks.html" in r, pg + r)
+check("piano: superpiano's values", '# s "piano" # muffle 0.5 # stereo 0.3 # detune 0.2' in pg, pg)
+check("two on one channel", "dx7 and chip are both on channel 9" in r or "chip and dx7 are both on channel 9" in r, r)
+p = run("acd", 'd1 $ n "0" # s "tb303" # ffreq 200 # res 0.5 # wave 1\n', "--synth", "tb303=acd")
+check("another engine by --synth", '# s "acd" # cutoff 42 # resonance 64' in pages(p)["01-acd.tidal"], pages(p))
 
 # scraps are listed, the rest converts
 p = run("scrap", 'd1 $ s "kick"\n\nd2 $ foo bar $ s "kick"\n\n:t jumpMod\n\nd3 $\n')
@@ -207,7 +231,7 @@ b = bytearray(open(home + "/instruments/" + kit, "rb").read())
 b[272] ^= 1  # an edited sound: a new one of this name can't stand in for it
 open(home + "/instruments/" + kit, "wb").write(b)
 os.makedirs(home + "/Midi")
-open(home + "/Midi/acd.txt", "wb").write(open(os.path.dirname(tool) + "/../midi/acd.txt", "rb").read() + b"\n-- my own\n")
+open(home + "/Midi/tb303.txt", "wb").write(open(os.path.dirname(tool) + "/../midi/tb303.txt", "rb").read() + b"\n-- my own\n")
 before = tree(home)
 r = add(home, "extra", 'setcps 0.7\n\nd1 $ s "kick kit loop:1"\n\nd2 $ n "0 3" # s "tb303"\n\nd3 $ note "0" # s "superpiano"\n')
 after = tree(home)
@@ -217,7 +241,7 @@ fresh = sorted(set(after) - set(before))
 check("add: the new page", "Pages/03-extra.tidal" in fresh, fresh)
 check("add: the same sound is used again", not any(f.endswith(" kick.pti") for f in fresh), fresh)
 check("add: an edited one is not", any(f.endswith(" kit2.pti") for f in fresh) and b'kit2' in after["Pages/03-extra.tidal"], fresh)
-check("add: only the missing engine file", "Midi/wtfm.txt" in fresh and "Midi/acd.txt" not in fresh, fresh)
+check("add: only the missing engine file", "Midi/piano.txt" in fresh and "Midi/tb303.txt" not in fresh, fresh)
 check("add: the song and the report", "original/extra.txt" in fresh and "original/extra-conversion.txt" in fresh and "conversion.txt" not in after, fresh)
 check("add: the report says what was there", "the project has it already" in after["original/extra-conversion.txt"].decode())
 
@@ -259,11 +283,11 @@ check("add: an earlier layout", r.returncode == 1 and "earlier version" in r.std
 # a new project beside the one of the same name; the card's own engine files count
 card = tmp + "/card/Midi"
 os.makedirs(card)
-open(card + "/acd.txt", "wb").write(open(os.path.dirname(tool) + "/../midi/acd.txt", "rb").read())
+open(card + "/tb303.txt", "wb").write(open(os.path.dirname(tool) + "/../midi/tb303.txt", "rb").read())
 path = tmp + "/songs/synth.tidal"
 r = subprocess.run([tool, "--samples", tmp + "/samples", "--out", tmp + "/out", "--new-name", "--tidal", tmp + "/card", path], capture_output=True, text=True)
 check("new name", r.returncode == 0 and "project: " + tmp + "/out/synth 2\n" in r.stdout, r.stdout + r.stderr)
-check("the card's engine file isn't copied", os.listdir(tmp + "/out/synth 2/Midi") == ["wtfm.txt"])
+check("the card's engine file isn't copied", os.listdir(tmp + "/out/synth 2/Midi") == ["piano.txt"])
 
 # no samples: said on the screen as well, and a wrong folder is an error
 r = subprocess.run([tool, "--out", tmp + "/out", "--new-name", tmp + "/songs/mine.tidal"], capture_output=True, text=True)
