@@ -736,6 +736,8 @@ its tracker-cycles file. It also runs in the normal Community Edition firmware.
   to a sine, and the unit. The arrow keys and the value buttons change the values below them.
 - **Slides from tracker-cycles** need the note to last its whole step. Up to version 1.2 a `legato` below 1
   ends it before the next one, also with `slid`: leave `legato` out, or make it 1 on those steps.
+- **Held notes die away**, as on a TB-303: a fixed 3 to 4 seconds, whatever Decay is, which is for the filter only.
+  A slide goes on with the volume of the note before it.
 - **Gate Len**: ends notes after 5 to 100 % of a step (a sixteenth), also when their key is held for longer. It never
   makes one longer. Full, as it starts, leaves them as they are played. The step comes from the MIDI clock, so the
   sequencer has to send that; without it, it is that of 120 BPM. It can't know that the next note will slide, so there

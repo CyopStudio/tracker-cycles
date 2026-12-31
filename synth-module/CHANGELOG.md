@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- CP303: a held note dies away in a fixed 3 to 4 seconds, as on a TB-303. Before, it stayed at full volume. Only the
+  plugin file `CP303.psyn` changes; patches and firmware stay as they are.
+
 ## [1.2.0] - 2026-12-31
 
 There is no 1.1: the version now matches Tracker Cycles, because the two are a pair. Played on a Mini in test versions,

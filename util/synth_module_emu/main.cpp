@@ -735,6 +735,21 @@ void testTb303()
     expect(gliding > 140 && gliding < 250, "no glide in a slide", slot);
     expect(play(20).peak() < 0.001f, "a note hangs after a slide", slot);
 
+    // A held note dies away. A slide goes on with that, and a new note is loud again.
+    send(slot, Message::kNoteOn, 48, 80);
+    const float held = (play(4), rms(40));
+    play(700);
+    send(slot, Message::kNoteOn, 60, 80);
+    send(slot, Message::kNoteOff, 48);
+    const float slidTo = (play(4), rms(40));
+    send(slot, Message::kNoteOff, 60);
+    send(slot, Message::kNoteOn, 60, 80);
+    const float again = (play(4), rms(40));
+    send(slot, Message::kNoteOff, 60);
+    play(600);
+    printf("held note: rms %.3f, slid two seconds later %.3f, new %.3f\n", held, slidTo, again);
+    expect(slidTo < held * 0.4f && again > slidTo * 2, "a held note doesn't fall like a TB-303's", slot);
+
     // Slide, accent and octave by macro, as a pattern of the Tracker sends them: the last note ends,
     // the next one starts, and then come the macros.
     constexpr uint8_t kSlideMacro = 105;
