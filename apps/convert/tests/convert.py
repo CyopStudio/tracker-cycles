@@ -5,7 +5,8 @@
 import math, os, re, struct, subprocess, sys, tempfile, wave, zlib
 
 tool, dump = (os.path.abspath(a) for a in sys.argv[1:3])
-tmp = tempfile.mkdtemp()
+midi = next(d for d in (os.path.dirname(tool) + "/midi", os.path.dirname(tool) + "/../midi") if os.path.isdir(d))
+tmp = tempfile.mkdtemp().replace(os.sep, "/")
 passed = failed = 0
 
 
@@ -208,7 +209,7 @@ check("someone's folder is left alone", r.returncode == 1 and os.listdir(tmp + "
 
 
 def tree(d):
-    return {os.path.relpath(os.path.join(r, f), d): open(os.path.join(r, f), "rb").read() for r, _, fs in os.walk(d) for f in fs}
+    return {os.path.relpath(os.path.join(r, f), d).replace(os.sep, "/"): open(os.path.join(r, f), "rb").read() for r, _, fs in os.walk(d) for f in fs}
 
 
 def add(project, name, song, *options):
@@ -231,7 +232,7 @@ b = bytearray(open(home + "/instruments/" + kit, "rb").read())
 b[272] ^= 1  # an edited sound: a new one of this name can't stand in for it
 open(home + "/instruments/" + kit, "wb").write(b)
 os.makedirs(home + "/Midi")
-open(home + "/Midi/cp303.txt", "wb").write(open(os.path.dirname(tool) + "/../midi/cp303.txt", "rb").read() + b"\n-- my own\n")
+open(home + "/Midi/cp303.txt", "wb").write(open(midi + "/cp303.txt", "rb").read() + b"\n-- my own\n")
 before = tree(home)
 r = add(home, "extra", 'setcps 0.7\n\nd1 $ s "kick kit loop:1"\n\nd2 $ n "0 3" # s "tb303"\n\nd3 $ note "0" # s "superpiano"\n')
 after = tree(home)
@@ -283,7 +284,7 @@ check("add: an earlier layout", r.returncode == 1 and "earlier version" in r.std
 # a new project beside the one of the same name; the card's own engine files count
 card = tmp + "/card/Midi"
 os.makedirs(card)
-open(card + "/cp303.txt", "wb").write(open(os.path.dirname(tool) + "/../midi/cp303.txt", "rb").read())
+open(card + "/cp303.txt", "wb").write(open(midi + "/cp303.txt", "rb").read())
 path = tmp + "/songs/synth.tidal"
 r = subprocess.run([tool, "--samples", tmp + "/samples", "--out", tmp + "/out", "--new-name", "--tidal", tmp + "/card", path], capture_output=True, text=True)
 check("new name", r.returncode == 0 and "project: " + tmp + "/out/synth 2\n" in r.stdout, r.stdout + r.stderr)

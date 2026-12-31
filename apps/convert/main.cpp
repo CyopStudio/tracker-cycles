@@ -10,6 +10,16 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#define WIN32_LEAN_AND_MEAN
+#define NOGDI
+#include <windows.h>
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 #include <algorithm>
 #include <filesystem>
@@ -1605,6 +1615,12 @@ void usage() {
 }  // namespace
 
 int main(int argc, char** argv) {
+#ifdef _WIN32
+    _setmode(1, _O_BINARY), _setmode(2, _O_BINARY);  // the app reads it
+    for (int i = 1; i < argc; i++)
+        for (char* c = argv[i]; *c; c++)
+            if (*c == '\\') *c = '/';
+#endif
     for (int i = 1; i < argc; i++) {
         const string a = argv[i];
         auto next = [&]() -> string {
@@ -1638,9 +1654,15 @@ int main(int argc, char** argv) {
     if (opt.songs.empty()) return usage(), 2;
     if (opt.midi.empty()) {
         std::error_code ec;
+#ifdef _WIN32
+        wchar_t self[4096] = {};
+        GetModuleFileNameW(nullptr, self, 4095);
+        const fs::path exe = self;
+#else
         const fs::path exe = fs::read_symlink("/proc/self/exe", ec);
+#endif
         for (const fs::path& d : {exe.parent_path() / "midi", exe.parent_path().parent_path() / "midi"})
-            if (opt.midi.empty() && fs::is_directory(d)) opt.midi = d.string();
+            if (opt.midi.empty() && fs::is_directory(d)) opt.midi = d.generic_string();
     }
     // the project's own MIDI files, the card's, then ours: the first of a name counts, as on the Tracker
     // (of ours only the engines the songs need: the set holds 16, and the card may have a rig of its own)

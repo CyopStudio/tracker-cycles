@@ -6,6 +6,13 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+### Desktop app for Windows
+
+- The desktop app runs on Windows by itself: unzip and start it, no WSL and
+  nothing to install. It finds a Tracker on USB, converts songs and sends to
+  Spout as before. Sound still needs SuperCollider and SuperDirt; the folder has a
+  guide and two scripts for them (apps/desktop/windows/README.txt).
+
 ### Tracker Mini (feature/mini, device testing: RC1-RC5)
 
 - The Tidal editor firmware now builds for the Tracker Mini (`make mini`).

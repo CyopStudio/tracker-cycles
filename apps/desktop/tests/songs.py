@@ -24,10 +24,10 @@ def wav(path, hz):
 
 
 def tree(d):
-    return {os.path.relpath(os.path.join(r, f), d): open(os.path.join(r, f), "rb").read() for r, _, fs in os.walk(d) for f in fs}
+    return {os.path.relpath(os.path.join(r, f), d).replace(os.sep, "/"): open(os.path.join(r, f), "rb").read() for r, _, fs in os.walk(d) for f in fs}
 
 
-tmp = tempfile.mkdtemp()
+tmp = tempfile.mkdtemp().replace(os.sep, "/")
 EDIT = "End text:%20#%20pan%200.2 Return "
 samples, songs, projects = tmp + "/samples", tmp + "/songs", tmp + "/projects"
 wav(samples + "/kick/a.wav", 100)

@@ -155,7 +155,7 @@ The [Dirt-Samples](https://github.com/tidalcycles/Dirt-Samples) set used by Supe
 
 ## The desktop app
 
-`apps/desktop/run.sh` builds and opens the same editor on Linux, or Windows with WSL (SDL2 needed). It types code freely, opens Tracker projects, plays through SuperDirt, converts Tidal songs ([`apps/convert/README.md`](apps/convert/README.md)), and shows a connected Tracker's code on a projector or sends it to visuals ([`docs/tidal_mirror.md`](docs/tidal_mirror.md)).
+The same editor on a PC. **Windows:** a folder to unzip and run, with nothing to install ([how to start it, and how to set up SuperCollider for sound](apps/desktop/windows/README.txt)); `make -C apps/desktop windows` builds it (`g++-mingw-w64-x86-64`), and the *Build the Windows desktop app* workflow does for every pull request. **Linux:** `apps/desktop/run.sh` builds and opens it (SDL2 needed). It types code freely, opens Tracker projects, plays through SuperDirt, converts Tidal songs ([`apps/convert/README.md`](apps/convert/README.md)), and shows a connected Tracker's code on a projector or sends it to visuals ([`docs/tidal_mirror.md`](docs/tidal_mirror.md)).
 
 ---
 

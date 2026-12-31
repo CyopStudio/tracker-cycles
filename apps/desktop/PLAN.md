@@ -425,12 +425,19 @@ are in WSL.
   UDP 57120. In WSL, Settings defaults the SuperDirt address to the
   gateway. There's no need for a second SuperDirt in WSL. To check early in
   M0: WSLg passes Alt, F10, F11, F12 and scancodes to SDL unchanged.
-- **Release: native Windows (MSYS2 UCRT64 + SDL2), GHCi from ghcup on
-  Windows.** This gives the best keyboard handling and latency, and it's the
-  app to give other people. It needs a Windows GHC + Tidal install.
+- **Release: native Windows** (built). `make windows` cross-compiles it on
+  Linux with mingw-w64 into `build/TrackerCycles-Windows.zip`: one .exe with
+  SDL2 in it, the song converter and the Spout sender beside it, nothing to
+  install. It plays with our own engine; `--backend tidal` needs GHC + Tidal on
+  Windows. `windows/README.txt` is its manual, with SuperCollider's setup.
+  `.github/workflows/windows-app.yml` builds it and runs the tests on Windows.
 
-The code stays portable: SDL2 + C++17, and no POSIX in app code except the
-GHCi process wrapper, which gets a Windows version.
+What the systems do differently (programs we start, sockets, paths) is in
+`tidal/host/os.*`; the Tracker's port is in `tracker_port.cpp`. Paths are UTF-8
+with forward slashes inside the app, on Windows too. There is no console: what
+the app says goes to `%LOCALAPPDATA%\TrackerCycles\log.txt`.
+
+No built-in sound yet: SuperDirt plays.
 
 ## Free typing (1.2)
 

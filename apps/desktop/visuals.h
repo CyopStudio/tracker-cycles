@@ -8,7 +8,6 @@
 // Threads: push() from wherever the bytes come, frame() from the window; a
 // thread of its own sends what is due.
 #pragma once
-#include <netinet/in.h>
 #include <stdint.h>
 
 #include <condition_variable>
@@ -17,6 +16,7 @@
 #include <thread>
 #include <vector>
 
+#include "os.h"
 #include "usb_mirror.h"  // tidal/editor
 
 namespace desk {

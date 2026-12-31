@@ -1,0 +1,77 @@
+name: Build the Windows desktop app
+
+on:
+  push:
+    branches: [ main, develop ]
+    paths: [ 'apps/**', 'tidal/**', 'version.mk', '.github/workflows/windows-app.yml' ]
+  pull_request:
+    branches: [ main, develop ]
+    paths: [ 'apps/**', 'tidal/**', 'version.mk', '.github/workflows/windows-app.yml' ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the Windows compiler and SDL2
+        run: sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64-posix libsdl2-dev zip
+      - name: Desktop app tests (Linux)
+        run: make -s -j4 -C tidal lib && make -s -j4 -C apps/desktop build/tidal-desktop build/mirror_test && make -C apps/desktop test
+      - name: Build the Windows app
+        run: |
+          make -s -j4 -C apps/desktop windows
+          make -s -C apps/convert BUILD=build-win LIB=../../tidal/build-win/libtidal.a CXX="x86_64-w64-mingw32-g++-posix -static" build-win/ptidump
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TrackerCycles-Windows
+          path: apps/desktop/build/TrackerCycles
+          # (GitHub zips it: the folder's content is at the top of the download)
+          include-hidden-files: false
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-test-tool
+          path: apps/convert/build-win/ptidump.exe
+          retention-days: 1
+
+  test-on-windows:
+    needs: build
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/desktop
+    steps:
+      - run: git config --global core.autocrlf false
+        working-directory: .
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: TrackerCycles-Windows, path: app }
+      - uses: actions/download-artifact@v4
+        with: { name: windows-test-tool, path: app-test }
+      - name: Key sessions
+        run: sh tests/run.sh ../../app/TrackerCycles.exe
+      - name: Projects
+        if: always()
+        run: python -I -X utf8 tests/project.py ../../app/TrackerCycles.exe
+      - name: Tidal songs
+        if: always()
+        run: python -I -X utf8 tests/songs.py ../../app/TrackerCycles.exe
+      - name: OSC
+        if: always()
+        run: python -I -X utf8 tests/osc.py ../../app/TrackerCycles.exe
+      - name: Song converter
+        if: always()
+        run: python -I -X utf8 ../convert/tests/convert.py ../../app/tidal2tracker.exe ../../app-test/ptidump.exe
+      - name: The window, started as by a double-click
+        if: always()
+        shell: pwsh
+        run: tests/window.ps1 ../../app/TrackerCycles.exe window.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-screenshot
+          path: apps/desktop/window.png

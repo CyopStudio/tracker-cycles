@@ -8,14 +8,11 @@
 // (cut, orbit, ...), everything else 'f'. The bundle time is the event
 // time + latency (+ nudge, which is also sent as a control).
 #include "engine_backend.h"
+#include "os.h"
 
-#include <arpa/inet.h>
 #include <math.h>
-#include <netdb.h>
 #include <string.h>
 #include <strings.h>
-#include <sys/socket.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
@@ -326,7 +323,7 @@ struct EngineBackend::Impl : Mapper, Voice {
         w.i32((int32_t)ntpFrac);
         w.i32(m.len);
         w.raw(m.b, m.len);
-        if (w.ok) sendto(sock, b, w.n, 0, (const sockaddr*)&addr, addrLen);
+        if (w.ok) sendto(sock, (const char*)b, w.n, 0, (const sockaddr*)&addr, addrLen);
         return 0;
     }
     void noteOff(int, uint8_t, uint8_t, uint8_t, uint16_t) override {}  // SuperDirt plays events out by delta / legato
@@ -384,16 +381,8 @@ EngineBackend::EngineBackend(const std::string& host, int port, double latency) 
     m.sched.setSampleRate(kFsNum, kFsDen);
     m.mirrorMap.init(&m.mirrorNames, (float)kFsNum / (float)kFsDen);
 
-    addrinfo hints{}, *res = nullptr;
-    hints.ai_family = AF_UNSPEC;
-    hints.ai_socktype = SOCK_DGRAM;
-    std::string ps = std::to_string(port);
-    if (getaddrinfo(host.c_str(), ps.c_str(), &hints, &res) == 0 && res) {
-        m.sock = socket(res->ai_family, SOCK_DGRAM, 0);
-        memcpy(&m.addr, res->ai_addr, res->ai_addrlen);
-        m.addrLen = res->ai_addrlen;
-        freeaddrinfo(res);
-    }
+    const std::string ps = std::to_string(port);
+    m.sock = udpSocket(host, port, m.addr, m.addrLen);
     if (m.sock < 0) addLog("engine: can't open a UDP socket to " + host + ":" + ps);
     else addLog("engine: OSC to " + host + ":" + ps + ", latency " + std::to_string(latency) + " s");
 
@@ -408,7 +397,7 @@ EngineBackend::~EngineBackend() {
     impl_->quit = true;
     impl_->audio.join();
     impl_->mainLoop.join();
-    if (impl_->sock >= 0) close(impl_->sock);
+    if (impl_->sock >= 0) closeSocket(impl_->sock);
 }
 
 bool EngineBackend::alive() const { return impl_->sock >= 0; }

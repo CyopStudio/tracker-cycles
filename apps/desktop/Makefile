@@ -3,9 +3,14 @@
 #   make test       headless key sessions (tests/*.keys -> *.expected)
 #   make spout      build/tc-spout.exe, for --spout (needs g++-mingw-w64-x86-64;
 #                   plain make builds it too where that is installed)
+#   make windows    build/TrackerCycles-Windows.zip, the Windows app (same compiler
+#                   as spout; fetches SDL2 once). windows/README.txt is its manual
 #   make run        build and open the window (run.sh)
 #   make clean
 
+ifeq ($(WIN),1)   # make windows calls make with this
+CXX       := x86_64-w64-mingw32-g++-posix
+endif
 CXX       ?= g++
 CXXFLAGS  ?= -std=c++17 -O2 -g -Wall -Wextra -Wno-missing-field-initializers -Wno-format-truncation
 TIDAL     := ../../tidal
@@ -13,6 +18,21 @@ TBUILD    := $(TIDAL)/build
 BUILD     := build
 SDL_CFLAGS := $(shell sdl2-config --cflags 2>/dev/null || echo -I/usr/include/SDL2 -D_REENTRANT)
 SDL_LIBS   := $(shell sdl2-config --libs 2>/dev/null || echo -lSDL2)
+
+# for the Windows app
+SDL_VER    := 2.32.10
+SDL_SHA    := 83a5d74012311edc3c0d40ea6faecbe57ad692aa033fa5dc273cc937e3938ff2
+ifeq ($(WIN),1)
+# All in one .exe: no DLLs to install. (8 MB of stack, as on Linux: the engine recurses.)
+TBUILD     := $(TIDAL)/build-win
+BUILD      := build/win
+SDL_WIN    := build/SDL2-$(SDL_VER)/x86_64-w64-mingw32
+SDL_CFLAGS := -I$(SDL_WIN)/include/SDL2 -Dmain=SDL_main
+SDL_LIBS   := -L$(SDL_WIN)/lib -lmingw32 -lSDL2main -lSDL2 -mwindows -static -s -Wl,--stack,8388608 \
+              -Wl,--dynamicbase,--nxcompat,--high-entropy-va -lsetupapi -lws2_32 -lwinmm -limm32 -lversion \
+              -lole32 -loleaut32 -lshell32 -lgdi32 -luser32 -luuid
+WIN_LIB    := AR=x86_64-w64-mingw32-ar CXX=$(CXX) BUILD=
+endif
 
 SRC  := main.cpp keymap.cpp input.cpp pti.cpp project.cpp mirror.cpp \
         visuals.cpp show_page.cpp projector.cpp spout_out.cpp tracker_port.cpp \
@@ -25,13 +45,14 @@ INC  := -I$(TIDAL)/core -I$(TIDAL)/editor -I$(TIDAL)/host -I$(TIDAL)/../core/lib
 MINGW ?= $(firstword $(foreach c,x86_64-w64-mingw32-g++-posix x86_64-w64-mingw32-g++,$(shell command -v $(c) 2>/dev/null)))
 FONT  := third_party/RobotoMono-Regular.ttf
 
-.PHONY: all test run clean tidal-libs spout song-converter
+comma := ,
+.PHONY: windows all test run clean tidal-libs spout song-converter
 all: $(BUILD)/tidal-desktop song-converter $(if $(MINGW),$(BUILD)/tc-spout.exe)
 
 # the shared code (tidal/core, tidal/editor, tidal/host); its own Makefile
 # knows when to rebuild
 tidal-libs:
-	$(MAKE) -s -C $(TIDAL) lib
+	$(MAKE) -s -C $(TIDAL) lib $(if $(WIN_LIB),$(WIN_LIB)build-win)
 
 $(LIBS): tidal-libs
 
@@ -78,6 +99,47 @@ test: $(BUILD)/tidal-desktop $(BUILD)/mirror_test song-converter
 	python3 -I tests/songs.py $(BUILD)/tidal-desktop
 	python3 -I tests/osc.py $(BUILD)/tidal-desktop
 	python3 -I tests/supercollider.py
+
+# ---- the Windows app ----
+WINDIR := build/TrackerCycles
+VER    := $(shell sed -n 's/^ORIGINAL_VER_M[A-Z]* *:= *//p;s/^ORIGINAL_VER_PATCH *:= *//p' ../../version.mk | paste -sd.)
+
+windows: build/SDL2-$(SDL_VER)/README.txt
+	$(MAKE) WIN=1 win-dir
+	cd build && rm -f TrackerCycles-Windows.zip && zip -q -r -X TrackerCycles-Windows.zip TrackerCycles
+
+build/SDL2-$(SDL_VER)/README.txt:
+	@mkdir -p build
+	curl -sSfL -o build/sdl2.tar.gz https://github.com/libsdl-org/SDL/releases/download/release-$(SDL_VER)/SDL2-devel-$(SDL_VER)-mingw.tar.gz
+	echo "$(SDL_SHA)  build/sdl2.tar.gz" | sha256sum -c -
+	tar xzf build/sdl2.tar.gz -C build && rm build/sdl2.tar.gz && touch $@
+
+ifeq ($(WIN),1)
+$(BUILD)/app.res: windows/app.rc windows/app.manifest windows/app.ico ../../version.mk
+	@mkdir -p $(dir $@)
+	x86_64-w64-mingw32-windres -DVER_TEXT='\"$(VER)\"' -DVER_NUM=$(subst .,$(comma),$(VER)),0 -O coff -i $< -o $@
+
+$(BUILD)/TrackerCycles.exe: $(OBJ) $(BUILD)/app.res $(LIBS)
+	$(CXX) $(CXXFLAGS) -o $@ $(OBJ) $(BUILD)/app.res $(LIBS) $(SDL_LIBS)
+
+$(BUILD)/tidal2tracker.exe: $(BUILD)/app.res $(LIBS) FORCE
+	$(MAKE) -s -C ../convert CXX=$(CXX) BUILD=build-win LIB=../../tidal/build-win/libtidal.a \
+	  LDFLAGS="../desktop/$(BUILD)/app.res -static -s -Wl,--stack,8388608" build-win/tidal2tracker
+	cp ../convert/build-win/tidal2tracker.exe $@
+
+.PHONY: win-dir FORCE
+win-dir: $(BUILD)/TrackerCycles.exe $(BUILD)/tidal2tracker.exe $(BUILD)/tc-spout.exe
+	rm -rf $(WINDIR) && mkdir -p $(WINDIR)/midi $(WINDIR)/SuperCollider $(WINDIR)/licences
+	cp $^ $(WINDIR)/
+	cp ../convert/midi/*.txt $(WINDIR)/midi/
+	cp $(TIDAL)/proto/example.tidal windows/README.txt "windows/Tracker on USB.cmd" $(WINDIR)/
+	cp windows/*.scd $(WINDIR)/SuperCollider/
+	cp $(TIDAL)/LICENSE $(WINDIR)/licences/TrackerCycles.txt
+	cp ../../LICENSE $(WINDIR)/licences/PolyendTrackerCE.txt
+	cp $(dir $(SDL_WIN))LICENSE.txt $(WINDIR)/licences/SDL2.txt
+	cp third_party/*LICENSE* third_party/*OFL* $(WINDIR)/licences/ 2>/dev/null || true
+	sed -i 's/\r*$$/\r/' $(WINDIR)/*.txt $(WINDIR)/*.cmd $(WINDIR)/licences/*.txt
+endif
 
 run: $(BUILD)/tidal-desktop
 	./run.sh

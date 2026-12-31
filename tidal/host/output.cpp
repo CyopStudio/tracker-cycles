@@ -155,7 +155,7 @@ bool BackendOutput::save(const Program& p, Label& msg) {
         msg = "no file path (use --save)";
         return false;
     }
-    std::ofstream out(path);
+    std::ofstream out(path, std::ios::binary);
     if (!out) {
         msg = ("can't write " + path).c_str();
         return false;

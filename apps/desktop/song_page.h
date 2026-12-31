@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "os.h"
 #include "projector.h"
 
 namespace desk {
@@ -35,10 +36,10 @@ public:
     ~SongJob();
     // addTo: the project to add pages to, "" = a new one in `projects`; tidal: the card's /Tidal, or ""
     bool start(const std::string& program, const std::string& song, const SongSettings& set, const std::string& addTo, const std::string& tidal);
-    bool running() const { return pid_ > 0; }
+    bool running() const { return child_.started(); }
     bool poll(Result& r);  // true once: it has ended
 private:
-    int pid_ = -1, fd_ = -1;
+    proto::Child child_;
     std::string out_;
 };
 
