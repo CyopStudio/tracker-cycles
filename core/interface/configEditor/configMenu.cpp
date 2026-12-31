@@ -9,6 +9,10 @@
 #include "polyassert.h"
 
 #include <array>
+#include <new>
+
+#include "cr_section_macros.h"
+#include "../../tidal/tidal_midi.h"
 
 #ifdef TRACKER_MINI
 #include "core/interface.h"
@@ -33,6 +37,7 @@ cMenuGroup menuGeneral(menuBase, "General");
 cMenuGroup menuPerform(menuBase, "Perform");
 #endif
 cMenuGroup menuMidi(menuBase, "MIDI");
+cMenuGroup menuDevices(menuBase, "MIDI devices");
 
 cMenuGroup menuUsb(menuBase, "USB");
 
@@ -322,6 +327,32 @@ cMenuItem melPerf7(menuPerform, "Time: FX2", timeDesc, menuTypeItemListText, &se
 const strItemTypeListValues setupNewTempo{ &mtConfig.general.newTempo, 60, 200, 1, 0 };
 cMenuItem melNewTempo(menuGeneral, "New project tempo", newTempoDesc, menuTypeItemListValues, &setupNewTempo);
 
+// Tracker Cycles: the MIDI devices (/Tidal/Midi/*.txt and the project's own) and
+// their channels, listed again each time Config opens
+constexpr int kMaxDevices = 16; // tc::kMaxIdents
+struct DeviceItem
+{
+    strItemTypeListTextWithAction setup;
+    cMenuItem item;
+};
+// raw storage: SDRAM isn't up when static constructors run
+__NOINIT(EXTERNAL_RAM) static uint8_t deviceItems[kMaxDevices][sizeof(DeviceItem)] __attribute__((aligned(8)));
+
+static void listDevices()
+{
+    menuDevices.clear();
+    uint8_t* chan;
+    int i = 0;
+    for (const char* name; i < kMaxDevices && (name = tidalDeviceChannel(i, chan)); i++)
+    {
+        DeviceItem* d = (DeviceItem*)deviceItems[i];
+        new (&d->setup) strItemTypeListTextWithAction{ chan, 16, &notesChannel[1], tidalDeviceChannelsChanged };
+        new (&d->item) cMenuItem(menuDevices, name, midiDeviceDesc, menuTypeItemListTextWithAction, &d->setup);
+    }
+    if (!i) new (deviceItems[0]) cMenuItem(menuDevices, "No files in /Tidal/Midi", nullptr, menuItemTypeEmpty, nullptr);
+    menuDevices.select(0);
+}
+
 // clang-format on
 
 //=====================================================================================================================================
@@ -334,6 +365,7 @@ hMenuItem activeSubmenu;
 
 void cConfigEditor::createConfigMenu()
 {
+    listDevices();
     activeSubmenu = menuBase.getSelChild();
 
     createMenuBaseList();

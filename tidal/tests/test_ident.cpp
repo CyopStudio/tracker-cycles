@@ -226,6 +226,46 @@ void testProjectOverride() {
     IEXPECT(!load(*set, "name y\nchannel 5\n", err, true) && strstr(err.msg, "too many"), "full: %s", err.msg);
 }
 
+// Config > MIDI devices: channels set on the device (/Tidal/Channels.txt)
+void testDeviceChannels() {
+    static IdentitySet sets[2];
+    IdentError err;
+    IdentitySet* set = &sets[0];
+    set->clear();
+    IEXPECT(load(*set, "name td3\nchannel 2\n", err) && load(*set, "name mono\nchannel 3 4\n", err) &&
+                load(*set, "name xmono\nchannel 3\n", err), "three devices: %s", err.msg);
+    char text[100] = "";
+    set->storeChannels(text, sizeof text);
+    IEXPECT(!text[0], "nothing changed: no lines (got %s)", text);
+    *set->channel(0) = 4;
+    *set->channel(1) = 15;
+    set->storeChannels(text, sizeof text);
+    IEXPECT(strcmp(text, "td3             02 05\nmono            03 16\n") == 0, "the list: %s", text);
+    IEXPECT(set->at(1).chan[1] == 0, "the second channel moves along, 16 -> 1");
+    // changed again: the same line; back to the file's: it says so
+    *set->channel(1) = 2;
+    set->storeChannels(text, sizeof text);
+    IEXPECT(strcmp(text, "td3             02 05\nmono            03 03\n") == 0 && set->at(1).chan[1] == 3, "again: %s", text);
+    // the next load: td3 as set; a file edited since keeps its own channel
+    set = &sets[1];
+    set->clear();
+    load(*set, "name xmono\nchannel 3\n", err);
+    load(*set, "name td3\nchannel 2\n", err);
+    set->applyChannels("mono            03 16\ntd3             02 05\r\n");
+    IEXPECT(set->find("td3")->chan[0] == 4 && set->find("xmono")->chan[0] == 2, "applied by name (a CRLF file too)");
+    set->clear();
+    load(*set, "name td3\nchannel 7\n", err);
+    set->applyChannels(text);
+    IEXPECT(set->at(0).chan[0] == 6, "the file changed: its channel");
+    set->applyChannels("td3             07 99\n");
+    IEXPECT(set->at(0).chan[0] == 6, "not a channel: ignored");
+    // full: the oldest line goes
+    char small[50] = "a               01 02\nb               01 02\n";
+    *set->channel(0) = 0;
+    set->storeChannels(small, sizeof small);
+    IEXPECT(strcmp(small, "b               01 02\ntd3             07 01\n") == 0, "full: %s", small);
+}
+
 }  // namespace
 
 void testIdentities(int& pass, int& fail) {
@@ -233,6 +273,7 @@ void testIdentities(int& pass, int& fail) {
     testPresetsAndScaling();
     testErrors();
     testProjectOverride();
+    testDeviceChannels();
     pass += gPass;
     fail += gFail;
 }

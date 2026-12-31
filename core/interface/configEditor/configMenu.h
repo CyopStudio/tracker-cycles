@@ -57,6 +57,7 @@ class cMenuGroup : public cMenuBase
     }
 
     uint8_t getSelectedItem() { return selectedItem; }
+    void select(uint8_t item) { selectedItem = item; }
 
     uint8_t addChild(hMenuItem child, const char* name)
     {
@@ -65,6 +66,13 @@ class cMenuGroup : public cMenuBase
         childsNames.push_back(const_cast<char*>(name));
         childsValues.push_back(nullptr);
         return nextSlot;
+    }
+
+    void clear() // the items change at run time (MIDI devices)
+    {
+        childs.clear();
+        childsNames.clear();
+        childsValues.clear();
     }
 
     void reloadValues();

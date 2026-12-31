@@ -109,5 +109,8 @@ What holding a pad on the Time page does after this button was pressed. Loop rep
 [movesHold]
 How long you hold a pad on the Moves page before letting go ends its move. Let go sooner and the move stays on.
 
+[midiDevice]
+The MIDI channel this device plays on, instead of the one in its file. A device with two channels moves both. In the code, # midichan still wins. If you change the channel in the file later, the file's is used again.
+
 [newTempo]
 The tempo a new project starts with, in BPM. It is a setcps line at the top of the code.

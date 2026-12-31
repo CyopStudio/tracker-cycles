@@ -4,6 +4,7 @@
 // rig in /Tidal/Midi/*.txt and the project's own <project folder>/Midi/*.txt
 // (a name in both: the project's), read when a project loads, kept in SDRAM.
 #pragma once
+#include <stdint.h>
 
 class Platform;
 namespace tc {
@@ -19,6 +20,13 @@ const tc::IdentitySet& tidalIdentities();
 // project file leaves the shared one); the first error goes to `msg`
 // (empty when all loaded). Returns how many identities loaded.
 int tidalIdentitiesLoad(Platform* platform, const char* projectDir, char* msg, int cap);
+// Config > MIDI devices: device i's name and its channel (0-based, the menu
+// writes it), nullptr past the last one. After a change: ...Changed(); the
+// list is written to /Tidal/Channels.txt by ...Update(), called when the main
+// loop has time for the card. False: it couldn't be written.
+const char* tidalDeviceChannel(int i, uint8_t*& chan);
+void tidalDeviceChannelsChanged();
+bool tidalDeviceChannelsUpdate(Platform* platform, char* msg, int cap);
 // One line for the status screen: "MIDI identities: mb33 td3 ..." or why none.
 int tidalIdentitiesStatus(char* buf, int cap);
 #endif
