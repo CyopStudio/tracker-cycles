@@ -24,7 +24,7 @@ jobs:
       - name: Build the Windows app
         run: |
           make -s -j4 -C apps/desktop windows
-          make -s -C apps/convert BUILD=build-win LIB=../../tidal/build-win/libtidal.a CXX=x86_64-w64-mingw32-g++-posix LDFLAGS=-static build-win/ptidump
+          make -s -C apps/convert BUILD=build-win LIB=../../tidal/build-win/libtidal.a CXX="x86_64-w64-mingw32-g++-posix -static" build-win/ptidump
       - uses: actions/upload-artifact@v4
         with:
           name: TrackerCycles-Windows

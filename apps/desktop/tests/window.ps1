@@ -6,7 +6,7 @@ param([string]$App, [string]$Shot)
 $ErrorActionPreference = 'Stop'
 $failed = 0
 function Check($what, $ok) { Write-Host $(if ($ok) { "ok   $what" } else { $script:failed++; "FAIL $what" }) }
-(New-Object -ComObject Shell.Application).ShellExecute((Resolve-Path $App).Path)
+explorer.exe (Resolve-Path $App).Path  # (started from here it would have our console)
 Start-Sleep 6
 $p = Get-Process TrackerCycles -ErrorAction SilentlyContinue
 Check 'it runs' ($null -ne $p)

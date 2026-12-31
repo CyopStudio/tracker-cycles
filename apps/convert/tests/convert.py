@@ -6,7 +6,7 @@ import math, os, re, struct, subprocess, sys, tempfile, wave, zlib
 
 tool, dump = (os.path.abspath(a) for a in sys.argv[1:3])
 midi = next(d for d in (os.path.dirname(tool) + "/midi", os.path.dirname(tool) + "/../midi") if os.path.isdir(d))
-tmp = tempfile.mkdtemp()
+tmp = tempfile.mkdtemp().replace(os.sep, "/")
 passed = failed = 0
 
 

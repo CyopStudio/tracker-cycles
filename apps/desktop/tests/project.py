@@ -54,7 +54,7 @@ def tree(d):
     for r, _, fs in os.walk(d):
         for f in fs:
             p = os.path.join(r, f)
-            out[os.path.relpath(p, d)] = open(p, "rb").read()
+            out[os.path.relpath(p, d).replace(os.sep, "/")] = open(p, "rb").read()
     return out
 
 
@@ -71,7 +71,7 @@ def settings(path):
     return s
 
 
-top = tempfile.mkdtemp(prefix="tc-project-")
+top = tempfile.mkdtemp(prefix="tc-project-").replace(os.sep, "/")
 try:
     # paths: a wrong one is an error, not a new file; Windows ones work in WSL
     for what, path in (("a folder", top + "/nowhere"), ("a file in no folder", top + "/nowhere/a.tidal")):
