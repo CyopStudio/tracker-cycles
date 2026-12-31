@@ -56,14 +56,14 @@ struct Options {
 
 // SuperDirt synths (and common SynthDefs) -> the nearest engine of Tracker Synths
 std::map<string, string> gSynths = {
-    {"superpiano", "wtfm"}, {"superfm", "wtfm"},      {"supervibe", "wtfm"},  {"supergong", "wtfm"},
+    {"superpiano", "piano"}, {"superfm", "dx7"},      {"supervibe", "wtfm"},  {"supergong", "wtfm"},
     {"rhodes", "wtfm"},     {"bell", "wtfm"},         {"fmtribe", "wtfm"},    {"supermandolin", "phz"},
     {"superfork", "phz"},   {"superhex", "phz"},      {"superhammond", "vap"}, {"supersaw", "fat"},
     {"superreese", "fat"},  {"supertron", "fat"},     {"superprimes", "fat"}, {"pbass", "fat"},
     {"bass8", "fat"},       {"sawbass", "fat"},       {"cs80lead", "vap"},    {"prophet", "vap"},
     {"superpwm", "chip"},   {"supersquare", "chip"},  {"superchip", "chip"},  {"supercomparator", "dirt"},
-    {"supernoise", "dirt"}, {"superzow", "phz"},      {"superstatic", "dirt"}, {"tb303", "acd"},
-    {"acid303", "acd"},     {"acid309", "acd"},       {"super808", "perc"},   {"superkick", "perc"},
+    {"supernoise", "dirt"}, {"superzow", "phz"},      {"superstatic", "dirt"}, {"tb303", "tb303"},
+    {"acid303", "tb303"},   {"acid309", "tb303"},     {"super808", "perc"},   {"superkick", "perc"},
     {"superhat", "perc"},   {"supersnare", "perc"},   {"superclap", "perc"},  {"supersiren", "perc"}};
 
 vector<string> sortedFiles(const string& dir) {
@@ -198,7 +198,7 @@ struct Block {
     int slot = 0;       // the new one, 0-based (8.. = m1..)
     string code;        // the converted statement
     string failed;
-    vector<string> remarks, dropped;
+    vector<string> remarks, dropped, patchValues;
     void remark(const string& r) {
         if (std::find(remarks.begin(), remarks.end(), r) == remarks.end()) remarks.push_back(r);
     }
@@ -507,19 +507,80 @@ void renameControl(tc::Program& p, uint16_t app, const char* to) {
 
 double to127(double v) { return std::min(127.0, std::max(0.0, v * 127)); }
 double hzTo127(double v) { return std::min(127.0, std::max(0.0, log2(std::max(v, 20.0) / 20) / 10 * 127)); }
+// TB303's cutoff goes to 10 kHz, on the engines' curve
+double hzToTb303(double v) { return std::min(127.0, std::max(0.0, log10((std::max(v, 20.0) - 20) / 9980 * 999 + 1) / 3 * 127)); }
 
 // SuperDirt's and the tb303's controls on a synth engine
 struct Swap {
     const char *from, *to;
     int scale;  // 0 as it is, 1: 0..1 -> 0..127, 2: Hz -> 0..127
-    bool acid;
+    enum On { Any, Acid, Acd, Tb303 } on;  // Acid: acd and tb303
 };
-static const Swap kSwaps[] = {{"ffreq", "cutoff", 2, true},   {"cutoff", "cutoff", 2, false}, {"lpf", "cutoff", 2, false},
-                              {"res", "resonance", 1, true},  {"resonance", "resonance", 1, false}, {"lpq", "resonance", 1, false},
-                              {"env", "fegdepth", 1, true},   {"envmod", "fegdepth", 1, true}, {"dec", "fdecay", 1, true},
-                              {"decay", "fdecay", 1, true},   {"room", "room", 1, false},     {"delay", "delay", 1, false},
-                              {"slide", "slid", 0, true},     {"isSlide", "slid", 0, true},   {"accent", "acc", 0, true},
-                              {"gatelen", "legato", 0, true}};
+static const Swap kSwaps[] = {
+    {"ffreq", "cutoff", 2, Swap::Acid},      {"cutoff", "cutoff", 2, Swap::Any},     {"lpf", "cutoff", 2, Swap::Any},
+    {"resonance", "res", 0, Swap::Tb303},    {"lpq", "res", 0, Swap::Tb303},         {"envmod", "env", 0, Swap::Tb303},
+    {"decay", "dec", 0, Swap::Tb303},        {"unit", "unitnr", 0, Swap::Tb303},     {"res", "resonance", 1, Swap::Acd},
+    {"resonance", "resonance", 1, Swap::Any}, {"lpq", "resonance", 1, Swap::Any},    {"env", "fegdepth", 1, Swap::Acd},
+    {"envmod", "fegdepth", 1, Swap::Acd},    {"dec", "fdecay", 1, Swap::Acd},        {"decay", "fdecay", 1, Swap::Acd},
+    {"room", "room", 1, Swap::Any},          {"delay", "delay", 1, Swap::Any},       {"slide", "slid", 0, Swap::Acid},
+    {"isSlide", "slid", 0, Swap::Acid},      {"accent", "acc", 0, Swap::Acid},       {"gatelen", "legato", 0, Swap::Acid}};
+
+bool swapFits(const Swap& s, const string& engine) {
+    const bool acd = engine == "acd", tb = engine == "tb303";
+    return s.on == Swap::Any || (s.on == Swap::Acid && (acd || tb)) || (s.on == Swap::Acd && acd) || (s.on == Swap::Tb303 && tb);
+}
+
+// Engines made after a SuperDirt synth take its controls with its values
+bool sameValues(const string& engine) { return engine == "tb303" || engine == "piano"; }
+
+// A note carries tc::kMaxParamCcs of a synth's controls. Past that the ones
+// that never change go to the patch, the least heard first.
+static const char* const kPatchFirst[] = {"unitnr",  "quirk", "drift",    "sqslope", "sawcurve", "sqbias", "fatk",
+                                          "slidetime", "asym", "accbuild", "accamt",  "resmax",   "fdrive", "drive", "ftype",  "wave"};
+
+string swapped(const string& name, const string& engine) {
+    for (const auto& s : kSwaps)
+        if (name == s.from && swapFits(s, engine)) return s.to;
+    return name;
+}
+
+// The engine that will play a block, "" for samples or several (before the
+// type check: any string in the sound counts)
+string engineOf(tc::Program& p, uint16_t root) {
+    std::set<string> all;
+    const std::function<void(uint16_t)> names = [&](uint16_t n) {
+        if (p.at(n).kind == tc::Kind::Mini)
+            nameAtoms(p, n, [&](uint16_t a) {
+                const string s = atomName(p, a);
+                const auto it = gSynths.find(s);
+                all.insert(gFolders.count(s) || it == gSynths.end() ? "" : it->second);
+            });
+        else
+            for (uint16_t c = p.at(n).first; c; c = p.at(c).next) names(c);
+    };
+    soundApps(p, root, names);
+    return all.size() == 1 ? *all.begin() : "";
+}
+
+std::set<string> controlsForPatch(tc::Program& p, Block& b, uint16_t root, const string& engine) {
+    std::set<string> out;
+    const tc::Identity* id = sameValues(engine) ? idents().find(engine.c_str()) : nullptr;
+    if (!id) return out;
+    std::map<string, bool> fixed;  // the engine's controls in this block: a plain number everywhere?
+    Rewriter look{p, b, [&](uint16_t app, const string& name) {
+                      const string to = swapped(name, engine);
+                      if (id->param(to.c_str()))
+                          fixed.emplace(to, true).first->second &= p.at(p.at(p.at(app).first).next).kind == tc::Kind::Num;
+                      return true;
+                  }};
+    look.walk(p.at(root).first);
+    auto full = [&] { return fixed.size() - out.size() > (size_t)tc::kMaxParamCcs; };
+    for (const char* k : kPatchFirst)
+        if (full() && fixed.count(k) && fixed[k]) out.insert(k);
+    for (const auto& f : fixed)
+        if (full() && f.second && f.first != "room" && f.first != "delay") out.insert(f.first);
+    return out;
+}
 
 // Parse and check one block; controls we don't know become plain numbers' controls
 bool load(const Song& song, Block& b, const string& body) {
@@ -544,10 +605,18 @@ bool load(const Song& song, Block& b, const string& body) {
         }
         if (numbersAsN(*b.prog, root)) b.remark("a bare number added to a pattern is `n`, as Tidal reads it");
         // controls neither the Tracker nor its synths know go first: they only cost depth
+        const string engine = engineOf(*b.prog, b.prog->at(root).first);
+        const std::set<string> toPatch = controlsForPatch(*b.prog, b, root, engine);
         Rewriter rw{*b.prog, b, [&](uint16_t app, const string& name) {
                         const int lib = (int)b.prog->at(b.prog->at(app).first).a;
                         bool known = lib < tc::libStaticCount() || name == "cps" || isSynthParam(name);
                         for (const auto& w : kSwaps) known |= name == w.from;
+                        const string to = swapped(name, engine);
+                        if (toPatch.count(to)) {
+                            b.patchValues.push_back(to + " " + render(*b.prog, b.prog->at(b.prog->at(app).first).next));
+                            return false;
+                        }
+                        if (!engine.empty() && to == name && lib < tc::libStaticCount() && name != "cps" && name != "unit" && tc::trackerLibIssue(lib, 8)) known = false;
                         if (!known) b.dropped.push_back(name);
                         return known;
                     }};
@@ -873,16 +942,16 @@ bool dropControls(Block& b, Project& pr) {
             dropped.push_back(name);
             return false;
         }
-        const bool acid = b.engine == "acd";
         if (name == "legato" && hasGate) return false;
         for (const auto& s : kSwaps) {
-            if (name != s.from || (s.acid && !acid)) continue;
+            if (name != s.from || !swapFits(s, b.engine)) continue;
             if (s.scale && (!id || !id->param(s.to))) break;
-            if (s.scale && !scaleValues(p, arg, s.scale == 1 ? to127 : hzTo127)) break;
+            if (s.scale && !scaleValues(p, arg, s.scale == 1 ? to127 : b.engine == "tb303" ? hzToTb303 : hzTo127)) break;
             if (name != s.to) b.remark(name + " became " + s.to);
             renameControl(p, app, s.to);
             return true;
         }
+        if (id && sameValues(b.engine) && id->param(name.c_str())) return true;
         const bool sample = name == "cutoff" || name == "lpf" || name == "resonance" || name == "room" || name == "delay" || name == "pan";
         if (!sample && lib < tc::libStaticCount() && !tc::libIsDeviceParam(lib) && !tc::trackerLibIssue(lib, b.slot)) return true;
         dropped.push_back(name);
@@ -897,6 +966,17 @@ bool dropControls(Block& b, Project& pr) {
             if (seen.insert(d).second) l += (l.empty() ? "" : ", ") + d;
         b.remark("left out, not on the " + string(b.engine.empty() ? "Tracker: " : "synth (or part of its patch): ") + l);
     }
+    if (!b.patchValues.empty()) {
+        string l;
+        for (const auto& v : b.patchValues) l += (l.empty() ? "" : ", ") + v;
+        b.remark("a note carries " + std::to_string(tc::kMaxParamCcs) + " controls. Set these in the " + b.engine + " patch: " + l);
+    }
+    if (b.engine == "dx7")
+        for (const auto& d : dropped)
+            if (!d.compare(0, 3, "amp") || !d.compare(0, 3, "mod") || !d.compare(0, 5, "ratio") || !d.compare(0, 2, "eg") || d == "feedback") {
+                b.remark("the sound's own settings (amp, ratio, mod, eg...) become a patch with Tracker Synths' dx7_banks.html: paste them there");
+                break;
+            }
     finish(b, cps, pr);
     return true;
 }
@@ -1365,7 +1445,19 @@ string report(const Project& pr) {
          (pr.differ ? std::to_string(pr.differ) + " differ (marked below)" : string("all the same sample, pitch and time")) + ".\n";
     if (!pr.swaps.empty()) {
         r += "\nSynths, now MIDI blocks for Tracker Synths on a Mini or Tracker+ (set the patches there):\n";
-        for (const auto& s : pr.swaps) r += "  " + s.first + " -> " + s.second + "\n";
+        std::set<string> extra;
+        for (const auto& s : pr.swaps) {
+            r += "  " + s.first + " -> " + s.second + "\n";
+            if (s.second == "tb303" || s.second == "piano" || s.second == "dx7") extra.insert(s.second);
+        }
+        for (const auto& e : extra)
+            r += "  " + e + " isn't one of the module's first eight engines: put it on a synth there, on channel " + std::to_string(idents().find(e.c_str())->chan[0] + 1) + "\n";
+        std::map<int, string> on;
+        for (const auto& s : pr.swaps) {
+            const auto it = on.emplace(idents().find(s.second.c_str())->chan[0], s.second);
+            if (it.first->second != s.second)
+                r += "  " + s.second + " and " + it.first->second + " are both on channel " + std::to_string(it.first->first + 1) + ": move one, there and in Config > MIDI devices\n";
+        }
     }
     if (!pr.missing.empty()) {
         r += "\nSILENT, no sample folder or synth found for:";
@@ -1501,7 +1593,7 @@ void usage() {
           "  --into NAME       all songs in one project of that name, a page or more each\n"
           "                    (without it: a project per song)\n"
           "  --add-to PROJECT  new pages in this project; what it has stays as it is\n"
-          "  --synth NAME=ENG  play a synth with this engine: acd chip dirt fat perc phz vap wtfm\n"
+          "  --synth NAME=ENG  play a synth with this engine: acd chip dirt dx7 fat perc phz piano tb303 vap wtfm\n"
           "  --used-only       take only the samples the code plays, not whole small folders\n"
           "  --cycles N        how many cycles to read and compare (default 128)\n"
           "  --midi DIR        the engines' MIDI files (default: beside the program)\n"
@@ -1551,11 +1643,18 @@ int main(int argc, char** argv) {
             if (opt.midi.empty() && fs::is_directory(d)) opt.midi = d.string();
     }
     // the project's own MIDI files, the card's, then ours: the first of a name counts, as on the Tracker
+    // (of ours only the engines the songs need: the set holds 16, and the card may have a rig of its own)
+    std::set<string> needed;
+    for (const auto& s : opt.songs) {
+        const string text = readText(s);
+        for (const auto& y : gSynths)
+            if (text.find(y.first) != string::npos) needed.insert(y.second);
+    }
     auto midiFiles = [&](const string& dir, bool ours) {
         for (const auto& f : sortedFiles(dir)) {
             if (f[0] == '.' || !isType(f, ".txt")) continue;
             const string text = readText(dir + "/" + f), name = fs::path(f).stem().string();
-            if (ours && idents().find(name.c_str())) continue;
+            if (ours && (!needed.count(name) || idents().find(name.c_str()))) continue;
             const int before = idents().count();
             tc::IdentError e;
             if (idents().load(text.c_str(), (int)text.size(), e)) {
@@ -1569,7 +1668,7 @@ int main(int argc, char** argv) {
     if (!opt.tidal.empty()) midiFiles(opt.tidal + "/" + caseless(opt.tidal, "Midi"), false);
     midiFiles(opt.midi, true);
     for (const auto& s : gSynths)
-        if (!idents().find(s.second.c_str())) return fprintf(stderr, "no engine %s (for %s) in %s\n", s.second.c_str(), s.first.c_str(), opt.midi.c_str()), 1;
+        if (needed.count(s.second) && !idents().find(s.second.c_str())) return fprintf(stderr, "no engine %s (for %s) in %s\n", s.second.c_str(), s.first.c_str(), opt.midi.c_str()), 1;
     for (const auto& d : opt.samples) {
         if (!fs::is_directory(d)) return fprintf(stderr, "no folder %s\n", d.c_str()), 1;
         scanSamples(d);

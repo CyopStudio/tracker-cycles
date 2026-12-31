@@ -71,6 +71,17 @@ after = tree(p)
 check("import: once more", "Pages/03-beta.tidal" in after and not [f for f in before if before[f] != after.get(f)], o)
 check("import: it is the page on the screen", after["Pages/03-beta.tidal"] != before["Pages/02-beta.tidal"], after["Pages/03-beta.tidal"])
 
+# SuperDirt's synths become Tracker Synths engines, which the editor then knows
+os.makedirs(tmp + "/synths")
+open(tmp + "/synths/delta.tidal", "w").write('d1 $ n "0 3" # s "tb303" # ffreq 1000 # res 0.5\n\nd2 $ n "0" # s "superpiano" # muffle 0.5\n\nd3 $ n "0" # s "superfm"\n')
+o = app("", "opensong songkey:Return Ctrl+Return msg", "--songs", tmp + "/synths")
+d = projects + "/delta"
+code = open(d + "/Pages/01-delta.tidal").read() if os.path.isdir(d) else ""
+check("synths: tb303, piano and dx7", all(c in code for c in ('# s "tb303" # cutoff 85 # res 0.5', '# s "piano" # muffle 0.5', '# s "dx7"')), code + o)
+check("synths: their MIDI files", os.path.isdir(d) and sorted(os.listdir(d + "/Midi")) == ["dx7.txt", "piano.txt", "tb303.txt"], o)
+check("synths: a block plays", "m1 evaluated" in o, o)
+shutil.rmtree(d)
+
 # a song with nothing in it: the reason, and nothing written
 before = after
 o = app(p, "importsong songkey:End songkey:Return songpage:%s/problem.png msg" % tmp)
