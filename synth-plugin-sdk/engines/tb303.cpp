@@ -81,6 +81,12 @@ class Tb303Voice : public sdk::CustomSynthVoice<Tb303Voice, Tb303ParamId>
 
     bool isActive() final { return synth.active(); }
 
+    void setPatch(std::shared_ptr<Patch> patch) override
+    {
+        ownPatch = patch.get();
+        InstrumentVoice::setPatch(std::move(patch));
+    }
+
     void onNoteOn(const InstrumentVoiceContext& /*ctx*/,
                   note_t note,
                   float velocity,
@@ -431,13 +437,15 @@ class Tb303Voice : public sdk::CustomSynthVoice<Tb303Voice, Tb303ParamId>
                           .midiCC = 88,
                           .valueFormatter = offOn,
                         },
-                        // The macro of a step says both: 16 to 63 ties, from 64 on slides, and 80 to
-                        // 111 does both.
+                        // The macro of a step has four equal ranges: nothing, tie, slide, and both. A
+                        // patch that has it on slides, and doesn't tie every note.
                         [](auto& voice, auto val)
                         {
-                            const int value = whole(*val * 127.0f, 127);
-                            voice.synth.params.slide = value >= 64;
-                            voice.synth.params.tie = value >= 16 && value < 112 && (value < 64 || value >= 80);
+                            const bool always = voice.ownPatch != nullptr &&
+                                                voice.ownPatch->getParamValue(*Id::kSlide).value_or(0.0f) > 0.5f;
+                            const int range = always ? 2 : std::clamp(static_cast<int>(*val * 4.0f), 0, 3);
+                            voice.synth.params.slide = range >= 2;
+                            voice.synth.params.tie = range % 2 == 1;
                         });
         helper.addParam(*Id::kAccentStep,
                         {
@@ -548,6 +556,7 @@ class Tb303Voice : public sdk::CustomSynthVoice<Tb303Voice, Tb303ParamId>
 
   private:
     tb303::Voice synth{ sdk::kSampleRate };
+    const Patch* ownPatch = nullptr; // the voice's own reference keeps it
     float accentFrom = 101.0f;
     float gate = kGateFull;
     std::array<float, 64> graph{};

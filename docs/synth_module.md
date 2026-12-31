@@ -723,13 +723,13 @@ its tracker-cycles file. It also runs in the normal Community Edition firmware.
 - **Type**: 0 is a transistor ladder, 1 a diode ladder. Diode Drive and Diode Res Limit only do something on 1.
 - **By step, on the Tracker itself**: in a pattern of the normal Community Edition firmware (Mini, Tracker+),
   FX `a` to `f` are the patch's macros: `a` Cutoff, `b` Resonance, `c` Env Mod, `d` Slide, `e` Accent and
-  `f` Octave. Slide and Accent are on from 64. Octave snaps to the nearest of
+  `f` Octave. Accent is on from 64. Octave snaps to the nearest of
   0 (-2), 32 (-1), 64 (none), 96 (+1) and 127 (+2). That is with the macro's Amount at 1. The macros can
   be given other parameters in the patch editor.
   A value stays until the next one in that column, so put a 0 (Octave: 64) on the step after it.
-  **Tie** is on the Slide effect: 32 lets the note go on past Gate Len, until the next note or a note off. 96 is slide
-  and tie, for a note that is slid to and held. In full: 0 to 15 nothing, 16 to 63 tie, 64 to 79 slide, 80 to 111
-  both, 112 to 127 slide. With Gate Len at Full there is nothing to tie. If the patch has Step Slide on, only slide.
+  The Slide effect has four ranges: 0 to 31 is a normal note, 32 to 63 **tie**, 64 to 95 slide, 96 to 127 slide
+  and tie. A tied note goes on past Gate Len, until the next note or a note off. With Gate Len at Full there is
+  nothing to tie. If the patch has Step Slide on, every note slides and none is tied.
   Slide goes on the note that is slid *to*; `slid` in tracker-cycles goes on the note before it.
 - **By step, over MIDI to Tracker Synths**: CC 105 to 107, or 88 to 90, are Slide, Accent and Octave with the same
   values. Each only counts for the note it comes with, just before or after it. The next note without it goes back to

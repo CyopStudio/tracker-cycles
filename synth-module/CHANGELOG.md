@@ -5,8 +5,9 @@
 - CP303: a held note dies away in a fixed 3 to 4 seconds, as on a TB-303. Before, it stayed at full volume. Only the
   plugin file `CP303.psyn` changes; patches and firmware stay as they are.
 - CP303: notes end as on a TB-303, in 16 ms: 8 as loud as before, then a fade of 8. Before, they stopped in 4.
-- CP303: a tie for single steps, on the Slide effect (`d`, CC 105 or 88). 32 holds a note past Gate Len until the next
-  note or a note off, and 96 is slide and tie. Slide at 64 or 127 is as before.
+- CP303: a tie for single steps, on the Slide effect (`d`, CC 105 or 88). It has four ranges now: 0 normal, 32 tie,
+  64 slide, 96 slide and tie. A tie holds a note past Gate Len until the next note or a note off. Patterns with a
+  slide above 95, such as 127, tie as well now: use 64 for a slide only.
 
 ## [1.2.0] - 2026-12-31
 
