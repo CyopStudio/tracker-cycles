@@ -33,6 +33,7 @@ psyn:
 	@cp "$(SYNTH_DIR)"/prebuilt/*.psyn "$(OUT_DIR)/System/Synths/"
 	@cp "$(ROOT_DIR)"/synth-plugin-sdk/build/*.psyn "$(OUT_DIR)/System/Synths/"
 	@cp "$(ROOT_DIR)/synth-plugin-sdk/engines/LICENSE-APACHE-2.0.txt" "$(OUT_DIR)/System/Synths/LICENSE-CX7.txt"
+	@cp "$(ROOT_DIR)/synth-plugin-sdk/engines/LICENSE-CPiano.txt" "$(OUT_DIR)/System/Synths/"
 
 original:
 	@echo "=================================================================="

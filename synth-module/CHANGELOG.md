@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-31
+
+There is no 1.1: the version now matches Tracker Cycles, because the two are a pair. Played on a Mini in test versions,
+not tried on a Tracker+ yet.
+
 - On a synth's screen, the arrow keys move between the values in the pictures, and the value buttons
   change them: oscillators, filter, sends, envelopes, LFOs and drums. Up and Down no longer change
   the value there; Shift + Up / Down does.

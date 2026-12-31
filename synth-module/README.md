@@ -8,8 +8,8 @@ It replaces the sequencer and sampler while it is installed. Going back is a nor
 
 | Device | File | Status |
 | --- | --- | --- |
-| Tracker Mini | `TrackerMini_Synths_1.0.0.ptf` | developed and played on a Mini |
-| Tracker+ | `TrackerPlus_Synths_1.0.0.ptf` | same code, **not tried on a Tracker+ yet** |
+| Tracker Mini | `TrackerMini_Synths_1.2.0.ptf` | developed and played on a Mini |
+| Tracker+ | `TrackerPlus_Synths_1.2.0.ptf` | same code, **not tried on a Tracker+ yet** |
 
 It doesn't run on the Original Tracker, which has no synth engines.
 
@@ -18,9 +18,9 @@ It doesn't run on the Original Tracker, which has no synth engines.
 1. Back up the SD card.
 2. Copy the file **for your device** to `/Firmware/` on the card.
 3. Unzip `Tracker_Synths_SD_Card.zip` and copy its `System` folder to the root of the card. It has
-   the engines and patches. A card that is set up for Community Edition 1.1 has them already.
+   the engines and patches. Do this also when you update from 1.0.0: three engines are new.
 4. On the device: **Config → Firmware → Firmware update**, choose the file and confirm. Afterwards
-   Config → Firmware shows `1.0.0 Synths`.
+   Config → Firmware shows `1.2.0 Synths`.
 
 To go back, install a Community Edition or Polyend firmware the same way. If the device doesn't start,
 see [Emergency Recovery](../README.md#4-flashing-on-hardware--emergency-recovery).
