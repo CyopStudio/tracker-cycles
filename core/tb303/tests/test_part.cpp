@@ -359,14 +359,14 @@ void testNoteEnd()
     CHECK(loudness(part, 1) == 0.0f); // from 17.4 ms
 }
 
-// The slide effect's values: slides from 64 on, and a tie around 32 and around 96.
+// The slide effect's values: nothing, tie, slide, slide and tie.
 void testStepTies()
 {
-    for (int value : { 0, 15, 64, 79, 112, 127 })
+    for (int value : { 0, 31, 64, 95 })
     {
         CHECK(!stepTies(value));
     }
-    for (int value : { 16, 32, 63, 80, 96, 111 })
+    for (int value : { 32, 63, 96, 127 })
     {
         CHECK(stepTies(value));
     }
