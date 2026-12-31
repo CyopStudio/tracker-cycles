@@ -736,7 +736,7 @@ void testTb303()
     expect(play(20).peak() < 0.001f, "a note hangs after a slide", slot);
 
     // Slide, accent and octave by macro, as a pattern of the Tracker sends them: the last note ends,
-    // the next one starts, and then come the macros. A value stays until the next one.
+    // the next one starts, and then come the macros.
     constexpr uint8_t kSlideMacro = 105;
     constexpr uint8_t kAccentMacro = 106;
     constexpr uint8_t kOctaveMacro = 107;
@@ -799,6 +799,86 @@ void testTb303()
         send(slot, Message::kNoteOff, 60);
         play(300);
     }
+
+    // They only count for their own note, whether they come before or after it, by either number.
+    for (const int step : { 0, 1, 2, 3 })
+    {
+        const auto steps = [&]
+        {
+            send(slot, Message::kControl, step < 2 ? kOctaveMacro : 90, 96);
+            send(slot, Message::kControl, step < 2 ? kAccentMacro : 89, 127);
+        };
+        if (step % 2 == 0)
+        {
+            steps();
+        }
+        send(slot, Message::kNoteOn, 48, 80);
+        if (step % 2 == 1)
+        {
+            steps();
+        }
+        play(20);
+        const float with = pitch();
+        send(slot, Message::kNoteOff, 48);
+        play(8);
+        send(slot, Message::kNoteOn, 48, 80);
+        play(20);
+        const float without = pitch();
+        send(slot, Message::kNoteOff, 48);
+        play(300);
+        printf("octave for one step: %.0f Hz, then %.0f Hz\n", with, without);
+        expect(std::fabs(with - 261.6f) < 8 && std::fabs(without - 130.8f) < 5, "octave for one step", slot);
+    }
+    // The slide goes with the step as well: the third note starts at its own pitch.
+    send(slot, Message::kNoteOn, 48, 80);
+    play(40);
+    float third = 0;
+    for (const int note : { 60, 48 })
+    {
+        send(slot, Message::kNoteOff, 108 - note);
+        send(slot, Message::kNoteOn, note, 80);
+        if (note == 60)
+        {
+            send(slot, Message::kControl, kSlideMacro, 127);
+        }
+        third = pitch();
+        play(40);
+    }
+    send(slot, Message::kNoteOff, 48);
+    play(600);
+    printf("after a slide: %.0f Hz\n", third);
+    expect(std::fabs(third - 130.8f) < 5, "slide for one step", slot);
+
+    // The gate length, at the 120 BPM of no clock: a step is 125 ms, or 43 blocks.
+    send(slot, Message::kControl, 91, 60); // 50 %
+    for (const int slide : { 0, 1 })
+    {
+        send(slot, Message::kNoteOn, 48, 80);
+        const float open = play(19).peak();
+        play(6);
+        const float closed = play(15).peak();
+        send(slot, Message::kNoteOff, 48);
+        send(slot, Message::kNoteOn, 60, 80);
+        send(slot, Message::kControl, kSlideMacro, slide * 127);
+        const float again = play(2).peak();
+        const float start = pitch();
+        play(20);
+        send(slot, Message::kNoteOff, 60);
+        play(300);
+        printf("gate of half a step: %.3f, then %.4f, then %.3f at %.0f Hz\n", open, closed, again, start);
+        expect(open > 0.01f && closed < 0.0005f && again > 0.01f, "gate length", slot);
+        expect(slide ? start > 135 && start < 255 : std::fabs(start - 261.6f) < 6, "a slide after a gap", slot);
+    }
+    send(slot, Message::kNoteOn, 48, 80);
+    send(slot, Message::kNoteOff, 48); // shorter than the gate
+    play(8);
+    expect(play(8).peak() < 0.0005f, "a note shorter than the gate", slot);
+    send(slot, Message::kControl, 91, 127);
+    send(slot, Message::kNoteOn, 48, 80);
+    play(60);
+    expect(play(4).peak() > 0.005f, "a full gate", slot);
+    send(slot, Message::kNoteOff, 48);
+    play(600);
 
     // Instructions in a block, with one held note. "None" is what the module itself takes.
     const auto cost = [](int s)
@@ -998,6 +1078,119 @@ void testPiano()
     const int four = cost(4, 60) - none;
     const int high = cost(4, 100) - none;
     printf("instructions a block: one note %d, four %d, four high ones %d\n", one, four, high);
+}
+
+// The DX7: patches, pitch, macros after the note, stolen voices, and what it costs.
+void testDx7()
+{
+    const int slot = 1;
+    module.loadSetup({ "slot 1 engine ACD channel 7 voices 1 level 60 patch Kaini\n"
+                       "slot 2 engine DX7 channel 8 voices 8 level 60 patch Organ\n",
+                       "" });
+    play(60);
+    printf("%s", module.describeControls(slot).c_str());
+    expect(strcmp(module.name(slot), "DX7") == 0 && module.state(slot) == State::kReady, "engine", slot);
+    expect(module.voices(slot) == 8 && module.patchCount(slot) == 14, "voices and patches", slot);
+    for (int p = 0; p < module.patchCount(slot); p++)
+    {
+        module.selectPatch(slot, p);
+        play(200);
+        float level[2];
+        for (const int loud : { 0, 1 })
+        {
+            send(slot, Message::kNoteOn, 60, loud ? 120 : 50);
+            level[loud] = play(60).peak();
+            send(slot, Message::kNoteOff, 60);
+            play(1500);
+        }
+        printf("%-16s soft %.3f, loud %.3f\n", module.patchName(slot).c_str(), level[0], level[1]);
+        expect(level[0] > 0.01f && level[1] > level[0] * 0.95f, "dynamics", slot);
+        expect(play(20).peak() < 0.001f, "a note hangs", slot);
+    }
+    const auto choose = [&](const char* name)
+    {
+        for (int p = 0; p < module.patchCount(slot); p++)
+        {
+            if (module.patchName(slot, p) == name)
+            {
+                module.selectPatch(slot, p);
+            }
+        }
+        play(200);
+    };
+    choose("Lead");
+    for (const int note : { 48, 60, 72 })
+    {
+        send(slot, Message::kNoteOn, note, 100);
+        play(20);
+        const float hz = pitch();
+        printf("note %d: %.1f Hz\n", note, hz);
+        expect(std::fabs(hz / (440 * std::exp2(static_cast<float>(note - 69) / 12)) - 1) < 0.02f, "pitch", slot);
+        send(slot, Message::kNoteOff, note);
+        play(300);
+    }
+
+    // The first macro is FM. It comes after the note, as from a pattern.
+    float bright[2];
+    for (const int fm : { 0, 127 })
+    {
+        send(slot, Message::kNoteOn, 48, 100);
+        send(slot, Message::kControl, 102, fm);
+        play(30);
+        play(1);
+        float sum = 0;
+        float steps = 0;
+        for (size_t i = 1; i < out[0].size(); i++)
+        {
+            sum += std::fabs(out[0][i]);
+            steps += std::fabs(out[0][i] - out[0][i - 1]);
+        }
+        bright[fm > 0] = steps / sum;
+        send(slot, Message::kNoteOff, 48);
+        play(300);
+    }
+    printf("FM macro: %.3f to %.3f\n", bright[0], bright[1]);
+    expect(bright[1] > bright[0] * 2, "the FM macro", slot);
+    send(slot, Message::kControl, 102, 64);
+
+    choose("Strings");
+    for (int i = 0; i < 24; i++)
+    {
+        send(slot, Message::kNoteOn, 36 + i * 5 % 48, 100);
+        play(6);
+    }
+    for (int i = 23; i >= 0; i--)
+    {
+        send(slot, Message::kNoteOff, 36 + i * 5 % 48);
+        play(1);
+    }
+    play(1500);
+    expect(play(20).peak() < 0.001f, "a note hangs after a chord", slot);
+
+    const auto cost = [](int keys)
+    {
+        for (int i = 0; i < keys; i++)
+        {
+            send(slot, Message::kNoteOn, 60 + i, 100);
+        }
+        play(20);
+        const uint32_t from = cycles();
+        play(100);
+        const uint32_t used = (cycles() - from) / 100;
+        for (int i = 0; i < keys; i++)
+        {
+            send(slot, Message::kNoteOff, 60 + i);
+        }
+        play(1000);
+        return static_cast<int>(used);
+    };
+    const int none = cost(0);
+    for (const char* name : { "Lead", "Brass", "Organ", "Strings", "Glass Pad", "Free Growl" })
+    {
+        choose(name);
+        const int one = cost(1) - none;
+        printf("instructions a block, %s: one note %d, eight %d\n", name, one, cost(8) - none);
+    }
 }
 
 // What the screen shows.
@@ -1200,6 +1393,13 @@ void testViews()
     module.loadSetup({ "slot 1 engine PIANO channel 9 voices 4 level 60 patch SuperPiano\n", "" });
     play(40);
     testView(0, 10);
+    // An operator goes wherever its algorithm sends it, or anywhere at all.
+    module.loadSetup({ "slot 1 engine DX7 channel 7 voices 4 level 60 patch Tine Piano\n", "" });
+    play(40);
+    testView(0, 12);
+    module.loadSetup({ "slot 1 engine DX7 channel 7 voices 4 level 60 patch Free Growl\n", "" });
+    play(40);
+    testView(0, 13);
     module.loadSetup({ "slot 1 engine ACD channel 7 voices 1 level 60 patch Kaini\n", "" });
     play(40);
 }
@@ -1449,6 +1649,10 @@ int main()
     {
         testMemory(); // first, while the piano isn't in memory
         testPiano();
+    }
+    if (strchr(TESTS, 'D') != nullptr)
+    {
+        testDx7();
     }
     if (strchr(TESTS, '3') != nullptr)
     {

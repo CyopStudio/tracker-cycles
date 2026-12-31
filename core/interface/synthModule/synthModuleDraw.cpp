@@ -144,8 +144,9 @@ void cell(const Rect& at, const char* name, const char* value)
 
 Rect lfoPanel(const Synth& s, int l)
 {
-    constexpr int kHeight = kBottom - kRowSplit;
-    constexpr int kHalf = kHeight / 2 - 1;
+    // An FM synth has a row of values below its LFO.
+    const int kHeight = kBottom - kRowSplit - (s.view.own == SynthModuleView::Own::kFm ? kCellHeight : 0);
+    const int kHalf = kHeight / 2 - 1;
     const Rect all = { kLfoX + 1, kRowSplit, 800 - kLfoX - 2, kHeight };
     if (!s.view.lfos[1].shown)
     {
@@ -172,7 +173,7 @@ constexpr OwnPanel kAcidPanels[] = {
     { "Filter sweep", SynthModuleView::kAttack, 2 },
     { "Accent, slide", SynthModuleView::kAccent, 4 },
     { "Drive", SynthModuleView::kDrive, 4 },
-    { "Unit", SynthModuleView::kUnit, 3 },
+    { "Unit", SynthModuleView::kUnit, 4 }, // and the gate length
 };
 constexpr OwnPanel kPianoPanels[] = {
     { "Strings", SynthModuleView::kStringDecay, 3 },
@@ -188,6 +189,16 @@ const auto& ownPanels(const SynthModuleView& view)
 
 Rect panelCell(const SynthModuleView& view, int param)
 {
+    if (view.own == SynthModuleView::Own::kFm)
+    {
+        return param < SynthModuleView::kLfoPitch
+                 ? cellRect(param % SynthModuleView::kOperators * kColumn + 1,
+                            kColumn - 2,
+                            kBottom,
+                            2,
+                            param / SynthModuleView::kOperators)
+                 : cellRect(kLfoX + 1, 198, kBottom, 3, param - SynthModuleView::kLfoPitch);
+    }
     const auto& panels = ownPanels(view);
     int p = 0;
     while (param >= panels[p].first + panels[p].count)
@@ -522,6 +533,215 @@ void kitDrum(const Synth& s)
     cursor(s, View::kCutoffSpot, View::kCutoffSpot);
     cursor(s, View::kKitDrumSpots, View::kMasterSpots - 1);
 }
+// The operators that go to the output are at the bottom, each with what modulates it above.
+void algorithmTree(const SynthModuleView& view, int left, int top, int width, int height)
+{
+    constexpr int kOps = SynthModuleView::kOperators;
+    constexpr int kSize = 20;
+    // Feedback goes to an operator that is as high as its own, or higher.
+    const auto goes = [&](int from, int to) { return from > to && view.routing[to][from] > 0; };
+    float column[kOps] = {};
+    int row[kOps] = {};
+    bool placed[kOps] = {};
+    int columns = 0;
+    int rows = 1;
+    // One that goes to several stands above the middle one.
+    int parent[kOps];
+    for (int from = 0; from < kOps; from++)
+    {
+        int targets[kOps];
+        int count = 0;
+        for (int to = 0; to < from; to++)
+        {
+            if (goes(from, to))
+            {
+                targets[count++] = to;
+            }
+        }
+        parent[from] = view.routing[kOps][from] > 0 || count == 0 ? -1 : targets[count / 2];
+        row[from] = parent[from] < 0 ? 0 : row[parent[from]] + 1;
+        rows = std::max(rows, row[from] + 1);
+    }
+    const auto place = [&](const auto& self, int op) -> void
+    {
+        float sum = 0;
+        int above = 0;
+        for (int from = op + 1; from < kOps; from++)
+        {
+            if (parent[from] == op)
+            {
+                self(self, from);
+                sum += column[from];
+                above++;
+            }
+        }
+        column[op] = above > 0 ? sum / static_cast<float>(above) : static_cast<float>(columns++);
+        placed[op] = true;
+    };
+    for (int op = 0; op < kOps; op++)
+    {
+        if (parent[op] < 0 && !placed[op])
+        {
+            place(place, op);
+        }
+    }
+    const int stepX = std::min(width / columns, 52);
+    const int stepY = std::min((height - 6) / rows, 34);
+    const int firstX = left + (width - stepX * (columns - 1)) / 2;
+    const int bottom = top + (height + stepY * rows) / 2 - 3;
+    const auto x = [&](int op) { return static_cast<float>(firstX) + column[op] * static_cast<float>(stepX); };
+    const auto y = [&](int op) { return static_cast<float>(bottom - row[op] * stepY - stepY / 2); };
+
+    box(firstX - 14, bottom, stepX * (columns - 1) + 28, 1, colors.dim);
+    for (int from = 0; from < kOps; from++)
+    {
+        for (int to = 0; to < kOps; to++)
+        {
+            if (view.routing[to][from] <= 0)
+            {
+                continue;
+            }
+            if (goes(from, to))
+            {
+                curve(colors.dim, 16);
+                point(x(from), y(from));
+                point(x(to), y(to));
+                endCurve();
+                continue;
+            }
+            const float side = x(to) + kSize / 2 + 5;
+            curve(colors.warning, 16);
+            point(x(from), y(from) + kSize / 2 + 3);
+            point(side, y(from) + kSize / 2 + 3);
+            point(side, y(to) - kSize / 2 - 3);
+            point(x(to), y(to) - kSize / 2 - 3);
+            point(x(to), y(to));
+            endCurve();
+        }
+        if (view.routing[kOps][from] > 0)
+        {
+            box(static_cast<int>(x(from)), static_cast<int>(y(from)), 1, bottom - static_cast<int>(y(from)), colors.dim);
+        }
+    }
+    for (int op = 0; op < kOps; op++)
+    {
+        const int boxX = static_cast<int>(x(op)) - kSize / 2;
+        const int boxY = static_cast<int>(y(op)) - kSize / 2;
+        const uint32_t color = view.routing[kOps][op] > 0 ? colors.wave : colors.accent;
+        box(boxX, boxY, kSize, kSize, colors.panel);
+        frame(boxX, boxY, kSize, kSize, color);
+        const char number[] = { static_cast<char>('1' + op), '\0' };
+        text(boxX + kSize / 2, boxY + 2, kRegular14, colors.text, number, 0, OPT_CENTERX);
+    }
+}
+
+// Any operator can go to any: from left to right, to the ones below each other.
+void algorithmGrid(const SynthModuleView& view, int left, int top, int width, int height)
+{
+    constexpr int kOps = SynthModuleView::kOperators;
+    const int cellW = (width - 30) / kOps;
+    const int cellH = height / (kOps + 2);
+    for (int i = 0; i <= kOps; i++)
+    {
+        const char number[] = { static_cast<char>('1' + i), '\0' };
+        if (i < kOps)
+        {
+            text(left + 30 + i * cellW + cellW / 2, top - 2, kSmall, colors.dim, number, 0, OPT_CENTERX);
+        }
+        text(left + 24, top + (i + 1) * cellH - 1, kSmall, colors.dim, i < kOps ? number : "Out", 0, OPT_RIGHTX);
+        box(left + 30, top + (i + 1) * cellH, kOps * cellW - 2, cellH - 2, colors.faint);
+        for (int from = 0; from < kOps; from++)
+        {
+            const int x = left + 30 + from * cellW;
+            const int y = top + (i + 1) * cellH;
+            const float amount = view.routing[i][from];
+            // Small amounts already do a lot.
+            const int wide = static_cast<int>(std::sqrt(amount) * static_cast<float>(cellW - 2));
+            box(x, y, wide, cellH - 2, i == kOps ? colors.wave : i == from ? colors.warning : colors.accent);
+        }
+    }
+}
+
+void algorithm(const Synth& s)
+{
+    using View = SynthModuleView;
+    constexpr int kX = kFilterX + 1;
+    constexpr int kWidth = kSendsX - kFilterX - 2;
+    constexpr int kHeight = kRowSplit - kTop - 2;
+    constexpr int kPlot = kHeight - 26 - kCellHeight;
+    const auto& f = s.view.filter;
+    panel(kX, kTop, kWidth, kHeight, "Algorithm", f.name);
+    (s.view.freeRouting ? algorithmGrid : algorithmTree)(s.view, kX + 8, kTop + 26, kWidth - 16, kPlot);
+    cell(spotRect(s, View::kCutoffSpot), "FM", f.cutoff.text);
+    cell(spotRect(s, View::kResonanceSpot), "Feedback", f.resonance.text);
+    cell(spotRect(s, View::kFilterEnvSpot), "Transp", f.envelope.text);
+    cursor(s, View::kTypeSpot, View::kFilterEnvSpot);
+}
+
+// An operator's envelope for a key that is held for two seconds, in dB, and its ratio.
+void fmOperator(const Synth& s, int o)
+{
+    using View = SynthModuleView;
+    const auto& op = s.view.operators[o];
+    const int x = o * kColumn + 1;
+    constexpr int kWidth = kColumn - 2;
+    const char number[] = { static_cast<char>('1' + o), '\0' };
+    const uint32_t color = s.view.routing[View::kOperators][o] > 0 ? colors.wave : colors.accent;
+    box(x, kRowSplit, kWidth, kBottom - kRowSplit, colors.panel);
+    text(x + 8, kRowSplit + 4, kBold17, color, number);
+    text(x + kWidth - 6, kRowSplit + 6, kSmall, colors.text, op.ratio, 0, OPT_RIGHTX);
+    cell(panelCell(s.view, View::kOpLevel + o), "Level", s.view.panelValues[View::kOpLevel + o].text);
+    cell(panelCell(s.view, View::kOpCoarse + o), "Coarse", s.view.panelValues[View::kOpCoarse + o].text);
+
+    constexpr float kPlotTop = kRowSplit + 30;
+    constexpr float kPlotBottom = kBottom - kCellHeight - 8;
+    constexpr float kRange = 72; // dB
+    const float left = static_cast<float>(x) + 6;
+    constexpr float kHeld = 2.0f;
+    constexpr float kAll = 2.8f;
+    const auto dB = [&](float level) { return level < 1 ? -kRange : -0.75f * (99 - level); };
+    const float quieter = op.level < 1 ? -kRange : 0.75f * (op.level - 99);
+    const auto to = [&](float time, float level)
+    {
+        point(left + time / kAll * (kWidth - 12),
+              kPlotTop + std::min(-(level + quieter) / kRange, 1.0f) * (kPlotBottom - kPlotTop));
+    };
+    box(static_cast<int>(left), static_cast<int>(kPlotBottom), kWidth - 12, 1, colors.faint);
+    box(static_cast<int>(left + kHeld / kAll * (kWidth - 12)), static_cast<int>(kPlotTop), 1, static_cast<int>(kPlotBottom - kPlotTop), colors.faint);
+    curve(color, 24);
+    float time = 0;
+    float level = dB(op.levels[3]);
+    to(0, level);
+    for (int stage = 0; stage < 4; stage++)
+    {
+        const float end = stage == 3 ? kAll : kHeld;
+        const float target = dB(op.levels[stage]);
+        // Twice as fast for each four steps of the rate, and a lot faster on the way up.
+        const float speed = 0.253f * std::exp2(op.rates[stage] * 0.16f) * (target > level ? 7.0f : 1.0f);
+        const float next = time + std::fabs(target - level) / speed;
+        if (next > end)
+        {
+            level += (target - level) * (end - time) / (next - time);
+            time = end;
+        }
+        else
+        {
+            level = target;
+            time = next;
+        }
+        to(time, level);
+        if (stage == 2 && time < kHeld)
+        {
+            time = kHeld;
+            to(time, level);
+        }
+    }
+    if (time < kAll)
+    {
+        to(kAll, level);
+    }
+    endCurve();
+}
 }
 
 void filter(const void* view)
@@ -530,6 +750,11 @@ void filter(const void* view)
     if (s.view.kit)
     {
         kitDrum(s);
+        return;
+    }
+    if (s.view.own == SynthModuleView::Own::kFm)
+    {
+        algorithm(s);
         return;
     }
     const auto& f = s.view.filter;
@@ -817,6 +1042,10 @@ void ownPanel(const Synth& s, int p, const char* const (&names)[4])
     panel(p * 200 + 1, kRowSplit, 198, kBottom - kRowSplit, at.title);
     for (int i = 0; i < at.count; i++)
     {
+        if (s.view.panelValues[at.first + i].param < 0)
+        {
+            continue;
+        }
         cell(panelCell(s.view, at.first + i), names[i], s.view.panelValues[at.first + i].text);
     }
 }
@@ -915,7 +1144,7 @@ void acidUnit(const Synth& s)
 {
     using View = SynthModuleView;
     const auto& v = s.view.panelNumbers;
-    ownPanel(s, 3, { "Unit", "Quirk", "Drift" });
+    ownPanel(s, 3, { "Unit", "Quirk", "Drift", "Gate" });
     const int unit = static_cast<int>(std::lround(v[View::kUnit]));
     for (int i = 0; i < 8; i++)
     {
@@ -1143,6 +1372,19 @@ void lfo(const SynthModuleView::Lfo& l, int y, int height)
     }
     endCurve();
 }
+
+void fmLfo(const Synth& s)
+{
+    using View = SynthModuleView;
+    const Rect at = lfoPanel(s, 0);
+    box(at.x, at.y + at.h - 4, at.w, kBottom - at.y - at.h + 4, colors.panel);
+    lfo(s.view.lfos[0], at.y, at.h);
+    static constexpr const char* kNames[] = { "Pitch", "Amp", "Delay" };
+    for (int i = 0; i < 3; i++)
+    {
+        cell(panelCell(s.view, View::kLfoPitch + i), kNames[i], s.view.panelValues[View::kLfoPitch + i].text);
+    }
+}
 }
 
 void envelopes(const void* view)
@@ -1157,7 +1399,14 @@ void envelopes(const void* view)
     using Own = SynthModuleView::Own;
     if (s.view.own != Own::kNone)
     {
-        if (s.view.own == Own::kPiano)
+        if (s.view.own == Own::kFm)
+        {
+            for (int o = 0; o < SynthModuleView::kOperators; o++)
+            {
+                fmOperator(s, o);
+            }
+        }
+        else if (s.view.own == Own::kPiano)
         {
             pianoStrings(s);
             pianoHammer(s);
@@ -1224,6 +1473,13 @@ void lfos(const void* view)
     if (s.view.kit)
     {
         kitMasters(s);
+        return;
+    }
+    if (s.view.own == SynthModuleView::Own::kFm)
+    {
+        fmLfo(s);
+        cursor(s, SynthModuleView::kLfoSpots, SynthModuleView::kDrumSpots - 1);
+        cursor(s, s.view.lastPanel(), SynthModuleView::kPadSpots - 1);
         return;
     }
     if (s.view.own != SynthModuleView::Own::kNone)
@@ -1320,7 +1576,8 @@ Rect spotRect(const Synth& s, int spot)
             return {};
         }
         return spot == View::kTypeSpot
-                 ? Rect{ kX + 62, kTop + 2, kWidth - 65, 22 }
+                 ? view.own == View::Own::kFm ? Rect{ kX + 184, kTop + 2, kWidth - 187, 22 }
+                                              : Rect{ kX + 62, kTop + 2, kWidth - 65, 22 }
                  : cellRect(kX, kWidth, kUpperBottom, 3, spot - View::kCutoffSpot);
     }
     if (spot < View::kLfoSpots)

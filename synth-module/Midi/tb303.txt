@@ -34,6 +34,8 @@ cc resmax      31 0.03 0.4   -- Diode Res Limit
 cc accamt      25 0 1        -- Accent
 cc accbuild    26 0 1        -- Accent Build
 cc slidetime   27 0.001 0.5  -- Slide Time, seconds
+cc gatelen     91 5 101      -- Gate Len: percent of a sixteenth, 101 is Full.
+--   Leave it at Full here and use legato, which lets `slid` slide without a gap.
 
 -- drive and drift
 cc drive       28 0.1 10     -- Drive

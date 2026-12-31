@@ -561,7 +561,12 @@ void SynthModuleScreen::fieldText(int which, synthModuleDraw::Buttons::Button& b
         "Voices", "Channel",   "Engine", "Patch", "Edit",  "Save", "Notes off", "More",
     };
     const SynthModule& module = synthModule();
-    button.name = which == kCutoff && synthView.view.own == SynthModuleView::Own::kPiano ? "Tone" : kNames[which];
+    using Own = SynthModuleView::Own;
+    const Own own = synthView.view.own;
+    button.name = which == kCutoff && own == Own::kPiano  ? "Tone"
+                  : which == kCutoff && own == Own::kFm    ? "FM"
+                  : which == kResonance && own == Own::kFm ? "Feedback"
+                                                           : kNames[which];
     auto number = [&](int value) { snprintf(button.value, sizeof(button.value), "%d", value); };
     auto text = [&](const char* value) { snprintf(button.value, sizeof(button.value), "%s", value); };
     switch (which)

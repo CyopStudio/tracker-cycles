@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<!-- Turns DX7 banks (.syx) and SuperFM settings into patches for the DX7 engine. Runs in the browser, offline. -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>DX7 banks to Tracker patches</title>
+<style>
+:root { color-scheme: light dark; }
+body { font: 16px/1.5 system-ui, sans-serif; max-width: 44rem; margin: 2rem auto; padding: 0 1rem; }
+h1 { font-size: 1.5rem; } h2 { font-size: 1.15rem; margin-top: 2.5rem; }
+#drop { display: block; border: 2px dashed; border-radius: 8px; padding: 2rem 1rem; text-align: center; cursor: pointer; }
+#drop.over { background: #8883; } #drop:focus-within { outline: 3px solid Highlight; }
+#drop input { display: block; margin: 1rem auto 0; max-width: 100%; }
+textarea { width: 100%; height: 11rem; box-sizing: border-box; font: 14px/1.4 ui-monospace, monospace; }
+input[type=text], input[type=number], button { font: inherit; padding: .3rem .6rem; }
+button { cursor: pointer; } label { display: inline-block; margin: .5rem 1rem .5rem 0; }
+ol { columns: 14rem; padding-left: 2.2rem; } .bad { color: #c22; }
+</style>
+<h1>DX7 banks to Tracker patches</h1>
+<p>Choose one or more DX7 banks with 32 voices each. The files stay on this computer.</p>
+<label id="drop">Drop <code>.syx</code> files here, or choose them:
+<input type="file" id="files" multiple accept=".syx,.SYX,.bin"></label>
+<div id="banks" aria-live="polite"></div>
+<p><label><input type="checkbox" id="folders"> Put each bank in a folder of its own. The patch browser opens folders,
+but program changes and the patch number only reach patches outside them.</label></p>
+<p><button id="save" disabled>Save the patches (.zip)</button></p>
+<p>Unzip, and copy the <code>System</code> folder to the SD card. The patches go to
+<code>System/Synths/Patches/DX7</code>.</p>
+
+<h2>From SuperFM in TidalCycles</h2>
+<p>Paste the settings of a <code>superfm</code> sound, with one number each. The result is close, not the same: it uses
+the DX7's envelope shapes and leaves out the fourth envelope level, detune and random voices.</p>
+<textarea id="tidal" spellcheck="false" aria-label="SuperFM settings">
+# amp1 1 # amp2 0 # amp3 0 # amp4 0 # amp5 0 # amp6 0
+# ratio2 2 # mod12 1.5
+# eglevel12 0.4 # egrate12 0.5
+</textarea>
+<p><label>Name <input type="text" id="name" value="SuperFM" maxlength="24"></label>
+<label>Note length in seconds <input type="number" id="length" value="0.5" min="0.05" max="20" step="0.05"></label>
+<button id="convert">Save the patch</button></p>
+<p id="note" aria-live="polite"></p>
+
+<script>
+"use strict";
+// Parameter numbers, as in engines/dx7.cpp: 145 settings of a DX7 voice, then the engine's own.
+const kSettings = 145, kVolume = 145, kFm = 146, kAttack = 147, kDecay = 148, kModulation = 150, kOut = 186, kCount = 192;
+const kPitchRate = 126, kPitchLevel = 130, kAlgorithm = 134, kFeedback = 135, kSync = 136, kSpeed = 137, kPmd = 139;
+const kLfoSync = 141, kPms = 143, kTranspose = 144, kFree = 32;
+const kMacros = [["FM", kFm, true], ["Feedback", kFeedback, true], ["Attack", kAttack, true], ["Decay", kDecay, true],
+                 ["Algorithm", kAlgorithm, true], ["Vibrato", kPmd, false], ["Velocity"], ["Pressure"]];
+
+function init() {
+  const v = new Array(kCount).fill(0);
+  for (let i = 0; i < 6; i++) {
+    [99, 99, 99, 99, 99, 99, 99, 0, 39, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 7].forEach((x, n) => v[i * 21 + n] = x);
+  }
+  v[5 * 21 + 16] = 99;
+  for (let i = 0; i < 4; i++) { v[kPitchRate + i] = 99; v[kPitchLevel + i] = 50; }
+  v[kSync] = v[kLfoSync] = v[kVolume] = v[kFm] = v[kOut] = 1;
+  v[kSpeed] = 35; v[kPms] = 3; v[kTranspose] = 24;
+  return v;
+}
+
+// A patch file is a protobuf message.
+const varint = n => { const out = []; for (; n > 127; n >>= 7) out.push(n & 127 | 128); return [...out, n]; };
+const field = (id, data) => [...varint(id << 3 | 2), ...varint(data.length), ...data];
+const number = (id, x) => [...varint(id << 3 | 5), ...new Uint8Array(new Float32Array([x]).buffer)];
+function patch(values) {
+  const data = values.map(x => field(6, number(1, x)));
+  for (let i = 0; i < 4; i++) data.push(field(7, []));
+  for (const [name, param, bipolar] of kMacros) {
+    const macro = [field(1, [...new TextEncoder().encode(name)])];
+    if (param !== undefined) macro.push(bipolar ? [16, 1] : [], [24, 1]);
+    for (let i = 0; i < 6; i++) {
+      macro.push(field(4, i === 0 && param !== undefined ? [8, ...varint(param), ...number(2, 1)] : []));
+    }
+    data.push(field(8, macro.flat()));
+  }
+  return new Uint8Array(data.flat());
+}
+
+const cleanName = s => s.replace(/[\\/:*?"<>|.]/g, " ").split(/\s+/).filter(Boolean).join(" ");
+
+function unpack(v) {
+  const out = [];
+  for (let i = 0; i < 6; i++) {
+    const b = v.subarray(i * 17, i * 17 + 17);
+    out.push(...b.subarray(0, 11), b[11] & 3, b[11] >> 2 & 3, b[12] & 7, b[13] & 3, b[13] >> 2 & 7, b[14], b[15] & 1,
+             b[15] >> 1 & 31, b[16], b[12] >> 3 & 15);
+  }
+  out.push(...v.subarray(102, 110), v[110] & 31, v[111] & 7, v[111] >> 3 & 1, ...v.subarray(112, 116), v[116] & 1,
+           v[116] >> 1 & 7, v[116] >> 4 & 7, v[117]);
+  const op = [...new Array(11).fill(99), 3, 3, 7, 3, 7, 99, 1, 31, 99, 14];
+  const most = [...op, ...op, ...op, ...op, ...op, ...op, ...new Array(8).fill(99), 31, 7, 1, 99, 99, 99, 99, 1, 5, 7, 48];
+  const name = [...v.subarray(118, 128)].map(c => c >= 32 && c < 127 ? String.fromCharCode(c) : " ").join("");
+  return { settings: out.map((x, i) => Math.min(x, most[i])), name: cleanName(name) || "Voice" };
+}
+
+// The banks in a file, each 32 voices of 128 bytes.
+function readBanks(data) {
+  const banks = [];
+  for (let i = 0; i + 6 + 4096 <= data.length; i++) {
+    if (data[i] === 0xf0 && data[i + 1] === 0x43 && data[i + 3] === 9) {
+      banks.push(data.subarray(i + 6, i + 6 + 4096));
+      i += 4096;
+    }
+  }
+  if (banks.length === 0 && data.length === 4096) banks.push(data);
+  return banks.map(b => Array.from({ length: 32 }, (_, i) => unpack(b.subarray(i * 128, i * 128 + 128))));
+}
+
+// A zip without compression.
+const kCrc = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ n >>> 1 : n >>> 1; return n; });
+function zip(files) {
+  const parts = [], list = [];
+  let at = 0, listSize = 0;
+  const bytes = (...pairs) => {
+    const out = new Uint8Array(pairs.reduce((a, [size]) => a + size, 0));
+    let i = 0;
+    for (const [size, x] of pairs) for (let k = 0; k < size; k++) out[i++] = x / 2 ** (8 * k) & 255;
+    return out;
+  };
+  for (const { path, data } of files) {
+    const name = new TextEncoder().encode(path);
+    let crc = ~0;
+    for (const x of data) crc = kCrc[(crc ^ x) & 255] ^ crc >>> 8;
+    crc = ~crc >>> 0;
+    // version, flags (UTF-8), stored, 1 January 2026
+    const common = [[2, 20], [2, 0x800], [2, 0], [2, 0], [2, 46 << 9 | 1 << 5 | 1], [4, crc], [4, data.length], [4, data.length], [2, name.length], [2, 0]];
+    const head = bytes([4, 0x04034b50], ...common);
+    const entry = bytes([4, 0x02014b50], [2, 20], ...common, [2, 0], [2, 0], [2, 0], [4, 0], [4, at]);
+    parts.push(head, name, data);
+    list.push(entry, name);
+    at += head.length + name.length + data.length;
+    listSize += entry.length + name.length;
+  }
+  const end = bytes([4, 0x06054b50], [2, 0], [2, 0], [2, files.length], [2, files.length], [4, listSize], [4, at], [2, 0]);
+  return new Blob([...parts, ...list, end], { type: "application/zip" });
+}
+
+function download(blob, name) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
+const $ = id => document.getElementById(id);
+let banks = []; // { title, voices }
+
+async function open(files) {
+  banks = [];
+  $("banks").textContent = "";
+  for (const file of files) {
+    const found = readBanks(new Uint8Array(await file.arrayBuffer()));
+    const title = cleanName(file.name.replace(/\.[^.]*$/, "")) || "Bank";
+    const heading = document.createElement("p");
+    $("banks").append(heading);
+    if (found.length === 0) {
+      heading.className = "bad";
+      heading.textContent = `${file.name} isn't a DX7 bank with 32 voices.`;
+      continue;
+    }
+    heading.textContent = file.name;
+    found.forEach((voices, i) => {
+      let name = found.length > 1 ? `${title} ${i + 1}` : title;
+      for (let n = 2; banks.some(b => b.title.toLowerCase() === name.toLowerCase()); n++) name = `${title} (${n})`;
+      banks.push({ title: name, voices });
+      const list = document.createElement("ol");
+      for (const voice of voices) list.append(Object.assign(document.createElement("li"), { textContent: voice.name }));
+      $("banks").append(list);
+    });
+  }
+  $("folders").checked = banks.length > 1;
+  $("save").disabled = banks.length === 0;
+}
+
+function patchFiles() {
+  const files = [];
+  for (const { title, voices } of banks) {
+    voices.forEach(({ settings, name }, i) => {
+      const values = init();
+      settings.forEach((x, n) => values[n] = x);
+      const file = `${String(i + 1).padStart(2, "0")} ${name}.patch`;
+      const place = $("folders").checked ? title + "/" : banks.length > 1 ? title + " " : "";
+      files.push({ path: `System/Synths/Patches/DX7/${place}${file}`, data: patch(values) });
+    });
+  }
+  return files;
+}
+
+// ---- SuperFM
+
+const lowLevels = [0, 5, 9, 13, 17, 20, 23, 25, 27, 29, 31, 33, 35, 37, 39, 41, 42, 43, 45, 46];
+const levelFor = x => x <= 0 ? 0 : Math.max(0, Math.min(99, Math.round(99 + 8 * Math.log2(x))));
+const target = level => Math.max(((level >= 20 ? 28 + level : lowLevels[level]) >> 1 << 6) + 127 * 32 - 4256, 16) * 65536;
+// How long the engine's envelope takes between two levels.
+function seconds(rate, from, to) {
+  const q = Math.min(rate * 41 >> 6, 63), step = (4 + (q & 3)) << (8 + (q >> 2));
+  let level = target(from), n = 0;
+  const end = target(to);
+  if (end <= level) return Math.max(1, (level - end) / step) * 64 / 44100;
+  for (level = Math.max(level, 1716 * 65536); level < end && n < 200000; n++) level += Math.floor((17 * 2 ** 24 - level) / 2 ** 24) * step;
+  return Math.max(1, n) * 64 / 44100;
+}
+function rateFor(time, from, to) {
+  let best = 99, off = Infinity;
+  for (let rate = 99; rate >= 0; rate--) {
+    const d = Math.abs(Math.log(seconds(rate, from, to) / time));
+    if (d < off) { off = d; best = rate; }
+  }
+  return best;
+}
+
+function fromSuperFm(text, length) {
+  const set = {}, unknown = new Set();
+  // name 1, name "1", name (1), and # voice 0
+  for (const [, name, value] of text.matchAll(/\b([a-z]+[0-9]*)\s+[("\s]*(-?[0-9]*\.?[0-9]+)/g)) {
+    if (/^(amp[1-6]|ratio[1-6]|mod[1-6][1-6]|eg(level|rate)[1-6][1-4]|feedback|lfofreq|lfodepth)$/.test(name)) set[name] = +value;
+    else unknown.add(name);
+  }
+  const get = (name, otherwise) => set[name] ?? otherwise;
+  const values = init();
+  values[kAlgorithm] = kFree;
+  for (let op = 1; op <= 6; op++) {
+    const at = (6 - op) * 21;
+    const ratio = Math.max(get("ratio" + op, 1), 0.5);
+    let coarse = Math.min(31, Math.floor(ratio)), fine = Math.round((ratio / (coarse || 0.5) - 1) * 100);
+    if (fine > 99) { fine = 0; coarse++; }
+    values[at + 18] = Math.min(31, coarse);
+    values[at + 19] = Math.min(99, fine);
+    values[at + 16] = 99;
+    let from = 0;
+    [10, 0.3, 0.1].forEach((rate, i) => {
+      const level = levelFor(get(`eglevel${op}${i + 1}`, 1));
+      const time = Math.max(0.1 / Math.max(get(`egrate${op}${i + 1}`, rate), 1e-4), 0.001) * length;
+      values[at + i] = level === from ? 99 - Math.round(Math.min(99, 12 * Math.log2(1 + time * 20))) : rateFor(time, from, level);
+      values[at + 4 + i] = level;
+      from = level;
+    });
+    values[at + 3] = 80;
+    values[at + 7] = 0;
+    values[kOut + op - 1] = Math.min(1, Math.max(0, get("amp" + op, 1)));
+    for (let by = 1; by <= 6; by++) {
+      const amount = get(`mod${op}${by}`, 0) * (op === by ? get("feedback", 0) : 1);
+      values[kModulation + (op - 1) * 6 + by - 1] = Math.min(10, Math.max(0, amount));
+    }
+  }
+  return { values, count: Object.keys(set).length, unknown: [...unknown] };
+}
+
+$("files").addEventListener("change", e => open(e.target.files));
+for (const type of ["dragover", "dragleave", "drop"]) {
+  $("drop").addEventListener(type, e => {
+    e.preventDefault();
+    $("drop").classList.toggle("over", type === "dragover");
+    if (type === "drop") open(e.dataTransfer.files);
+  });
+}
+$("save").addEventListener("click", () => download(zip(patchFiles()), "DX7 patches.zip"));
+$("convert").addEventListener("click", () => {
+  const { values, count, unknown } = fromSuperFm($("tidal").value, Math.max(0.05, +$("length").value || 0.5));
+  $("note").textContent = `${count} settings used.` + (unknown.length ? ` Not used: ${unknown.join(", ")}.` : "")
+    + " Copy the file to System/Synths/Patches/DX7 on the SD card.";
+  download(new Blob([patch(values)]), (cleanName($("name").value) || "SuperFM") + ".patch");
+});
+</script>
+</html>

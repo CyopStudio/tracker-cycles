@@ -319,14 +319,14 @@ int main(int count, char** arguments)
     displayList::setFontMetrics([](uint8_t handle) -> const uint8_t* { return fonts[handle - 1].data; });
     synthModuleDraw::setTheme(themeDefault);
 
-    static ScreenDump dumps[11];
-    int pictures = 0;
-    for (int s = 0; s < 11; s++)
+    constexpr int kPictures = 13;
+    static ScreenDump dumps[kPictures];
+    for (int s = 0; s < kPictures; s++)
     {
         FILE* f = fopen((from + "/screen" + std::to_string(s + 1) + ".bin").c_str(), "rb");
         if (f == nullptr && s == 10)
         {
-            break; // DRMS, only with EXTRA
+            continue; // DRMS, only with EXTRA
         }
         if (f == nullptr || fread(&dumps[s], sizeof(ScreenDump), 1, f) != 1)
         {
@@ -334,7 +334,6 @@ int main(int count, char** arguments)
             return 1;
         }
         fclose(f);
-        pictures++;
     }
 
     for (const bool sends : { false, true })
@@ -374,8 +373,12 @@ int main(int count, char** arguments)
         screen.draw(synthModuleDraw::buttons, &row);
     }
     bool good = true;
-    for (int s = 0; s < pictures; s++)
+    for (int s = 0; s < kPictures; s++)
     {
+        if (dumps[s].engine[0] == '\0')
+        {
+            continue;
+        }
         Screen screen;
         screen.name = to + "/synth" + std::to_string(s + 1);
         static char title[80];
@@ -407,7 +410,9 @@ int main(int count, char** arguments)
                                           View::kLfoSpots + 3,     View::kNoSpot,
                                           View::kPanelSpots + View::kSlideTime,
                                           View::kPanelSpots + View::kHardness,
-                                          View::kPadSpots + View::kPadParams + View::kTune };
+                                          View::kPadSpots + View::kPadParams + View::kTune,
+                                          View::kPanelSpots + View::kOpLevel + 2,
+                                          View::kCutoffSpot };
         good = checkCursor(synth, dumps[s].engine) && good;
         synth.spot = kSpots[s];
         using namespace synthModuleDraw;
@@ -416,8 +421,9 @@ int main(int count, char** arguments)
             screen.draw(draw, &synth);
         }
         Buttons row;
-        set(row, 0, "Cutoff", dumps[s].view.filter.cutoff.text);
-        set(row, 1, "Resonance", dumps[s].view.filter.resonance.text);
+        const bool fm = dumps[s].view.own == View::Own::kFm;
+        set(row, 0, fm ? "FM" : "Cutoff", dumps[s].view.filter.cutoff.text);
+        set(row, 1, fm ? "Feedback" : "Resonance", dumps[s].view.filter.resonance.text);
         set(row, 2, "Reverb", "40");
         set(row, 3, "Delay", "25");
         set(row, 4, "Level", "60");

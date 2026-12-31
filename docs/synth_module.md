@@ -39,7 +39,7 @@ engines and patches are loaded from there. To go back, flash any other firmware 
 
 That is how it starts. Every slot can have any engine of the SD card, also one that another slot
 has. OXIDE isn't among the first eight, because it plays samples, and neither are
-[TB303](#tb303) and [PIANO](#piano).
+[TB303](#tb303), [PIANO](#piano) and [DX7](#dx7).
 
 ## From tracker-cycles
 
@@ -651,6 +651,51 @@ the normal Community Edition firmware (Mini, Tracker+).
 | 26 | `randtune` | Random (tuning) | 0 to 1 |
 | 27 | `detune` | Stretch (tuning) | 0 to 1 (0.5 is none) |
 
+### dx7
+
+FM with six operators, as in Yamaha's DX7, whose voices it plays. Its sound was compared with that of Dexed, a DX7
+for computers: with 604 voices of random settings the difference is about as small as rounding makes it. Give it to a
+synth under More > Engine, and set the channel to 9, which is the one in its tracker-cycles file (and CHIP's in the
+first setup). It hasn't been tried on the normal Community Edition firmware.
+
+- **A DX7's banks**: open `synth-plugin-sdk/tools/dx7_banks.html` in a browser, on a computer. Drop `.syx` files of 32
+  voices on it, and unpack the zip that you get into `System/Synths/Patches/DX7` on the SD card. The page works without
+  the internet and sends nothing. Patches in a folder of their own are found with the patch browser. Only those
+  directly in `DX7` have a program number.
+- **Values** are the DX7's own, 0 to 99 for most. The patch editor has all of them.
+- **FM** makes all modulation stronger or weaker, so it is the brightness. **Attack**, **Decay** and **Release** are
+  added to all envelopes: 0 is as in the patch, and more is longer.
+- **Macros**: FM, Feedback, Attack, Decay, Algorithm and Vibrato. In the first five 64 changes nothing.
+- **Algorithm "Free"**, after the 32nd: every operator can modulate every other one and itself, and go to the output,
+  each by an amount of its own. That is how SuperDirt's `superfm` works. The amounts are in radians, 0 to 10, under
+  FM 1-3, FM 4-6 and FM Out in the patch editor. The page above also makes a patch of `superfm` settings. That is
+  close, not the same: its envelopes have other shapes. Free takes about twice as much of the processor.
+- **Voices**: up to 8. Six operators are not cheap, so watch `late` at the top right.
+- **Its screen**: how the operators are connected, with those that you hear at the bottom; the envelope of each for a
+  note of two seconds, with its ratio; and the LFO. For Free, a column is where an operator goes: how much to each of
+  the six, and to the output.
+- Every setting also changes the notes that sound already.
+
+| CC | Name | Parameter | Values |
+| --- | --- | --- | --- |
+| 14 to 19 | `amp1` to `amp6` | Level of each operator | 0 to 99 |
+| 20 to 25 | `ratio1` to `ratio6` | Coarse | 0 to 31, 0 is 0.5 |
+| 26 to 31 | `fine1` to `fine6` | Fine | 0 to 99 hundredths more |
+| 46 to 51 | `detune1` to `detune6` | Detune | -7 to 7 |
+| 70 | `alg` | Algorithm | 1 to 32, 33 is Free |
+| 71 | `feedback` | Feedback | 0 to 7 |
+| 74 | `fmamt` | FM | 0 to 2 |
+| 75, 72, 73 | `attack`, `decay`, `release` | Attack, Decay, Release | -50 to 50 |
+| 76 | `transpose` | Transpose | -24 to 24 |
+| 54 | `lfospeed` | LFO Speed | 0 to 99 |
+| 55 | `lfowave` | LFO Wave | 0 Triangle, 1 Saw Down, 2 Saw Up, 3 Square, 4 Sine, 5 Random |
+| 77 | `lfodelay` | LFO Delay | 0 to 99 |
+| 78, 79 | `lfopitch`, `lfoamp` | LFO Pitch, LFO Amp | 0 to 99 |
+| 80 | `pmsens` | Pitch Sens | 0 to 7 |
+| 84 | | Volume | 0 to 2 |
+
+The module also gives the free numbers, 85 to 101 and 108 to 119, to envelope settings of operators 6 and 5.
+
 ### tb303
 
 A 303 with one voice, made to sound like the SuperCollider synth `tb303` it is named after. It isn't in
@@ -669,11 +714,19 @@ its tracker-cycles file. It also runs in the normal Community Edition firmware.
   be given other parameters in the patch editor.
   A value stays until the next one in that column, so put a 0 (Octave: 64) on the step after it.
   Slide goes on the note that is slid *to*; `slid` in tracker-cycles goes on the note before it.
-  Other instruments' MIDI can use CC 105 to 107, or 88 to 90.
+- **By step, over MIDI to Tracker Synths**: CC 105 to 107, or 88 to 90, are Slide, Accent and Octave with the same
+  values. Each only counts for the note it comes with, just before or after it. The next note without it goes back to
+  what the patch has. Nothing changes until that note, so one that still sounds keeps its accent and octave.
+  Cutoff, Resonance and Env Mod stay until they are changed. To keep slide on, turn on Step Slide in the patch.
 - **Its screen**: a filter sweep with and without an accent, three accents in a row, the slide, what the drive does
   to a sine, and the unit. The arrow keys and the value buttons change the values below them.
 - **Slides from tracker-cycles** need the note to last its whole step. Up to version 1.2 a `legato` below 1
   ends it before the next one, also with `slid`: leave `legato` out, or make it 1 on those steps.
+- **Gate Len**: ends notes after 5 to 100 % of a step (a sixteenth), also when their key is held for longer. It never
+  makes one longer. Full, as it starts, leaves them as they are played. The step comes from the MIDI clock, so the
+  sequencer has to send that; without it, it is that of 120 BPM. It can't know that the next note will slide, so there
+  a gap stays, the pitch slides and the filter starts again. For a slide without a gap, set Gate Len to Full on the
+  note before it (CC 91 at 127), and back on the next.
 - **Unit** and **Quirk**: eight slightly different units, and how much of the difference to use.
 
 In the tracker-cycles file the values are the real ones (`# dec 0.4`), except the cutoff: 40 is 100 Hz,
@@ -706,6 +759,7 @@ In the tracker-cycles file the values are the real ones (`# dec 0.4`), except th
 | 88 |  | Step Slide | 0 Off, 1 On |
 | 89 |  | Step Accent | 0 Off, 1 On |
 | 90 |  | Step Octave | -2 to 2 |
+| 91 | `gatelen` | Gate Len | 5 to 100 % of a sixteenth, 101 is Full |
 | 84 |  | Volume | 0 to 2 |
 
 ### vap
