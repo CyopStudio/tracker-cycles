@@ -209,7 +209,7 @@ check("someone's folder is left alone", r.returncode == 1 and os.listdir(tmp + "
 
 
 def tree(d):
-    return {os.path.relpath(os.path.join(r, f), d): open(os.path.join(r, f), "rb").read() for r, _, fs in os.walk(d) for f in fs}
+    return {os.path.relpath(os.path.join(r, f), d).replace(os.sep, "/"): open(os.path.join(r, f), "rb").read() for r, _, fs in os.walk(d) for f in fs}
 
 
 def add(project, name, song, *options):
