@@ -38,8 +38,8 @@ engines and patches are loaded from there. To go back, flash any other firmware 
 | `wtfm` | 16 | Scanner Darkly | FM |
 
 That is how it starts. Every slot can have any engine of the SD card, also one that another slot
-has. OXIDE isn't among the first eight, because it plays samples, and neither is
-[TB303](#tb303).
+has. OXIDE isn't among the first eight, because it plays samples, and neither are
+[TB303](#tb303) and [PIANO](#piano).
 
 ## From tracker-cycles
 
@@ -612,6 +612,44 @@ under More > Engine. Its parameters have no CC numbers.
 - **Notes**: C-5, D-5, E-5, F-5, G-5, A-5, B-5 and C-6 play drums 1 to 8. The ninth is pitched and plays the notes below
   and above them. The button for the test note plays the chosen drum.
 - The rest, such as chokes, velocity and pads, is in the patch editor.
+
+### piano
+
+The piano of SuperDirt's `superpiano`, which is mda Piano by Paul Kellett. With the patch SuperPiano it sounds
+the same as in SuperCollider. Its samples are in the plugin. Like TB303 it isn't in the first setup: give it to a
+synth under More > Engine, and set the channel to 10, which is the one in its tracker-cycles file. It also runs in
+the normal Community Edition firmware (Mini, Tracker+).
+
+- **For lines from SuperDirt**: `muffle`, `stereo` and `detune` have superpiano's values. A velocity of 100 is
+  its `velocity 1`. There, softer notes also use a softer hammer; `hard` does that here.
+- **Decay**: superpiano ties it to the length of a note, 0.1 for one second. Here it is a setting. SuperPiano
+  has 0.1, and SuperPiano Ring lets notes ring for longer.
+- **Release**: how long a string sounds after its key. The highest keys have no dampers, as on a piano.
+- **Pedal**: while it is on, notes ring on after their end. It is macro 6 (FX `f` in a pattern, on from 64),
+  and CC 64.
+- **Hardness** picks the sample of a lower key, which is brighter, or of a higher one. **Vel Hardness** does so
+  for hard notes only, and **Dynamics** is how much quieter soft notes are.
+- **Tone**, **Width** and **Decay** also change notes that sound already. The others count from the next note.
+- **Its screen**: how three keys fade and stop; loudness and hammer from soft to hard; how loud the keys are left
+  and right; and how far each key is off.
+- Other patches: mda Piano's own eight programs, and Soft Felt.
+
+| CC | Name | Parameter | Values |
+| --- | --- | --- | --- |
+| 24 |  | Tune | -24 to 24 |
+| 84 |  | Volume | 0 to 2 |
+| 21 | `hard` | Hardness (hammer) | 0 to 1 |
+| 22 | `velhard` | Vel Hardness (hammer) | 0 to 1 |
+| 20 | `velcurve` | Dynamics (hammer) | 0 to 1 |
+| 74 | `muffle` | Tone | 0 to 1 (`muffle`: 0 to 1.25) |
+| 77 | `velmuff` | Vel Tone | 0 to 1 |
+| 72 | `dec` | Decay (strings) | 0 to 1 |
+| 73 | `rel` | Release (strings) | 0 to 1 |
+| 64 | `pedal` | Pedal (strings) | 0 Off, 1 On |
+| 23 | `stereo` | Width | 0 to 1 |
+| 25 |  | Fine (tuning) | -0.5 to 0.5 semitones |
+| 26 | `randtune` | Random (tuning) | 0 to 1 |
+| 27 | `detune` | Stretch (tuning) | 0 to 1 (0.5 is none) |
 
 ### tb303
 

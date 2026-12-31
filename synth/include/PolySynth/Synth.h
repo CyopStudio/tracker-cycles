@@ -171,4 +171,10 @@ class Synth
     virtual ~Synth() = default;
 };
 
+/**
+ * What went wrong when a plugin was loaded, once, or nullptr. An engine that isn't loaded is silent
+ * and has no parameters.
+ */
+const char* takePluginError();
+
 } // namespace polysynth

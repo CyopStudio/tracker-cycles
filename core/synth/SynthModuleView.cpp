@@ -19,10 +19,14 @@ constexpr uint8_t kEnvelopeCCs[SynthModuleView::kEnvelopes][4] = { { 75, 72, 76,
                                                                     { 80, 81, 82, 83 },
                                                                     { 46, 47, 48, 49 } };
 // In the order of the numbers in SynthModuleView
-constexpr std::array<std::string_view, SynthModuleView::kAcids> kAcidNames = {
+using PanelNames = std::array<std::string_view, SynthModuleView::kPanelValues>;
+constexpr PanelNames kAcidNames = {
     "Attack",     "Decay", "Accent",    "Accent Build", "Accent From",
     "Slide Time", "Drive", "Asymmetry", "Diode Drive",  "Diode Res Limit",
     "Unit",       "Quirk", "Drift",
+};
+constexpr PanelNames kPianoNames = {
+    "Decay", "Release", "Pedal", "Hardness", "Vel Hardness", "Dynamics", "Width", "Fine", "Random", "Stretch",
 };
 constexpr std::array<std::string_view, SynthModuleView::kMasters> kMasterNames = {
     "Decay Scale", "Squash", "Drive", "Saturate", "Volume",
@@ -254,8 +258,8 @@ void SynthModuleView::find(const Patch& patch)
     lfoParams = {};
     drumParams = {};
     drumCount = 0;
-    acid = false;
-    acidValues = {};
+    own = Own::kNone;
+    panelValues = {};
     kit = false;
     foundDrum = -1;
     drumValues = {};
@@ -333,16 +337,24 @@ void SynthModuleView::find(const Patch& patch)
             envelopeParams[e].ids[i] = paramOnCC(metadata, kEnvelopeCCs[e][i]);
         }
     }
-    for (int i = 0; i < static_cast<int>(metadata.params.size()); i++)
+    const auto findAll = [&](const PanelNames& names)
     {
-        const auto at = std::ranges::find(kAcidNames, std::string_view(metadata.params[i].displayName));
-        if (at != kAcidNames.end())
+        std::array<Value, kPanelValues> found;
+        for (int i = 0; i < kPanelValues && !names[i].empty(); i++)
         {
-            acidValues[at - kAcidNames.begin()].param = i;
+            const auto at = std::ranges::find_if(metadata.params,
+                                                 [&](const auto& p) { return p.displayName == names[i]; });
+            if (at == metadata.params.end())
+            {
+                return false;
+            }
+            found[i].param = static_cast<int>(at - metadata.params.begin());
         }
-    }
-    acid = std::ranges::all_of(acidValues, [](const auto& v) { return v.param >= 0; });
-    if (acid)
+        panelValues = found;
+        return true;
+    };
+    own = findAll(kAcidNames) ? Own::kAcid : findAll(kPianoNames) ? Own::kPiano : Own::kNone;
+    if (own == Own::kAcid)
     {
         for (auto& wave : waves)
         {
@@ -352,6 +364,9 @@ void SynthModuleView::find(const Patch& patch)
                 snprintf(wave.name, sizeof(wave.name), "Sq %s", name.c_str() + 7);
             }
         }
+    }
+    if (own != Own::kNone)
+    {
         return;
     }
     int lfo = 0;
@@ -426,16 +441,16 @@ void SynthModuleView::read(const SynthModule& module, int slot)
     {
         readValue(wave.value, *patch);
     }
-    for (int i = 0; acid && i < kAcids; i++)
+    for (int i = 0; i < kPanelValues; i++)
     {
-        readValue(acidValues[i], *patch);
-        acidNumbers[i] = valueOf(*patch, acidValues[i].param);
+        readValue(panelValues[i], *patch);
+        panelNumbers[i] = valueOf(*patch, panelValues[i].param);
     }
-    if (acid)
+    if (own == Own::kAcid)
     {
         // Its own text is too long for the panel.
-        auto& from = acidValues[kAccentFrom];
-        const int velocity = static_cast<int>(acidNumbers[kAccentFrom] + 0.5f);
+        auto& from = panelValues[kAccentFrom];
+        const int velocity = static_cast<int>(panelNumbers[kAccentFrom] + 0.5f);
         snprintf(from.text, sizeof(from.text), velocity > 127 ? "Off" : "%d", velocity);
     }
     readValue(filter.cutoff, *patch);
@@ -458,6 +473,16 @@ void SynthModuleView::read(const SynthModule& module, int slot)
     else if (filterMorph >= 0 && fraction(*patch, filterMorph) > 0.5f)
     {
         filter.type = FilterType::kBandPass;
+    }
+
+    if (own == Own::kPiano)
+    {
+        // Its low-pass has no resonance, and opens further for a high velocity. This is for 100.
+        const float tone = filter.cutoff.param >= 0 ? valueOf(*patch, filter.cutoff.param) : 1.0f;
+        const float velocity = valueOf(*patch, filter.envelope.param);
+        const float root = std::clamp(50.0f + tone * tone * 160.0f + velocity * velocity * 180.0f, 70.0f, 210.0f);
+        filter.hz = root * root / 6.2832f;
+        filter.type = FilterType::kGentle;
     }
 
     for (int e = 0; e < kEnvelopes; e++)

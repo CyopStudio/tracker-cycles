@@ -160,28 +160,41 @@ int shownEnvelopes(const SynthModuleView& view)
       std::ranges::count_if(view.envelopes, [](const auto& e) { return e.shown; }));
 }
 
-// The panels of a 303: its first parameter, and how many. The last is where the LFOs are.
-struct AcidPanel
+// The panels of a 303 and of the piano: the first parameter, and how many. The last is where the LFOs
+// are.
+struct OwnPanel
 {
     const char* title;
     int first;
     int count;
 };
-constexpr AcidPanel kAcidPanels[] = {
+constexpr OwnPanel kAcidPanels[] = {
     { "Filter sweep", SynthModuleView::kAttack, 2 },
     { "Accent, slide", SynthModuleView::kAccent, 4 },
     { "Drive", SynthModuleView::kDrive, 4 },
     { "Unit", SynthModuleView::kUnit, 3 },
 };
+constexpr OwnPanel kPianoPanels[] = {
+    { "Strings", SynthModuleView::kStringDecay, 3 },
+    { "Hammer", SynthModuleView::kHardness, 3 },
+    { "Stereo", SynthModuleView::kWidth, 1 },
+    { "Tuning", SynthModuleView::kFine, 3 },
+};
 
-Rect acidCell(int param)
+const auto& ownPanels(const SynthModuleView& view)
 {
+    return view.own == SynthModuleView::Own::kPiano ? kPianoPanels : kAcidPanels;
+}
+
+Rect panelCell(const SynthModuleView& view, int param)
+{
+    const auto& panels = ownPanels(view);
     int p = 0;
-    while (param >= kAcidPanels[p].first + kAcidPanels[p].count)
+    while (param >= panels[p].first + panels[p].count)
     {
         p++;
     }
-    return cellRect(p * 200 + 1, 198, kBottom, kAcidPanels[p].count, param - kAcidPanels[p].first);
+    return cellRect(p * 200 + 1, 198, kBottom, panels[p].count, param - panels[p].first);
 }
 
 // A kit's nine drums are in the space of the envelopes, and what they share in that of the LFOs.
@@ -553,6 +566,7 @@ void filter(const void* view)
             case Type::kLowPass: break;
             case Type::kHighPass: gain *= f.steep ? square * square : square; break;
             case Type::kBandPass: gain *= f.steep ? 2 * square : ratio; break;
+            case Type::kGentle: gain = std::sqrt(gentle); break;
             case Type::kNotch:
                 gain = std::fabs(1 - square) / std::sqrt((1 - square) * (1 - square) + square * 2);
                 break;
@@ -571,9 +585,9 @@ void filter(const void* view)
         int spot;
         const char* name;
         const char* value;
-    } cells[] = { { SynthModuleView::kCutoffSpot, "Cutoff", f.cutoff.text },
+    } cells[] = { { SynthModuleView::kCutoffSpot, s.view.own == SynthModuleView::Own::kPiano ? "Tone" : "Cutoff", f.cutoff.text },
                   { SynthModuleView::kResonanceSpot, "Resonance", f.resonance.text },
-                  { SynthModuleView::kFilterEnvSpot, "Env", f.envelope.text } };
+                  { SynthModuleView::kFilterEnvSpot, s.view.own == SynthModuleView::Own::kPiano ? "Vel" : "Env", f.envelope.text } };
     for (const auto& c : cells)
     {
         if (s.view.paramAt(c.spot) >= 0)
@@ -792,18 +806,18 @@ void envelope(const SynthModuleView::Envelope& e, int x, int width)
     }
 }
 
-// ---- a 303
+// ---- a 303 and the piano
 
-constexpr float kAcidTop = kRowSplit + 34;
-constexpr float kAcidBottom = kBottom - kCellHeight - 8;
+constexpr float kOwnTop = kRowSplit + 34;
+constexpr float kOwnBottom = kBottom - kCellHeight - 8;
 
-void acidPanel(const Synth& s, int p, const char* const (&names)[4])
+void ownPanel(const Synth& s, int p, const char* const (&names)[4])
 {
-    const auto& at = kAcidPanels[p];
+    const auto& at = ownPanels(s.view)[p];
     panel(p * 200 + 1, kRowSplit, 198, kBottom - kRowSplit, at.title);
     for (int i = 0; i < at.count; i++)
     {
-        cell(acidCell(at.first + i), names[i], s.view.acidValues[at.first + i].text);
+        cell(panelCell(s.view, at.first + i), names[i], s.view.panelValues[at.first + i].text);
     }
 }
 
@@ -812,20 +826,20 @@ void acidPanel(const Synth& s, int p, const char* const (&names)[4])
 void acidSweep(const Synth& s)
 {
     using View = SynthModuleView;
-    const auto& v = s.view.acidNumbers;
-    acidPanel(s, 0, { "Attack", "Decay" });
+    const auto& v = s.view.panelNumbers;
+    ownPanel(s, 0, { "Attack", "Decay" });
     text(191, kRowSplit + 6, kSmall, colors.accent, "accent", 0, OPT_RIGHTX);
     const float amount = s.view.filter.envelope.position;
     const float heights[] = { amount + v[View::kAccent], amount };
     const float decays[] = { std::min(v[View::kDecay], 0.2f), v[View::kDecay] };
-    box(9, static_cast<int>(kAcidBottom), 182, 1, colors.faint);
+    box(9, static_cast<int>(kOwnBottom), 182, 1, colors.faint);
     for (int line = 0; line < 2; line++)
     {
-        const float height = std::min(heights[line], 1.5f) / 1.5f * (kAcidBottom - kAcidTop);
+        const float height = std::min(heights[line], 1.5f) / 1.5f * (kOwnBottom - kOwnTop);
         curve(line == 0 ? colors.accent : colors.wave, 24);
-        point(9, kAcidBottom);
+        point(9, kOwnBottom);
         const float rise = std::max(v[View::kAttack], 0.0f);
-        point(9 + rise * 182, kAcidBottom - height);
+        point(9 + rise * 182, kOwnBottom - height);
         constexpr int kSteps = 24;
         for (int i = 1; i <= kSteps; i++)
         {
@@ -833,7 +847,7 @@ void acidSweep(const Synth& s)
             const float t = static_cast<float>(i * i) / (kSteps * kSteps);
             const float time = rise + t * (1 - rise);
             const float level = std::exp(-3.0f * (time - rise) / std::max(decays[line], 0.01f));
-            point(9 + time * 182, kAcidBottom - height * level);
+            point(9 + time * 182, kOwnBottom - height * level);
         }
         endCurve();
     }
@@ -843,22 +857,22 @@ void acidSweep(const Synth& s)
 void acidSteps(const Synth& s)
 {
     using View = SynthModuleView;
-    const auto& v = s.view.acidNumbers;
-    acidPanel(s, 1, { "Accent", "Build", "From", "Slide" });
-    constexpr float kHeight = kAcidBottom - kAcidTop;
+    const auto& v = s.view.panelNumbers;
+    ownPanel(s, 1, { "Accent", "Build", "From", "Slide" });
+    constexpr float kHeight = kOwnBottom - kOwnTop;
     for (int i = 0; i < 4; i++)
     {
         // The charge after i - 1 accents before it, as sixteenths.
         const float charge = i < 2 ? 0.0f : i == 2 ? 0.55f : 0.75f;
         const float accent = i == 0 ? 0 : v[View::kAccent] * (1 + v[View::kAccentBuild] * charge);
         const int height = static_cast<int>(kHeight * (0.36f + 0.36f * accent));
-        box(209 + i * 21, static_cast<int>(kAcidBottom) - height, 16, height, i == 0 ? colors.wave : colors.accent);
+        box(209 + i * 21, static_cast<int>(kOwnBottom) - height, 16, height, i == 0 ? colors.wave : colors.accent);
     }
     constexpr float kLeft = 304;
     constexpr float kWidth = 88;
-    const float low = kAcidBottom - 12;
-    const float high = kAcidTop + 12;
-    box(300, static_cast<int>(kAcidTop), 1, static_cast<int>(kHeight), colors.faint);
+    const float low = kOwnBottom - 12;
+    const float high = kOwnTop + 12;
+    box(300, static_cast<int>(kOwnTop), 1, static_cast<int>(kHeight), colors.faint);
     curve(colors.wave, 24);
     point(kLeft, low);
     point(kLeft + 16, low);
@@ -876,10 +890,10 @@ void acidSteps(const Synth& s)
 void acidDrive(const Synth& s)
 {
     using View = SynthModuleView;
-    const auto& v = s.view.acidNumbers;
-    acidPanel(s, 2, { "Drive", "Asym", "Diode", "Limit" });
-    constexpr float kMiddle = (kAcidTop + kAcidBottom) / 2;
-    constexpr float kSwing = (kAcidBottom - kAcidTop) / 2 - 2;
+    const auto& v = s.view.panelNumbers;
+    ownPanel(s, 2, { "Drive", "Asym", "Diode", "Limit" });
+    constexpr float kMiddle = (kOwnTop + kOwnBottom) / 2;
+    constexpr float kSwing = (kOwnBottom - kOwnTop) / 2 - 2;
     const float bias = v[View::kAsymmetry];
     const float rest = std::tanh(bias);
     box(409, static_cast<int>(kMiddle), 182, 1, colors.faint);
@@ -900,18 +914,18 @@ void acidDrive(const Synth& s)
 void acidUnit(const Synth& s)
 {
     using View = SynthModuleView;
-    const auto& v = s.view.acidNumbers;
-    acidPanel(s, 3, { "Unit", "Quirk", "Drift" });
+    const auto& v = s.view.panelNumbers;
+    ownPanel(s, 3, { "Unit", "Quirk", "Drift" });
     const int unit = static_cast<int>(std::lround(v[View::kUnit]));
     for (int i = 0; i < 8; i++)
     {
         const int x = 609 + i * 23;
-        box(x, static_cast<int>(kAcidTop), 20, 20, i == unit ? colors.wave : colors.faint);
+        box(x, static_cast<int>(kOwnTop), 20, 20, i == unit ? colors.wave : colors.faint);
         const char number[] = { static_cast<char>('1' + i), '\0' };
-        text(x + 10, static_cast<int>(kAcidTop) + 11, kSmall, i == unit ? colors.panel : colors.dim, number, 0, OPT_CENTERX | OPT_CENTERY);
+        text(x + 10, static_cast<int>(kOwnTop) + 11, kSmall, i == unit ? colors.panel : colors.dim, number, 0, OPT_CENTERX | OPT_CENTERY);
     }
-    constexpr float kMiddle = (kAcidTop + 26 + kAcidBottom) / 2;
-    constexpr float kSwing = (kAcidBottom - kAcidTop - 26) / 2 - 2;
+    constexpr float kMiddle = (kOwnTop + 26 + kOwnBottom) / 2;
+    constexpr float kSwing = (kOwnBottom - kOwnTop - 26) / 2 - 2;
     box(609, static_cast<int>(kMiddle), 182, 1, colors.faint);
     curve(colors.text);
     constexpr int kSteps = 40;
@@ -920,6 +934,122 @@ void acidUnit(const Synth& s)
         const float t = static_cast<float>(i) / kSteps;
         const float wander = 0.7f * std::sin(t * 9 + 1) + 0.3f * std::sin(t * 23 + 2);
         point(609 + t * 182, kMiddle - wander * v[View::kDrift] * kSwing);
+    }
+    endCurve();
+}
+
+// How loud a low, a middle and a high key are for four seconds. They are let go after two.
+void pianoStrings(const Synth& s)
+{
+    using View = SynthModuleView;
+    const auto& v = s.view.panelNumbers;
+    ownPanel(s, 0, { "Decay", "Release", "Pedal" });
+    constexpr float kHeight = kOwnBottom - kOwnTop;
+    box(100, static_cast<int>(kOwnTop), 1, static_cast<int>(kHeight), colors.faint);
+    box(9, static_cast<int>(kOwnBottom), 182, 1, colors.faint);
+    const float decay = v[View::kStringDecay];
+    const float length = decay < 0.5f ? 0.25f + 1.5f * decay : 2.0f * decay;
+    constexpr int kKeys[] = { 84, 60, 36 };
+    const uint32_t lines[] = { colors.dim, colors.wave, colors.text };
+    for (int k = 0; k < 3; k++)
+    {
+        // In dB, so these are straight: 60 of them, at 8.7 for each time constant.
+        const float key = static_cast<float>(std::max(kKeys[k], 44));
+        const float held = 8.7f * std::exp(-0.6f + 0.033f * key - length);
+        const float after = v[View::kPedal] > 0.5f
+                              ? held
+                              : 8.7f * std::exp(2.0f + 0.017f * key - 2.0f * v[View::kStringRelease]);
+        const auto to = [&](float time, float db)
+        { point(9 + time / 4 * 182, kOwnTop + std::min(db, 60.0f) / 60 * kHeight); };
+        curve(lines[k], 24);
+        to(0, 0);
+        to(std::min(2.0f, 60 / held), held * 2);
+        if (held * 2 < 60)
+        {
+            to(std::min(4.0f, 2 + (60 - held * 2) / after), held * 2 + after * 2);
+        }
+        endCurve();
+    }
+}
+
+// For soft to hard, left to right: how loud, and as a line, how bright a sample.
+void pianoHammer(const Synth& s)
+{
+    using View = SynthModuleView;
+    const auto& v = s.view.panelNumbers;
+    ownPanel(s, 1, { "Hard", "Vel", "Dynam" });
+    constexpr float kHeight = kOwnBottom - kOwnTop;
+    constexpr int kBars = 8;
+    const float dynamics = v[View::kDynamics];
+    const float power = 1.0f + 2.0f * dynamics - std::max(0.75f - 3.0f * dynamics, 0.0f);
+    float bright[kBars];
+    for (int i = 0; i < kBars; i++)
+    {
+        const float velocity = static_cast<float>(i + 1) * 127 / kBars;
+        const float loud = std::pow(velocity / 127, power);
+        const int height = std::max(static_cast<int>(loud * kHeight), 1);
+        box(209 + i * 23, static_cast<int>(kOwnBottom) - height, 20, height, colors.wave);
+        // In semitones, whole ones: -6 to 16.
+        bright[i] = std::trunc(12 * v[View::kHardness] - 6) +
+                    std::trunc(0.12f * v[View::kHardnessVelocity] * std::max(velocity - 40, 0.0f));
+    }
+    curve(colors.accent, 24);
+    for (int i = 0; i < kBars; i++)
+    {
+        const float y = kOwnBottom - 2 - (bright[i] + 6) / 22 * (kHeight - 4);
+        point(209 + i * 23, y);
+        point(229 + i * 23, y);
+    }
+    endCurve();
+}
+
+// How loud the keys, from low to high, are on the left and on the right.
+void pianoStereo(const Synth& s)
+{
+    const float width = s.view.panelNumbers[SynthModuleView::kWidth];
+    ownPanel(s, 2, { "Width" });
+    constexpr float kMiddle = (kOwnTop + kOwnBottom) / 2;
+    constexpr float kSwing = (kOwnBottom - kOwnTop) / 2 - 2;
+    text(591, kRowSplit + 6, kSmall, colors.accent, "right", 0, OPT_RIGHTX);
+    text(548, kRowSplit + 6, kSmall, colors.wave, "left", 0, OPT_RIGHTX);
+    const float comb = 0.6f * width * width;
+    for (int side = 0; side < 2; side++)
+    {
+        const float sign = side == 0 ? -1.0f : 1.0f;
+        curve(side == 0 ? colors.wave : colors.accent, 24);
+        constexpr int kSteps = 48;
+        for (int i = 0; i <= kSteps; i++)
+        {
+            const float t = static_cast<float>(i) / kSteps;
+            // Keys 12 to 108; the comb filter takes from one side what it gives to the other.
+            const float pan = std::min(0.04f * width, 0.03f) * (t - 0.5f) * 96;
+            const float swing = pan * 0.6f + comb * 0.4f * std::sin(t * 40);
+            point(409 + t * 182, kMiddle - std::clamp(sign * swing, -1.0f, 1.0f) * kSwing);
+        }
+        endCurve();
+    }
+}
+
+// How far each key is off, up to half a semitone.
+void pianoTuning(const Synth& s)
+{
+    using View = SynthModuleView;
+    const auto& v = s.view.panelNumbers;
+    ownPanel(s, 3, { "Fine", "Random", "Stretch" });
+    constexpr float kMiddle = (kOwnTop + kOwnBottom) / 2;
+    constexpr float kSwing = (kOwnBottom - kOwnTop) / 2 - 2;
+    box(609, static_cast<int>(kMiddle), 182, 1, colors.faint);
+    curve(colors.wave, 24);
+    for (int key = 21; key <= 108; key++)
+    {
+        const int away = (key - 60) * (key - 60);
+        const float random = v[View::kRandomTune];
+        float cents = v[View::kFine] + 0.077f * random * random * (static_cast<float>(away % 13) - 6.5f);
+        if (key > 60)
+        {
+            cents += 0.000434f * (v[View::kStretch] - 0.5f) * static_cast<float>(away);
+        }
+        point(609 + static_cast<float>(key - 21) / 87 * 182, kMiddle - std::clamp(2 * cents, -1.0f, 1.0f) * kSwing);
     }
     endCurve();
 }
@@ -1024,18 +1154,28 @@ void envelopes(const void* view)
         cursor(s, SynthModuleView::kPadSpots, SynthModuleView::kKitDrumSpots - 1);
         return;
     }
-    if (s.view.acid)
+    using Own = SynthModuleView::Own;
+    if (s.view.own != Own::kNone)
     {
-        acidSweep(s);
-        acidSteps(s);
-        acidDrive(s);
-        cursor(s, SynthModuleView::kAcidSpots, SynthModuleView::kAcidSpots + SynthModuleView::kUnit - 1);
+        if (s.view.own == Own::kPiano)
+        {
+            pianoStrings(s);
+            pianoHammer(s);
+            pianoStereo(s);
+        }
+        else
+        {
+            acidSweep(s);
+            acidSteps(s);
+            acidDrive(s);
+        }
+        cursor(s, SynthModuleView::kPanelSpots, s.view.lastPanel() - 1);
         return;
     }
     if (s.view.drumCount > 0)
     {
         drums(s);
-        cursor(s, SynthModuleView::kDrumSpots, SynthModuleView::kAcidSpots - 1);
+        cursor(s, SynthModuleView::kDrumSpots, SynthModuleView::kPanelSpots - 1);
         return;
     }
     const auto& all = s.view.envelopes;
@@ -1086,10 +1226,10 @@ void lfos(const void* view)
         kitMasters(s);
         return;
     }
-    if (s.view.acid)
+    if (s.view.own != SynthModuleView::Own::kNone)
     {
-        acidUnit(s);
-        cursor(s, SynthModuleView::kAcidSpots + SynthModuleView::kUnit, SynthModuleView::kSpots - 1);
+        s.view.own == SynthModuleView::Own::kPiano ? pianoTuning(s) : acidUnit(s);
+        cursor(s, s.view.lastPanel(), SynthModuleView::kPadSpots - 1);
         return;
     }
     if (s.view.drumCount > 0)
@@ -1147,10 +1287,10 @@ Rect spotRect(const Synth& s, int spot)
                  ? Rect{ pad.x, pad.y, pad.w, kPadBars - kRowSplit - 3 }
                  : Rect{ padBarMiddle(drum, param) - 9, kPadBars - 2, 18, kPadBarsHeight + 4 };
     }
-    if (spot >= View::kAcidSpots)
+    if (spot >= View::kPanelSpots)
     {
-        const int param = spot - View::kAcidSpots;
-        return s.showEngines && param >= View::kUnit ? Rect{} : acidCell(param);
+        const int param = spot - View::kPanelSpots;
+        return s.showEngines && spot >= view.lastPanel() ? Rect{} : panelCell(view, param);
     }
     if (spot >= View::kDrumSpots)
     {

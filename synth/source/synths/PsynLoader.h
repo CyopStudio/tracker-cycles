@@ -12,7 +12,12 @@ namespace polysynth
 class PsynLoader
 {
   public:
+#ifdef SYNTH_MODULE
+    // Eight engines at once, and the largest ones are 650 and 350 KB in one piece.
+    static constexpr size_t kArenaSize = 3 * 1024 * 1024;
+#else
     static constexpr size_t kArenaSize = 3 * 640 * 1024; // 1,920 KB in external SDRAM
+#endif
     static constexpr size_t kMaxPreloadBytes = 1024 * 1024; // Preload up to 1 MB of .psyn images at boot
 
     struct RescanResult

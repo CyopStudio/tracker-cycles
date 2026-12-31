@@ -319,12 +319,12 @@ int main(int count, char** arguments)
     displayList::setFontMetrics([](uint8_t handle) -> const uint8_t* { return fonts[handle - 1].data; });
     synthModuleDraw::setTheme(themeDefault);
 
-    static ScreenDump dumps[10];
+    static ScreenDump dumps[11];
     int pictures = 0;
-    for (int s = 0; s < 10; s++)
+    for (int s = 0; s < 11; s++)
     {
         FILE* f = fopen((from + "/screen" + std::to_string(s + 1) + ".bin").c_str(), "rb");
-        if (f == nullptr && s == 9)
+        if (f == nullptr && s == 10)
         {
             break; // DRMS, only with EXTRA
         }
@@ -405,7 +405,8 @@ int main(int count, char** arguments)
                                           View::kTypeSpot,         View::kEnvelopeSpots + 4,
                                           View::kDrumSpots + 7,    View::kLfoSpots,
                                           View::kLfoSpots + 3,     View::kNoSpot,
-                                          View::kAcidSpots + View::kSlideTime,
+                                          View::kPanelSpots + View::kSlideTime,
+                                          View::kPanelSpots + View::kHardness,
                                           View::kPadSpots + View::kPadParams + View::kTune };
         good = checkCursor(synth, dumps[s].engine) && good;
         synth.spot = kSpots[s];

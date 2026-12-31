@@ -167,7 +167,7 @@ class HostFiles : public polysynth::FileSystem
     std::vector<std::string> names;
 };
 
-__attribute__((section(".psram"), aligned(32))) uint8_t pool[6 * 1024 * 1024];
+__attribute__((section(".psram"), aligned(32))) uint8_t pool[7 * 1024 * 1024];
 __attribute__((section(".psram"), aligned(32))) uint8_t moduleHeap[1024 * 1024];
 size_t poolUsed = 0;
 
@@ -827,6 +827,179 @@ void testTb303()
     printf("instructions a block: ACD %d, TB303 %d, with square and diode %d\n", acd, saw, most);
 }
 
+// The piano: its patches, chords, the pedal, bends, and what it costs. All other engines are loaded.
+// The two largest plugins and six others, whose voices keep them in memory. For EXTRA=DRMS.psyn.
+void testMemory()
+{
+    const auto typeOf = [](const char* engine)
+    {
+        int type = 0;
+        for (int id : synth->getInstrumentTypeIds())
+        {
+            type = synth->getInstrumentName(id) == engine ? id : type;
+        }
+        return type;
+    };
+    if (typeOf("DRMS") == 0)
+    {
+        printf("no DRMS, so memory isn't tested\n");
+        return;
+    }
+    const char* engines[SynthModule::kSlots] = { "ACD", "CHIP", "DIRT", "FAT", "DRMS", "PHZ", "VAP", "WTFM" };
+    std::string setup;
+    for (int s = 0; s < SynthModule::kSlots; s++)
+    {
+        setup += "slot " + std::to_string(s + 1) + " engine " + engines[s] + " voices 8 level 60\n";
+    }
+    for (const int slot : { 2, 7 })
+    {
+        module.loadSetup({ setup, "" });
+        play(60);
+        std::atomic<bool> busy = false;
+        const SynthModule::Loan loan = module.beginEdit(slot, &busy);
+        for (const char* wanted : { "PERC", "TB303", "PIANO" })
+        {
+            busy = true;
+            play(4);
+            loan.instrument->setVoiceCount(0);
+            std::shared_ptr<polysynth::Patch> patch;
+            {
+                SynthModuleHeap::Scope heap(SynthModuleHeap::Memory::kFast);
+                patch = store->createPatch(typeOf(wanted));
+            }
+            module.adoptPatch(typeOf(wanted), patch, "Init");
+            loan.instrument->assignPatch(patch);
+            {
+                SynthModuleHeap::Scope heap(SynthModuleHeap::Memory::kFastVoice);
+                loan.instrument->setVoiceCount(1);
+            }
+            busy = false;
+            play(4);
+            const char* error = polysynth::takePluginError();
+            printf("slot %d: %d parameters, %s\n",
+                   slot + 1,
+                   static_cast<int>(patch->getMetadata().params.size()),
+                   error != nullptr ? error : wanted);
+            expect(error == nullptr && !patch->getMetadata().params.empty(), "doesn't fit next to DRMS", slot);
+        }
+        module.endEdit(false);
+    }
+}
+
+void testPiano()
+{
+    const int slot = 1;
+    module.loadSetup({ "slot 1 engine ACD channel 7 voices 1 level 60 patch Kaini\n"
+                       "slot 2 engine PIANO channel 8 voices 4 level 60 patch SuperPiano\n"
+                       "slot 3 engine PERC channel 9 voices 1 level 60\n"
+                       "slot 4 engine PHZ channel 10 voices 1 level 60\n"
+                       "slot 5 engine WTFM channel 11 voices 1 level 60\n"
+                       "slot 6 engine DIRT channel 12 voices 1 level 60\n"
+                       "slot 7 engine VAP channel 13 voices 1 level 60\n"
+                       "slot 8 engine FAT channel 14 voices 1 level 60\n",
+                       "" });
+    play(60);
+    printf("%s", module.describeControls(slot).c_str());
+    for (int s = 0; s < SynthModule::kSlots; s++)
+    {
+        expect(module.state(s) == State::kReady, "doesn't fit next to the others", s);
+    }
+    expect(strcmp(module.name(slot), "PIANO") == 0, "engine", slot);
+    expect(module.voices(slot) == 4 && module.patchCount(slot) == 11, "voices and patches", slot);
+    for (int p = 0; p < module.patchCount(slot); p++)
+    {
+        module.selectPatch(slot, p);
+        play(200);
+        float level[2];
+        for (const int loud : { 0, 1 })
+        {
+            send(slot, Message::kNoteOn, 60, loud ? 120 : 60);
+            level[loud] = play(60).peak();
+            send(slot, Message::kNoteOff, 60);
+            play(1200);
+        }
+        printf("%-16s soft %.3f, loud %.3f\n", module.patchName(slot).c_str(), level[0], level[1]);
+        expect(level[0] > 0.002f && level[1] > level[0] * 1.2f, "dynamics", slot);
+        expect(play(20).peak() < 0.001f, "a note hangs", slot);
+    }
+    const auto choose = [&](const char* name)
+    {
+        for (int p = 0; p < module.patchCount(slot); p++)
+        {
+            if (module.patchName(slot, p) == name)
+            {
+                module.selectPatch(slot, p);
+            }
+        }
+        play(200);
+    };
+    choose("SuperPiano");
+    for (const int note : { 48, 60 })
+    {
+        send(slot, Message::kNoteOn, note, 100);
+        play(20);
+        const float hz = pitch();
+        printf("note %d: %.1f Hz\n", note, hz);
+        expect(std::fabs(hz / (440 * std::exp2(static_cast<float>(note - 69) / 12)) - 1) < 0.02f, "pitch", slot);
+        send(slot, Message::kNoteOff, note);
+        play(300);
+    }
+
+    // The pedal, which comes after the note, as a macro from a pattern does.
+    for (const int pedal : { 0, 127 })
+    {
+        send(slot, Message::kNoteOn, 48, 100);
+        send(slot, Message::kControl, 107, pedal);
+        play(40);
+        send(slot, Message::kNoteOff, 48);
+        play(150);
+        const float ringing = play(20).peak();
+        printf("pedal %d: %.4f after the note\n", pedal, ringing);
+        expect(pedal ? ringing > 0.01f : ringing < 0.001f, "pedal", slot);
+    }
+    send(slot, Message::kControl, 107, 0);
+    play(200);
+    expect(play(20).peak() < 0.001f, "the pedal is up, but the note rings", slot);
+
+    // More keys than voices, and let go in another order.
+    choose("Concert");
+    for (int i = 0; i < 24; i++)
+    {
+        send(slot, Message::kNoteOn, 36 + i * 5 % 48, 100);
+        play(6);
+    }
+    for (int i = 23; i >= 0; i--)
+    {
+        send(slot, Message::kNoteOff, 36 + i * 5 % 48);
+        play(1);
+    }
+    play(1500);
+    expect(play(20).peak() < 0.001f, "a note hangs after a chord", slot);
+
+    const auto cost = [](int keys, int note)
+    {
+        for (int i = 0; i < keys; i++)
+        {
+            send(slot, Message::kNoteOn, note + i, 100);
+        }
+        play(20);
+        const uint32_t from = cycles();
+        play(100);
+        const uint32_t used = (cycles() - from) / 100;
+        for (int i = 0; i < keys; i++)
+        {
+            send(slot, Message::kNoteOff, note + i);
+        }
+        play(1500);
+        return static_cast<int>(used);
+    };
+    const int none = cost(0, 0);
+    const int one = cost(1, 60) - none;
+    const int four = cost(4, 60) - none;
+    const int high = cost(4, 100) - none;
+    printf("instructions a block: one note %d, four %d, four high ones %d\n", one, four, high);
+}
+
 // What the screen shows.
 void testView(int s, int picture)
 {
@@ -893,7 +1066,9 @@ void testView(int s, int picture)
     dump.view = view;
     dump.level = module.level(s);
     const bool drums = view.drumCount > 0;
-    expect(drums ? view.drumCount == 6 : view.filter.cutoff.param >= 0 && (view.envelopes[0].shown || view.acid || view.kit),
+    expect(drums ? view.drumCount == 6
+                 : view.filter.cutoff.param >= 0 &&
+                     (view.envelopes[0].shown || view.own != View::Own::kNone || view.kit),
            "nothing to show",
            s);
     if (!drums)
@@ -1015,13 +1190,16 @@ void testViews()
         fclose(f);
         module.loadSetup({ "slot 1 engine DRMS channel 8 voices 1 level 60 patch Init\n", "" });
         play(40);
-        testView(0, 10);
+        testView(0, 11);
         testKit();
     }
     // The ninth picture. It has panels of its own.
     module.loadSetup({ "slot 1 engine TB303 channel 8 voices 1 level 60 patch Cyop 303\n", "" });
     play(40);
     testView(0, 9);
+    module.loadSetup({ "slot 1 engine PIANO channel 9 voices 4 level 60 patch SuperPiano\n", "" });
+    play(40);
+    testView(0, 10);
     module.loadSetup({ "slot 1 engine ACD channel 7 voices 1 level 60 patch Kaini\n", "" });
     play(40);
 }
@@ -1266,6 +1444,11 @@ int main()
     if (strchr(TESTS, 'A') != nullptr)
     {
         testTb303();
+    }
+    if (strchr(TESTS, 'B') != nullptr)
+    {
+        testMemory(); // first, while the piano isn't in memory
+        testPiano();
     }
     if (strchr(TESTS, '3') != nullptr)
     {

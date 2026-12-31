@@ -29,7 +29,18 @@ struct SynthModuleView
     static constexpr int kUnit = 10;
     static constexpr int kQuirk = 11;
     static constexpr int kDrift = 12;
-    static constexpr int kAcids = 13;
+    // Nor has the piano, which shows these.
+    static constexpr int kStringDecay = 0;
+    static constexpr int kStringRelease = 1;
+    static constexpr int kPedal = 2;
+    static constexpr int kHardness = 3;
+    static constexpr int kHardnessVelocity = 4;
+    static constexpr int kDynamics = 5;
+    static constexpr int kWidth = 6;
+    static constexpr int kFine = 7;
+    static constexpr int kRandomTune = 8;
+    static constexpr int kStretch = 9;
+    static constexpr int kPanelValues = 13; // the most of them
 
     // A kit like DRMS: nine drums with the same parameters each, and some for all of them. The
     // panels at the top show one drum, the one that the cursor was on last.
@@ -62,8 +73,8 @@ struct SynthModuleView
         kEnvelopeSpots,                                  // attack, decay, sustain, release
         kLfoSpots = kEnvelopeSpots + 4 * kEnvelopes,     // wave, rate
         kDrumSpots = kLfoSpots + 2 * kLfos,              // level, reverb, delay
-        kAcidSpots = kDrumSpots + 3 * kDrums,
-        kPadSpots = kAcidSpots + kAcids,               // sound, tune, decay, level
+        kPanelSpots = kDrumSpots + 3 * kDrums,
+        kPadSpots = kPanelSpots + kPanelValues,        // sound, tune, decay, level
         kKitDrumSpots = kPadSpots + kPadParams * kKitDrums,
         kMasterSpots = kKitDrumSpots + kDrumParams,
         kSpots = kMasterSpots + kMasters
@@ -81,6 +92,7 @@ struct SynthModuleView
         kHighPass,
         kBandPass,
         kNotch,
+        kGentle, // a low-pass of 6 dB per octave
     };
     struct Filter
     {
@@ -148,9 +160,15 @@ struct SynthModuleView
     std::array<Lfo, kLfos> lfos;
     std::array<Drum, kDrums> drums;
     int drumCount = 0;
-    bool acid = false; // a 303
-    std::array<Value, kAcids> acidValues;
-    std::array<float, kAcids> acidNumbers{};
+    enum class Own : uint8_t
+    {
+        kNone,
+        kAcid, // a 303
+        kPiano,
+    };
+    Own own = Own::kNone; // whose panels it shows in place of envelopes and LFOs
+    std::array<Value, kPanelValues> panelValues;
+    std::array<float, kPanelValues> panelNumbers{};
     bool kit = false; // like DRMS
     int kitDrum = 0;  // the one at the top
     std::array<Pad, kKitDrums> pads;
@@ -175,6 +193,9 @@ struct SynthModuleView
 
     // The parameter there, or kNoParam.
     [[nodiscard]] int paramAt(int spot) const;
+
+    // The first place in the last of its own panels, which is where the LFOs are.
+    [[nodiscard]] int lastPanel() const { return kPanelSpots + (own == Own::kPiano ? kFine : kUnit); }
 
   private:
     struct EnvelopeParams
@@ -250,9 +271,9 @@ inline int SynthModuleView::paramAt(int spot) const
                                        : padParams[(spot - kPadSpots) / kPadParams]
                                                   [(spot - kPadSpots) % kPadParams];
     }
-    if (spot >= kAcidSpots)
+    if (spot >= kPanelSpots)
     {
-        return acid ? acidValues[spot - kAcidSpots].param : kNoParam;
+        return panelValues[spot - kPanelSpots].param;
     }
     if (spot >= kDrumSpots)
     {
