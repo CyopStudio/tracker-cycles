@@ -7,5 +7,6 @@ The module is not built in itself, any source files need to included in build pr
 
 * include - headers with external API of the module 
 * source - main codebase of the module
-* 3rdparty - external library code 
-
+* 3rdparty - external library code
+* synth_screen - checks the synth screen (the visual patch editor) on a computer, with all factory
+  patches, and draws pictures of it

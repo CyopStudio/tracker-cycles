@@ -6,6 +6,7 @@
 #include "PolySynth/Instrument.h"
 #include "PolySynth/Synth.h"
 #include "Synth.h"
+#include "SynthScope.h"
 #include "Platform.h"
 #include "Tracker.h"
 #include "config.h"
@@ -133,6 +134,7 @@ AUDIO_CORE_RAM void PolySynth::update(void)
           { tempBufSendsCommonLeft, tempBufSendsCommonRight },
           std::span<polysynth::AudioBufferRef>(tempSendsBufArray),
           partIdx);
+        synthScope.add(partIdx, tempBufSendsCommonLeft.data(), polysynth::kAudioBufferSize);
 
         bool budgetExceeded =
           (timer != nullptr && (timer->clockCycles() - startCycles) > maxCycles);

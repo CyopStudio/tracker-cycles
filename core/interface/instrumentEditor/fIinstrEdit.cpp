@@ -79,6 +79,7 @@ void cInstrumentEditor::update()
     moduleRefresh = 0;
 #if GUI_HANDLE_SYNTH
     updatePendingSynthModel();
+    updateSynthScreen();
 #endif
 }
 
@@ -222,6 +223,7 @@ void cInstrumentEditor::start(uint32_t options)
     if (prevMode == mtInstEditModeSynthPatchEdit && mode != mtInstEditModeSynthPatchEdit)
     {
         cleanPatchEditorResources();
+        synthParamList = false;
     }
 #endif
 
@@ -319,6 +321,7 @@ void cInstrumentEditor::stop()
     // The "Init patch" popup blocks all inputs but its two buttons, and only those buttons
     // unblock them. The module can be closed under the popup, e.g. when the card is removed.
     ip->unblockAllInputs();
+    hideSynthPictures();
     exitSynthEditor();
     cleanPatchEditorResources();
     cleanMacrosResources();
@@ -1050,6 +1053,7 @@ static void functSwitchMode()
     else if (IE->mode == mtInstEditModeSynthPatchEdit)
     {
         IE->cleanPatchEditorResources();
+        IE->synthParamList = false;
         IE->mode = mtInstEditModeSynth;
     }
 #endif
@@ -2801,7 +2805,8 @@ void cInstrumentEditor::lightUpPadBoard()
     }
 #if GUI_HANDLE_SYNTH
 
-    if (mode == mtInstEditModeSynth || mode == mtInstEditModeSynthMacros)
+    if (mode == mtInstEditModeSynth || mode == mtInstEditModeSynthMacros ||
+        (mode == mtInstEditModeSynthPatchEdit && !synthParamList))
     {
         if (isSynthInstrument(mtProject.values.lastUsedInstrument))
         {
@@ -3006,6 +3011,9 @@ static void functInstrument(uint8_t state)
             }
             display.setControlHide(IE->blankSpaceCover[0]);
         }
+#if GUI_HANDLE_SYNTH
+        IE->hideSynthPictures(true);
+#endif
         mtPopups.showStepPopup(stepPopupInstr, mtProject.values.lastUsedInstrument);
     }
 }
@@ -3047,6 +3055,9 @@ static void functNote(uint8_t value)
         else if (mtPopups.isNoteKeyboardPopupActive())
         {
             int padIdx = mtPopups.getNoteKeyboardFirstPadIdx();
+#if GUI_HANDLE_SYNTH
+            IE->hideSynthPictures();
+#endif
             mtPopups.showStepPopup(stepPopupNote, padIdx);
         }
     }
@@ -3065,6 +3076,9 @@ static void functNote(uint8_t value)
 #else
     if (value == buttonPress)
     {
+#if GUI_HANDLE_SYNTH
+        IE->hideSynthPictures();
+#endif
         mtPopups.showStepPopup(stepPopupNote, -1);
     }
     else if (value == buttonRelease)

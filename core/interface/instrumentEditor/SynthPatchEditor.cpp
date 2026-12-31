@@ -50,6 +50,7 @@ static void functSynthInit();
 static void functSynthInitConfirm();
 static void functSynthInitCancel();
 static void functSynthLoadSampleSlot();
+static void functSynthLoadPatch();
 
 static constexpr int kSampleSlotIdOffset = -1000;
 static inline int encodeSampleSlotId(int slotId)
@@ -151,6 +152,14 @@ void cInstrumentEditor::setSynthPatchEditorScreenFunct()
     ip->setButtonObj(interfaceButton2, buttonPress, functSynthInit);
     ip->setButtonObj(interfaceButton3, buttonPress, functSynthLoadSampleSlot);
     ip->setButtonObj(interfaceButton7, buttonPress, functSynthBack);
+    ip->setButtonObj(interfaceButtonShift, functSynthPatchEditShift);
+
+    if (!synthParamList)
+    {
+        ip->setButtonObj(interfaceButton3, buttonPress, functSynthLoadPatch);
+        setSynthScreenFunct();
+        return;
+    }
 
     ip->setPotObj(interfacePot0, functSynthPatchEditEncoder);
 
@@ -163,7 +172,6 @@ void cInstrumentEditor::setSynthPatchEditorScreenFunct()
     ip->setButtonObj(interfaceButtonInsert, buttonPress, functSynthPatchEditInsert);
 
     ip->setButtonObj(interfaceButtonMiniMiddle, functSynthPatchEditMiniMiddle);
-    ip->setButtonObj(interfaceButtonShift, functSynthPatchEditShift);
 
     ip->setPadsGlobal(functSynthPatchEditPads);
 }
@@ -680,6 +688,11 @@ static void functSynthInit()
         IE->getSynth()->supportsRandomizePatch(syntPartIdx))
     {
         IE->randomizeCurrentPatch();
+        if (!IE->synthParamList)
+        {
+            IE->showSynthPatchEditorScreen();
+            return;
+        }
         IE->showSynthPatchSectionParam(true);
         IE->showSynthPatchSectionParamValue(true);
         IE->showSynthPatchMacroParam(true);
@@ -706,8 +719,18 @@ static void functSynthInitCancel()
     IE->setSynthPatchEditorScreenFunct();
 }
 
+static void functSynthLoadPatch()
+{
+    IE->loadSynthPatch();
+}
+
 static void functSynthBack()
 {
+    if (IE->synthParamList)
+    {
+        IE->leaveSynthParamList();
+        return;
+    }
     sequencer.stopManualNotes();
     IE->cleanPatchEditorResources();
     IE->mode = mtInstEditModeSynth;
@@ -1185,6 +1208,12 @@ void cInstrumentEditor::setSection(int sectionIdx)
 void cInstrumentEditor::showSynthPatchEditorScreen()
 {
     assert(mtProject.values.lastUsedInstrument >= SYNTH_INSTRUMENTS_START_IDX);
+
+    if (!synthParamList)
+    {
+        showSynthScreen();
+        return;
+    }
 
     showTitleBar();
 

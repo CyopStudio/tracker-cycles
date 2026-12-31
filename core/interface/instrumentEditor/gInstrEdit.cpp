@@ -339,10 +339,18 @@ void cInstrumentEditor::initDisplayControls()
     prop2.h = 394;
     blankSpaceCover[0] = display.createControl<cLabel>(&prop2);
     blankSpaceCover[1] = display.createControl<cLabel>(&prop2);
+
+#if GUI_HANDLE_SYNTH
+    initSynthScreen();
+#endif
 }
 
 void cInstrumentEditor::showTitleBar()
 {
+#if GUI_HANDLE_SYNTH
+    hideSynthPictures(); // the synth screen shows them again
+#endif
+
     songTimer.show();
 
     const char* label = nullptr;
@@ -1861,6 +1869,10 @@ void cInstrumentEditor::hideControlUnderMenu()
     display.setControlHide(ccNameListControl[1]);
     display.setControlHide(ccNameListControl[2]);
     display.setControlHide(ccNameListControl[3]);
+
+#if GUI_HANDLE_SYNTH
+    hideSynthPictures();
+#endif
 
     display.refreshControl(label[5]);
 }

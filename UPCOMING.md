@@ -14,6 +14,11 @@
 	* **Reordered `Config → USB → Audio` List (Tracker+ & Tracker Mini)**: If you previously saved a 28-channel USB Audio mode on v1.1.x, re-select your preferred mode once after updating.
 	* **Developer USB Debug Logging (`-DUSB_DEBUG_LOG`)**: Added opt-in `make mini-usb-debug` / `make plus-usb-debug` targets that log USB enumeration, control transfers, hardware port registers, and audio/MIDI stats to `/usb_debug.log` (see [`docs/developer_guide.md`](docs/developer_guide.md)).
 
+* **Visual Synth Patch Editor (Tracker+ & Tracker Mini)**: `Edit Patch` now opens a screen that shows the patch as pictures: the waveform it plays, filter curve, envelopes and LFOs (or the levels and sends of the drums), next to the synth's reverb and delay sends and gain.
+	* The arrow keys go from value to value, the value keys / jog wheel (or **`Shift + Up / Down`**) change it, and **`Delete`** sets the default.
+	* **`All Params`** opens the list of all parameters, samples and Macros at the value under the cursor. **`Back`** returns to the pictures.
+	* **`Load Patch`** is on this screen as well.
+
 ### Changed & Fixed
 
 * **Fixed Static Bursts During SD Sample Preview (All 3 Devices)**: Fixed an issue where previewing samples from the SD card (especially when adjusting `Start` on the Sample Loader crop/import screen with high-bitrate or 24-bit WAV files) could briefly play a burst of static noise before the audio recovered. [Bug Report](https://backstage.polyend.com/t/sample-import-preview-distortion/6100).

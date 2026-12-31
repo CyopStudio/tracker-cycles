@@ -426,6 +426,8 @@ class cInstrumentEditor : public ModuleBase
     void randomizeCurrentPatch();
     void updateSynthPatchInitButtonLabel(bool shiftHeld);
 
+    void loadSynthPatch();
+
     void showSynthParamsScreen();
     void setSynthParamsScreenFunct();
     void setSynthPatchInitPopupFunct();
@@ -537,6 +539,29 @@ class cInstrumentEditor : public ModuleBase
 
     void gridChangeSelection(int direction);
     void setSection(int sectionIdx);
+
+    //----------------------------------
+    // patch editor: the synth screen, which comes first
+
+    static constexpr int kSynthPictures = 5;
+
+    hControl synthPictures[kSynthPictures];
+    bool synthPicturesShown = false;
+    bool synthParamList = false; // the list of parameters is open instead
+    int8_t synthScreenSpot = -1; // the cursor's, a SynthPatchView::Spot
+    uint32_t synthScreenMs = 0;
+
+    void initSynthScreen();
+    void setSynthScreenFunct();
+    void showSynthScreen();
+    void hideSynthPictures(bool right = false);
+    void updateSynthScreen();
+    void refreshSynthScreen(bool all);
+    void moveSynthScreenCursor(int x, int y);
+    void changeSynthScreenValue(int value);
+    void setSynthScreenDefault();
+    void showSynthParamList();
+    void leaveSynthParamList();
 
 #endif
 };

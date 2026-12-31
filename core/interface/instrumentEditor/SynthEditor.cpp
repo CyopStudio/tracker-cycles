@@ -259,6 +259,24 @@ static std::string extractLeafPatchName(std::string pName)
 
 static void functSynthLoad()
 {
+    IE->loadSynthPatch();
+}
+
+// The browser returns to the screen that it was opened from.
+static void showScreenAfterLoading()
+{
+    if (IE->mode == mtInstEditModeSynthPatchEdit)
+    {
+        IE->showSynthPatchEditorScreen();
+    }
+    else
+    {
+        IE->showSynthParamsScreen();
+    }
+}
+
+void cInstrumentEditor::loadSynthPatch()
+{
     IE->commitPendingSynthModel();
     int syntPartIdx = instrumentIdxToMidiChannel(mtProject.values.lastUsedInstrument) - 1;
     assert(syntPartIdx >= 0 && syntPartIdx < kSynthInstrumentsCount);
@@ -397,7 +415,7 @@ static void functSynthLoad()
             mtPopups.show(0, "Error loading patch");
             IE->revertPatch();
             engine.refreshSynthInstrumentParams(mtProject.values.synthPart[syntPartIdx], syntPartIdx);
-            IE->showSynthParamsScreen();
+            showScreenAfterLoading();
             return;
         }
 
@@ -411,7 +429,7 @@ static void functSynthLoad()
         IE->getSynth()->savePatchToWorkspace(syntPartIdx);
         newFileManager.setProjectStructChanged();
         mtPopups.show(0, "Patch loaded");
-        IE->showSynthParamsScreen();
+        showScreenAfterLoading();
     };
 
     cfg.onCancel = [syntPartIdx, patchModified, wasDirty]()
@@ -434,7 +452,7 @@ static void functSynthLoad()
         {
             IE->getSynth()->setPatchDirty(syntPartIdx);
         }
-        IE->showSynthParamsScreen();
+        showScreenAfterLoading();
     };
 
     openGlobalFileBrowser(cfg);
