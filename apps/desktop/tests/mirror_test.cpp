@@ -213,7 +213,8 @@ double litAfter(FakeTracker& t, Visuals& v) {
     desk::MirrorFrame f;
     std::string was = "?";
     std::vector<double> on;
-    for (const double end = steadySeconds() + 2; steadySeconds() < end; usleep(500)) {
+    // four notes: two seconds could hold only two of a slow pattern that has just begun
+    for (const double end = steadySeconds() + 5; on.size() < 4 && steadySeconds() < end; usleep(500)) {
         if (!v.frame(f)) continue;
         const std::string now = code(f, "d1", true);
         if (was.empty() && !now.empty()) on.push_back(steadySeconds());
