@@ -26,6 +26,9 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
   and whether a whole page in Launch stops the other tracks.
 - **Config > General > New project tempo** (60 to 200 BPM): a new project starts
   with that setcps line. At 138, Tidal's own tempo, there is no line, as before.
+- **Config > MIDI devices**: the MIDI channels, CH1 to CH16; pick which of the
+  loaded MIDI device files is on each. The files stay as they are; the channels
+  are kept in `/Tidal/Channels.txt`, for every project.
 - Gone are 17 stock settings that did nothing here: Metronome, Recording options and
   threshold, Performance presets, Pattern divider / arrangement / top info,
   Pads preview, Note display, Numbering mode, Radio region, Notes in and its

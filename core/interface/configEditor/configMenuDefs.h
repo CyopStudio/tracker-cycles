@@ -232,6 +232,7 @@ constexpr const char launchDesc[] = "launchKeys";
 constexpr const char launchPageDesc[] = "launchPage";
 constexpr const char timeDesc[] = "timeKeys";
 constexpr const char perfHoldDesc[] = "movesHold";
+constexpr const char midiDeviceDesc[] = "midiDevice";
 constexpr const char newTempoDesc[] = "newTempo";
 constexpr const char usbAudioDesc[] = "usbAudio";
 #ifdef PLATFORM_IMX

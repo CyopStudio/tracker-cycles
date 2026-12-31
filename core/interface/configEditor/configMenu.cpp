@@ -9,6 +9,10 @@
 #include "polyassert.h"
 
 #include <array>
+#include <new>
+
+#include "cr_section_macros.h"
+#include "../../tidal/tidal_midi.h"
 
 #ifdef TRACKER_MINI
 #include "core/interface.h"
@@ -33,6 +37,7 @@ cMenuGroup menuGeneral(menuBase, "General");
 cMenuGroup menuPerform(menuBase, "Perform");
 #endif
 cMenuGroup menuMidi(menuBase, "MIDI");
+cMenuGroup menuDevices(menuBase, "MIDI devices");
 
 cMenuGroup menuUsb(menuBase, "USB");
 
@@ -322,6 +327,49 @@ cMenuItem melPerf7(menuPerform, "Time: FX2", timeDesc, menuTypeItemListText, &se
 const strItemTypeListValues setupNewTempo{ &mtConfig.general.newTempo, 60, 200, 1, 0 };
 cMenuItem melNewTempo(menuGeneral, "New project tempo", newTempoDesc, menuTypeItemListValues, &setupNewTempo);
 
+// Tracker Cycles: the MIDI channels and the device (/Tidal/Midi/*.txt and the
+// project's own) on each, looked up again each time Config opens
+constexpr int kMaxDevices = 16; // tc::kMaxIdents
+struct ChannelItem
+{
+    strItemTypeListTextWithAction setup;
+    cMenuItem item;
+};
+// raw storage: SDRAM isn't up when static constructors run
+__NOINIT(EXTERNAL_RAM) static uint8_t channelItems[16][sizeof(ChannelItem)] __attribute__((aligned(8)));
+static const char* deviceNames[1 + kMaxDevices] = { "-" };
+static uint8_t channelDevice[16]; // the menu's values: 0 = none, else device + 1
+
+static void channelDevicesRefresh()
+{
+    for (int c = 0; c < 16; c++) channelDevice[c] = (uint8_t)(tidalDeviceOnChannel(c) + 1);
+}
+
+static void channelDeviceApply()
+{
+    for (int c = 0; c < 16; c++)
+    {
+        if (channelDevice[c] == tidalDeviceOnChannel(c) + 1) continue;
+        tidalDeviceSetChannel(c, channelDevice[c] - 1);
+        break; // one row changed; the others follow
+    }
+    channelDevicesRefresh();
+}
+
+static void listChannels()
+{
+    uint8_t n = 1;
+    for (const char* name; n <= kMaxDevices && (name = tidalDeviceName(n - 1)); n++) deviceNames[n] = name;
+    channelDevicesRefresh();
+    const bool first = !menuDevices.getCount();
+    for (int c = 0; c < 16; c++)
+    {
+        ChannelItem* d = (ChannelItem*)channelItems[c];
+        new (&d->setup) strItemTypeListTextWithAction{ &channelDevice[c], n, deviceNames, channelDeviceApply };
+        if (first) new (&d->item) cMenuItem(menuDevices, notesChannel[c + 1], midiDeviceDesc, menuTypeItemListTextWithAction, &d->setup);
+    }
+}
+
 // clang-format on
 
 //=====================================================================================================================================
@@ -334,6 +382,7 @@ hMenuItem activeSubmenu;
 
 void cConfigEditor::createConfigMenu()
 {
+    listChannels();
     activeSubmenu = menuBase.getSelChild();
 
     createMenuBaseList();

@@ -14,7 +14,8 @@ the format are in docs/feature_request.md #2.
 A MIDI identity describes one hardware device: its channel(s), whether it
 is mono / poly / a drum machine, named CC parameters, presets and drum
 sound names. Identities are written on a PC and read when a project loads.
-There is no editor for them on the device.
+On the device only their channel can be changed (Config > MIDI devices,
+section 2).
 
 ## 1. In the code
 
@@ -96,6 +97,16 @@ m4 $ n "0" # s "td3" # midichan 9              -- explicit midichan still wins
   `name` line does. The status screen marks the project's own with `*`
   (`mono* (3,4)`). Two files with one name in the same place are an
   error, as before.
+- **Config > MIDI devices** lists the channels, CH1 to CH16, and picks the
+  device on each (user, 2026-12-31). The files aren't touched:
+  `/Tidal/Channels.txt` keeps a line per channel that was set (`05 td3`), read
+  after the files, for every project. A device is on one channel: put on
+  another, it leaves the old one. A device on no line (never set, replaced by
+  another, or `-` picked) plays on its file's channel, and the list shows it
+  there. A two-channel device's second channel moves by as much as the first
+  (3 4 put on 5: 5 6; past 16 it goes on at 1) and shows its name too.
+  `# midichan` still wins. Notes already queued (up to 0.25 s) keep the old
+  channel.
 - Plain text, UTF-8 / ASCII, one statement per line, words separated by
   spaces or tabs. Upper / lower case matter in names (Tidal is case
   sensitive); keywords are lower case.

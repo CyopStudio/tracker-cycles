@@ -1150,11 +1150,16 @@ void tidalEditorUpdate(Platform* platform) {
         // the SD write (open, write, close) blocks the main loop: only while
         // the scheduler has 0.2 s queued, so it can't cost notes (it waits
         // otherwise; nothing playing counts as ahead)
-        if (gLoaded && gEd->changes() != gSavedChanges && now - gChangedMs >= 2000 && !tidalPlayerCardSuspended() &&
-            newFileManager.getCurrentOperation() == fmNoOperation && tidalPlayerAheadSeconds() >= 0.2f) {
+        if (gLoaded && !tidalPlayerCardSuspended() && newFileManager.getCurrentOperation() == fmNoOperation &&
+            tidalPlayerAheadSeconds() >= 0.2f) {
             char m[96];
-            writeWorkspace(m, sizeof m);
-            gSavedChanges = gEd->changes();  // also on a failure: don't retry every pass; Shift+File reports problems
+            if (!tidalDeviceChannelsUpdate(platform, m, sizeof m)) {
+                gEd->showMessage(m, true);
+                gDirty = true;
+            } else if (gEd->changes() != gSavedChanges && now - gChangedMs >= 2000) {
+                writeWorkspace(m, sizeof m);
+                gSavedChanges = gEd->changes();  // also on a failure: don't retry every pass; Shift+File reports problems
+            }
         }
     }
     // samples loaded on the Tracker's sample screens since: their names
