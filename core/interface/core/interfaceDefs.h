@@ -460,7 +460,7 @@ class InterfaceGlobals
                                                                   "a - CC A / 303 Cutoff",
                                                                   "b - CC B / 303 Reso",
                                                                   "c - CC C / 303 Env Mod",
-                                                                  "d - CC D / 303 Slide",
+                                                                  "d - CC D / 303 Slide/Tie",
                                                                   "e - CC E / 303 Accent",
                                                                   "f - CC F / 303 Octave",
 #else
@@ -523,7 +523,7 @@ class InterfaceGlobals
                                                                        "CC A / 303 Cutoff",
                                                                        "CC B / 303 Reso",
                                                                        "CC C / 303 Env Mod",
-                                                                       "CC D / 303 Slide",
+                                                                       "CC D / 303 Sl/Tie",
                                                                        "CC E / 303 Accent",
                                                                        "CC F / 303 Octave",
 #else

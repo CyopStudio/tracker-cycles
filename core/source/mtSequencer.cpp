@@ -1034,7 +1034,12 @@ AUDIO_CORE_RAM void Sequencer::play_microStep(int row)
         if (gateLength < 0 && stepToSend.note >= 0 && isSynthInstrument(stepToSend.instrument))
         {
             const int gate = tb303Settings().gateLength; // the effect goes first
-            if (gate < kTb303GateFull && !nextNoteSlides(row))
+            bool tied = false; // until the next note or note off
+            for (const auto& effect : stepToSend.fx)
+            {
+                tied = tied || (effect.type == fx.FX_TYPE_SEND_CC_D && tb303::stepTies(effect.value));
+            }
+            if (gate < kTb303GateFull && !tied && !nextNoteSlides(row))
             {
                 playerRow.noteLength = mapClamped<int>(gate, 0, 100, 0, 47);
             }

@@ -96,6 +96,13 @@ extern const int kPresetCount;
 
 constexpr int kMacroCount = 6;
 constexpr int kMacroCc = 102;
+
+// Whether the slide effect of a step (macro 4) ties its note to what follows, past the gate length:
+// around 32, or around 96 together with a slide, which starts at 64.
+constexpr bool stepTies(int value)
+{
+    return (value >= 16 && value < 64) || (value >= 80 && value < 112);
+}
 constexpr size_t kPatchMaxSize = 1024;
 
 struct Patch

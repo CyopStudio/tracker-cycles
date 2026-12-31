@@ -342,6 +342,19 @@ void testHeldNote()
     CHECK(std::fabs(slid[0] / slid[1] - 1.0f) < 0.05f);
 }
 
+// The slide effect's values: slides from 64 on, and a tie around 32 and around 96.
+void testStepTies()
+{
+    for (int value : { 0, 15, 64, 79, 112, 127 })
+    {
+        CHECK(!stepTies(value));
+    }
+    for (int value : { 16, 32, 63, 80, 96, 111 })
+    {
+        CHECK(stepTies(value));
+    }
+}
+
 int main(int argc, char** argv)
 {
     testParams();
@@ -352,6 +365,7 @@ int main(int argc, char** argv)
     testSlideFromReleased();
     testStepEffectsEnd();
     testHeldNote();
+    testStepTies();
     printf(failed ? "%d checks failed\n" : "all checks passed\n", failed);
     return failed != 0;
 }
