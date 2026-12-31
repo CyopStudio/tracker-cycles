@@ -1000,6 +1000,119 @@ void testPiano()
     printf("instructions a block: one note %d, four %d, four high ones %d\n", one, four, high);
 }
 
+// The DX7: patches, pitch, macros after the note, stolen voices, and what it costs.
+void testDx7()
+{
+    const int slot = 1;
+    module.loadSetup({ "slot 1 engine ACD channel 7 voices 1 level 60 patch Kaini\n"
+                       "slot 2 engine DX7 channel 8 voices 8 level 60 patch Organ\n",
+                       "" });
+    play(60);
+    printf("%s", module.describeControls(slot).c_str());
+    expect(strcmp(module.name(slot), "DX7") == 0 && module.state(slot) == State::kReady, "engine", slot);
+    expect(module.voices(slot) == 8 && module.patchCount(slot) == 14, "voices and patches", slot);
+    for (int p = 0; p < module.patchCount(slot); p++)
+    {
+        module.selectPatch(slot, p);
+        play(200);
+        float level[2];
+        for (const int loud : { 0, 1 })
+        {
+            send(slot, Message::kNoteOn, 60, loud ? 120 : 50);
+            level[loud] = play(60).peak();
+            send(slot, Message::kNoteOff, 60);
+            play(1500);
+        }
+        printf("%-16s soft %.3f, loud %.3f\n", module.patchName(slot).c_str(), level[0], level[1]);
+        expect(level[0] > 0.01f && level[1] > level[0] * 0.95f, "dynamics", slot);
+        expect(play(20).peak() < 0.001f, "a note hangs", slot);
+    }
+    const auto choose = [&](const char* name)
+    {
+        for (int p = 0; p < module.patchCount(slot); p++)
+        {
+            if (module.patchName(slot, p) == name)
+            {
+                module.selectPatch(slot, p);
+            }
+        }
+        play(200);
+    };
+    choose("Lead");
+    for (const int note : { 48, 60, 72 })
+    {
+        send(slot, Message::kNoteOn, note, 100);
+        play(20);
+        const float hz = pitch();
+        printf("note %d: %.1f Hz\n", note, hz);
+        expect(std::fabs(hz / (440 * std::exp2(static_cast<float>(note - 69) / 12)) - 1) < 0.02f, "pitch", slot);
+        send(slot, Message::kNoteOff, note);
+        play(300);
+    }
+
+    // The first macro is FM. It comes after the note, as from a pattern.
+    float bright[2];
+    for (const int fm : { 0, 127 })
+    {
+        send(slot, Message::kNoteOn, 48, 100);
+        send(slot, Message::kControl, 102, fm);
+        play(30);
+        play(1);
+        float sum = 0;
+        float steps = 0;
+        for (size_t i = 1; i < out[0].size(); i++)
+        {
+            sum += std::fabs(out[0][i]);
+            steps += std::fabs(out[0][i] - out[0][i - 1]);
+        }
+        bright[fm > 0] = steps / sum;
+        send(slot, Message::kNoteOff, 48);
+        play(300);
+    }
+    printf("FM macro: %.3f to %.3f\n", bright[0], bright[1]);
+    expect(bright[1] > bright[0] * 2, "the FM macro", slot);
+    send(slot, Message::kControl, 102, 64);
+
+    choose("Strings");
+    for (int i = 0; i < 24; i++)
+    {
+        send(slot, Message::kNoteOn, 36 + i * 5 % 48, 100);
+        play(6);
+    }
+    for (int i = 23; i >= 0; i--)
+    {
+        send(slot, Message::kNoteOff, 36 + i * 5 % 48);
+        play(1);
+    }
+    play(1500);
+    expect(play(20).peak() < 0.001f, "a note hangs after a chord", slot);
+
+    const auto cost = [](int keys)
+    {
+        for (int i = 0; i < keys; i++)
+        {
+            send(slot, Message::kNoteOn, 60 + i, 100);
+        }
+        play(20);
+        const uint32_t from = cycles();
+        play(100);
+        const uint32_t used = (cycles() - from) / 100;
+        for (int i = 0; i < keys; i++)
+        {
+            send(slot, Message::kNoteOff, 60 + i);
+        }
+        play(1000);
+        return static_cast<int>(used);
+    };
+    const int none = cost(0);
+    for (const char* name : { "Lead", "Brass", "Organ", "Strings", "Glass Pad", "Free Growl" })
+    {
+        choose(name);
+        const int one = cost(1) - none;
+        printf("instructions a block, %s: one note %d, eight %d\n", name, one, cost(8) - none);
+    }
+}
+
 // What the screen shows.
 void testView(int s, int picture)
 {
@@ -1449,6 +1562,10 @@ int main()
     {
         testMemory(); // first, while the piano isn't in memory
         testPiano();
+    }
+    if (strchr(TESTS, 'D') != nullptr)
+    {
+        testDx7();
     }
     if (strchr(TESTS, '3') != nullptr)
     {
