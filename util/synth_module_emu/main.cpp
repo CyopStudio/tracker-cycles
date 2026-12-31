@@ -849,6 +849,37 @@ void testTb303()
     printf("after a slide: %.0f Hz\n", third);
     expect(std::fabs(third - 130.8f) < 5, "slide for one step", slot);
 
+    // The gate length, at the 120 BPM of no clock: a step is 125 ms, or 43 blocks.
+    send(slot, Message::kControl, 91, 60); // 50 %
+    for (const int slide : { 0, 1 })
+    {
+        send(slot, Message::kNoteOn, 48, 80);
+        const float open = play(19).peak();
+        play(6);
+        const float closed = play(15).peak();
+        send(slot, Message::kNoteOff, 48);
+        send(slot, Message::kNoteOn, 60, 80);
+        send(slot, Message::kControl, kSlideMacro, slide * 127);
+        const float again = play(2).peak();
+        const float start = pitch();
+        play(20);
+        send(slot, Message::kNoteOff, 60);
+        play(300);
+        printf("gate of half a step: %.3f, then %.4f, then %.3f at %.0f Hz\n", open, closed, again, start);
+        expect(open > 0.01f && closed < 0.0005f && again > 0.01f, "gate length", slot);
+        expect(slide ? start > 135 && start < 255 : std::fabs(start - 261.6f) < 6, "a slide after a gap", slot);
+    }
+    send(slot, Message::kNoteOn, 48, 80);
+    send(slot, Message::kNoteOff, 48); // shorter than the gate
+    play(8);
+    expect(play(8).peak() < 0.0005f, "a note shorter than the gate", slot);
+    send(slot, Message::kControl, 91, 127);
+    send(slot, Message::kNoteOn, 48, 80);
+    play(60);
+    expect(play(4).peak() > 0.005f, "a full gate", slot);
+    send(slot, Message::kNoteOff, 48);
+    play(600);
+
     // Instructions in a block, with one held note. "None" is what the module itself takes.
     const auto cost = [](int s)
     {

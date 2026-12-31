@@ -173,7 +173,7 @@ constexpr OwnPanel kAcidPanels[] = {
     { "Filter sweep", SynthModuleView::kAttack, 2 },
     { "Accent, slide", SynthModuleView::kAccent, 4 },
     { "Drive", SynthModuleView::kDrive, 4 },
-    { "Unit", SynthModuleView::kUnit, 3 },
+    { "Unit", SynthModuleView::kUnit, 4 }, // and the gate length
 };
 constexpr OwnPanel kPianoPanels[] = {
     { "Strings", SynthModuleView::kStringDecay, 3 },
@@ -1042,6 +1042,10 @@ void ownPanel(const Synth& s, int p, const char* const (&names)[4])
     panel(p * 200 + 1, kRowSplit, 198, kBottom - kRowSplit, at.title);
     for (int i = 0; i < at.count; i++)
     {
+        if (s.view.panelValues[at.first + i].param < 0)
+        {
+            continue;
+        }
         cell(panelCell(s.view, at.first + i), names[i], s.view.panelValues[at.first + i].text);
     }
 }
@@ -1140,7 +1144,7 @@ void acidUnit(const Synth& s)
 {
     using View = SynthModuleView;
     const auto& v = s.view.panelNumbers;
-    ownPanel(s, 3, { "Unit", "Quirk", "Drift" });
+    ownPanel(s, 3, { "Unit", "Quirk", "Drift", "Gate" });
     const int unit = static_cast<int>(std::lround(v[View::kUnit]));
     for (int i = 0; i < 8; i++)
     {

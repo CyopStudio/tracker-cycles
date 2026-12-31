@@ -722,6 +722,11 @@ its tracker-cycles file. It also runs in the normal Community Edition firmware.
   to a sine, and the unit. The arrow keys and the value buttons change the values below them.
 - **Slides from tracker-cycles** need the note to last its whole step. Up to version 1.2 a `legato` below 1
   ends it before the next one, also with `slid`: leave `legato` out, or make it 1 on those steps.
+- **Gate Len**: ends notes after 5 to 100 % of a step (a sixteenth), also when their key is held for longer. It never
+  makes one longer. Full, as it starts, leaves them as they are played. The step comes from the MIDI clock, so the
+  sequencer has to send that; without it, it is that of 120 BPM. It can't know that the next note will slide, so there
+  a gap stays, the pitch slides and the filter starts again. For a slide without a gap, set Gate Len to Full on the
+  note before it (CC 91 at 127), and back on the next.
 - **Unit** and **Quirk**: eight slightly different units, and how much of the difference to use.
 
 In the tracker-cycles file the values are the real ones (`# dec 0.4`), except the cutoff: 40 is 100 Hz,
@@ -754,6 +759,7 @@ In the tracker-cycles file the values are the real ones (`# dec 0.4`), except th
 | 88 |  | Step Slide | 0 Off, 1 On |
 | 89 |  | Step Accent | 0 Off, 1 On |
 | 90 |  | Step Octave | -2 to 2 |
+| 91 | `gatelen` | Gate Len | 5 to 100 % of a sixteenth, 101 is Full |
 | 84 |  | Volume | 0 to 2 |
 
 ### vap

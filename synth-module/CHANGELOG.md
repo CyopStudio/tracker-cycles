@@ -12,6 +12,7 @@
 - The TB303 has slide, accent and octave as macros, for the steps of a pattern.
 - Over MIDI, the TB303's slide, accent and octave (CC 105 to 107, or 88 to 90) only count for the note they come
   with. The next note without them is normal again.
+- The TB303 has a gate length, Gate Len (CC 91): 5 to 100 % of a step, by the MIDI clock, or Full.
 - The TB303 has its own pictures on the synth's screen: filter sweep, accents and slide, drive, and unit.
 - A new engine, PIANO, with 11 patches and a tracker-cycles file: SuperDirt's `superpiano`, samples included, with
   a pedal, and pictures of its own on the synth's screen. It also plays without this update.

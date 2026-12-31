@@ -43,6 +43,8 @@ struct Params
     bool slide = false; // from the note before, if that one hasn't ended earlier
     bool accentStep = false;
     int octave = 0;
+    // Ends notes after this many seconds, if their key is held for longer. 0 = never.
+    float gateTime = 0.0f;
     // Output
     float drive = 1.8f;
     float asym = 0.6f;      // 0..0.6
@@ -223,8 +225,12 @@ class Voice
     {
         event.note = note;
         event.accent = accentOn;
-        event.overlaps = overlaps && gate;
-        event.follows = gate || (amp > 0.0f && sinceOff < kGrace);
+        event.overlaps = overlaps && pressed;
+        event.follows = pressed || ((amp > 0.0f || cut) && sinceOff < kGrace);
+        event.rested = cut;
+        pressed = true;
+        cut = false;
+        gateTime = 0.0f;
         before = now;
         sinceOn = 0;
         start();
@@ -232,17 +238,18 @@ class Voice
 
     void noteOff()
     {
-        if (gate)
+        if (pressed)
         {
             sinceOff = 0;
         }
+        pressed = false;
         gate = false;
     }
 
     bool sounding() const { return gate || amp > 0.0f; }
 
     // Also while the envelope or the accents still die away unheard: the next note needs them.
-    bool active() const { return sounding() || accentCharge > 0.01f || envelope() > 0.01f; }
+    bool active() const { return pressed || sounding() || accentCharge > 0.01f || envelope() > 0.01f; }
 
     // Any length; the parameters are followed every kStep samples and in between by ramps.
     void render(float* out, size_t length)
@@ -290,7 +297,8 @@ class Voice
         float envRise = 0.0f;
     };
 
-    // Starts the note of `event`. In a slide the pitch glides and nothing is triggered again.
+    // Starts the note of `event`. In a slide the pitch glides and nothing is triggered again, unless
+    // the note before was cut short by the gate time: then only the pitch slides.
     void start()
     {
         steps = { params.slide, params.accentStep, params.octave };
@@ -303,7 +311,7 @@ class Voice
           now.accented ? params.accent * (1.0f + params.accentBuild * accentCharge) : 0.0f;
         jitter[0] = random.bipolar();
         jitter[1] = random.bipolar();
-        if (slid)
+        if (slid && !event.rested)
         {
             now.envFall = envelope();
             now.envGap = 0.0f;
@@ -388,6 +396,12 @@ class Voice
         float cutoffShift = 0.0f;
         float resScale = 1.0f;
         advanceDrift(seconds, cents, cutoffShift, resScale);
+        if (gate && params.gateTime > 0.0f)
+        {
+            cut = gateTime >= params.gateTime;
+            gate = !cut;
+        }
+        gateTime += seconds;
         advanceEnvelopes(seconds);
 
         if (!sounding())
@@ -516,6 +530,9 @@ class Voice
     float jitter[2] = {};
 
     bool gate = false;
+    bool pressed = false; // the key, which may be held for longer than the gate is open
+    bool cut = false;     // the gate has closed before the key was let go
+    float gateTime = 0.0f; // since the note started
     bool jump = true;
     struct
     {
@@ -523,6 +540,7 @@ class Voice
         bool accent = false;
         bool overlaps = false;
         bool follows = false; // the note before it has only just ended, or not at all
+        bool rested = false;  // the gate had closed while its key was held
     } event;
     Steps steps;
     State now;

@@ -18,7 +18,7 @@ PARAMS = {
     "accamt": 0.8, "accbuild": 0.7, "accfrom": 101, "slidetime": 0.06,
     "drive": 1.8, "asym": 0.6,
     "drift": 0.5, "quirk": 0.8, "unit": 0, "volume": 1,
-    "slide": 0, "accstep": 0, "octave": 0,
+    "slide": 0, "accstep": 0, "octave": 0, "gate": 101,
 }
 MACROS = [("Cutoff", "ffreq"), ("Resonance", "res"), ("Env Mod", "env"), ("Slide", "slide"),
           ("Accent", "accstep"), ("Octave", "octave")]

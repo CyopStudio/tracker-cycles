@@ -57,8 +57,12 @@ enum class Tb303ParamId : int
     kSlide,
     kAccentStep,
     kOctave,
+
+    kGate,
 };
 
+constexpr float kGateMin = 5.0f; // percent of a sixteenth note
+constexpr float kGateFull = 101.0f; // as long as the key is held
 constexpr std::array<const char*, 2> kWaveNames = { "Saw", "Square" };
 constexpr std::array<const char*, 2> kFilterNames = { "Ladder", "Diode" };
 constexpr int kUnits = 8;
@@ -87,10 +91,11 @@ class Tb303Voice : public sdk::CustomSynthVoice<Tb303Voice, Tb303ParamId>
 
     void onNoteOff(const InstrumentVoiceContext& /*ctx*/, note_t /*note*/) final { synth.noteOff(); }
 
-    void renderVoiceAudio(const InstrumentVoiceContext& /*ctx*/,
+    void renderVoiceAudio(const InstrumentVoiceContext& ctx,
                           AudioBufferStereoRef outputBuffer) final
     {
         auto out = outputBuffer[0];
+        synth.params.gateTime = gate < kGateFull ? gate * 0.01f * 15.0f / std::max(ctx.tempo, 20.0f) : 0.0f;
         synth.pitchBend = pitchBendSemitones;
         synth.render(out.data(), out.size());
         for (size_t i = 0; i < graph.size(); ++i)
@@ -121,7 +126,7 @@ class Tb303Voice : public sdk::CustomSynthVoice<Tb303Voice, Tb303ParamId>
         auto set = [&](Tb303ParamId id, float val)
         { patch.setParamValue(*id, val, Patch::ParamChangeSource::kPatchAssign); };
 
-        // Tune, Accent From, Unit and Volume stay as they are.
+        // Tune, Accent From, Gate Len, Unit and Volume stay as they are.
         set(Tb303ParamId::kWave, rng.chance(0.4f) ? 1.0f : 0.0f);
         set(Tb303ParamId::kSawCurve, rng.range(0.0f, 0.5f));
         set(Tb303ParamId::kSquareBias, rng.range(-0.5f, 0.5f));
@@ -452,6 +457,21 @@ class Tb303Voice : public sdk::CustomSynthVoice<Tb303Voice, Tb303ParamId>
                         [](auto& voice, auto val)
                         { voice.synth.params.octave = static_cast<int>(std::lround(*val)); });
 
+        helper.addParam(*Id::kGate,
+                        {
+                          .displayName = "Gate Len",
+                          .defaultValue = kGateFull,
+                          .minValue = kGateMin,
+                          .maxValue = kGateFull,
+                          .midiCC = 91,
+                          .valueFormatter = [](const Patch&, Patch::paramvalue_t v)
+                          {
+                              const float percent = std::round(v);
+                              return percent < kGateFull ? fmt::format("{:.0f} %", percent) : std::string("Full");
+                          },
+                        },
+                        [](auto& voice, auto val) { voice.gate = std::round(*val); });
+
         const auto params = [](std::initializer_list<Id> ids)
         {
             std::vector<EditorElement> elements;
@@ -491,7 +511,7 @@ class Tb303Voice : public sdk::CustomSynthVoice<Tb303Voice, Tb303ParamId>
               .elements = params({ Id::kDrive, Id::kAsymmetry }) },
             { .name = "Voice",
               .shortName = "Voice",
-              .elements = params({ Id::kDrift, Id::kQuirk, Id::kUnit, Id::kVolume }) },
+              .elements = params({ Id::kGate, Id::kDrift, Id::kQuirk, Id::kUnit, Id::kVolume }) },
         };
         metadata.layout23 = metadata.layoutFlat;
 
@@ -522,6 +542,7 @@ class Tb303Voice : public sdk::CustomSynthVoice<Tb303Voice, Tb303ParamId>
   private:
     tb303::Voice synth{ sdk::kSampleRate };
     float accentFrom = 101.0f;
+    float gate = kGateFull;
     std::array<float, 64> graph{};
 };
 

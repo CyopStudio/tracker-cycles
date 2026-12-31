@@ -477,6 +477,11 @@ void SynthModuleView::find(const Patch& patch)
     }
     if (own == Own::kAcid)
     {
+        const auto gate = std::ranges::find_if(metadata.params, [](const auto& p) { return p.displayName == "Gate Len"; });
+        if (gate != metadata.params.end())
+        {
+            panelValues[kGate].param = static_cast<int>(gate - metadata.params.begin());
+        }
         for (auto& wave : waves)
         {
             const std::string name = wave.name;
