@@ -1313,6 +1313,13 @@ void testViews()
     module.loadSetup({ "slot 1 engine PIANO channel 9 voices 4 level 60 patch SuperPiano\n", "" });
     play(40);
     testView(0, 10);
+    // An operator goes wherever its algorithm sends it, or anywhere at all.
+    module.loadSetup({ "slot 1 engine DX7 channel 7 voices 4 level 60 patch Tine Piano\n", "" });
+    play(40);
+    testView(0, 12);
+    module.loadSetup({ "slot 1 engine DX7 channel 7 voices 4 level 60 patch Free Growl\n", "" });
+    play(40);
+    testView(0, 13);
     module.loadSetup({ "slot 1 engine ACD channel 7 voices 1 level 60 patch Kaini\n", "" });
     play(40);
 }

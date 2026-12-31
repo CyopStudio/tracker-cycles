@@ -32,6 +32,7 @@ psyn:
 	@mkdir -p "$(OUT_DIR)/System/Synths"
 	@cp "$(SYNTH_DIR)"/prebuilt/*.psyn "$(OUT_DIR)/System/Synths/"
 	@cp "$(ROOT_DIR)"/synth-plugin-sdk/build/*.psyn "$(OUT_DIR)/System/Synths/"
+	@cp "$(ROOT_DIR)/synth-plugin-sdk/engines/LICENSE-APACHE-2.0.txt" "$(OUT_DIR)/System/Synths/LICENSE-DX7.txt"
 
 original:
 	@echo "=================================================================="

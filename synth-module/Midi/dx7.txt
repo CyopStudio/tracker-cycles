@@ -1,0 +1,62 @@
+-- DX7 on Tracker Synths: FM, 6 operators, like a DX7
+-- Values are the DX7's own: # alg 5, # amp2 78. Two are different: ratio 0 is 0.5, and
+-- detune is -7 to 7. Patches: # progNum N, with the number that the module shows.
+-- Not one of the module's first eight engines: give it to a synth there, on this channel,
+-- which is CHIP's in the first setup.
+name    dx7
+type    poly
+channel 9
+
+cc level        7
+cc pan         10            -- 64 is the middle
+cc room         8            -- reverb send
+cc delay        9            -- delay send
+
+-- all operators
+cc alg         70 1 33       -- Algorithm: 33 is Free
+cc feedback    71 0 7        -- Feedback
+cc fmamt       74 0 2        -- FM: 1 is as in the patch
+cc attack      75 -50 50     -- Attack: 0 is as in the patch, more is longer
+cc decay       72 -50 50     -- Decay
+cc release     73 -50 50     -- Release
+cc transpose   76 -24 24     -- Transpose
+
+-- levels
+cc amp1        14 0 99
+cc amp2        15 0 99
+cc amp3        16 0 99
+cc amp4        17 0 99
+cc amp5        18 0 99
+cc amp6        19 0 99
+
+-- ratios: 0 is 0.5
+cc ratio1      20 0 31
+cc ratio2      21 0 31
+cc ratio3      22 0 31
+cc ratio4      23 0 31
+cc ratio5      24 0 31
+cc ratio6      25 0 31
+
+-- ratios, in hundredths
+cc fine1       26 0 99
+cc fine2       27 0 99
+cc fine3       28 0 99
+cc fine4       29 0 99
+cc fine5       30 0 99
+cc fine6       31 0 99
+
+-- detune
+cc detune1     46 -7 7
+cc detune2     47 -7 7
+cc detune3     48 -7 7
+cc detune4     49 -7 7
+cc detune5     50 -7 7
+cc detune6     51 -7 7
+
+-- LFO
+cc lfospeed    54 0 99       -- LFO Speed
+cc lfowave     55 0 5        -- LFO Wave: Triangle, Saw Down, Saw Up, Square, Sine, Random
+cc lfodelay    77 0 99       -- LFO Delay
+cc lfopitch    78 0 99       -- LFO Pitch
+cc lfoamp      79 0 99       -- LFO Amp
+cc pmsens      80 0 7        -- Pitch Sens

@@ -20,6 +20,9 @@
 - More memory for synth plugins (3 MB, from 1.9), so that PIANO fits next to DRMS and the others. Before, it
   could be silent, without a screen and with "Error loading patch". Sample memory is 1.1 MB smaller for it.
 - A synth that can't be loaded now says why.
+- A new engine, DX7, with 14 patches, a tracker-cycles file and its own pictures on the synth's screen: FM with six
+  operators, which plays a DX7's voices. A page in `synth-plugin-sdk/tools` makes patches of its `.syx` banks. A 33rd
+  algorithm lets every operator go to every other one, as in SuperDirt's `superfm`.
 
 ## [1.0.0] - 2026-12-27
 

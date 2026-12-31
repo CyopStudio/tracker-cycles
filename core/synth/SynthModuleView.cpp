@@ -2,6 +2,7 @@
 #include "SynthModuleView.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string_view>
@@ -27,6 +28,46 @@ constexpr PanelNames kAcidNames = {
 };
 constexpr PanelNames kPianoNames = {
     "Decay", "Release", "Pedal", "Hardness", "Vel Hardness", "Dynamics", "Width", "Fine", "Random", "Stretch",
+};
+constexpr PanelNames kFmNames = {
+    "OP1 Level",  "OP2 Level",  "OP3 Level",  "OP4 Level",  "OP5 Level",  "OP6 Level", "OP1 Coarse", "OP2 Coarse",
+    "OP3 Coarse", "OP4 Coarse", "OP5 Coarse", "OP6 Coarse", "LFO Pitch", "LFO Amp",    "LFO Delay",
+};
+// The DX7's algorithms: for each operator, and last the output, a bit for each operator that goes
+// there. An operator that goes to itself, or to one above, is the feedback.
+constexpr uint8_t kAlgorithms[32][SynthModuleView::kOperators + 1] = {
+    { 0x02, 0x00, 0x08, 0x10, 0x20, 0x20, 0x05 }, // 1
+    { 0x02, 0x02, 0x08, 0x10, 0x20, 0x00, 0x05 },
+    { 0x02, 0x04, 0x00, 0x10, 0x20, 0x20, 0x09 },
+    { 0x02, 0x04, 0x00, 0x10, 0x20, 0x08, 0x09 },
+    { 0x02, 0x00, 0x08, 0x00, 0x20, 0x20, 0x15 }, // 5
+    { 0x02, 0x00, 0x08, 0x00, 0x20, 0x10, 0x15 },
+    { 0x02, 0x00, 0x18, 0x00, 0x20, 0x20, 0x05 },
+    { 0x02, 0x00, 0x18, 0x08, 0x20, 0x00, 0x05 },
+    { 0x02, 0x02, 0x18, 0x00, 0x20, 0x00, 0x05 },
+    { 0x02, 0x04, 0x04, 0x30, 0x00, 0x00, 0x09 }, // 10
+    { 0x02, 0x04, 0x00, 0x30, 0x00, 0x20, 0x09 },
+    { 0x02, 0x02, 0x38, 0x00, 0x00, 0x00, 0x05 },
+    { 0x02, 0x00, 0x38, 0x00, 0x00, 0x20, 0x05 },
+    { 0x02, 0x00, 0x08, 0x30, 0x00, 0x20, 0x05 },
+    { 0x02, 0x02, 0x08, 0x30, 0x00, 0x00, 0x05 }, // 15
+    { 0x16, 0x00, 0x08, 0x00, 0x20, 0x20, 0x01 },
+    { 0x16, 0x02, 0x08, 0x00, 0x20, 0x00, 0x01 },
+    { 0x0e, 0x00, 0x04, 0x10, 0x20, 0x00, 0x01 },
+    { 0x02, 0x04, 0x00, 0x20, 0x20, 0x20, 0x19 },
+    { 0x04, 0x04, 0x04, 0x30, 0x00, 0x00, 0x0b }, // 20
+    { 0x04, 0x04, 0x04, 0x20, 0x20, 0x00, 0x1b },
+    { 0x02, 0x00, 0x20, 0x20, 0x20, 0x20, 0x1d },
+    { 0x00, 0x04, 0x00, 0x20, 0x20, 0x20, 0x1b },
+    { 0x00, 0x00, 0x20, 0x20, 0x20, 0x20, 0x1f },
+    { 0x00, 0x00, 0x00, 0x20, 0x20, 0x20, 0x1f }, // 25
+    { 0x00, 0x04, 0x00, 0x30, 0x00, 0x20, 0x0b },
+    { 0x00, 0x04, 0x04, 0x30, 0x00, 0x00, 0x0b },
+    { 0x02, 0x00, 0x08, 0x10, 0x10, 0x00, 0x25 },
+    { 0x00, 0x00, 0x08, 0x00, 0x20, 0x20, 0x17 },
+    { 0x00, 0x00, 0x08, 0x10, 0x10, 0x00, 0x27 }, // 30
+    { 0x00, 0x00, 0x00, 0x00, 0x20, 0x20, 0x1f },
+    { 0x00, 0x00, 0x00, 0x00, 0x00, 0x20, 0x3f },
 };
 constexpr std::array<std::string_view, SynthModuleView::kMasters> kMasterNames = {
     "Decay Scale", "Squash", "Drive", "Saturate", "Volume",
@@ -245,6 +286,78 @@ void SynthModuleView::readKit(const Patch& patch)
     textOf(padText, patch, paramAt(padSpot));
 }
 
+// It has no filter: that panel is for how the operators are connected.
+void SynthModuleView::findFm(const Patch::Metadata& metadata)
+{
+    const auto& main = metadata.layoutFlat.sections[0];
+    envelopeParams = {}; // the numbers of those are for something else here
+    waves = {};
+    int wave = 0;
+    for (const char* name : { "Attack", "Decay", "Release", "Volume" })
+    {
+        snprintf(waves[wave].name, sizeof(waves[wave].name), "%s", name);
+        waves[wave++].value.param = paramCalled(metadata, main, name);
+    }
+    filterType = paramCalled(metadata, main, "Algorithm");
+    filter.envelope.param = paramCalled(metadata, main, "Transpose");
+    for (const auto& section : metadata.layoutFlat.sections)
+    {
+        if (const int speed = paramCalled(metadata, section, "LFO Speed"); speed >= 0)
+        {
+            lfoParams[0] = { .rate = speed, .wave = paramCalled(metadata, section, "LFO Wave") };
+        }
+    }
+}
+
+// The parameters of a voice are in the order of the DX7's own voices: 21 for each operator, from
+// the sixth on. What the free algorithm needs comes after them.
+void SynthModuleView::readFm(const Patch& patch)
+{
+    constexpr int kEach = 21;
+    constexpr int kFixed = 17; // then coarse, fine
+    const int first = panelValues[kOpLevel + kOperators - 1].param - 16;
+    const float times[] = { valueOf(patch, waves[0].value.param), valueOf(patch, waves[1].value.param), valueOf(patch, waves[1].value.param),
+                            valueOf(patch, waves[2].value.param) };
+    for (int o = 0; o < kOperators; o++)
+    {
+        auto& op = operators[o];
+        const int at = first + (kOperators - 1 - o) * kEach;
+        for (int i = 0; i < 4; i++)
+        {
+            op.rates[i] = std::clamp(valueOf(patch, at + i) - times[i], 0.0f, 99.0f);
+            op.levels[i] = valueOf(patch, at + 4 + i);
+        }
+        op.level = panelNumbers[kOpLevel + o];
+        const float coarse = valueOf(patch, at + kFixed + 1);
+        const float fine = valueOf(patch, at + kFixed + 2);
+        if (valueOf(patch, at + kFixed) > 0.5f)
+        {
+            const float hz = std::pow(10.0f, static_cast<float>(static_cast<int>(coarse) & 3) + fine / 100);
+            snprintf(op.ratio, sizeof(op.ratio), hz < 100 ? "%.1fHz" : "%.0fHz", static_cast<double>(hz));
+        }
+        else
+        {
+            snprintf(op.ratio, sizeof(op.ratio), "x%.2f", static_cast<double>((coarse < 1 ? 0.5f : coarse) * (1 + fine / 100)));
+        }
+    }
+
+    const int algorithm = static_cast<int>(valueOf(patch, filterType) + 0.5f);
+    freeRouting = algorithm >= 32;
+    const auto& params = patch.getMetadata().params;
+    const auto self = std::ranges::find_if(params, [](const auto& p) { return p.displayName == "OP1 Self"; });
+    const int matrix = static_cast<int>(self - params.begin());
+    for (int to = 0; to <= kOperators; to++)
+    {
+        for (int from = 0; from < kOperators; from++)
+        {
+            const int param = matrix + to * kOperators + from;
+            routing[to][from] = !freeRouting ? static_cast<float>(kAlgorithms[algorithm][to] >> from & 1)
+                                : param < static_cast<int>(params.size()) ? fraction(patch, param)
+                                                                          : 0.0f;
+        }
+    }
+}
+
 void SynthModuleView::find(const Patch& patch)
 {
     const auto& metadata = patch.getMetadata();
@@ -259,6 +372,7 @@ void SynthModuleView::find(const Patch& patch)
     drumParams = {};
     drumCount = 0;
     own = Own::kNone;
+    freeRouting = false;
     panelValues = {};
     kit = false;
     foundDrum = -1;
@@ -353,7 +467,14 @@ void SynthModuleView::find(const Patch& patch)
         panelValues = found;
         return true;
     };
-    own = findAll(kAcidNames) ? Own::kAcid : findAll(kPianoNames) ? Own::kPiano : Own::kNone;
+    own = findAll(kAcidNames)    ? Own::kAcid
+          : findAll(kPianoNames) ? Own::kPiano
+          : findAll(kFmNames)    ? Own::kFm
+                                 : Own::kNone;
+    if (own == Own::kFm)
+    {
+        findFm(metadata);
+    }
     if (own == Own::kAcid)
     {
         for (auto& wave : waves)
@@ -446,6 +567,10 @@ void SynthModuleView::read(const SynthModule& module, int slot)
         readValue(panelValues[i], *patch);
         panelNumbers[i] = valueOf(*patch, panelValues[i].param);
     }
+    if (own == Own::kFm)
+    {
+        readFm(*patch);
+    }
     if (own == Own::kAcid)
     {
         // Its own text is too long for the panel.
@@ -516,6 +641,15 @@ void SynthModuleView::read(const SynthModule& module, int slot)
         if (params.wave >= 0)
         {
             snprintf(lfo.name, sizeof(lfo.name), only ? "LFO" : "LFO %d", l + 1);
+            if (own == Own::kFm)
+            {
+                // Its own order of the waves, and a speed from 0 to 99.
+                static constexpr Wave kWaveOf[] = { Wave::kTriangle, Wave::kRampDown, Wave::kRampUp,
+                                                    Wave::kSquare,   Wave::kSine,     Wave::kRandom };
+                lfo.wave = kWaveOf[static_cast<int>(lfo.wave)];
+                lfo.hz = lfo.hz <= 65 ? 0.0625f + 0.1723f * lfo.hz : 11.3f + 1.118f * (lfo.hz - 65);
+                snprintf(lfo.rate, sizeof(lfo.rate), "%.1f Hz", static_cast<double>(lfo.hz));
+            }
             continue;
         }
         // CHIP's vibrato and OXIDE's drift: sines, the second with only a depth.

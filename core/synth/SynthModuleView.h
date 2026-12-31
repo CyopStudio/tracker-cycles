@@ -40,7 +40,14 @@ struct SynthModuleView
     static constexpr int kFine = 7;
     static constexpr int kRandomTune = 8;
     static constexpr int kStretch = 9;
-    static constexpr int kPanelValues = 13; // the most of them
+    // And an FM synth: for each of its operators, then for its LFO.
+    static constexpr int kOperators = 6;
+    static constexpr int kOpLevel = 0;
+    static constexpr int kOpCoarse = kOpLevel + kOperators;
+    static constexpr int kLfoPitch = kOpCoarse + kOperators;
+    static constexpr int kLfoAmp = kLfoPitch + 1;
+    static constexpr int kLfoDelay = kLfoPitch + 2;
+    static constexpr int kPanelValues = 15; // the most of them
 
     // A kit like DRMS: nine drums with the same parameters each, and some for all of them. The
     // panels at the top show one drum, the one that the cursor was on last.
@@ -165,10 +172,22 @@ struct SynthModuleView
         kNone,
         kAcid, // a 303
         kPiano,
+        kFm, // six operators
     };
     Own own = Own::kNone; // whose panels it shows in place of envelopes and LFOs
     std::array<Value, kPanelValues> panelValues;
     std::array<float, kPanelValues> panelNumbers{};
+    struct Operator
+    {
+        char ratio[10] = {}; // or Hz
+        std::array<float, 4> rates{};
+        std::array<float, 4> levels{};
+        float level = 0;
+    };
+    std::array<Operator, kOperators> operators;
+    // How much operator `from` goes to each of the six, and to the output: 0..1.
+    std::array<std::array<float, kOperators>, kOperators + 1> routing{};
+    bool freeRouting = false; // not one of the 32 algorithms
     bool kit = false; // like DRMS
     int kitDrum = 0;  // the one at the top
     std::array<Pad, kKitDrums> pads;
@@ -195,7 +214,10 @@ struct SynthModuleView
     [[nodiscard]] int paramAt(int spot) const;
 
     // The first place in the last of its own panels, which is where the LFOs are.
-    [[nodiscard]] int lastPanel() const { return kPanelSpots + (own == Own::kPiano ? kFine : kUnit); }
+    [[nodiscard]] int lastPanel() const
+    {
+        return kPanelSpots + (own == Own::kPiano ? kFine : own == Own::kFm ? kLfoPitch : kUnit);
+    }
 
   private:
     struct EnvelopeParams
@@ -218,6 +240,8 @@ struct SynthModuleView
     void findKit(const polysynth::Patch::Metadata& metadata);
     void findKitDrum(const polysynth::Patch::Metadata& metadata);
     void readKit(const polysynth::Patch& patch);
+    void findFm(const polysynth::Patch::Metadata& metadata);
+    void readFm(const polysynth::Patch& patch);
 
     int foundSlot = -1;
     uint32_t foundGeneration = 0;
