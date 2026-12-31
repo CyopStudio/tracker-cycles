@@ -56,14 +56,14 @@ struct Options {
 
 // SuperDirt synths (and common SynthDefs) -> the nearest engine of Tracker Synths
 std::map<string, string> gSynths = {
-    {"superpiano", "piano"}, {"superfm", "dx7"},      {"supervibe", "wtfm"},  {"supergong", "wtfm"},
+    {"superpiano", "cpiano"}, {"superfm", "cx7"},     {"supervibe", "wtfm"},  {"supergong", "wtfm"},
     {"rhodes", "wtfm"},     {"bell", "wtfm"},         {"fmtribe", "wtfm"},    {"supermandolin", "phz"},
     {"superfork", "phz"},   {"superhex", "phz"},      {"superhammond", "vap"}, {"supersaw", "fat"},
     {"superreese", "fat"},  {"supertron", "fat"},     {"superprimes", "fat"}, {"pbass", "fat"},
     {"bass8", "fat"},       {"sawbass", "fat"},       {"cs80lead", "vap"},    {"prophet", "vap"},
     {"superpwm", "chip"},   {"supersquare", "chip"},  {"superchip", "chip"},  {"supercomparator", "dirt"},
-    {"supernoise", "dirt"}, {"superzow", "phz"},      {"superstatic", "dirt"}, {"tb303", "tb303"},
-    {"acid303", "tb303"},   {"acid309", "tb303"},     {"super808", "perc"},   {"superkick", "perc"},
+    {"supernoise", "dirt"}, {"superzow", "phz"},      {"superstatic", "dirt"}, {"tb303", "cp303"},
+    {"acid303", "cp303"},   {"acid309", "cp303"},     {"super808", "perc"},   {"superkick", "perc"},
     {"superhat", "perc"},   {"supersnare", "perc"},   {"superclap", "perc"},  {"supersiren", "perc"}};
 
 vector<string> sortedFiles(const string& dir) {
@@ -507,31 +507,31 @@ void renameControl(tc::Program& p, uint16_t app, const char* to) {
 
 double to127(double v) { return std::min(127.0, std::max(0.0, v * 127)); }
 double hzTo127(double v) { return std::min(127.0, std::max(0.0, log2(std::max(v, 20.0) / 20) / 10 * 127)); }
-// TB303's cutoff goes to 10 kHz, on the engines' curve
-double hzToTb303(double v) { return std::min(127.0, std::max(0.0, log10((std::max(v, 20.0) - 20) / 9980 * 999 + 1) / 3 * 127)); }
+// CP303's cutoff goes to 10 kHz, on the engines' curve
+double hzToCp303(double v) { return std::min(127.0, std::max(0.0, log10((std::max(v, 20.0) - 20) / 9980 * 999 + 1) / 3 * 127)); }
 
 // SuperDirt's and the tb303's controls on a synth engine
 struct Swap {
     const char *from, *to;
     int scale;  // 0 as it is, 1: 0..1 -> 0..127, 2: Hz -> 0..127
-    enum On { Any, Acid, Acd, Tb303 } on;  // Acid: acd and tb303
+    enum On { Any, Acid, Acd, Cp303 } on;  // Acid: acd and cp303
 };
 static const Swap kSwaps[] = {
     {"ffreq", "cutoff", 2, Swap::Acid},      {"cutoff", "cutoff", 2, Swap::Any},     {"lpf", "cutoff", 2, Swap::Any},
-    {"resonance", "res", 0, Swap::Tb303},    {"lpq", "res", 0, Swap::Tb303},         {"envmod", "env", 0, Swap::Tb303},
-    {"decay", "dec", 0, Swap::Tb303},        {"unit", "unitnr", 0, Swap::Tb303},     {"res", "resonance", 1, Swap::Acd},
+    {"resonance", "res", 0, Swap::Cp303},    {"lpq", "res", 0, Swap::Cp303},         {"envmod", "env", 0, Swap::Cp303},
+    {"decay", "dec", 0, Swap::Cp303},        {"unit", "unitnr", 0, Swap::Cp303},     {"res", "resonance", 1, Swap::Acd},
     {"resonance", "resonance", 1, Swap::Any}, {"lpq", "resonance", 1, Swap::Any},    {"env", "fegdepth", 1, Swap::Acd},
     {"envmod", "fegdepth", 1, Swap::Acd},    {"dec", "fdecay", 1, Swap::Acd},        {"decay", "fdecay", 1, Swap::Acd},
     {"room", "room", 1, Swap::Any},          {"delay", "delay", 1, Swap::Any},       {"slide", "slid", 0, Swap::Acid},
     {"isSlide", "slid", 0, Swap::Acid},      {"accent", "acc", 0, Swap::Acid},       {"gatelen", "legato", 0, Swap::Acid}};
 
 bool swapFits(const Swap& s, const string& engine) {
-    const bool acd = engine == "acd", tb = engine == "tb303";
-    return s.on == Swap::Any || (s.on == Swap::Acid && (acd || tb)) || (s.on == Swap::Acd && acd) || (s.on == Swap::Tb303 && tb);
+    const bool acd = engine == "acd", tb = engine == "cp303";
+    return s.on == Swap::Any || (s.on == Swap::Acid && (acd || tb)) || (s.on == Swap::Acd && acd) || (s.on == Swap::Cp303 && tb);
 }
 
 // Engines made after a SuperDirt synth take its controls with its values
-bool sameValues(const string& engine) { return engine == "tb303" || engine == "piano"; }
+bool sameValues(const string& engine) { return engine == "cp303" || engine == "cpiano"; }
 
 // A note carries tc::kMaxParamCcs of a synth's controls. Past that the ones
 // that never change go to the patch, the least heard first.
@@ -946,7 +946,7 @@ bool dropControls(Block& b, Project& pr) {
         for (const auto& s : kSwaps) {
             if (name != s.from || !swapFits(s, b.engine)) continue;
             if (s.scale && (!id || !id->param(s.to))) break;
-            if (s.scale && !scaleValues(p, arg, s.scale == 1 ? to127 : b.engine == "tb303" ? hzToTb303 : hzTo127)) break;
+            if (s.scale && !scaleValues(p, arg, s.scale == 1 ? to127 : b.engine == "cp303" ? hzToCp303 : hzTo127)) break;
             if (name != s.to) b.remark(name + " became " + s.to);
             renameControl(p, app, s.to);
             return true;
@@ -971,10 +971,10 @@ bool dropControls(Block& b, Project& pr) {
         for (const auto& v : b.patchValues) l += (l.empty() ? "" : ", ") + v;
         b.remark("a note carries " + std::to_string(tc::kMaxParamCcs) + " controls. Set these in the " + b.engine + " patch: " + l);
     }
-    if (b.engine == "dx7")
+    if (b.engine == "cx7")
         for (const auto& d : dropped)
             if (!d.compare(0, 3, "amp") || !d.compare(0, 3, "mod") || !d.compare(0, 5, "ratio") || !d.compare(0, 2, "eg") || d == "feedback") {
-                b.remark("the sound's own settings (amp, ratio, mod, eg...) become a patch with Tracker Synths' dx7_banks.html: paste them there");
+                b.remark("the sound's own settings (amp, ratio, mod, eg...) become a patch with Tracker Synths' cx7_banks.html: paste them there");
                 break;
             }
     finish(b, cps, pr);
@@ -1448,7 +1448,7 @@ string report(const Project& pr) {
         std::set<string> extra;
         for (const auto& s : pr.swaps) {
             r += "  " + s.first + " -> " + s.second + "\n";
-            if (s.second == "tb303" || s.second == "piano" || s.second == "dx7") extra.insert(s.second);
+            if (s.second == "cp303" || s.second == "cpiano" || s.second == "cx7") extra.insert(s.second);
         }
         for (const auto& e : extra)
             r += "  " + e + " isn't one of the module's first eight engines: put it on a synth there, on channel " + std::to_string(idents().find(e.c_str())->chan[0] + 1) + "\n";
@@ -1593,7 +1593,7 @@ void usage() {
           "  --into NAME       all songs in one project of that name, a page or more each\n"
           "                    (without it: a project per song)\n"
           "  --add-to PROJECT  new pages in this project; what it has stays as it is\n"
-          "  --synth NAME=ENG  play a synth with this engine: acd chip dirt dx7 fat perc phz piano tb303 vap wtfm\n"
+          "  --synth NAME=ENG  play a synth with this engine: acd chip cp303 cpiano cx7 dirt fat perc phz vap wtfm\n"
           "  --used-only       take only the samples the code plays, not whole small folders\n"
           "  --cycles N        how many cycles to read and compare (default 128)\n"
           "  --midi DIR        the engines' MIDI files (default: beside the program)\n"
