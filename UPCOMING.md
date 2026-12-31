@@ -13,6 +13,7 @@
 	* **`Instrument Params`** opens its own screen while `S1` is selected: all parameters, level, pan, reverb / delay send, 11 built-in patches, saving patches of your own to `/System/Synths/Patches/CP303`. Patches in the `TB303` folder of CE303 1.2.0b are listed as well.
 	* Overlapping notes slide, a velocity of 101 or more is an accent. The step effects `a`-`f` are cutoff, resonance, env mod, slide, accent and octave. The last three only count for the step that they are on.
 	* **`Gate Len`** on its screen: how long pattern notes last, 5 to 100 % of a step (50 % at first) or **`Full`**, until the next note. A note lasts until the next one if that slides; the gate length step effect goes first.
+	* Held notes die away in a fixed 3 to 4 seconds, as on a TB-303, whatever Decay is. A slide goes on with the volume of the note before it.
 	* Left out with `make original TB303=0`.
 * **USB Bus Speed Selector & 2-Channel Stereo USB Audio Modes** (Tracker+ & Tracker Mini)**
 	* **`Config → USB → Speed`**: Choose between **`High-Speed`** (`480 Mbps`, default, required for 28-channel USB Audio) and **`Full-Speed`** (`12 Mbps`, for improved compatibility with embedded/portable USB hosts such as the Teenage Engineering OP-XY).

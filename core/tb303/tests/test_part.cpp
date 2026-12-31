@@ -302,6 +302,46 @@ void testStepEffectsEnd()
     CHECK(std::fabs(pitch(after) - 220.0f) < 2.0f);
 }
 
+// A held note dies away. A slide goes on with that, also as a step effect, which comes just after its
+// note, and a new note is loud again.
+void testHeldNote()
+{
+    Part legato(kRate), effect(kRate);
+    float slid[2];
+    for (Part* part : { &legato, &effect })
+    {
+        dull(*part);
+        part->noteOn(45, 90);
+        loudness(*part, 4);
+        const float held = loudness(*part, 40);
+        loudness(*part, 645); // to 2 s
+        if (part == &effect)
+        {
+            part->noteOff(45);
+        }
+        part->noteOn(57, 90);
+        if (part == &effect)
+        {
+            part->controlChange(kMacroCc + 3, 127);
+        }
+        else
+        {
+            part->noteOff(45);
+        }
+        loudness(*part, 4);
+        const float later = loudness(*part, 40);
+        slid[part == &effect] = later;
+        CHECK(later < held * 0.4f && later > held * 0.1f);
+        part->controlChange(kMacroCc + 3, 0);
+        part->noteOff(57);
+        loudness(*part, 200);
+        part->noteOn(45, 90);
+        loudness(*part, 4);
+        CHECK(std::fabs(loudness(*part, 40) / held - 1.0f) < 0.05f);
+    }
+    CHECK(std::fabs(slid[0] / slid[1] - 1.0f) < 0.05f);
+}
+
 int main(int argc, char** argv)
 {
     testParams();
@@ -311,6 +351,7 @@ int main(int argc, char** argv)
     testMacros();
     testSlideFromReleased();
     testStepEffectsEnd();
+    testHeldNote();
     printf(failed ? "%d checks failed\n" : "all checks passed\n", failed);
     return failed != 0;
 }

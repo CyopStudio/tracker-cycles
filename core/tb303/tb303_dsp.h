@@ -7,7 +7,8 @@
 //
 // Differences from the SynthDef, which starts a new synth for every note: here one voice plays on,
 // so the oscillator and the filter keep running across notes, a slide needs no crossfade, and the
-// envelopes go on falling in the rests.
+// envelopes go on falling in the rests. And a held note dies away by itself, as on the TB-303, where
+// the SynthDef's sustains.
 
 #include <algorithm>
 #include <cmath>
@@ -288,6 +289,7 @@ class Voice
         float envFall = 0.0f;
         float envGap = 0.0f;
         float envRise = 0.0f;
+        float ampFall = 0.0f; // the volume of a held note
     };
 
     // Starts the note of `event`. In a slide the pitch glides and nothing is triggered again.
@@ -314,6 +316,7 @@ class Voice
             now.envGap = params.attack > 0.0005f ? 1.0f - std::min(envelope(), 1.0f) : 0.0f;
             now.envFall = 1.0f;
             now.envRise = params.attack > 0.0005f ? params.attack : 0.0f;
+            now.ampFall = 1.0f;
         }
         if (amp <= 0.0f)
         {
@@ -450,6 +453,7 @@ class Voice
         const float satScale = 1.0f / (1.0f - biasOut * biasOut);
         const float ampUp = invRate / 0.002f;
         const float ampDown = invRate / 0.004f;
+        const float ampKeep = 1.0f - invRate / kAmpFall;
 
         for (size_t i = 0; i < n; ++i)
         {
@@ -501,12 +505,18 @@ class Voice
             float sat = tanhOf(dcIn.next(filtered, dcKeep) * params.drive + bias) - biasOut;
             sat = dcOut.next(std::clamp(sat * satScale, -1.0f, 1.0f), dcKeep);
 
-            amp = gate ? std::min(amp + ampUp, 1.0f) : std::max(amp - ampDown, 0.0f);
+            // A slide goes on with the volume of the note before it.
+            now.ampFall *= ampKeep;
+            const float ampTo = gate ? now.ampFall : 0.0f;
+            amp = amp < ampTo ? std::min(amp + ampUp, ampTo) : std::max(amp - ampDown, ampTo);
             out[i] = sat * amp * level;
         }
     }
 
     static constexpr float kLevel = 0.6f;
+    // The TB-303's volume envelope takes a fixed 3 to 4 seconds (R. Whittle, Devil Fish manual),
+    // whatever Decay is: this time constant is 5 % after 3.7 s.
+    static constexpr float kAmpFall = 1.23f;
 
     float rate;
     float invRate;
