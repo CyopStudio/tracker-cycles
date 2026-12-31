@@ -454,6 +454,7 @@ class Voice
         const float ampUp = invRate / 0.002f;
         const float ampDown = invRate / 0.004f;
         const float ampKeep = 1.0f - invRate / kAmpFall;
+        const size_t hold = static_cast<size_t>(kAmpHold * rate);
 
         for (size_t i = 0; i < n; ++i)
         {
@@ -507,8 +508,17 @@ class Voice
 
             // A slide goes on with the volume of the note before it.
             now.ampFall *= ampKeep;
-            const float ampTo = gate ? now.ampFall : 0.0f;
-            amp = amp < ampTo ? std::min(amp + ampUp, ampTo) : std::max(amp - ampDown, ampTo);
+            if (gate || ended < hold)
+            {
+                ended = gate ? 0 : ended + 1;
+                amp = amp < now.ampFall ? std::min(amp + ampUp, now.ampFall)
+                                        : std::max(amp - ampDown, now.ampFall);
+                ampEnd = amp * invRate / kAmpEnd;
+            }
+            else
+            {
+                amp = amp > ampEnd ? amp - ampEnd : 0.0f;
+            }
             out[i] = sat * amp * level;
         }
     }
@@ -517,6 +527,9 @@ class Voice
     // The TB-303's volume envelope takes a fixed 3 to 4 seconds (R. Whittle, Devil Fish manual),
     // whatever Decay is: this time constant is 5 % after 3.7 s.
     static constexpr float kAmpFall = 1.23f;
+    // It ends a note in 16 ms: 8 as loud as before, and 8 of a straight fall (the same manual).
+    static constexpr float kAmpHold = 0.008f;
+    static constexpr float kAmpEnd = 0.008f;
 
     float rate;
     float invRate;
@@ -549,6 +562,8 @@ class Voice
     float makeup = 1.0f;
     float level = 0.0f;
     float amp = 0.0f;
+    float ampEnd = 0.0f;         // how much it falls in a sample at the end of a note
+    size_t ended = SIZE_MAX / 2; // samples since the gate closed, up to the hold
     float shaperIn = 0.0f;
     float shaperLog = 0.0f;
     TransistorLadder transistor;

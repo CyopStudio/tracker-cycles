@@ -179,7 +179,7 @@ static void testNotes()
     CHECK(std::fabs(pitch(part) - 246.9f) < 2.0f);
     part.pitchBend(0);
     part.noteOff(57);
-    loudness(part, 4);
+    loudness(part, 7); // a note ends in 16 ms
     CHECK(loudness(part, 4) == 0.0f);
 
     // Releasing a lower one in a stack changes nothing; more notes than fit don't hang.
@@ -192,16 +192,16 @@ static void testNotes()
         CHECK(loudness(part, 1) > 0.0f);
         part.noteOff(static_cast<uint8_t>(n));
     }
-    loudness(part, 4);
+    loudness(part, 7);
     CHECK(loudness(part, 2) == 0.0f);
     part.noteOn(50, 100);
     part.noteOn(52, 100);
     part.controlChange(123, 0);
-    loudness(part, 4);
+    loudness(part, 7);
     CHECK(loudness(part, 2) == 0.0f);
     part.noteOn(50, 100);
     part.noteOn(50, 0); // a note off
-    loudness(part, 4);
+    loudness(part, 7);
     CHECK(loudness(part, 2) == 0.0f);
 }
 
@@ -342,6 +342,23 @@ void testHeldNote()
     CHECK(std::fabs(slid[0] / slid[1] - 1.0f) < 0.05f);
 }
 
+// A note ends like on a TB-303: 8 ms as loud as before, then 8 ms down to nothing.
+void testNoteEnd()
+{
+    Part part(kRate);
+    dull(part);
+    part.noteOn(69, 90); // 440 Hz: a few cycles in 6 ms
+    loudness(part, 100);
+    const float held = loudness(part, 2);
+    part.noteOff(69);
+    CHECK(std::fabs(loudness(part, 2) / held - 1.0f) < 0.15f); // to 5.8 ms
+    loudness(part, 2);
+    const float falling = loudness(part, 1); // 11.6 to 14.5 ms
+    CHECK(falling > held * 0.1f && falling < held * 0.7f);
+    loudness(part, 1);
+    CHECK(loudness(part, 1) == 0.0f); // from 17.4 ms
+}
+
 // The slide effect's values: slides from 64 on, and a tie around 32 and around 96.
 void testStepTies()
 {
@@ -365,6 +382,7 @@ int main(int argc, char** argv)
     testSlideFromReleased();
     testStepEffectsEnd();
     testHeldNote();
+    testNoteEnd();
     testStepTies();
     printf(failed ? "%d checks failed\n" : "all checks passed\n", failed);
     return failed != 0;
