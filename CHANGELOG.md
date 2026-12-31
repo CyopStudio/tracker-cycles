@@ -265,7 +265,9 @@ Notable changes to **Tracker Cycles**, TidalCycles-style live coding for the Ori
   the sample folders they use into projects: pages, instruments and all. A
   project per song, or several songs as pages of one (`--into`).
 - Synths become MIDI blocks for the Tracker Synths engines on a Mini or
-  Tracker+. Every note is compared with the original, and what can't be
+  Tracker+. SuperDirt's `tb303`, `superpiano` and `superfm` become the TB303,
+  PIANO and DX7 engines, with their controls and MIDI files; other synths get the
+  nearest engine. Those three need a Tracker Synths version after 1.0.0. Every note is compared with the original, and what can't be
   converted is listed. apps/convert/README.md has the details.
 - In the desktop app: Ctrl+N opens a Tidal song as a new project, Ctrl+I imports
   one as new pages of the open project. The project's own pages, instruments and
