@@ -181,6 +181,11 @@ void tb303PitchBend(int value, uint8_t channel)
     }
 }
 
+bool tb303StepSlide()
+{
+    return tb303Part().slides();
+}
+
 // ---- settings of the project ----
 
 SynthPartSettings& tb303Settings()
@@ -193,6 +198,7 @@ void tb303InitSettings(SynthPartSettings& settings)
     memset(&settings, 0, sizeof(settings));
     settings.gainDb = kTb303GainInit;
     settings.voiceCount = 1;
+    settings.gateLength = kTb303GateInit;
     for (int i = 0; i < kSynthMacrosCount; i++)
     {
         const bool bothWays = i < 3 || i == 5; // not Slide and Accent
@@ -215,6 +221,10 @@ void tb303ApplySettings()
     if (!ok || (s.patchName[0] == 0 && s.voiceCount == 0))
     {
         tb303InitSettings(s);
+    }
+    if (s.gateLength < kTb303GateMin || s.gateLength > kTb303GateFull)
+    {
+        s.gateLength = kTb303GateInit; // a project from before this setting
     }
     s.patchName[sizeof(s.patchName) - 1] = 0;
     engine.refreshSynthInstrumentParams(s, 0);

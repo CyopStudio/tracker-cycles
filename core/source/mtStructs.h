@@ -839,7 +839,12 @@ typedef struct
 
     uint8_t macroValue[kSynthMacrosCount];
 
+    // Of a note in a pattern, for the TB303 of the Original Tracker: 5..100 % of a step, 101 = until
+    // the next note. In what was padding, so 0 in projects from before it; the size must stay.
+    uint8_t gateLength;
+
 } SynthPartSettings;
+static_assert(sizeof(SynthPartSettings) == 64, "saved in projects");
 
 //----------------------------------------------------------------------------------
 enum MaxTracksMode : uint8_t

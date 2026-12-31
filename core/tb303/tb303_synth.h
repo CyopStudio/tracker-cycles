@@ -18,11 +18,15 @@ void tb303NoteOn(uint8_t note, uint8_t velocity, uint8_t channel);
 void tb303NoteOff(uint8_t note, uint8_t channel);
 void tb303ControlChange(uint8_t cc, uint8_t value, uint8_t channel);
 void tb303PitchBend(int value, uint8_t channel);
+bool tb303StepSlide(); // the slide effect (or the patch) makes the notes slide now
 
 // Level, pan, sends and the macros' positions: kept in the project's values.
 constexpr float kTb303GainMin = -96.0f;
 constexpr float kTb303GainMax = 12.0f;
 constexpr float kTb303GainInit = -9.0f;
+constexpr uint8_t kTb303GateMin = 5; // percent of a step
+constexpr uint8_t kTb303GateInit = 50;
+constexpr uint8_t kTb303GateFull = 101; // until the next note
 SynthPartSettings& tb303Settings();
 void tb303InitSettings(SynthPartSettings& settings);
 void tb303ApplySettings(); // checks them and passes them on to the audio engine

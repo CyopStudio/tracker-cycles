@@ -1028,6 +1028,9 @@ class Sequencer
     uint8_t getDestRecordingStep(uint8_t track, bool quantize, bool noteOff = false);
 
     uint8_t getNextArpNote(strPlayer::strPlayerTrack* playerRow);
+#ifdef FEATURE_TB303
+    bool nextNoteSlides(uint8_t row);
+#endif
 
     void updateExternalClockTempo(seqtimesec_t deltaTime);
 

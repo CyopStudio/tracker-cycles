@@ -2,7 +2,7 @@
 
 // The screen of the TB303, instead of the instrument editor while the synth is the current
 // instrument (Interface::activateModule). Arrows pick a parameter, the jog changes it, Delete
-// resets it, the pads play. Screen keys: parameters to jump to; Load, Save; Params = more keys.
+// resets it, the pads play. Screen keys: Load and Save a patch; Params = back from the patches.
 #ifdef FEATURE_TB303
 
 #include "core/modulesBase.h"
@@ -22,7 +22,7 @@ class Tb303Screen : public ModuleBase
     void onScreenButton(uint8_t button);
     void onDelete();
     void onInstrument(uint8_t state);
-    void onMore();
+    void onParams();
 
   private:
     void refresh();

@@ -123,6 +123,8 @@ class Part
     void controlChange(uint8_t cc, uint8_t value);
     void pitchBend(int value); // -8192..8191, two semitones each way
 
+    bool slides() const { return voice.params.slide; } // also notes that don't overlap
+
     bool active() const { return voice.active(); }
     void render(float* out, size_t length) { voice.render(out, length); }
 

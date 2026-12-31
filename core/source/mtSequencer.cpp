@@ -6,6 +6,9 @@
 #endif
 #include "fileManager.h"
 #include "log.h"
+#ifdef FEATURE_TB303
+#include "../tb303/tb303_synth.h"
+#endif
 #include "mtAudioEngine.h"
 #include "mtSequencer.h"
 #include "mtStructs.h"
@@ -1017,6 +1020,16 @@ AUDIO_CORE_RAM void Sequencer::play_microStep(int row)
 
         // ustawiamy nute
         playerRow.noteLength = gateLength; // ustawiany z fxa, -1 to nieskonczonosc
+#ifdef FEATURE_TB303
+        if (gateLength < 0 && stepToSend.note >= 0 && isSynthInstrument(stepToSend.instrument))
+        {
+            const int gate = tb303Settings().gateLength; // the effect goes first
+            if (gate < kTb303GateFull && !nextNoteSlides(row))
+            {
+                playerRow.noteLength = mapClamped<int>(gate, 0, 100, 0, 47);
+            }
+        }
+#endif
         playerRow.noteTimer = 0;           // od tej pory timer liczy w górę
 
         if (player.track[row].noteOpen && !player.track[row].recOpen && stepToSend.note >= 0)
@@ -1225,6 +1238,42 @@ AUDIO_CORE_RAM void Sequencer::play_microStep(int row)
         }
     }
 }
+
+#ifdef FEATURE_TB303
+// Whether the TB303 slides into the next note of the track: then this one lasts until there. The
+// slide effect stays on until it is set to 0 or taken off, also on steps without a note.
+bool Sequencer::nextNoteSlides(uint8_t row)
+{
+    const strPattern::strTrack& track = currentPattern->track[row];
+    const int count = std::min<int>(track.length, MAXSTEP) + 1;
+    const int now = std::max<int>(player.track[row].actual_pos, 0);
+    bool slides = tb303StepSlide();
+    for (int i = 0; i < count; i++)
+    {
+        const strPattern::strTrack::strStep& step = track.step[(now + i) % count];
+        for (const auto& effect : step.fx)
+        {
+            if (effect.type == fx.FX_TYPE_SEND_CC_D)
+            {
+                slides = effect.value >= 64;
+            }
+            else if (effect.type == fx.FX_TYPE_OFF)
+            {
+                slides = false;
+            }
+        }
+        if (i > 0 && step.note >= 0)
+        {
+            return slides && isSynthInstrument(step.instrument);
+        }
+        if (i > 0 && step.note != STEP_NOTE_EMPTY)
+        {
+            return false; // a note off
+        }
+    }
+    return false;
+}
+#endif
 
 AUDIO_CORE_RAM uint8_t Sequencer::getNextArpNote(strPlayer::strPlayerTrack* playerRow)
 {

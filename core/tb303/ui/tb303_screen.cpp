@@ -33,7 +33,7 @@ enum MixId : uint8_t
     kPan,
     kReverb,
     kDelay,
-    kNothing,
+    kGate,
 };
 
 constexpr int kRows = 4;
@@ -41,21 +41,14 @@ constexpr int kColumns = 7;
 const uint8_t kGrid[kRows][kColumns] = {
     { kWave, kTune, kSawCurve, kSquareBias, kSquareSlope, kFilterDrive, kResonanceMax },
     { kFilterType, kCutoff, kResonance, kEnvMod, kDecay, kAttack, kVolume },
-    { kAccent, kAccentBuild, kAccentFrom, kSlideTime, kDrive, kAsymmetry, kNothing },
+    { kAccent, kAccentBuild, kAccentFrom, kSlideTime, kDrive, kAsymmetry, kGate },
     { kUnit, kQuirk, kDrift, kLevel, kPan, kReverb, kDelay },
-};
-
-constexpr uint8_t kLoadKey = 254, kSaveKey = 255;
-const uint8_t kKeys[2][7] = {
-    { kCutoff, kResonance, kReverb, kDelay, kLevel, kPan, kLoadKey },
-    { kEnvMod, kDecay, kAccent, kDrive, kWave, kFilterType, kSaveKey },
 };
 
 constexpr int kListRows = 14;
 constexpr int kEnvPoints = 40;
 
 uint8_t s_row = 1, s_column = 1; // Cutoff
-uint8_t s_page;
 bool s_listing; // the patches instead of the parameters
 int s_listAt, s_listTop, s_listCount;
 bool s_dirtyView, s_dirtyGraphs;
@@ -69,7 +62,6 @@ struct View
     char value[kRows][kColumns][12];
     char list[kListRows][40];
     char key[8][12];
-    char keyValue[8][12];
     char title[48];
     int8_t scope[kTb303ScopePoints];
     uint8_t env[2][kEnvPoints]; // plain and accented, 0..100
@@ -142,10 +134,6 @@ class GridView : public ViewBase
             box(kGridX, kGridY + row * kCellH, kColumns * kCellW, kCellH - 6, color::panel);
             for (int column = 0; column < kColumns; column++)
             {
-                if (kGrid[row][column] == kNothing)
-                {
-                    continue;
-                }
                 const int x = kGridX + column * kCellW, y = kGridY + row * kCellH;
                 const bool here = row == s_row && column == s_column;
                 if (here)
@@ -230,7 +218,7 @@ const char* nameOf(int id)
         case kPan: return "Pan";
         case kReverb: return "Reverb";
         case kDelay: return "Delay";
-        case kNothing: return "";
+        case kGate: return "Gate Len";
         default: return paramInfo(id).name;
     }
 }
@@ -258,7 +246,9 @@ void valueOf(int id, char* text, size_t size)
         }
         case kReverb: snprintf(text, size, "%d", static_cast<int>(s.reverbSend)); break;
         case kDelay: snprintf(text, size, "%d", static_cast<int>(s.delaySend)); break;
-        case kNothing: text[0] = 0; break;
+        case kGate:
+            snprintf(text, size, s.gateLength >= kTb303GateFull ? "Full" : "%d %%", s.gateLength);
+            break;
         default: formatParam(id, tb303Part().param(id), text, size); break;
     }
 }
@@ -283,6 +273,10 @@ void setMix(int id, float value)
             s.delaySend = value = std::clamp(value, 0.0f, 100.0f);
             param = Engine::kDelaySend;
             break;
+        case kGate:
+            s.gateLength = static_cast<uint8_t>(
+              std::clamp<float>(value, kTb303GateMin, kTb303GateFull));
+            return;
         default: return;
     }
     engine.setSynthParam(param, 0, value, Engine::kInstrument);
@@ -291,22 +285,13 @@ void setMix(int id, float value)
 float mixOf(int id)
 {
     const SynthPartSettings& s = tb303Settings();
-    return id == kLevel ? s.gainDb
-                        : (id == kPan ? s.panning : (id == kReverb ? s.reverbSend : s.delaySend));
-}
-
-void selectId(int id)
-{
-    for (int row = 0; row < kRows; row++)
+    switch (id)
     {
-        for (int column = 0; column < kColumns; column++)
-        {
-            if (kGrid[row][column] == id)
-            {
-                s_row = static_cast<uint8_t>(row);
-                s_column = static_cast<uint8_t>(column);
-            }
-        }
+        case kLevel: return s.gainDb;
+        case kPan: return s.panning;
+        case kReverb: return s.reverbSend;
+        case kDelay: return s.delaySend;
+        default: return s.gateLength;
     }
 }
 
@@ -397,23 +382,12 @@ void arrow(uint8_t button) { tb303Screen.onArrow(button); }
 void screenButton(uint8_t button) { tb303Screen.onScreenButton(button); }
 void deleteButton() { tb303Screen.onDelete(); }
 void instrumentButton(uint8_t state) { tb303Screen.onInstrument(state); }
-void moreButton() { tb303Screen.onMore(); }
+void paramsButton() { tb303Screen.onParams(); }
 
 } // namespace
 
 void Tb303Screen::initDisplayControls()
 {
-    strControlProperties back;
-    back.text = nullptr;
-    back.colors = nullptr;
-    back.value = 255;
-    back.style = controlStyleNoTransparency | controlStyleShow;
-    back.x = 0;
-    back.w = 800;
-    back.y = 425;
-    back.h = 54;
-    background = display.createControl<cBgLabel>(&back);
-
     strControlProperties area;
     area.style = controlStyleShow;
     area.x = 0;
@@ -437,6 +411,18 @@ void Tb303Screen::initDisplayControls()
         prop.value = 1; // two lines
         label[i] = display.createControl<cLabel>(&prop);
     }
+
+    // Controls are drawn from the last one made to the first: this one goes behind the labels.
+    strControlProperties back;
+    back.text = nullptr;
+    back.colors = nullptr;
+    back.value = 255;
+    back.style = controlStyleNoTransparency | controlStyleShow;
+    back.x = 0;
+    back.w = 800;
+    back.y = 425;
+    back.h = 54;
+    background = display.createControl<cBgLabel>(&back);
 }
 
 void Tb303Screen::start(uint32_t)
@@ -487,7 +473,7 @@ void Tb303Screen::setButtons()
     {
         ip->setButtonObj(button, buttonPress, arrow);
     }
-    ip->setButtonObj(interfaceButtonParams, buttonPress, moreButton);
+    ip->setButtonObj(interfaceButtonParams, buttonPress, paramsButton);
     ip->setButtonObj(interfaceButtonDelete, buttonPress, deleteButton);
     ip->setButtonObj(interfaceButtonInstr, instrumentButton);
     ip->setButtonObj(interfaceButtonPlay, buttonPress, play);
@@ -546,35 +532,10 @@ void Tb303Screen::refresh()
 
     for (int i = 0; i < 8; i++)
     {
-        const char* name = "";
-        s_view.keyValue[i][0] = 0;
-        bool active = true;
-        if (s_listing)
-        {
-            name = i == 6 ? "Load" : (i == 7 ? "Back" : "");
-        }
-        else if (i == 7)
-        {
-            name = "More";
-            snprintf(s_view.keyValue[i], sizeof(s_view.keyValue[0]), "%d/2", s_page + 1);
-        }
-        else if (kKeys[s_page][i] >= kLoadKey)
-        {
-            name = kKeys[s_page][i] == kLoadKey ? "Load" : "Save";
-        }
-        else
-        {
-            const int id = kKeys[s_page][i];
-            name = nameOf(id);
-            valueOf(id, s_view.keyValue[i], sizeof(s_view.keyValue[0]));
-            active = id == selected();
-        }
+        const char* name = i == 6 ? "Load" : (i == 7 ? (s_listing ? "Back" : "Save") : "");
         snprintf(s_view.key[i], sizeof(s_view.key[0]), "%s", name);
         display.setControlText(label[i], s_view.key[i]);
-        display.setControlText2(label[i], s_view.keyValue[i]);
-        display.setControlColors(label[i],
-                                 active ? display.getTheme().activeLabelsColors
-                                        : display.getTheme().inactiveLabelsColors);
+        display.setControlText2(label[i], i == 6 ? "Patch" : (i == 7 && !s_listing ? "Patch" : ""));
         display.refreshControl(label[i]);
     }
 
@@ -650,15 +611,6 @@ void Tb303Screen::onArrow(uint8_t button)
         case interfaceButtonDown: row = row < kRows - 1 ? row + 1 : row; break;
         default: break;
     }
-    if (kGrid[row][column] == kNothing)
-    {
-        // The one empty place: over it when going up or down, not into it from the left.
-        if (row == s_row)
-        {
-            return;
-        }
-        row += row > s_row ? 1 : -1;
-    }
     s_row = static_cast<uint8_t>(row);
     s_column = static_cast<uint8_t>(column);
 }
@@ -679,30 +631,16 @@ void Tb303Screen::onScreenButton(uint8_t button)
         }
         return;
     }
-    if (key == 7)
-    {
-        onMore();
-        return;
-    }
-    const uint8_t id = kKeys[s_page][key];
-    if (id == kLoadKey)
+    if (key == 6)
     {
         openList();
     }
-    else if (id == kSaveKey)
+    else if (key == 7)
     {
         char text[32];
         const bool saved = tb303SaveUserPatch();
         snprintf(text, sizeof(text), "Saved as %.20s", tb303Settings().patchName);
         say(saved ? text : "Can't save to the SD card");
-    }
-    else if (id == selected() && (id == kWave || id == kFilterType))
-    {
-        change(tb303Part().param(id) > 0.5f ? -1 : 1); // again: the other one
-    }
-    else
-    {
-        selectId(id);
     }
 }
 
@@ -715,7 +653,7 @@ void Tb303Screen::onDelete()
     const int id = selected();
     if (id >= kLevel)
     {
-        setMix(id, id == kLevel ? kTb303GainInit : 0.0f);
+        setMix(id, id == kLevel ? kTb303GainInit : (id == kGate ? kTb303GateInit : 0.0f));
     }
     else
     {
@@ -725,13 +663,10 @@ void Tb303Screen::onDelete()
     s_dirtyView = true;
 }
 
-void Tb303Screen::onMore()
+void Tb303Screen::onParams()
 {
-    if (!s_listing)
-    {
-        s_page ^= 1;
-        s_dirtyView = true;
-    }
+    s_dirtyView = s_dirtyView || s_listing;
+    s_listing = false;
 }
 
 // Hold Instrument to pick another one, as in the instrument editor.
