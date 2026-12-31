@@ -870,8 +870,8 @@ void testTb303()
     {
         send(slot, Message::kNoteOn, 48, 80);
         const float open = play(19).peak();
-        play(6);
-        const float closed = play(15).peak();
+        play(10); // it takes 16 ms to end
+        const float closed = play(11).peak();
         send(slot, Message::kNoteOff, 48);
         send(slot, Message::kNoteOn, 60, 80);
         send(slot, Message::kControl, kSlideMacro, slide * 127);
@@ -884,9 +884,41 @@ void testTb303()
         expect(open > 0.01f && closed < 0.0005f && again > 0.01f, "gate length", slot);
         expect(slide ? start > 135 && start < 255 : std::fabs(start - 261.6f) < 6, "a slide after a gap", slot);
     }
+    // The slide macro also ties: the note goes on past the gate, for that note only.
+    constexpr struct
+    {
+        uint8_t value;
+        bool slide;
+        bool tie;
+    } kTies[] = { { 0, false, false },   { 15, false, false }, { 16, false, true }, { 32, false, true },
+                  { 63, false, true },   { 64, true, false },  { 79, true, false }, { 80, true, true },
+                  { 96, true, true },    { 111, true, true },  { 112, true, false }, { 127, true, false } };
+    for (const auto& t : kTies)
+    {
+        send(slot, Message::kNoteOn, 48, 80);
+        play(10);
+        send(slot, Message::kNoteOff, 48);
+        send(slot, Message::kNoteOn, 60, 80);
+        send(slot, Message::kControl, kSlideMacro, t.value);
+        const float start = pitch();
+        play(20);
+        const float held = play(60).peak();
+        send(slot, Message::kNoteOff, 60);
+        play(10);
+        const float off = play(4).peak();
+        send(slot, Message::kNoteOn, 60, 80);
+        play(40);
+        const float next = play(10).peak();
+        send(slot, Message::kNoteOff, 60);
+        play(300);
+        printf("slide macro %d: %.0f Hz, held %.4f, off %.4f, next %.4f\n", t.value, start, held, off, next);
+        expect(t.slide ? start > 135 && start < 255 : std::fabs(start - 261.6f) < 6, "slide by value", slot);
+        expect(t.tie ? held > 0.005f : held < 0.0005f, "tie by value", slot);
+        expect(off < 0.0005f && next < 0.0005f, "a tie goes on after its note", slot);
+    }
     send(slot, Message::kNoteOn, 48, 80);
     send(slot, Message::kNoteOff, 48); // shorter than the gate
-    play(8);
+    play(14);
     expect(play(8).peak() < 0.0005f, "a note shorter than the gate", slot);
     send(slot, Message::kControl, 91, 127);
     send(slot, Message::kNoteOn, 48, 80);

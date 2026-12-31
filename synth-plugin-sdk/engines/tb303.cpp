@@ -431,7 +431,14 @@ class Tb303Voice : public sdk::CustomSynthVoice<Tb303Voice, Tb303ParamId>
                           .midiCC = 88,
                           .valueFormatter = offOn,
                         },
-                        [](auto& voice, auto val) { voice.synth.params.slide = *val > 0.5f; });
+                        // The macro of a step says both: 16 to 63 ties, from 64 on slides, and 80 to
+                        // 111 does both.
+                        [](auto& voice, auto val)
+                        {
+                            const int value = whole(*val * 127.0f, 127);
+                            voice.synth.params.slide = value >= 64;
+                            voice.synth.params.tie = value >= 16 && value < 112 && (value < 64 || value >= 80);
+                        });
         helper.addParam(*Id::kAccentStep,
                         {
                           .displayName = "Step Accent",

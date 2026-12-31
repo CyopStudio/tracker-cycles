@@ -44,6 +44,7 @@ struct Params
     bool slide = false; // from the note before, if that one hasn't ended earlier
     bool accentStep = false;
     int octave = 0;
+    bool tie = false; // the gate time doesn't end this note
     // Ends notes after this many seconds, if their key is held for longer. 0 = never.
     float gateTime = 0.0f;
     // Output
@@ -256,7 +257,7 @@ class Voice
     void render(float* out, size_t length)
     {
         // A pattern of the Tracker sends its macros just after the note that they are for.
-        if (sinceOn < kGrace && steps != Steps{ params.slide, params.accentStep, params.octave })
+        if (sinceOn < kGrace && steps != Steps{ params.slide, params.accentStep, params.octave, params.tie })
         {
             const bool held = gate;
             now = before;
@@ -284,6 +285,7 @@ class Voice
         bool slide = false;
         bool accent = false;
         int octave = 0;
+        bool tie = false;
         bool operator==(const Steps&) const = default;
     };
     // What a new note changes.
@@ -303,7 +305,7 @@ class Voice
     // the note before was cut short by the gate time: then only the pitch slides.
     void start()
     {
-        steps = { params.slide, params.accentStep, params.octave };
+        steps = { params.slide, params.accentStep, params.octave, params.tie };
         const float note = event.note + 12.0f * static_cast<float>(steps.octave);
         const bool slid = event.overlaps || (steps.slide && event.follows);
         now.glide = slid ? now.target + now.glide - note : 0.0f;
@@ -399,7 +401,7 @@ class Voice
         float cutoffShift = 0.0f;
         float resScale = 1.0f;
         advanceDrift(seconds, cents, cutoffShift, resScale);
-        if (gate && params.gateTime > 0.0f)
+        if (gate && params.gateTime > 0.0f && !steps.tie)
         {
             cut = gateTime >= params.gateTime;
             gate = !cut;
@@ -468,6 +470,7 @@ class Voice
         const float ampUp = invRate / 0.002f;
         const float ampDown = invRate / 0.004f;
         const float ampKeep = 1.0f - invRate / kAmpFall;
+        const size_t hold = static_cast<size_t>(kAmpHold * rate);
 
         for (size_t i = 0; i < n; ++i)
         {
@@ -521,8 +524,17 @@ class Voice
 
             // A slide goes on with the volume of the note before it.
             now.ampFall *= ampKeep;
-            const float ampTo = gate ? now.ampFall : 0.0f;
-            amp = amp < ampTo ? std::min(amp + ampUp, ampTo) : std::max(amp - ampDown, ampTo);
+            if (gate || ended < hold)
+            {
+                ended = gate ? 0 : ended + 1;
+                amp = amp < now.ampFall ? std::min(amp + ampUp, now.ampFall)
+                                        : std::max(amp - ampDown, now.ampFall);
+                ampEnd = amp * invRate / kAmpEnd;
+            }
+            else
+            {
+                amp = amp > ampEnd ? amp - ampEnd : 0.0f;
+            }
             out[i] = sat * amp * level;
         }
     }
@@ -531,6 +543,9 @@ class Voice
     // The TB-303's volume envelope takes a fixed 3 to 4 seconds (R. Whittle, Devil Fish manual),
     // whatever Decay is: this time constant is 5 % after 3.7 s.
     static constexpr float kAmpFall = 1.23f;
+    // It ends a note in 16 ms: 8 as loud as before, and 8 of a straight fall (the same manual).
+    static constexpr float kAmpHold = 0.008f;
+    static constexpr float kAmpEnd = 0.008f;
 
     float rate;
     float invRate;
@@ -567,6 +582,8 @@ class Voice
     float makeup = 1.0f;
     float level = 0.0f;
     float amp = 0.0f;
+    float ampEnd = 0.0f;       // how much it falls in a sample at the end of a note
+    size_t ended = SIZE_MAX / 2; // samples since the gate closed, up to the hold
     float shaperIn = 0.0f;
     float shaperLog = 0.0f;
     TransistorLadder transistor;
