@@ -8,9 +8,9 @@
 
 ### Added
 
-* **Built-in `TB303` Synth (Original Tracker, experimental)**
-	* The first synth on the Original Tracker: one mono TB303 as instrument **`S1`**, after the 16 MIDI instruments, with the same sound code and patch files as the `TB303` plugin of the Tracker+ and Mini.
-	* **`Instrument Params`** opens its own screen while `S1` is selected: all parameters, level, pan, reverb / delay send, 11 built-in patches, saving patches of your own to `/System/Synths/Patches/TB303`.
+* **Built-in `CP303` Synth (Original Tracker, experimental)**
+	* The first synth on the Original Tracker: one mono TB-303 style synth as instrument **`S1`**, after the 16 MIDI instruments, with the same sound code and patch files as the `CP303` plugin of the Tracker+ and Mini.
+	* **`Instrument Params`** opens its own screen while `S1` is selected: all parameters, level, pan, reverb / delay send, 11 built-in patches, saving patches of your own to `/System/Synths/Patches/CP303`. Patches in the `TB303` folder of CE303 1.2.0b are listed as well.
 	* Overlapping notes slide, a velocity of 101 or more is an accent. The step effects `a`-`f` are cutoff, resonance, env mod, slide, accent and octave. The last three only count for the step that they are on.
 	* **`Gate Len`** on its screen: how long pattern notes last, 5 to 100 % of a step (50 % at first) or **`Full`**, until the next note. A note lasts until the next one if that slides; the gate length step effect goes first.
 	* Left out with `make original TB303=0`.

@@ -28,6 +28,7 @@ constexpr int kMaxFiles = 64;
 constexpr int kNameSize = sizeof(SynthPartSettings::patchName);
 constexpr char kExtension[] = ".patch";
 __NOINIT(EXTERNAL_RAM) char s_fileNames[kMaxFiles * (kNameSize + 8)];
+__NOINIT(EXTERNAL_RAM) char s_oldFileNames[kMaxFiles * (kNameSize + 8)]; // of the old folder
 __NOINIT(EXTERNAL_RAM) char* s_files[kMaxFiles];
 int s_fileCount;
 
@@ -59,7 +60,18 @@ FileSystem* files()
 
 std::string patchFolder()
 {
+    return SdPaths::synthPatchesDir(files()) + "/CP303";
+}
+
+// Where CE303 1.2.0b saved its patches. They are still listed, nothing is written there.
+std::string oldPatchFolder()
+{
     return SdPaths::synthPatchesDir(files()) + "/TB303";
+}
+
+bool inOldFolder(const char* file)
+{
+    return file >= s_oldFileNames && file < s_oldFileNames + sizeof(s_oldFileNames);
 }
 
 bool isPatchFile(const char* name)
@@ -68,6 +80,42 @@ bool isPatchFile(const char* name)
     constexpr size_t extension = sizeof(kExtension) - 1;
     return name[0] != '.' && length > extension && length - extension < kNameSize &&
            strcasecmp(name + length - extension, kExtension) == 0;
+}
+
+// Adds the patches of a folder to s_files, without those that are built in.
+void listPatches(const std::string& folder, char* names, int namesSize)
+{
+    int count = kMaxFiles - s_fileCount;
+    if (count == 0)
+    {
+        return;
+    }
+    files()->listDirContents(
+      folder.c_str(),
+      FileSystem::kFiles,
+      [](const char* name)
+      {
+          if (!isPatchFile(name))
+          {
+              return false;
+          }
+          for (int i = 0; i < kPresetCount; i++) // the built-in one is the same
+          {
+              const size_t length = strlen(kPresets[i].name);
+              if (strncasecmp(name, kPresets[i].name, length) == 0 &&
+                  strcasecmp(name + length, kExtension) == 0)
+              {
+                  return false;
+              }
+          }
+          return true;
+      },
+      names,
+      namesSize,
+      kNameSize + 8,
+      count,
+      s_files + s_fileCount);
+    s_fileCount += count;
 }
 
 bool readPatchFile(const char* path, Patch& patch)
@@ -248,7 +296,7 @@ void tb303ResetParam(int id)
 const char* tb303DisplayName()
 {
     static char name[6 + kNameSize];
-    snprintf(name, sizeof(name), "TB303 %s", tb303Settings().patchName);
+    snprintf(name, sizeof(name), "CP303 %s", tb303Settings().patchName);
     return name;
 }
 
@@ -258,38 +306,11 @@ int tb303PatchCount(bool rescan)
 {
     if (rescan)
     {
-        s_fileCount = kMaxFiles;
+        s_fileCount = 0;
         if (files()->isSdCardInserted())
         {
-            files()->listDirContents(
-              patchFolder().c_str(),
-              FileSystem::kFiles,
-              [](const char* name)
-              {
-                  if (!isPatchFile(name))
-                  {
-                      return false;
-                  }
-                  for (int i = 0; i < kPresetCount; i++) // the built-in one is the same
-                  {
-                      const size_t length = strlen(kPresets[i].name);
-                      if (strncasecmp(name, kPresets[i].name, length) == 0 &&
-                          strcasecmp(name + length, kExtension) == 0)
-                      {
-                          return false;
-                      }
-                  }
-                  return true;
-              },
-              s_fileNames,
-              sizeof(s_fileNames),
-              kNameSize + 8,
-              s_fileCount,
-              s_files);
-        }
-        else
-        {
-            s_fileCount = 0;
+            listPatches(patchFolder(), s_fileNames, sizeof(s_fileNames));
+            listPatches(oldPatchFolder(), s_oldFileNames, sizeof(s_oldFileNames));
         }
         for (int i = 0; i < s_fileCount; i++)
         {
@@ -328,7 +349,9 @@ bool tb303LoadPatch(int index)
     else
     {
         Patch patch;
-        const std::string path = patchFolder() + "/" + tb303PatchName(index) + kExtension;
+        const char* name = tb303PatchName(index);
+        const std::string folder = inOldFolder(name) ? oldPatchFolder() : patchFolder();
+        const std::string path = folder + "/" + name + kExtension;
         if (!readPatchFile(path.c_str(), patch))
         {
             return false;
@@ -357,7 +380,8 @@ bool tb303SaveUserPatch()
         char name[kNameSize];
         snprintf(name, sizeof(name), "User %d", n);
         const std::string path = folder + "/" + name + kExtension;
-        if (files()->exists(path.c_str()))
+        const std::string oldPath = oldPatchFolder() + "/" + name + kExtension;
+        if (files()->exists(path.c_str()) || files()->exists(oldPath.c_str()))
         {
             continue;
         }

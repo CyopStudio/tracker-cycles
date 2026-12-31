@@ -542,7 +542,7 @@ void Tb303Screen::refresh()
     snprintf(s_view.title,
              sizeof(s_view.title),
              "%s",
-             s_messageTicks ? s_message : (s_listing ? "TB303 patches" : "TB303"));
+             s_messageTicks ? s_message : (s_listing ? "CP303 patches" : "CP303"));
     titleBar->setTitle(s_view.title);
     titleBar->setRightLabel(tb303Settings().patchName);
     if (s_listing)

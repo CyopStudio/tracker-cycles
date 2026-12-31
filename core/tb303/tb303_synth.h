@@ -1,7 +1,7 @@
 #pragma once
 
-// The built-in TB303 of the Original Tracker: one part, played as synth instrument 1 (S1), with
-// its patch in the project like on the Tracker Mini (0.patch).
+// The built-in CP303 of the Original Tracker (TB303 in the code): one part, played as synth
+// instrument 1 (S1), with its patch in the project like on the Tracker Mini (0.patch).
 #ifdef FEATURE_TB303
 
 #include "tb303_part.h"
@@ -35,9 +35,10 @@ void tb303ApplySettings(); // checks them and passes them on to the audio engine
 // Editing
 void tb303SetParam(int id, float value);
 void tb303ResetParam(int id); // to the default of the engine
-const char* tb303DisplayName(); // "TB303 <patch>"
+const char* tb303DisplayName(); // "CP303 <patch>"
 
-// Patches: the ones built in, then those in /System/Synths/Patches/TB303.
+// Patches: the ones built in, then those in /System/Synths/Patches/CP303 and,
+// from before the synth had this name, in .../TB303.
 int tb303PatchCount(bool rescan = false);
 const char* tb303PatchName(int index);
 bool tb303LoadPatch(int index);

@@ -365,7 +365,7 @@ class cMasterParams : public ModuleBase
                                                       (char*)"Line in L",
                                                       (char*)"Line in R",
 #ifdef FEATURE_TB303
-                                                      (char*)"TB303",
+                                                      (char*)"CP303",
 #endif
     };
 
