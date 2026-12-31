@@ -50,7 +50,22 @@ void PlatformImpl::setPowerMode(bool mode)
 
         disableHardware();
 
+        // The external RAM is off now, and the audio interrupt, the Tidal player,
+        // the editor and the USB mirror all read it. So no interrupt (a driver,
+        // or saveStartState on the way up, turns them on again) ...
+        noInterrupts();
+        NVIC_ICER0 = NVIC_ICER1 = NVIC_ICER2 = NVIC_ICER3 = 0xFFFFFFFF;
+
         Snooze.sleep();
+
+        // ... and no return to the main loop, which would finish its pass: a
+        // press of the power button restarts.
+        for (;;)
+        {
+            for (volatile int i = 0; i < 4000; i++) // about 20 ms at this clock: the button's bounce
+                ;
+            TactSwitchRead(this);
+        }
     }
 #else
     if (mode == false)

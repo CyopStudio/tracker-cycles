@@ -1,4 +1,5 @@
 #include "../tidal/tidal_editor.h"
+#include "../tidal/tidal_banks.h"
 #include "fileManagerDefs.h"
 #include "mtStructs.h"
 
@@ -12,6 +13,7 @@ bool cFileManager::createNewProjectInWorkspace()
 {
     addCurrentProjectToRecentList();
 
+    banks::clear();
     clearWorkspace();
     createWorkspaceDirs();
 

@@ -1,5 +1,6 @@
 #include "WorkspaceProjectLoad.h"
 
+#include "../tidal/tidal_banks.h"
 #include "fileManager.h"
 #include "fileManagerDefs.h"
 #include "fileTransfer.h"
@@ -32,45 +33,37 @@ void WorkspaceProjectLoad::update()
         }
         case WorkspaceProjectLoadStep::loadInstrumentStruct:
         {
-            bool result = loadInstrStruct(currentInstrument, currentInstrumentFileDataOffset);
-            if (result)
+            // Tracker Cycles: the settings of every instrument. Their samples are loaded in the
+            // background when something needs them (core/tidal/tidal_banks.h).
+            for (int files = 0; files < 4 && currentInstrument < tc::kBankSounds; currentInstrument++)
             {
-                memoryToLoadDone += sizeof(strInstrumentFile);
-                fileTransfer.clearBytesComplited();
-                nextStep = WorkspaceProjectLoadStep::loadInstrumentSample;
+                if (!(present[currentInstrument / 8] >> (currentInstrument % 8) & 1))
+                {
+                    continue;
+                }
+                files++;
+                if (loadInstrStruct(currentInstrument) && hasOldSample(currentInstrument))
+                {
+                    currentSlot = banks::take(currentInstrument);
+                    nextStep = WorkspaceProjectLoadStep::loadInstrumentSample;
+                    break;
+                }
             }
-            else
+            if (currentInstrument >= tc::kBankSounds)
             {
-                if (currentInstrument < kSampleInstrumentsCount - 1)
-                {
-                    currentInstrument++;
-                }
-                else
-                {
-                    nextStep = WorkspaceProjectLoadStep::loadPatternFile;
-                }
+                nextStep = WorkspaceProjectLoadStep::loadPatternFile;
             }
             break;
         }
         case WorkspaceProjectLoadStep::loadInstrumentSample:
         {
-            bool result = newFileManager.loadSampleData(
-              currentInstrument, sampleLoadStep, currentInstrumentFileDataOffset, false);
-            if (result)
+            // a sample in a .wav file (very old projects): into its instrument's file
+            if (currentSlot < 0 ||
+                newFileManager.loadSampleData(currentSlot, sampleLoadStep, currentInstrumentFileDataOffset, false))
             {
-                if (currentInstrument < kSampleInstrumentsCount - 1)
-                {
-                    currentInstrument++;
-                    sampleLoadStep = 0;
-                    nextStep = WorkspaceProjectLoadStep::loadInstrumentStruct;
-                }
-                else
-                {
-                    nextStep = WorkspaceProjectLoadStep::loadPatternFile;
-                }
-
-                memoryToLoadDone += fileTransfer.getBytesComplited();
-                fileTransfer.clearBytesComplited();
+                currentInstrument++;
+                sampleLoadStep = 0;
+                nextStep = WorkspaceProjectLoadStep::loadInstrumentStruct;
             }
             break;
         }
@@ -95,7 +88,6 @@ void WorkspaceProjectLoad::update()
 float WorkspaceProjectLoad::getProgress()
 {
     float progress = 0;
-    float complited = memoryToLoadDone;
 
     switch (operationStep)
     {
@@ -110,25 +102,13 @@ float WorkspaceProjectLoad::getProgress()
             break;
         }
         case loadInstrumentSample:
-        {
-            complited += fileTransfer.getBytesComplited();
-            [[fallthrough]];
-        }
         case loadInstrumentStruct:
         {
-            float memoryProgress =
-              memoryToLoadTotal > 0 ? (complited / (float)memoryToLoadTotal * 0.9f) : 0;
-            progress = 0.1 + memoryProgress;
+            progress = 0.1f + 0.9f * currentInstrument / tc::kBankSounds;
             break;
         }
         default: break;
     }
-
-    // LOGF("Load op: %d, pr: %.2f | Done: %0f / %d \n",
-    //     operationStep,
-    //     progress,
-    //     complited,
-    //     memoryToLoadTotal);
 
     return progress < 1.0f ? progress : 1.0f;
 }
@@ -144,10 +124,8 @@ void WorkspaceProjectLoad::loadProjectFromWorkspaceInit()
     currentInstrument = 0;
     sampleLoadStep = 0;
 
-    memoryToLoadTotal = calcWorkspaceInstrumentsSize();
-    memoryToLoadDone = 0;
-
-    mtProject.used_memory = 0;
+    banks::clear();
+    listInstruments();
 }
 
 void WorkspaceProjectLoad::loadProjectFromWorkspaceFinish()
@@ -162,6 +140,7 @@ void WorkspaceProjectLoad::loadProjectFromWorkspaceFinish()
                newFileManager.getProjectPathfromProjectFile());
     }
 
+    banks::changed();
     newFileManager.startAudioEngine();
 
 #if FILEMANAGER_HANDLE_SYNTH == 1
@@ -239,7 +218,6 @@ void WorkspaceProjectLoad::loadProjectFileFromWorkspace()
                 strcpy(newFileManager.getCurrentProjectPath(),
                        newFileManager.getProjectPathfromProjectFile());
             }
-            memoryToLoadTotal = calcWorkspaceInstrumentsSize();
         }
     }
     else if (loadStatus >= fileTransferError)
@@ -252,23 +230,56 @@ void WorkspaceProjectLoad::loadProjectFileFromWorkspace()
 
 //=================================================================================================
 //=================================================================================================
-// return value: true = success, false = fail
-bool WorkspaceProjectLoad::loadInstrStruct(int idx, uint32_t& instrumentFileDataOffsetOut)
+// Which instruments have a file in the working copy (one look through the folder).
+void WorkspaceProjectLoad::listInstruments()
 {
-    if (idx >= kSampleInstrumentsCount)
-    {
-        return false;
-    }
+    memset(present, 0, sizeof(present));
+    char unused[1];
+    char* list[1];
+    int count = 1;
+    fileSystem->listDirContents(
+      cWorkspaceInstrumentsPath,
+      FileSystem::kFiles,
+      [this](const char* file)
+      {
+          constexpr char kStart[] = "instrument_";
+          file += *file == '/';
+          if (strncmp(file, kStart, sizeof(kStart) - 1) == 0)
+          {
+              const int id = atoi(file + sizeof(kStart) - 1) - 1;
+              if (id >= 0 && id < tc::kBankSounds)
+              {
+                  present[id / 8] |= 1 << (id % 8);
+              }
+          }
+          return false; // only looking
+      },
+      unused,
+      sizeof(unused),
+      sizeof(unused),
+      count,
+      list);
+}
 
+bool WorkspaceProjectLoad::hasOldSample(int id)
+{
+    char path[PATCH_SIZE];
+    snprintf(path, sizeof(path), cWorkspaceSamplesFilesFormat, id + 1);
+    return tc::bankOf(id) == 0 && fileSystem->exists(path);
+}
+
+// return value: true = success, false = fail
+bool WorkspaceProjectLoad::loadInstrStruct(int id)
+{
     char instrumentToLoad[PATCH_SIZE];
     volatile int pathSize = sizeof(instrumentToLoad);
 
-    snprintf(instrumentToLoad, pathSize, cWorkspaceInstrumentFileFormatNew, idx + 1);
+    snprintf(instrumentToLoad, pathSize, cWorkspaceInstrumentFileFormatNew, id + 1);
 
     if (!fileSystem->exists(instrumentToLoad))
     {
         char instrumentToConvert[PATCH_SIZE];
-        sprintf(instrumentToConvert, cWorkspaceInstrumentFileFormatOld, idx + 1);
+        sprintf(instrumentToConvert, cWorkspaceInstrumentFileFormatOld, id + 1);
 
         if (fileSystem->exists(instrumentToConvert))
         {
@@ -286,58 +297,16 @@ bool WorkspaceProjectLoad::loadInstrStruct(int idx, uint32_t& instrumentFileData
 
     if (loadStatus == fileTransferEnd)
     {
-        if (newFileManager.loadInstrumentFormFileStruct(&mtProject.instrument[idx],
-                                                        &fileManagerInstrumentBuffer,
-                                                        instrumentFileSize,
-                                                        instrumentFileDataOffsetOut))
+        strInstrument& instrument = banks::stored(id);
+        if (newFileManager.loadInstrumentFormFileStruct(
+              &instrument, &fileManagerInstrumentBuffer, instrumentFileSize, currentInstrumentFileDataOffset))
         {
-            newFileManager.removeWavExtensionFromName(mtProject.instrument[idx].sample.file_name);
-            mtProject.instrument[idx].isActive = 1;
+            newFileManager.removeWavExtensionFromName(instrument.sample.file_name);
+            instrument.sample.address = nullptr;
+            instrument.isActive = 1;
             return true;
         }
     }
 
-    memset(mtProject.instrument[idx].sample.file_name, 0, SAMPLE_NAME_SIZE);
-    mtProject.instrument[idx].isActive = 0;
     return false;
-}
-
-//=================================================================================================
-//=================================================================================================
-uint32_t WorkspaceProjectLoad::calcWorkspaceInstrumentsSize()
-{
-    char currentPatch[PATCH_SIZE];
-    volatile int pathSize = sizeof(currentPatch);
-    uint32_t size = 0;
-
-    for (uint8_t i = 0; i < kSampleInstrumentsCount; i++)
-    {
-        snprintf(currentPatch, pathSize, cWorkspaceInstrumentFileFormatNew, i + 1);
-        if (fileSystem->exists(currentPatch))
-        {
-            uint32_t fileSize = fileSystem->getFileSize(currentPatch);
-            char backingPath[PATCH_SIZE];
-            if (fileSize <= sizeof(strInstrumentFile) &&
-                newFileManager.resolveProjectInstrumentPtiPath(i, backingPath, sizeof(backingPath)))
-            {
-                size += fileSystem->getFileSize(backingPath);
-            }
-            else
-            {
-                size += fileSize;
-            }
-        }
-        else
-        {
-            snprintf(currentPatch, pathSize, cWorkspaceInstrumentFileFormatOld, i + 1);
-            if (fileSystem->exists(currentPatch))
-            {
-                size += sizeof(strInstrumentFile);
-            }
-
-            snprintf(currentPatch, pathSize, cWorkspaceSamplesFilesFormat, i + 1);
-            size += (2 * newFileManager.getWaveSizeIfValid(currentPatch)); // 2 steps = LOAD > SAVE
-        }
-    }
-    return size;
 }

@@ -48,8 +48,8 @@
 
 struct CompressedFontData
 {
-    const CompressedData* data;
-    int count;
+    const uint8_t* data; // raw deflate (util/pack_fonts.py)
+    int size;
 };
 
 class FileSystem;

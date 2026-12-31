@@ -22,6 +22,8 @@ constexpr const char* kSharedDir = "/Tidal/Midi";  // the rig every project uses
 __NOINIT(EXTERNAL_RAM) unsigned char gSetRaw[sizeof(tc::IdentitySet)] __attribute__((aligned(8)));
 __NOINIT(EXTERNAL_RAM) char gNames[kMaxFiles * (kMaxName + 2)];
 __NOINIT(EXTERNAL_RAM) char* gList[kMaxFiles];
+constexpr const char* kChannels = "/Tidal/Channels.txt";  // set in Config > MIDI devices
+bool gChannelsDirty = false;                              // not written yet
 tc::IdentitySet* gSet = nullptr;
 char gStatusLine[96];
 
@@ -90,9 +92,32 @@ int tidalIdentitiesLoad(Platform* platform, const char* projectDir, char* msg, i
     char dir[256];
     if (projectDir && snprintf(dir, sizeof dir, "%s/Midi", projectDir) < (int)sizeof dir)
         failed += loadFolder(platform, dir, "Midi", true, replaced, msg, cap);
+    if (!gChannelsDirty) {
+        const char* text = nullptr;
+        int len = 0;
+        char m[96];
+        s.readChannels(tidalPlayerReadText(kChannels, text, len, m, sizeof m) ? text : "");
+    } else {
+        s.applyChannels();
+    }
     if (failed) snprintf(gStatusLine, sizeof gStatusLine, "%d file%s not loaded, first: %s", failed,
                          failed == 1 ? "" : "s", msg);
     return s.count();
+}
+
+const char* tidalDeviceName(int i) { return i < set().count() ? set().at(i).name : nullptr; }
+int tidalDeviceOnChannel(int ch) { return set().deviceOn(ch); }
+void tidalDeviceSetChannel(int ch, int i) {
+    set().setDevice(ch, i);
+    gChannelsDirty = true;
+}
+
+bool tidalDeviceChannelsUpdate(Platform* platform, char* msg, int cap) {
+    if (!gChannelsDirty) return true;
+    gChannelsDirty = false;  // also on a failure: don't retry every pass
+    platform->getFileSystem()->mkdir(0, "/Tidal");  // (devices only in the project's folder)
+    char text[16 * (3 + tc::kIdentNameLen + 1) + 1];
+    return tidalPlayerWriteText(kChannels, text, set().writeChannels(text, sizeof text), msg, cap);
 }
 
 int tidalIdentitiesStatus(char* buf, int cap) {

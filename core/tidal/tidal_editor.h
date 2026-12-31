@@ -11,6 +11,7 @@ class Platform;
 #ifdef TIDAL_EDITOR
 namespace tc {
 class Editor;
+class Program;
 struct CodeScreen;
 struct CodeGeometry;
 }  // namespace tc
@@ -25,6 +26,15 @@ void tidalEditorJog(int detents, bool shift);
 bool tidalTypingMidi(uint8_t channel, uint8_t cc, uint8_t value);
 // The editor is on the screen: keys typed while it isn't are dropped.
 void tidalEditorSetShown(bool shown);
+// The words `s` names on the page shown: `fn` for each.
+void tidalEditorPageSounds(void (*fn)(void* ctx, const tc::Program& p, uint16_t node), void* ctx);
+// The same on every page and in the lets (page -1), by name; false: not all could be read.
+uint32_t tidalEditorLaunchPages();  // Launch is open: the pages it shows, a bit each; else 0
+bool tidalEditorAllSounds(void (*fn)(void* ctx, int page, const char* name), void* ctx);
+uint32_t tidalEditorChanges();  // moves with every change of the code
+const char* tidalEditorPageName(int page);
+void tidalEditorRenameSound(const char* from, const char* to);  // in the code of every page
+bool tidalEditorTakeFindSound();  // "Find kick..." was picked: open the Sample Loader
 tc::Editor* tidalEditorModel();  // null until created
 // Something changed that the screen should show (consumes the flag).
 bool tidalEditorTakeDirty();
@@ -35,6 +45,17 @@ bool tidalEditorTakeLitDirty();
 void tidalEditorLitQueued(uint32_t ms);
 // The code area laid out for `g` (SDRAM; valid until the next call).
 const tc::CodeScreen& tidalEditorLayout(const tc::CodeGeometry& g);
+#ifdef TIDAL_PUNCH_TEST
+bool tidalEditorShown();
+// a punch-in copied slot's live block: the highlights follow the copy
+#endif
+void tidalEditorRelinkPunch(int slot, uint16_t from, uint16_t to);
+// The mirror (tidal/editor/usb_mirror.h): a control was pressed (1), let go (0) or, the wheel, turned
+#ifndef PLATFORM_IMX
+void tidalMirrorKey(uint8_t control, bool shift, int n);
+#else
+inline void tidalMirrorKey(uint8_t, bool, int) {}
+#endif
 const char* tidalEditorStatus();  // load message / "" when fine
 // Status (Shift+Master): the info box above the screen buttons shows the
 // summary line instead of the cursor info (Editor8 note: no overlay). Opening

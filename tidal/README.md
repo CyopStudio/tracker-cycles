@@ -105,7 +105,7 @@ Edit `oAddress` in `proto/boot.ghci` to point at SuperDirt (see
 statements; `--backend none` sends nothing. `--send STMT` (repeatable)
 sends a statement at startup, e.g. for scripted runs.
 
-`--backend engine` (proto/engine_backend.cpp) runs the scheduler like the
+`--backend engine` (host/engine_backend.cpp) runs the scheduler like the
 device: a main-loop thread calls `update()`, an audio thread calls
 `tick()` every 128 samples (44117.647 Hz) and sends each due event as a
 `/dirt/play` bundle at its exact time + `--latency` (default 0.1 s, as
@@ -185,7 +185,8 @@ The prototype starts in cursor mode; `--mode tree` starts in tree mode
 | Note | jump to the block's `n` / `note` pattern, first step (adds `# n "0"` if there is none): pads then enter notes | | `n` |
 | Shift + Note | chord menu on the note at the cursor (in a gap: the step before it): `e'maj`, `e'min`, `'maj7`, `'dom7`, `'min7`, `'dim`, `'dim7`, `'aug`, `'sus2`, `'sus4`, `'six`, `'five`, root as a note name (Tidal: c5 = 0); on a chord also "single note"; not on a range's end. Adds `# voices 3` to a sample block without `voices` | | |
 | Pads held together | a chord: a pad entered while another entry pad is still held turns the step before the gap into a stack, `"[0,4,7]"` / `"[bd,sd]"` (up to 8); the first chord on a sample block without `voices` adds `# voices 3` (MIDI blocks play chords anyway). Not on a range or group the entry just ended | | Ctrl+click pads, then a plain click on the last |
-| Instrument | jump to the block's `s` / `sound` pattern, first step (adds `# s "bd"` if there is none): pads then pick instruments (MIDI blocks: the MIDI identities: /Tidal/Midi + the project's Midi folder; a drum machine's block: its first `drum` pattern, pads = its sounds). On a sample name in an `s` / `drum` pattern: the sample menu (pick another; in a `drum` pattern also "+ drum voice (stack)": `drum "bd"` becomes `stack [drum "bd",` / `drum "sn"]`, one voice per line, or the stack gets one more) | | `s` |
+| Instrument (held) | the banks (1.2, docs/tidal_instruments.md): Screen 1-8 = bank A-H for this page, a pad = that slot's sound into the code (the page keeps its bank). What is in the next row happens on release, if nothing was picked | | `hw:instr+s2`, `hw:instr+s2+pad3` |
+| Instrument | jump to the block's `s` / `sound` pattern, first step (adds `# s "bd"` if there is none): pads then pick instruments (MIDI blocks: the MIDI identities: /Tidal/Midi + the project's Midi folder; a drum machine's block: its first `drum` pattern, pads = its sounds). On a sample name in an `s` / `drum` pattern: the sample menu (pick another, one entry for each; its slices `:n`: Shift + jog; in a `drum` pattern also "+ drum voice (stack)": `drum "bd"` becomes `stack [drum "bd",` / `drum "sn"]`, one voice per line, or the stack gets one more) | | `s` |
 | Shift + Instrument | the block's next `s` / `sound` / `drum` pattern (a stack's voices in turn, then the `s` pattern, then round); on an empty slot: the block templates (Templates.txt, `--templates FILE`) | | |
 | FX1 | functions menu: time, structure, randomness, layering, sample cutting (`fast`, `every`, `jux`, `chop` …) applied with `$` | | `f` |
 | FX2 | effects menu (sound controls): `# cutoff`, `# room`, `# delay`, `# crush`, `# shape`, `# pan`, `# gain`, envelopes; from inside `"..."` on the enclosing pattern; from inside a control, straight after it (as Screen 2) | | `c` |
@@ -216,7 +217,12 @@ number (`|+ 12`); on the quotes themselves the bracket set applies, so use
 with a negative shift. Each wrap is type-checked; one that doesn't fit
 shows an error.
 
-Unused for now: Perform, Master (kept for the master settings), Smp
+Perform mode (the Perform button; the pads are moves on the playing tracks):
+[docs/tidal_perform.md](../docs/tidal_perform.md); its Time page (hold a part
+of the bar): [docs/tidal_time.md](../docs/tidal_time.md); its Launch page (every
+page's blocks as pads): [docs/tidal_launch.md](../docs/tidal_launch.md).
+
+Unused for now: Master (kept for the master settings), Smp
 Load/Play/Edit/Rec, pads outside the two slot rows. Purple text on a
 button is its Shift function, following the labels printed on the device
 (Paste, Home, Backspace). Pads light like on the device: green playing, amber edited, red
@@ -227,7 +233,7 @@ The panel follows the Original Tracker's front: screen top left with the
 (Params…Master, Sample Loader…Song, Note/Instrument/FX1/FX2/Pattern), the
 Play/Rec block, and the jog wheel at the bottom. FX1 is
 `interfaceButtonVol` and FX2 `interfaceButtonFx` in the firmware (see
-`fPatternEdit.cpp`). Layout: `ctlRect()` in `proto/panel.cpp`.
+`fPatternEdit.cpp`). Layout: `ctlRect()` in `host/panel.cpp`.
 
 Headless `--keys` tokens: `left right up down wheel+ wheel- wheel++ wheel--
 replace wrap insert delete unwrap undo eval hush next prev ok cancel save
@@ -300,7 +306,8 @@ error).
   an event sounds, the mini-notation steps that made it are lit (orange)
   in the slot's playing block: words, numbers, notes, chords, booleans,
   a whole `a .. b` range; `#` / `|+` / struct join both sides (`s "bd sd"
-  # n "<1 2>"` lights `bd` and `1`). At least 80 ms, from when it is heard
+  # n "<1 2>"` lights `bd` and `1`); so do the numbers that pick a piece in
+  `slice`, `splice`, `bite`, `chew` and `squeeze`. At least 80 ms, from when it is heard
   (latency included) to its end. Muted slots don't light. A step edited
   since the evaluate stops lighting; the others keep going. How: the
   engine tags each event with its atoms' node ids (`TC_EVENT_SRC`, kMaxSrc
@@ -311,6 +318,20 @@ error).
   k back to its own nodes. Headless: `lit` prints each playing block with
   the steps lit since the last `lit` as `[[step]]`; `session17` (run with
   `session17.args`: `--backend engine`, OSC to a dead port) covers it.
+- **Functions that do something only sometimes** (`condFn()` in engine.cpp
+  lists them) light the same way. The engine marks each event with those it
+  went through and whether their change was applied (`Event::fn`, at most 5,
+  the innermost first), so no cycles are counted on screen and it holds under
+  `fast`, `off` ... `Editor::applyFnMark` keeps their state: `every`,
+  `whenmod`, `within` ... are on from the first note they changed until the
+  next one they passed unchanged, and their change is dimmed while they are
+  off; `sometimes` ... light for each changed note and fade for 0.2 s (no
+  dimming: it would flicker). A cycle without notes changes nothing. Not
+  marked: a function inside another one's patterned argument
+  (`fast (every 2 ..) ..`), and `fix` / `contrast`. The dimming is a text
+  colour, so on the device it redraws the text layer (`Editor::fnDims()`);
+  the rest is backgrounds. Backends report them with the steps (the
+  conditional functions are in `atomOrder()` too).
 
 ## Known gaps (next steps)
 

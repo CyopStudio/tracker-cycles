@@ -333,6 +333,7 @@ void cList::update()
                 API_COLOR(colors[4]);
             }
 
+            API_COLOR_A(list->dimTab != nullptr && list->dimTab[rowIdx] ? 100 : 255);
             char** row_text = (list->data + rowIdx);
 
             if (row_text != nullptr)
@@ -420,6 +421,7 @@ void cList::update()
             //			}
         }
 
+        API_COLOR_A(255);
         drawRowMarks(textListPos, lines, posX + w_bar - 3, y_pos);
 
         API_RESTORE_CONTEXT();
@@ -565,6 +567,8 @@ void cList::update()
                         API_COLOR(colors[4]);
                     }
 
+                    API_COLOR_A(list->dimTab != nullptr && list->dimTab[rowIdx] ? 100 : 255);
+
                     API_CMD_TEXT(x_pos,
                                  y_pos + (i * h_row),
                                  font->handle,
@@ -592,6 +596,7 @@ void cList::update()
                     //					}
                 }
 
+                API_COLOR_A(255);
                 drawRowMarks(textListPos, lines, posX + w_bar - 3, y_pos);
             }
             else if (dir == -1) // tekst porusza sie w dol (wartosci w gore)
@@ -615,6 +620,8 @@ void cList::update()
                     {
                         API_COLOR(colors[4]);
                     }
+
+                    API_COLOR_A(list->dimTab != nullptr && list->dimTab[rowIdx] ? 100 : 255);
 
                     API_CMD_TEXT(x_pos,
                                  y_pos + (i * h_row),
@@ -642,6 +649,7 @@ void cList::update()
                     //					}
                 }
 
+                API_COLOR_A(255);
                 drawRowMarks(
                   textListPos > 0 ? textListPos - 1 : 0, lines + 1, posX + w_bar - 3, y_pos);
             }
@@ -663,6 +671,8 @@ void cList::update()
                 {
                     API_COLOR(colors[4]);
                 }
+
+                API_COLOR_A(list->dimTab != nullptr && list->dimTab[rowIdx] ? 100 : 255);
 
                 API_CMD_TEXT(x_pos,
                              y_pos + (i * h_row),
@@ -690,6 +700,7 @@ void cList::update()
                 }
             }
 
+            API_COLOR_A(255);
             drawRowMarks(textListPos, lines, posX + w_bar - 3, y_pos);
         }
 

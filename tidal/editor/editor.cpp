@@ -1,5 +1,6 @@
 // Tracker Cycles. Copyright (C) 2026 CyopStudio and Tracker Cycles contributors.
 // GPL-3.0-or-later, with an additional permission for Polyend Tracker CE (tidal/LICENSE).
+#include "cold.h"
 #include "editor_impl.h"
 
 namespace tc {
@@ -138,14 +139,10 @@ Editor::Editor(Program& prog, Checkpoint& cp, uint8_t* undoArena, int undoBytes)
     memset(tokSpans_, 0, sizeof tokSpans_);  // kept zero from here on (cursor.cpp clears what it used)
     // 48 instrument slots, one per pad (the Tracker has 48 sample
     // instruments). Default: Dirt-Samples folders, so SuperDirt plays them.
+    memset(banks_, 0, sizeof banks_);
     for (int i = 0; i < kInstrumentSlots; i++) setInstrument(i, kDefaultInstruments[i]);
     memset(midiNames_, 0, sizeof midiNames_);
     info("ready");
-}
-
-void Editor::setInstrument(int i, const char* name) {
-    if (i < 0 || i >= kInstrumentSlots) return;
-    snprintf(samples_[i], sizeof samples_[i], "%s", name ? name : "");
 }
 
 void Editor::setMidiIdentity(int i, const char* name) {
@@ -181,9 +178,11 @@ bool Editor::loadText(const char* text, int len, Label& err) {
 
 // a program was loaded (a file, a project, a page): the editor's state for it
 void Editor::afterLoad() {
+    textClose();
     undoHead_ = undoBytes_ = undoCount_ = 0;
     changes_++;
     lit_.clear();  // node ids of the code before
+    clearFnLits(-1);
     litSeen_.clear();
     prog_->block[kLetSlot] = 0;  // the lets page opens on the first let
     codeSlot_ = 0;
@@ -292,6 +291,7 @@ void Editor::enterSlot(int s) {
 }
 
 bool Editor::recheck(Program& p, Text& err) const {
+    pauseWork();  // (menus and the wheel try many edits)
     Error e;
     if (cps_) {  // editing setcps: only its expression is checked
         if (!checkCps(p, e)) {
@@ -332,7 +332,7 @@ static int layersOf(const Program& p, uint16_t list) {
     return list && p.at(list).kind == Kind::List ? p.childCount(list) : 1;
 }
 
-static int voicesNeeded(const Program& p, uint16_t n) {
+int voicesNeeded(const Program& p, uint16_t n) {
     if (!n) return 1;
     const Node& x = p.at(n);
     int inner = 1;
@@ -394,12 +394,14 @@ void Editor::raiseVoices() {
     if (applySpec(sp)) voicesAdded_ = need;
 }
 
+int Editor::blockVoices() const {
+    const uint16_t b = prog_->block[slot_];
+    return b && !cps_ ? voicesNeeded(*prog_, prog_->at(b).first) : 1;
+}
+
 bool Editor::beginEdit() {
     if (prog_->checkpointOpen()) prog_->rollback(*cp_);  // never nest
-    {
-        const uint16_t b = prog_->block[slot_];
-        voicesBefore_ = b && !cps_ ? voicesNeeded(*prog_, prog_->at(b).first) : 1;
-    }
+    voicesBefore_ = blockVoices();
     Error e;
     trackerBefore_ = !trackerMode_ || cps_ || letsPage() || trackerCheck(*prog_, slot_, e);
     const uint16_t roots[2] = {prog_->block[slot_], prog_->cpsExpr};
@@ -537,7 +539,8 @@ uint16_t Editor::applySpec(const EditSpec& s) {
             setBlockLaunch(P.at(t), (Launch)s.launch, s.cycles);
             return t;
         case EditKind::SetOp:
-            if (!t || P.at(t).kind != Kind::Op) return 0;
+            if (!t || (P.at(t).kind != Kind::Op && !isSection(P.at(t).kind))) return 0;
+            if (P.at(t).kind == Kind::SectionR && !strcmp(lib(s.launch).name, "-")) return 0;  // (- 1) is a number
             P.at(t).a = (uint32_t)s.launch;
             return t;
         case EditKind::ReplaceRun: {
@@ -651,6 +654,9 @@ bool Editor::tryWrapOp(const char* op, const Text& rhs, bool xOnLeft, uint16_t& 
 }
 
 Label Editor::cursorInfo() const {
+    if (launchOpen()) return "wheel: pages. Shift + pad: stop. Play: now. Delete: cancel. Copy: save";
+    if (timeOpen()) return "hold pads. Shift + pad: stays. Up / Down: tracks. Play: back in time. Insert: keep";
+    if (perfOpen_) return "wheel: how much. Shift + pad: prepare, Play drops it on the bar. Insert: into the code";
     if (gapSeq_ && listGap()) {
         const int count = prog_->childCount(gapSeq_);
         Label m;
@@ -680,6 +686,20 @@ Label Editor::cursorInfo() const {
     if (cps_ && cursor_ == prog_->cpsExpr && prog_->at(cursor_).kind != Kind::Num)
         return "setcps (Right: its numbers, Down: the blocks, jog: the BPM, Play sends it)";
     const Node& n = prog_->at(cursor_);
+    if (n.kind == Kind::MWord && !midiSlot() && cursorOnSample()) {  // where the sound lives
+        const char* w = prog_->str((int)n.a);
+        const EditorOutput::Sound st = soundState(w);
+        const int id = findSound(w);
+        Label m;
+        if (st == EditorOutput::Sound::Missing)
+            return m.printf(out_->canFindSounds() ? "%s: not in the project (Instrument: find it)" : "%s: not in the project", w), m;
+        if (id >= 0)
+            return m.printf("%s: bank %c, slot %d%s", w, bankLetter(bankOf(id)), bankSlot(id) + 1,
+                            st == EditorOutput::Sound::Loading  ? " (loading)"
+                            : st == EditorOutput::Sound::NoRoom ? " (doesn't fit in the sample memory beside what plays)"
+                                                                : ""),
+                   m;
+    }
     if (n.kind == Kind::Block) {  // the block's top: Up / Down = other blocks, Right = into it
         int k = 0, count = 0;
         for (int i = 0; i < prog_->blockCount(); i++)
@@ -713,10 +733,14 @@ void Editor::act(Action a) {
     padAgain_ = -1;  // a slot pad twice in a row only
     dropEmptyBlocks();
     voicesAdded_ = 0;
+    if (textAct(a)) return;
+    if (textMode()) cursorSettle(), messageError_ = false;
+    const TextWas was = textWas();
     actOne(a);
     noteVoices();
     dropEmptyBlocks();
     cursorSettle();
+    textAfter(was, a);
 }
 
 void Editor::actOne(Action a) {
@@ -839,6 +863,7 @@ void Editor::actOne(Action a) {
     if (a == Action::Delete && pending && pending == cursor_) pending_ = pending;
     if (menuOpen_) {
         menuTouched_ = true;  // a lazily checked menu down to one item no longer applies itself
+        if (menu_.empty() && a != Action::Cancel) return;  // still being searched
         switch (a) {
             case Action::WheelUp:
             case Action::Down:
@@ -1065,6 +1090,7 @@ void Editor::doInsert() {
 void Editor::setMuted(int s, bool on) {
     if (muted_[s] == on) return;
     muted_[s] = on;
+    clearFnLits(s);  // a muted slot's notes tell nothing
     if (out_) out_->mute(s, on);
 }
 
@@ -1096,17 +1122,20 @@ void Editor::unmuteAll() {
     playUsed_ = true;  // releasing Pattern then does nothing
     bool any = false;
     for (int s = 0; s < kSlots; s++) any |= muted_[s];
-    for (int s = 0; s < kSlots; s++) muted_[s] = false;
+    for (int s = 0; s < kSlots; s++) {
+        if (muted_[s]) clearFnLits(s);
+        muted_[s] = false;
+    }
     if (out_) out_->unmuteAll();
     info(any ? "unmuted all" : "nothing was muted");
 }
 
 void Editor::mutePad(int slot) {
     padAgain_ = -1;
-    if (!playHeld_ || slot < 0 || slot >= kSlots) return;
+    if (!(playHeld_ || perfOpen_) || slot < 0 || slot >= kSlots) return;
     playUsed_ = true;
     const Text d = slotName(slot);
-    if (!playShift_) {
+    if (!playShift_ || perfOpen_) {
         setMuted(slot, !muted_[slot]);
         info(d + (muted_[slot] ? " muted" : " unmuted"));
         return;
@@ -1125,6 +1154,7 @@ void Editor::mutePad(int slot) {
     info(d + " solo");
 }
 
+TC_COLD_BEGIN
 // the rendered setcps expression ("" if none)
 static Text cpsText(const Program& p) {
     char buf[256];
@@ -1134,12 +1164,20 @@ static Text cpsText(const Program& p) {
     return Text(buf);
 }
 
+// (then the setcps on the page is sent again once the clock is gone)
+bool Editor::tempoFollows() {
+    if (!out_ || !out_->tempoFollows()) return false;
+    lastCps_.clear();
+    return true;
+}
+
 void Editor::evaluate() {
     if (letsPage()) return evaluateLet();
     if (cps_) {
         if (!prog_->cpsExpr) return error("no setcps");
         Error e;
         if (!checkCps(*prog_, e)) return error(e.msg);
+        if (tempoFollows()) return error("the tempo follows the MIDI clock");
         lastCps_ = cpsText(*prog_);
         if (out_) out_->setCps(*prog_);
         return info("tempo sent: setcps (" + lastCps_ + ")");
@@ -1155,7 +1193,7 @@ void Editor::evaluate() {
     }
     if (holes) return flash(b, false), error("fill in the ?? first");
     if (trackerMode_ && !trackerCheck(*prog_, slot_, e)) return flash(b, false), error(e.msg);
-    if (prog_->cpsExpr && out_) {  // a changed setcps goes first
+    if (prog_->cpsExpr && out_ && !tempoFollows()) {  // a changed setcps goes first
         const Text cps = cpsText(*prog_);
         if (cps != lastCps_) {
             out_->setCps(*prog_);
@@ -1165,14 +1203,63 @@ void Editor::evaluate() {
     Label msg;
     if (out_ && !out_->evaluate(*prog_, slot_, msg)) return flash(b, false), error(msg);
     state_[slot_] = SlotState::Playing;
+    perfForget(slot_);
     playing_[slot_] = b;
     playPage_[slot_] = -1;  // this page's block now (not another page's)
+    clearFnLits(slot_);
     flash(b, true);
-    info(slotName(slot_) + " evaluated");
+    info(slotName(slot_) + (out_ && out_->waitsForStart() ? " waits for MIDI Start" : " evaluated"));
+}
+TC_COLD_END
+
+void Editor::clearFnLits(int slot) {
+    for (int i = fnLit_.size() - 1; i >= 0; i--)
+        if (slot < 0 || fnLit_[i].slot == slot) fnLit_.erase_at(i);
+    for (int i = fnMarks_.size() - 1; i >= 0; i--)
+        if (slot < 0 || fnMarks_[i].slot == slot) fnMarks_.erase_at(i);
+    fnDims_++;
+}
+
+// True if what shows changes now.
+bool Editor::applyFnMark(const FnMark& m) {
+    const Node& nd = prog_->at(m.node);
+    if (nd.kind != Kind::Fn) return false;  // edited since
+    const CondFn c = condFn((int)nd.a);
+    if (c.arg < 0 || (c.perNote && !m.on)) return false;
+    FnLit* l = nullptr;
+    for (FnLit& f : fnLit_)
+        if (f.node == m.node && f.slot == m.slot) l = &f;
+    const bool fresh = !l || l->perNote != c.perNote;
+    if (!l) {
+        if (fnLit_.full()) fnLit_.erase_at(0);
+        fnLit_.push_back(FnLit{m.node, m.slot, c.perNote, false, 0});
+        l = &fnLit_.back();
+    }
+    l->perNote = c.perNote;
+    if (m.on && (fresh || m.off > l->off)) l->off = m.off;
+    if (c.perNote) return true;
+    // an unchanged note beside a changed one that still sounds (off, echo
+    // over an every: the changed copies reach into the next cycle) says nothing
+    if (!m.on && !fresh && l->on && m.at < l->off - 0.001) return false;
+    if (!fresh && l->on == m.on) return false;
+    l->on = m.on;
+    fnDims_++;
+    return true;
+}
+
+Editor::FnShow Editor::fnShow(int slot, uint16_t node, double now) const {
+    FnShow best = FnShow::None;
+    for (const FnLit& l : fnLit_) {
+        if (l.node != node || (slot != kLetSlot && l.slot != slot)) continue;
+        const FnShow s = l.perNote ? (now < l.off ? FnShow::Lit : now < l.off + kFnFade ? FnShow::Fade : FnShow::None)
+                                   : (l.on ? FnShow::Lit : FnShow::Dim);
+        if (s > best) best = s;
+    }
+    return best;
 }
 
 bool Editor::pollHighlights(double now) {
-    bool changed = false;
+    bool changed = perfPoll(now);
     if (flashPending_) {  // the evaluate flash starts now ...
         flashPending_ = false;
         flashStart_ = now;
@@ -1188,6 +1275,20 @@ bool Editor::pollHighlights(double now) {
         while ((n = out_->litSteps(got, 64)) > 0) {
             for (int i = 0; i < n; i++) {
                 const EditorOutput::Lit& g = got[i];
+                if (g.mark != EditorOutput::Lit::Step) {
+                    if (g.slot < 0 || g.slot >= kSlots || g.node >= kMaxNodes || muted_[g.slot]) continue;
+                    if (fnMarks_.full()) {
+                        changed |= applyFnMark(fnMarks_[0]);
+                        fnMarks_.erase_at(0);
+                    }
+                    const bool on = g.mark == EditorOutput::Lit::FnOn;
+                    fnMarks_.push_back(FnMark{g.node, (uint8_t)g.slot, on, g.on, g.off > g.on + 0.08 ? g.off : g.on + 0.08});
+                    if (on) {
+                        if (litSeen_.full()) litSeen_.erase_at(0);
+                        litSeen_.push_back(LitStep{g.slot, g.node, g.on, g.off});
+                    }
+                    continue;
+                }
                 // short events still show: at least 80 ms
                 LitStep l{g.slot, g.node, g.on, g.off > g.on + 0.08 ? g.off : g.on + 0.08};
                 // a new onset ends the slot's earlier steps (a note held by
@@ -1206,6 +1307,15 @@ bool Editor::pollHighlights(double now) {
             }
         }
     }
+    int kept = 0;  // the due function marks, in order; the others stay
+    for (int i = 0; i < fnMarks_.size(); i++) {
+        if (fnMarks_[i].at <= now) changed |= applyFnMark(fnMarks_[i]);
+        else fnMarks_[kept++] = fnMarks_[i];
+    }
+    fnMarks_.setSize(kept);
+    for (const FnLit& l : fnLit_)  // a note's function fades, then goes out
+        if (l.perNote && ((l.off > litPolled_ && l.off <= now) || (l.off + kFnFade > litPolled_ && l.off + kFnFade <= now)))
+            changed = true;
     // a redraw only when a step turns on or off since the last poll
     for (int i = lit_.size() - 1; i >= 0; i--) {
         const LitStep& l = lit_[i];

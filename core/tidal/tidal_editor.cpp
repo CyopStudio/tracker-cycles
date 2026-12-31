@@ -14,7 +14,9 @@
 #include "Platform.h"
 #include "cr_section_macros.h"
 #include "fileManager.h"
+#include "mtAudioEngine.h"
 #include "mtStructs.h"
+#include "tidal_banks.h"
 #include "tidal_config.h"
 #include "tidal_midi.h"
 #include "tidal_player.h"
@@ -22,10 +24,12 @@
 #include "../../tidal/core/mapping.h"
 #include "../../tidal/core/library.h"
 #include "../../tidal/core/midi_ident.h"
+#include "../../tidal/core/sample_pool.h"
 #include "../../tidal/core/split.h"
 #include "../../tidal/core/scheduler.h"
 #include "../../tidal/editor/editor.h"
 #include "../../tidal/editor/layout.h"
+#include "../../tidal/editor/usb_mirror.h"
 #include "../../tidal/editor/templates.h"
 #include "../../tidal/editor/typing.h"
 
@@ -48,7 +52,7 @@ __NOINIT(EXTERNAL_RAM) char saveText[16384];
 // highlighting: live program node -> the editor's node (set at evaluate:
 // a block and its live copy list their steps in the same order)
 __NOINIT(EXTERNAL_RAM) uint16_t gLiveToEd[tc::kMaxNodes];
-constexpr int kMaxSteps = 512;
+constexpr int kMaxSteps = 640;  // steps and every, sometimes ...
 __NOINIT(EXTERNAL_RAM) uint16_t gLiveSteps[kMaxSteps];
 __NOINIT(EXTERNAL_RAM) uint16_t gEdSteps[kMaxSteps];
 bool gLitDirty = false;
@@ -98,6 +102,7 @@ bool gJogShift = false;
 tc::TypingQueue gTyping;  // filled by the audio interrupt
 bool gShown = false;       // the editor is on the screen
 
+bool gFindSound = false;
 uint16_t gSlotLive[tc::kSlots];  // each slot's live root at its last evaluate
 
 // live node -> editor node for slot's block (its live copy lists its steps
@@ -116,13 +121,35 @@ void mapLive(const tc::Program& p, int slot, uint16_t liveRoot) {
         if (gLiveSteps[k] < tc::kMaxNodes) gLiveToEd[gLiveSteps[k]] = gEdSteps[k];
 }
 
+#ifndef PLATFORM_IMX
+// ---- the mirror: what plays and shows, to a computer over USB (docs/tidal_mirror.md) ----
+constexpr int kMirrorBytes = 8192;
+__NOINIT(EXTERNAL_RAM) uint8_t gMirrorBuf[kMirrorBytes];
+__NOINIT(EXTERNAL_RAM) uint8_t gMirrorTmp[tc::Mirror::kScratch];
+tc::Mirror gMirror;
+uint32_t gListener = 0;  // Usb::serialListener() the mirror was started for, 0 = nobody listens
+#endif
+tc::CodeGeometry gGeometry{};  // of the last layout
+
 // The editor's results go to the Tidal player.
 class DeviceOutput : public tc::EditorOutput {
 public:
     bool evaluate(const tc::Program& p, int slot, tc::Label& msg) override {
         char m[96];
         uint16_t liveRoot = 0;
-        if (!tidalPlayerEvaluate(p, slot, m, sizeof m, &liveRoot)) {
+        if (slot >= 0 && slot < tc::kSampleSlots && p.block[slot]) {  // grey: not yet
+            const char* waits = nullptr;
+            tc::forEachSound(p, p.block[slot], [](void* ctx, const tc::Program& p, uint16_t node) {
+                const char* w = p.str((int)p.at(node).a);
+                if (banks::stateOf(w) == banks::State::Loading) *static_cast<const char**>(ctx) = w;
+            }, &waits);
+            if (waits) return msg.printf("%s is still being loaded", waits), false;
+        }
+        const bool ok = tidalPlayerEvaluate(p, slot, m, sizeof m, &liveRoot);
+#ifndef PLATFORM_IMX
+        if (gListener) gMirror.eval(slot, ok);
+#endif
+        if (!ok) {
             msg = m;
             return false;
         }
@@ -141,11 +168,26 @@ public:
     }
     bool readFile(int id, const char*& text, int& len, tc::Label& msg) override;
     bool writeFile(int id, const tc::Program* p, const char* text, int len, tc::Label& msg) override;
+    Sound sound(const char* name) override {
+        switch (banks::stateOf(name)) {
+            case banks::State::Loaded: return Sound::Ready;
+            case banks::State::Loading: return Sound::Loading;
+            case banks::State::NoRoom: return Sound::NoRoom;
+            default: return Sound::Missing;
+        }
+    }
+    bool canFindSounds() const override { return true; }
+    void findSound(const char* name) override {
+        banks::setWanted(name);
+        gFindSound = true;
+    }
+    tc::Program* spareProgram() override { return tidalPlayerSpare(); }
+    void betweenPages() override { tidalPlayerRefill(); }
     // Steps of the entries the scheduler played, on nowSeconds()' clock.
     int litSteps(Lit* out, int cap) override {
 #if TC_EVENT_SRC
         tc::LitRecord recs[16];
-        int want = cap / tc::kLitSrc;
+        int want = cap / (tc::kLitSrc + tc::kLitFn);
         if (want > 16) want = 16;
         if (want < 1) return 0;
         int64_t nowSample = 0;
@@ -162,6 +204,13 @@ public:
                 const uint16_t ed = live < tc::kMaxNodes ? gLiveToEd[live] : 0;
                 if (ed) out[w++] = Lit{(int)r.slot, ed, on, off};
             }
+            // every, sometimes ...: by the event's own length (a sample that plays out has no end)
+            const double end = on + (double)r.len * tc::kBlockSamples / kTidalSampleRate;
+            for (int k = 0; k < r.nfn && w < cap; k++) {
+                const uint16_t live = r.fn[k] & (uint16_t)~tc::kFnOn;
+                const uint16_t ed = live < tc::kMaxNodes ? gLiveToEd[live] : 0;
+                if (ed) out[w++] = Lit{(int)r.slot, ed, on, end, (r.fn[k] & tc::kFnOn) ? Lit::FnOn : Lit::FnOff};
+            }
         }
         return w;
 #else
@@ -169,11 +218,30 @@ public:
         return 0;
 #endif
     }
+    uint32_t punch(uint32_t slots, const char* code, int32_t from) override {
+        slots = tidalPlayerPunch(slots, code, from, tidalEditorRelinkPunch);
+#ifndef PLATFORM_IMX
+        if (gListener && slots) gMirror.move(slots, from, code);
+#endif
+        return slots;
+    }
+    uint32_t punchFailed() override { return tidalPlayerPunchFailed(); }
+    uint32_t notes(int slot, uint32_t hold) override { return tidalPlayerNotes(slot, hold); }
+    uint32_t requeue(uint32_t slots, Requeue how) override {
+        if (how != Requeue::Done) slots = tidalPlayerRequeue(slots, how == Requeue::Now);
+        if (how == Requeue::Cancel)  // its steps are the old code's again
+            for (int s = 0; s < tc::kSlots; s++)
+                if (slots >> s & 1) gSlotLive[s] = tidalPlayerPlainRoot(s);
+        return slots;
+    }
+    bool clock(int32_t& cycle, float& part, float& cps) override { return tidalPlayerClock(cycle, part, cps); }
     void silence(int slot) override { tidalPlayerSilence(slot); }
     void hush() override { tidalPlayerHush(); }
     void mute(int slot, bool on) override { tidalPlayerMute(slot, on); }
     void unmuteAll() override { tidalPlayerUnmuteAll(); }
     void setCps(const tc::Program& p) override { tidalPlayerSetCps(p); }
+    bool tempoFollows() override { return tidalPlayerFollows(); }
+    bool waitsForStart() override { return tidalPlayerWaits(); }
     // Shift+File: the code into the project folder and the working copy
     // (instruments and settings save from the File screen, which writes the
     // code too: tidalProjectSaved)
@@ -217,6 +285,7 @@ tc::Editor* gEd = nullptr;
 void workspacePath(int id, char* buf, int cap) {
     if (id == tc::kLetsFile) snprintf(buf, cap, "Workspace/lets.tidal");
     else if (id == tc::kPageListFile) snprintf(buf, cap, "Workspace/pages.txt");
+    else if (id == tc::kPageBanksFile) snprintf(buf, cap, "Workspace/banks.txt");
     else if (id == 0) snprintf(buf, cap, "%s", kWorkspaceTidal);
     else snprintf(buf, cap, "Workspace/page%02d.tidal", id + 1);
 }
@@ -269,9 +338,9 @@ void pageNameOf(const char* file, char* out, int cap) {
 }
 // what each workspace file holds (FNV of the text, 0 = unknown): an
 // unchanged file isn't written again (the autosave writes three)
-constexpr int kFileIds = tc::kMaxPages + 2;
+constexpr int kFileIds = tc::kMaxPages + 3;
 uint32_t gWritten[kFileIds];
-int fileSlot(int id) { return id + 2; }  // kPageListFile -2 .. page 31
+int fileSlot(int id) { return id - tc::kPageBanksFile; }  // -3 .. page 31
 uint32_t textHash(const char* t, int n) {
     uint32_t h = 2166136261u;
     for (int i = 0; i < n; i++) h = (h ^ (uint8_t)t[i]) * 16777619u;
@@ -312,6 +381,9 @@ bool copyPagesOut(char* m, int mCap) {
             fs->remove(to);
         }
     }
+    workspacePath(tc::kPageBanksFile, from, sizeof from);  // the pages' banks
+    if (projectFile("banks.txt", to, sizeof to) && !copyText(from, to) && fs->exists(from))
+        return snprintf(m, mCap, "can't write %s", to), false;
     const int n = listPageFiles(dir);
     for (int i = 0; i < n; i++) {
         bool keep = false;
@@ -387,6 +459,8 @@ int copyPagesIn() {
     }
     workspacePath(tc::kLetsFile, ws, sizeof ws);
     if (!(projectFile("lets.tidal", path, sizeof path) && copyText(path, ws)) && fs->exists(ws)) fs->remove(ws);
+    workspacePath(tc::kPageBanksFile, ws, sizeof ws);  // none: every page has bank A
+    if (!(projectFile("banks.txt", path, sizeof path) && copyText(path, ws)) && fs->exists(ws)) fs->remove(ws);
     // the names (an unnamed page gets the default name)
     char list[tc::kMaxPages * (tc::kPageNameLen + 2) + 1];
     int l = 0;
@@ -422,23 +496,20 @@ double nowSeconds() {
     return (double)us * 1e-6;
 }
 
-// The project's instruments on the pads: tc::sampleToken of the sample file
-// name, the name `s` uses (the player matches names the same way).
+// The project's instruments, by the names `s` uses (the player matches names the same way).
 // Returns true if a name changed (a sample loaded / removed since).
 bool setInstrumentNames() {
     bool changed = false;
-    for (int i = 0; i < tc::kInstrumentSlots && i < kSampleInstrumentsCount; i++) {
-        const strInstrument& ins = mtProject.instrument[i];
-        char name[16] = "";
-        if (ins.isActive == 1) tc::sampleToken(ins.sample.file_name, name, sizeof name);
-        if (strcmp(gEd->instrument(i), name)) {
-            gEd->setInstrument(i, name);
+    for (int id = 0; id < tc::kBankSounds; id++) {
+        const char* name = banks::name(id);
+        if (strcmp(gEd->bankSound(id), name)) {
+            gEd->setInstrument(id, name);
             changed = true;
         }
     }
     return changed;
 }
-uint32_t gNamesCheckMs = 0;
+uint32_t gBanksSeen = 0;  // banks::version()
 
 // Load the editor from a .tidal file; false if it isn't there (or unreadable).
 // The MIDI identities: the shared rig (/Tidal/Midi/*.txt) and the project's
@@ -447,6 +518,9 @@ uint32_t gNamesCheckMs = 0;
 // the message line (the status screen lists them all).
 // raw storage + placement-new: SDRAM isn't up when static constructors run
 __NOINIT(EXTERNAL_RAM) unsigned char gTplRaw[sizeof(tc::TemplateSet)] __attribute__((aligned(8)));
+#ifndef PLATFORM_IMX
+__NOINIT(EXTERNAL_RAM) unsigned char gMovesRaw[sizeof(tc::MoveSet)] __attribute__((aligned(8)));
+#endif
 tc::TemplateSet* gTpl = nullptr;
 tc::TemplateSet& templates() {
     if (!gTpl) {
@@ -470,14 +544,24 @@ void loadIdentities() {
     tidalPlayerSetIdentities(&ids);
     gEd->setIdentities(&ids);
     for (int i = 0; i < tc::kInstrumentSlots; i++) gEd->setMidiIdentity(i, i < ids.count() ? ids.at(i).name : "");
-    // block templates: /Tidal/Templates.txt, then the project's own (a name in both: the project's)
+    // block templates and perform mode's moves: /Tidal/Templates.txt, /Tidal/Moves.txt,
+    // then the project's own (a name / a pad in both: the project's)
     tc::TemplateSet& tpl = templates();
     tpl.clear();
-    for (int project = 0; project < 2; project++) {
+#ifndef PLATFORM_IMX  // (the Mini has no perform mode yet)
+    constexpr int kFiles = 4;
+    tc::MoveSet& moves = *reinterpret_cast<tc::MoveSet*>(gMovesRaw);
+    moves.clear();
+    gEd->setMoves(&moves);
+#else
+    constexpr int kFiles = 2;
+#endif
+    for (int i = 0; i < kFiles; i++) {
+        const bool project = i & 1;
+        const char* const name = i < 2 ? "Templates.txt" : "Moves.txt";
         char path[PATCH_SIZE + 16];
-        if (project && !saved) break;
-        if (project) snprintf(path, sizeof path, "%s/Templates.txt", dir);
-        else snprintf(path, sizeof path, "/Tidal/Templates.txt");
+        if (project && !saved) continue;
+        snprintf(path, sizeof path, "%s/%s", project ? dir : "/Tidal", name);
         const char* text = nullptr;
         int len = 0;
         char rmsg[96];
@@ -485,9 +569,14 @@ void loadIdentities() {
         tc::TemplateError te;
         if (!tidalPlayerReadText(path, text, len, rmsg, sizeof rmsg)) {
             if (!msg[0]) snprintf(msg, sizeof msg, "%s", rmsg);
-        } else if (!tpl.load(text, len, te, project != 0) && !msg[0]) {
-            snprintf(msg, sizeof msg, "%s:%d: %s", project ? "Templates.txt" : "/Tidal/Templates.txt", te.line, te.msg);
+            continue;
         }
+#ifndef PLATFORM_IMX
+        const bool ok = i < 2 ? tpl.load(text, len, te, project) : moves.load(text, len, te, tidalPlayerScratch());
+#else
+        const bool ok = tpl.load(text, len, te, project);
+#endif
+        if (!ok && !msg[0]) snprintf(msg, sizeof msg, "%s:%d: %s", project ? name : path, te.line, te.msg);
     }
     gEd->setTemplates(&tpl);
     if (msg[0]) gEd->showMessage(tc::Label(msg), true);
@@ -658,7 +747,7 @@ bool DeviceOutput::readFile(int id, const char*& text, int& len, tc::Label& msg)
     msg = "";
     if (!gPlatform || !gPlatform->getFileSystem()->exists(path)) return false;
     if (!tidalPlayerReadText(path, text, len, m, sizeof m)) return msg = m, false;
-    if (id >= tc::kPageListFile && id < tc::kMaxPages) gWritten[fileSlot(id)] = textHash(text, len);
+    if (id >= tc::kPageBanksFile && id < tc::kMaxPages) gWritten[fileSlot(id)] = textHash(text, len);
     return true;
 }
 
@@ -675,7 +764,7 @@ bool DeviceOutput::writeFile(int id, const tc::Program* p, const char* text, int
         }
         text = saveText;
     }
-    const bool known = id >= tc::kPageListFile && id < tc::kMaxPages;
+    const bool known = id >= tc::kPageBanksFile && id < tc::kMaxPages;
     const uint32_t h = textHash(text, len);
     if (known && gWritten[fileSlot(id)] == h) return true;  // as it is on the card
     if (!tidalPlayerWriteText(path, text, len, m, sizeof m)) return msg = m, false;
@@ -684,6 +773,29 @@ bool DeviceOutput::writeFile(int id, const tc::Program* p, const char* text, int
 }
 
 tc::Editor* tidalEditorModel() { return gEd; }
+void tidalEditorPageSounds(void (*fn)(void* ctx, const tc::Program& p, uint16_t node), void* ctx) {
+    if (!gEd) return;
+    const tc::Program& p = gEd->prog();
+    for (int i = 0; i < p.allBlockCount(); i++) {  // the other blocks of a dN too; the lets while they are shown
+        const uint16_t b = p.allBlockAt(i);
+        if (p.isLet(b) ? gEd->letsPage() : p.blockSlot(b) < tc::kSampleSlots) tc::forEachSound(p, b, fn, ctx);
+    }
+}
+uint32_t tidalEditorLaunchPages() { return gEd ? gEd->launchPages() : 0; }
+bool tidalEditorAllSounds(void (*fn)(void* ctx, int page, const char* name), void* ctx) {
+    return gEd && gEd->pageSounds(fn, ctx);
+}
+uint32_t tidalEditorChanges() { return gEd ? gEd->changes() : 0; }
+const char* tidalEditorPageName(int page) { return gEd ? gEd->pageName(page) : ""; }
+void tidalEditorRenameSound(const char* from, const char* to) {
+    if (!gEd) return;
+    if (!gEd->renameSound(from, to)) gEd->showMessage(tc::Label("a page still says ") + from + " (it couldn't be changed)", true);
+}
+bool tidalEditorTakeFindSound() {
+    const bool f = gFindSound;
+    gFindSound = false;
+    return f;
+}
 void tidalEditorJog(int detents, bool shift) {
     if (shift != gJogShift) gJog = 0;  // a new direction of steps
     gJogShift = shift;
@@ -693,6 +805,19 @@ void tidalEditorJog(int detents, bool shift) {
 }
 bool tidalTypingMidi(uint8_t channel, uint8_t cc, uint8_t value) { return gTyping.receive(channel, cc, value); }
 void tidalEditorSetShown(bool shown) { gShown = shown; }
+#ifdef TIDAL_PUNCH_TEST
+bool tidalEditorShown() { return gShown; }
+#endif
+void tidalEditorRelinkPunch(int slot, uint16_t from, uint16_t to) {
+    const tc::Program* live = tidalPlayerLive();
+    if (!live) return;
+    if (const uint16_t root = tidalPlayerPunchRoot(slot))  // the moves' own steps light nothing
+        for (int k = tc::atomOrder(*live, root, gLiveSteps, kMaxSteps); k > 0; k--) gLiveToEd[gLiveSteps[k - 1]] = 0;
+    const int n = tc::atomOrder(*live, from, gLiveSteps, kMaxSteps);
+    const int m = tc::atomOrder(*live, to, gEdSteps, kMaxSteps);
+    for (int k = 0; k < n && k < m; k++) gLiveToEd[gEdSteps[k]] = gLiveToEd[gLiveSteps[k]];
+    gSlotLive[slot] = to;
+}
 bool tidalEditorTakeDirty() {
     const bool d = gDirty;
     gDirty = false;
@@ -853,7 +978,12 @@ void tidalEditorToggleStatus() {
 
 const tc::CodeScreen& tidalEditorLayout(const tc::CodeGeometry& g) {
     tc::CodeScreen& scr = *reinterpret_cast<tc::CodeScreen*>(scrRaw);
+    gGeometry = g;
+#ifndef PLATFORM_IMX
+    gMirror.screenChanged();
+#endif
     if (gEd) gEd->setWrapCols(g.cols);  // cursor mode's Up / Down by the rows on screen
+    if (gEd) gEd->textSync();  // free typing: the text follows edits made on the Tracker
     if (gEd) tc::layoutCode(*gEd, nowSeconds(), g, scr, *reinterpret_cast<tc::LayoutScratch*>(scratchRaw));
     else scr.n = 0, scr.box.on = false;
     return scr;
@@ -866,7 +996,12 @@ static void updateTyping() {
     if (tidalPlayerAheadSeconds() < 0.15f) return;
     tc::TypedKey k;
     while (gTyping.peek(k)) {
+        tc::typingStart(*gEd);  // from the first key on, they type code
         const tc::TypedAction a = tc::typedAction(*gEd, k);
+        // a letter filters a menu: once its items are checked
+        if (a.type == tc::TypedAction::Text && gEd->menuOpen() && gEd->checkMenu(0) > 0) return;
+        // nothing found yet in the menu of what fits: only typing and Esc make sense
+        if (gEd->menuSearching() && gEd->offersPending() && a.type != tc::TypedAction::Text && a.type != tc::TypedAction::Back && k.value != 27) return;
         if (a.type == tc::TypedAction::Press && (a.ctl == tc::Control::JogUp || a.ctl == tc::Control::JogDown)) {
             if (gJog && a.shift != gJogShift) return;
             tidalEditorJog(a.ctl == tc::Control::JogUp ? 1 : -1, a.shift);
@@ -882,6 +1017,48 @@ static void updateTyping() {
     }
 }
 
+#ifndef PLATFORM_IMX
+void tidalMirrorKey(uint8_t control, bool shift, int n) {
+    if (gListener) gMirror.key(control, shift, n);
+}
+
+// Notes and the clock always; what is shown only while the music is well
+// ahead, a quarter of a millisecond of it per pass.
+static void updateMirror() {
+    Usb* usb = gPlatform->getUsb();
+    const uint32_t ms = gPlatform->getTimer()->millis(), listener = usb->serialListener();
+    static uint32_t clockMs = 0, checkMs = 0, layoutMs = 0;
+    const bool start = listener != gListener;
+    gListener = listener;
+    if (!listener) return;
+    if (start) gMirror.start(0, (float)kTidalSampleRate), gMirror.moves(*gEd);
+    const bool clock = start || ms - clockMs >= 40;
+    if (clock) clockMs = ms;
+    tidalPlayerMirror(gMirror, gLiveToEd, start, clock);
+    if (tidalPlayerAheadSeconds() >= 0.15f && gGeometry.cols) {
+        if (ms - checkMs >= 2000) checkMs = ms, gMirror.recheck();
+        // another screen is up, or perform mode: nobody else lays the code out
+        if ((!gShown || gEd->performOpen()) && ms - layoutMs >= 100) layoutMs = ms, tidalEditorLayout(gGeometry);
+        const uint32_t t0 = gPlatform->getTimer()->micros();
+        while (gMirror.step(*gEd, *reinterpret_cast<tc::CodeScreen*>(scrRaw), gGeometry,
+                            [](int i, uint8_t& volume) -> const char* {
+                                const auto& in = mtProject.instrument[i];
+                                volume = in.volume;
+                                return in.isActive ? in.sample.file_name : "";
+                            }) &&
+               gPlatform->getTimer()->micros() - t0 < 250) {}
+    }
+    static uint8_t packet[63];
+    static int left = 0;  // of a packet that found no room
+    if (start) left = 0;
+    for (int k = 0; k < 4; k++) {
+        if (!left) left = gMirror.take(packet, sizeof packet);
+        if (!left || !usb->serialSend(packet, left)) break;
+        left = 0;
+    }
+}
+#endif
+
 void tidalEditorUpdate(Platform* platform) {
     gPlatform = platform;
     if (!gEd) {
@@ -890,9 +1067,16 @@ void tidalEditorUpdate(Platform* platform) {
         gOut = new (outRaw) DeviceOutput();
         gEd = new (edRaw) tc::Editor(*p, *cp, undoArena, (int)sizeof undoArena);
         gEd->setOutput(gOut);
+#ifndef PLATFORM_IMX
+        gEd->setPerfKeys(mtConfig.general.perfKeys);
+#endif
+        tc::betweenWork = [] { engine.updateSdStream(); };
         gEd->setLazyMenus(true);  // menu items checked a few per pass (editor bench v1)
         gEd->setCursorMode(true);  // cursor mode at boot (UI v3 D, user); Rec switches
         memset(gLiveToEd, 0, sizeof gLiveToEd);
+#ifndef PLATFORM_IMX
+        gMirror.init(gMirrorBuf, kMirrorBytes, gMirrorTmp);
+#endif
         gDirty = true;
         paintStack();
     }
@@ -943,8 +1127,10 @@ void tidalEditorUpdate(Platform* platform) {
         tidalPlayerHush();
         tc::Label err;
         loadIdentities();  // none yet: the project has no folder
-        gEd->loadText("", 0, err);
-        for (int id = tc::kPageListFile; id < tc::kMaxPages; id++) {  // the last project's pages and lets go
+        char tempo[24];
+        const int bpm = mtConfig.general.newTempo;  // (Config; Tidal's own needs no line)
+        gEd->loadText(tempo, bpm == 138 ? 0 : snprintf(tempo, sizeof tempo, "setcps (%d/60/4)", bpm), err);
+        for (int id = tc::kPageBanksFile; id < tc::kMaxPages; id++) {  // the last project's pages and lets go
             char ws[64];
             workspacePath(id, ws, sizeof ws);
             if (id != 0 && gPlatform->getFileSystem()->exists(ws)) gPlatform->getFileSystem()->remove(ws);
@@ -964,22 +1150,30 @@ void tidalEditorUpdate(Platform* platform) {
         // the SD write (open, write, close) blocks the main loop: only while
         // the scheduler has 0.2 s queued, so it can't cost notes (it waits
         // otherwise; nothing playing counts as ahead)
-        if (gLoaded && gEd->changes() != gSavedChanges && now - gChangedMs >= 2000 && !tidalPlayerCardSuspended() &&
-            newFileManager.getCurrentOperation() == fmNoOperation && tidalPlayerAheadSeconds() >= 0.2f) {
+        if (gLoaded && !tidalPlayerCardSuspended() && newFileManager.getCurrentOperation() == fmNoOperation &&
+            tidalPlayerAheadSeconds() >= 0.2f) {
             char m[96];
-            writeWorkspace(m, sizeof m);
-            gSavedChanges = gEd->changes();  // also on a failure: don't retry every pass; Shift+File reports problems
+            if (!tidalDeviceChannelsUpdate(platform, m, sizeof m)) {
+                gEd->showMessage(m, true);
+                gDirty = true;
+            } else if (gEd->changes() != gSavedChanges && now - gChangedMs >= 2000) {
+                writeWorkspace(m, sizeof m);
+                gSavedChanges = gEd->changes();  // also on a failure: don't retry every pass; Shift+File reports problems
+            }
         }
     }
     // samples loaded on the Tracker's sample screens since: their names
     // (Editor7: a new sample didn't show up in the editor)
-    const uint32_t ms = platform->getTimer()->millis();
-    if (gLoaded && ms - gNamesCheckMs >= 1000) {
-        gNamesCheckMs = ms;
-        if (setInstrumentNames()) gDirty = true;
+    // (and what is loaded: grey code)
+    if (gLoaded) banks::setPageBank(gEd->bank());
+    if (gLoaded && banks::version() != gBanksSeen) {
+        gBanksSeen = banks::version();
+        setInstrumentNames();
+        gDirty = true;
     }
     // jog detents collected since the last pass: one edit, and only while the
     // scheduler is comfortably ahead (it queries on this main loop)
+    tc::pauseWork();
     if (gJog && tidalPlayerAheadSeconds() >= 0.15f) {
         const int n = gJog;
         gJog = 0;
@@ -1007,6 +1201,7 @@ void tidalEditorUpdate(Platform* platform) {
         // a time, 15 ms apart, and only while the scheduler is >= 200 ms
         // ahead (UI v3 A3: the screen and highlights keep their share)
         static uint32_t lastCheckMs = 0, lastProgressMs = 0;
+        static bool offersNew = false;
         const float ahead = tidalPlayerAheadSeconds();
         // highlights first (RC10 user: "when the highlights stop it feels
         // like a crash"): no check in a pass whose highlight redraw is still
@@ -1040,7 +1235,38 @@ void tidalEditorUpdate(Platform* platform) {
             if (open) gDirty = true;  // closed by its checking (one item left: applied)
             lastLeft = lastSize = -1;
         }
+        // free typing: the names that fit at the text cursor, searched in the
+        // same small pieces (a name is a few trial edits); the first is shown
+        // at once, the others a few times a second
+        if (gEd->offersPending()) {
+            static uint32_t lastShownMs = 0;
+            const int had = gEd->menu().size();
+            if (ahead > 100.0f) {
+                const uint32_t t0 = platform->getTimer()->micros();
+                while (gEd->offerMore(1) && platform->getTimer()->micros() - t0 < 3000) {}
+                lastCheckMs = now;
+            } else if (ahead >= 0.2f && now - lastCheckMs >= 15 && !litWaiting) {
+                gEd->offerMore(1);
+                lastCheckMs = now;
+            }
+            const int has = gEd->menu().size();
+            if (!gEd->offersPending()) gDirty = true;  // (or found nothing: its message)
+            if (has != had) offersNew = true;
+            if (offersNew && (had == 0 || !gEd->offersPending() || now - lastShownMs >= 200)) {
+                gDirty = true;
+                offersNew = false;
+                lastShownMs = now;
+            }
+        }
     }
     if (gEd->pollHighlights(nowSeconds())) gLitDirty = true;  // the code view alone, at a lower rate
+    static uint32_t perfShown = 0;
+    if (gEd->perfShown() != perfShown) {  // Perform mode: the bar, a drop
+        perfShown = gEd->perfShown();
+        gDirty = true;
+    }
+#ifndef PLATFORM_IMX
+    updateMirror();
+#endif
 }
 #endif

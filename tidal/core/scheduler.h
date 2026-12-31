@@ -116,6 +116,8 @@ struct SchedulerStats {
 // Lit steps (editor highlighting on the device, TC_EVENT_SRC): when an entry
 // plays, the interrupt records the live program's source steps of its event.
 constexpr int kLitSrc = 6;     // steps kept per entry (an acid line: time, note, oct, acc, slid)
+constexpr int kLitFn = kMaxFnMarks;  // function marks kept per entry (every, sometimes ...)
+constexpr int kLitRow = kLitSrc + kLitFn + 1;  // words per entry: steps, marks, the event's length
 constexpr int kLitRing = 256;  // records between two takeLit() calls
 struct LitRecord {
     uint32_t block;   // onset block
@@ -123,16 +125,21 @@ struct LitRecord {
     uint8_t offset;   // sample in the block
     uint8_t slot;
     uint8_t n;        // src used
-    uint8_t pad;
+    uint8_t nfn;      // fn used
     uint16_t src[kLitSrc];  // live program node ids
+    uint16_t fn[kLitFn];    // the same, | kFnOn (engine.h)
+    uint16_t len;     // the event's length in blocks (also when the note plays out)
 };
-static_assert(sizeof(LitRecord) == 12 + 2 * kLitSrc, "LitRecord: no padding");
+static_assert(sizeof(LitRecord) == 12 + 2 * kLitRow, "LitRecord: no padding");
 
 // Interrupt hooks (device: disable / enable IRQs; host: none).
 struct SchedulerHooks {
     void (*lock)();
     void (*unlock)();
 };
+
+// the `silence` in a punch's code (Scheduler::punch), 0 = none
+uint16_t findSilence(Program& p, uint16_t root);
 
 class Scheduler {
 public:
@@ -176,7 +183,7 @@ public:
     void setMonoSlots(bool on) { players_ = on ? 1 : 0; }
     // Lit steps (optional; caller storage, may be slow memory): `src` holds
     // kLitSrcWords, `ring` kLitRing records. Without it nothing is kept.
-    static constexpr int kLitSrcWords = (kSlots + 1) * kRingSize * kLitSrc;
+    static constexpr int kLitSrcWords = (kSlots + 1) * kRingSize * kLitRow;
     void setLitStorage(uint16_t* src, LitRecord* ring) {
         litSrc_ = src;
         litRing_ = ring;
@@ -196,6 +203,63 @@ public:
     bool evaluate(const Program& edit, int slot, Error& err, uint16_t* liveRoot = nullptr);
     void silence(int slot);           // `dN silence`, switching like evaluate
     void hush();                      // stop everything now
+    // Everything that plays starts again at cycle `at`, now: what is queued is
+    // thrown away, switches still to come have happened. The interrupt must
+    // not call tick() meanwhile, and calls quiet() (docs/tidal_midi_clock.md).
+    void restart(Q at);
+    // The switch still to come of slot i doesn't happen (false: there is none
+    // any more), or happens `lead` samples from now (the slot is then to be
+    // refilled within `lead`, as with punch).
+    bool cancelSwitch(int slot);
+    bool switchNow(int slot, uint32_t lead);
+    // the slot's own expression in the live program, inside a punch
+    uint16_t plainRoot(int slot) const {
+        const Slot& s = slot_[slot];
+        return s.punched && s.punched == s.expr ? s.inner : s.expr;
+    }
+    // Punch-in: from `lead` samples from now on, slot `slot` plays `code`
+    // (an expression of `tpl` with one `silence` in it, e.g. `ply 4 $
+    // silence # crush 4`) with its own expression in the silence's place;
+    // code 0: back to the plain expression. What was queued from then on is
+    // thrown away, so update() has to refill the slot within `lead`. The
+    // pattern keeps its place in the cycle, and qtrigger its trigger. A punch
+    // over a punch replaces it. It never starts before cycle `notBefore`, nor
+    // before a switch that is queued but not heard yet. False: nothing plays
+    // there, a switch is pending, no punch to take off, no silence in
+    // `code`, or the live program is full.
+    // `from` / `to` (optional): the plain expression's root before and
+    // after (the same shape; `from` stays valid until the next update()).
+    bool punch(int slot, const Program& tpl, uint16_t code, uint32_t lead, uint16_t* from = nullptr,
+               uint16_t* to = nullptr, Q notBefore = Q{0, 1});
+    // the punch's own root in the live program (its expression with the plain one inside), 0 = none
+    uint16_t punchRoot(int slot) const { return slot_[slot].punched; }
+    bool punched(int slot) const { return slot_[slot].punched != 0; }
+    // slots whose punch couldn't be queried (nested too deeply, too many
+    // events) since the last call: they play their plain expression
+    uint32_t takePunchFailed() {
+        const uint32_t m = punchFailed_;
+        punchFailed_ = 0;
+        return m;
+    }
+    // The USB mirror (editor/usb_mirror.h, main loop): the entries of slot i queued
+    // since the last call, one at a time, oldest first (nullptr: no more; valid
+    // until the next update()). takeCut first: true if some it gave won't play
+    // after all, those from sample `from` on. feedFrom(): forget the past.
+    const Entry* takeQueued(int slot);
+    const uint16_t* takenLit(int slot) const {  // its steps: kLitSrc live nodes, 0 = no more; nullptr: not kept
+        return litSrc_ ? litSrc_ + (slot * kRingSize + ((fed_[slot] - 1) & (kRingSize - 1))) * kLitRow : nullptr;
+    }
+    bool takeCut(int slot, int64_t& from);
+    void feedFrom();
+    // The first entry not played yet of the sample slots that starts
+    // instrument `chan`: its block, or false (background sample moves).
+    bool nextStart(uint8_t chan, uint32_t& block) const;
+    // What the slot plays now and, if a switch is pending, next: roots in the
+    // live program (0 = nothing).
+    void playingRoots(int slot, uint16_t& now, uint16_t& next) const {
+        now = slot_[slot].expr;
+        next = slot_[slot].pending ? slot_[slot].next : 0;
+    }
     // Cycles per second (exact). Takes effect at the window boundary after
     // everything already queued (<= lookahead + one window from now).
     void setCps(Q cps);
@@ -207,6 +271,11 @@ public:
     // query (or a cps change takes effect); evaluate / silence / hush /
     // setCps end that early.
     int update(uint32_t (*clockUs)() = nullptr, uint32_t budgetUs = 0);
+
+    // Where notes of the slot started in the last bar that was queried, a bit
+    // per 1/32 of a cycle. The slots of holdNotes() keep what they have.
+    uint32_t notes(int slot) const { return notes_[slot]; }
+    void holdNotes(uint32_t slots) { notesHeld_ = (uint16_t)slots; }
 
     // Slot state for the UI.
     bool playing(int slot) const { return slot_[slot].expr || slot_[slot].next; }
@@ -221,6 +290,7 @@ public:
     Q cycleAt(int64_t sample) const;
     static constexpr int kNowGrid = 4096;
     Q window() const;  // current query window W (cycles)
+    Q cpsAt(Q cycle) const { return anchorFor(cycle).cps; }
     // Cycle the latest cps change takes effect at (0 if none yet).
     Q anchorCycle() const { return cur_.c0; }
 
@@ -228,6 +298,7 @@ public:
     // Called once per audio block: plays due entries, then advances the
     // block clock.
     void tick(Voice& v);
+    void quiet(Voice& v);  // end the notes that sound
     uint32_t block() const { return block_; }
 
 private:
@@ -246,6 +317,9 @@ private:
         Q at;              // switch cycle
         Q h;               // horizon: everything before h is queued
         Q trig;            // the cycle `expr` took effect at (qtrigger / trigger)
+        bool keepTrig;     // the pending switch is a punch: `trig` stays
+        uint16_t punched;  // the punch's root (= expr, or next while pending), 0 = none
+        uint16_t inner;    // the plain expression inside it
         bool failed;
         Error err;
     };
@@ -267,6 +341,7 @@ private:
     void truncate(int slot, int64_t fromSample);
     void switchTo(int slot, uint16_t root, Q at);
     bool queryWindow(int slot, Q s, Q e);
+    void takeNext(Slot& s);
     void fail(int slot, const char* msg);
     void setIdle();
     uint16_t tieChannels(int i, uint32_t by) const;
@@ -296,6 +371,13 @@ private:
     Slot slot_[kSlots];
     Entry* tmp_;           // kRingSize entries of the caller's storage
     SchedulerStats stats_;
+    uint32_t punchFailed_ = 0;
+    uint32_t notes_[kSlots];
+    uint16_t notesHeld_;
+
+    uint32_t fed_[kSlots];        // takeQueued: the next ring position
+    int64_t cutFrom_[kSlots];
+    uint16_t cut_;                // slots with a cutFrom_
 
     // interrupt side
     Ring ring_[kSlots];

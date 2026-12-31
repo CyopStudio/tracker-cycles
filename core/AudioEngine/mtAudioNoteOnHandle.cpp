@@ -12,6 +12,8 @@ uint8_t playerEngine ::noteOn(uint8_t instr_idx, int8_t note, int8_t _velocity)
         return 0;
     if (isBlockedNoteOn[instr_idx])
         return 0;
+    if (mtProject.sampleMemory[instr_idx].address[0] == nullptr) // Tracker Cycles: not loaded
+        return 0;
     //	engine.clearDelay();
 
     endFx(lastSeqFx[0], 0);
@@ -85,6 +87,8 @@ AUDIO_CORE_RAM uint8_t playerEngine ::noteOn(uint8_t instr_idx,
     if (mtProject.instrument[instr_idx].isActive != 1)
         return 0;
     if (isBlockedNoteOn[instr_idx])
+        return 0;
+    if (mtProject.sampleMemory[instr_idx].address[0] == nullptr) // Tracker Cycles: not loaded
         return 0;
     //	__disable_irq();
     AudioNoInterrupts();
@@ -432,18 +436,15 @@ AUDIO_CORE_RAM void playerEngine::handleNoteOnGain()
 AUDIO_CORE_RAM void playerEngine::handleNoteOnPanning()
 {
     assert(playMemPtr[0] != nullptr);
+#ifdef PLATFORM_IMX
     if (!anyPlayerPlaying()) // todo: see handleNoteOnGain() description
     {
-#ifndef PLATFORM_IMX
-        monoToStereoPtr->gain(1.0f, MonoToStereo::Channel::left);
-        monoToStereoPtr->gain(1.0f, MonoToStereo::Channel::left);
-        monoToStereoPtr->gain(1.0f, MonoToStereo::Channel::right);
-        monoToStereoPtr->gain(1.0f, MonoToStereo::Channel::right);
-#else
         engine.getMixerAndFx()->getTracksMixer(MixerAndFxChannelType::kLeft)->gain(nChannel, 1.0f);
         engine.getMixerAndFx()->getTracksMixer(MixerAndFxChannelType::kRight)->gain(nChannel, 1.0f);
-#endif
     }
+#else
+    modPanning(mtProject.instrument[currentInstrument_idx].panning); // its player starts there
+#endif
 
     setRefreshBit(PANNING_MASK);
 }

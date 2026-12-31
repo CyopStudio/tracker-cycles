@@ -79,6 +79,7 @@ uint16_t ed::valueOf(const Program& p, uint16_t step) {
 }
 
 void Editor::enterNumber(int v, bool rest) {
+    if (!textLeave()) return;
     headGap_ = preSym_ = false;
     padAgain_ = -1;
     if (padBool()) {  // pads 1 / 2 = 0 / 1 (or f / t), pad 48 = a rest
@@ -187,6 +188,7 @@ int Editor::cursorInstrument() const {
 }
 
 void Editor::enterInstrument(int i) {
+    if (!textLeave()) return;
     headGap_ = preSym_ = false;
     padAgain_ = -1;
     if (!padInstruments()) return error("pads pick instruments inside an s pattern");

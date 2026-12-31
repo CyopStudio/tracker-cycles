@@ -226,6 +226,47 @@ void testProjectOverride() {
     IEXPECT(!load(*set, "name y\nchannel 5\n", err, true) && strstr(err.msg, "too many"), "full: %s", err.msg);
 }
 
+// Config > MIDI devices: a device per channel (/Tidal/Channels.txt)
+void testDeviceChannels() {
+    static IdentitySet set;
+    IdentError err;
+    char text[400];
+    auto files = [&] {
+        set.clear();
+        return load(set, "name td3\nchannel 2\n", err) && load(set, "name mono\nchannel 3 4\n", err) &&
+               load(set, "name mb33\nchannel 2\n", err);
+    };
+    IEXPECT(files(), "three devices: %s", err.msg);
+    set.readChannels("");
+    IEXPECT(set.deviceOn(0) == -1 && set.deviceOn(1) == 0 && set.deviceOn(2) == 1 && set.deviceOn(3) == 1,
+            "as the files say, a second channel too");
+    IEXPECT(set.writeChannels(text, sizeof text) == 0, "nothing set: no lines (got %s)", text);
+    // the other device of a shared channel; then it moves on
+    set.setDevice(1, 2);
+    IEXPECT(set.deviceOn(1) == 2, "mb33 on 2");
+    set.setDevice(6, 2);
+    IEXPECT(set.deviceOn(6) == 2 && set.at(2).chan[0] == 6 && set.deviceOn(1) == 0, "mb33 on 7, td3 is 2's again");
+    // two channels: both move, 16 -> 1
+    set.setDevice(15, 1);
+    IEXPECT(set.at(1).chan[0] == 15 && set.at(1).chan[1] == 0 && set.deviceOn(0) == 1 && set.deviceOn(2) == -1, "mono on 16, 1");
+    set.writeChannels(text, sizeof text);
+    IEXPECT(strcmp(text, "07 mb33\n16 mono\n") == 0, "the list: %s", text);
+    // replaced: back to its file's channel; none: the same
+    set.setDevice(6, 0);
+    IEXPECT(set.deviceOn(6) == 0 && set.at(2).chan[0] == 1 && set.deviceOn(1) == 2, "td3 on 7, mb33 back on 2");
+    set.setDevice(6, -1);
+    IEXPECT(set.deviceOn(6) == -1 && set.at(0).chan[0] == 1, "none on 7: td3 back on 2");
+    // the next load, a CRLF file, junk, a device this project doesn't have
+    IEXPECT(files(), "again: %s", err.msg);
+    set.readChannels("junk\r\n05 td3\r\n99 mono\n08 other\n\n");
+    IEXPECT(set.at(0).chan[0] == 4 && set.at(1).chan[0] == 2 && set.deviceOn(7) == -1, "read back");
+    set.writeChannels(text, sizeof text);
+    IEXPECT(strcmp(text, "05 td3\n08 other\n") == 0, "the missing device keeps its line: %s", text);
+    files();
+    set.applyChannels();
+    IEXPECT(set.at(0).chan[0] == 4, "they outlive clear()");
+}
+
 }  // namespace
 
 void testIdentities(int& pass, int& fail) {
@@ -233,6 +274,7 @@ void testIdentities(int& pass, int& fail) {
     testPresetsAndScaling();
     testErrors();
     testProjectOverride();
+    testDeviceChannels();
     pass += gPass;
     fail += gFail;
 }

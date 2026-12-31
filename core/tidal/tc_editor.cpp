@@ -13,11 +13,21 @@
 #include "../../tidal/editor/editor_jog.cpp"
 #include "../../tidal/editor/editor_keyboard.cpp"
 #include "../../tidal/editor/editor_lets.cpp"
+#include "../../tidal/editor/editor_fields.cpp"
+#include "../../tidal/editor/editor_text.cpp"
 #include "../../tidal/editor/editor_pages.cpp"
+#include "../../tidal/editor/editor_banks.cpp"
+#include "../../tidal/editor/editor_perform.cpp"
+#include "../../tidal/editor/editor_launch.cpp"
+#include "../../tidal/editor/editor_time.cpp"
+#include "../../tidal/editor/perform_view.cpp"
 #include "../../tidal/editor/cursor.cpp"
 #include "../../tidal/editor/controls.cpp"
 #include "../../tidal/editor/mini.cpp"
 #include "../../tidal/editor/layout.cpp"
 #include "../../tidal/editor/templates.cpp"
 #include "../../tidal/editor/typing.cpp"
+#ifndef PLATFORM_IMX
+#include "../../tidal/editor/usb_mirror.cpp"
+#endif
 #endif

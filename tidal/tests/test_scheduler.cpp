@@ -6,6 +6,7 @@
 // from querying the engine directly over the whole span, timed with exact
 // 128-bit arithmetic.
 #include <stdio.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -15,6 +16,7 @@
 #include <vector>
 
 #include "check.h"
+#include "clock_follow.h"
 #include "engine.h"
 #include "parse.h"
 #include "scheduler.h"
@@ -941,6 +943,344 @@ void testLit() {
 #endif
 }
 
+// Punch-ins: a held `ply 4` / `rev` starts and ends mid-cycle, and the
+// pattern keeps its place; the queue ahead is thrown away and refilled.
+void testPunch() {
+    for (const char* move : {"ply 4", "rev", "fast 2"}) {
+        reset();
+        char text[256];
+        // d1 plain, d2 the same pattern under the move, d3 qtrigger (its start must stay)
+        snprintf(text, sizeof text,
+                 "d1 $ every 3 (fast 2) $ s \"bd*4 [sd cp]\" # n \"<0 2>\"\n"
+                 "d2 $ %s $ every 3 (fast 2) $ s \"bd*4 [sd cp]\" # n \"<0 2>\"\n"
+                 "d4 $ %s $ silence\n",
+                 move, move);
+        if (!load(text)) return;
+        evalSlot(0);
+        const uint16_t app = gEdit.at(gEdit.block[3]).first;
+        const int64_t kLead = 1764;  // 40 ms
+        const int nodes0 = gLive.liveNodes();
+        const uint32_t on = (uint32_t)(refSample(Q{27, 10}) / kBlockSamples);
+        const uint32_t off = (uint32_t)(refSample(Q{53, 10}) / kBlockSamples);
+        int64_t onAt = 0, offAt = 0;
+        run((uint32_t)(refSample(Q{8, 1}) / kBlockSamples), 6, [&](uint32_t b) {
+            if (!onAt && b >= on) {
+                uint16_t from = 0, to = 0;
+                SEXPECT(!gS.punch(0, gEdit, 0, kLead), "nothing to take off yet");
+                onAt = (int64_t)b * kBlockSamples + kLead;
+                SEXPECT(gS.punch(0, gEdit, app, kLead, &from, &to), "%s: punch", move);
+                uint16_t a[32], c[32];
+                SEXPECT(atomOrder(gLive, from, a, 32) == atomOrder(gLive, to, c, 32), "%s: copy's steps", move);
+                SEXPECT(!gS.punch(0, gEdit, app, kLead), "%s: a switch is pending", move);
+            } else if (onAt && !offAt && b >= off) {
+                SEXPECT(gS.punched(0), "%s: punched", move);
+                offAt = (int64_t)b * kBlockSamples + kLead;
+                SEXPECT(gS.punch(0, gEdit, 0, kLead), "%s: release", move);
+            }
+        });
+        SEXPECT(!gS.punched(0), "%s: off", move);
+        SEXPECT(gLive.liveNodes() == nodes0, "%s: %d nodes, %d before", move, gLive.liveNodes(), nodes0);
+        SEXPECT(gS.stats().dropped == 0, "%s: %u dropped", move, gS.stats().dropped);
+        for (const Rec& r : gVoice.on) SEXPECT(r.late <= 2, "%s: a note %u blocks late", move, r.late);
+        // d1's notes: the plain pattern outside [onAt, offAt), the moved one inside
+        std::vector<Onset> plain, moved, want;
+        refOnsets(0, Q{1, 1}, Q{8, 1}, plain);
+        refOnsets(1, Q{1, 1}, Q{8, 1}, moved);
+        const int64_t slack = refSample(Q{1, 1}) / Scheduler::kNowGrid + 2;  // the switch rounds down to the grid
+        auto near = [&](int64_t s) { return llabs(s - onAt) <= slack || llabs(s - offAt) <= slack; };
+        for (Onset o : plain)
+            if ((o.sample < onAt || o.sample >= offAt) && !near(o.sample)) want.push_back(o);
+        for (Onset o : moved)
+            if (o.sample >= onAt && o.sample < offAt && !near(o.sample)) want.push_back(Onset{0, o.sample, 0});
+        std::vector<Onset> got;
+        for (Onset o : played(refSample(Q{1, 1}) - 1, refSample(Q{8, 1}) - 1)) {
+            if (near(o.sample)) continue;
+            if (o.sample >= onAt && o.sample < offAt) o.note = 0;  // mapEvent hashes by slot-free name: compared by time
+            got.push_back(o);
+        }
+        sameOnsets(got, want, move);
+    }
+    {  // a punch that is too much: the plain pattern plays on, without a gap
+        reset();
+        if (!load("d1 $ s \"bd*4\"\nd2 $ ply 90 $ ply 90 $ silence\n")) return;
+        evalSlot(0);
+        run((uint32_t)(refSample(Q{3, 2}) / kBlockSamples), 6);
+        const int nodes0 = gLive.liveNodes();
+        SEXPECT(gS.punch(0, gEdit, gEdit.at(gEdit.block[1]).first, 1764), "punch");
+        run((uint32_t)(refSample(Q{4, 1}) / kBlockSamples), 6);
+        SEXPECT(gS.takePunchFailed() == 1 && !gS.takePunchFailed(), "reported once");
+        SEXPECT(!gS.error(0) && gS.playing(0), "no error: it plays");
+        SEXPECT(gLive.liveNodes() == nodes0, "%d nodes, %d before", gLive.liveNodes(), nodes0);
+        std::vector<Onset> want, got = played(refSample(Q{2, 1}) - 1, refSample(Q{4, 1}) - 1);
+        refOnsets(0, Q{2, 1}, Q{4, 1}, want);
+        sameOnsets(got, want, "too much");
+        SEXPECT(gS.punch(0, gEdit, 0, 1764), "and it can be taken off");
+        run((uint32_t)(refSample(Q{5, 1}) / kBlockSamples), 6);
+        SEXPECT(!gS.punched(0) && gLive.liveNodes() == nodes0, "off");
+        // the stack's floor: an error, not a crash
+        volatile char here = 0;
+        engineSetStackFloor((uintptr_t)&here - 3000);
+        Error e;
+        static Event out[64];
+        const int n = queryPattern(gEdit, gEdit.at(gEdit.block[0]).first, Arc{Q{0, 1}, Q{1, 1}}, out, 64, e);
+        engineSetStackFloor(0);
+        SEXPECT(n < 0 && strstr(e.msg, "too deeply"), "stack floor: %d %s", n, e.msg);
+        // a song's block with every layer on (cycle 0): 22 KB on the Tracker,
+        // which has about 28 (it was 35 and stopped). About 25 KB here at -O2, was 36.
+        if (!load("d1 $ loopAt 1 $ every 15 rev $ every' 32 31 (hurry 0.5) $ every' 64 62 (hurry 0.5) "
+                  "$ every 8 (scramble 8) $ every' 16 15 (scramble 4) $ foldEvery [4, 11] (jux (rev . (# gain 0.6))) "
+                  "$ slice 8 \"{0 1 2 1 0 [2 2]}%8\" $ s \"breaks165\" # speed 0.9486 # gain 0.8 # legato 1 "
+                  "# crush 12 # shape 0.9 # distort 0.4\n")) return;
+#if defined(__x86_64__) && defined(__OPTIMIZE__)
+        engineSetStackFloor((uintptr_t)&here - 31 * 1024);
+#endif
+        Error e2;
+        const int n2 = queryPattern(gEdit, gEdit.at(gEdit.block[0]).first, Arc{Q{0, 1}, Q{1, 16}}, out, 64, e2);
+        engineSetStackFloor(0);
+        SEXPECT(n2 > 0, "nested layers fit the stack: %d %s", n2, e2.msg);
+    }
+    // evaluate over a held punch: the new pattern, no punch left
+    reset();
+    if (!load("d1 $ s \"bd*4\"\nd2 $ ply 2 $ silence # n 3\n")) return;
+    evalSlot(0);
+    run((uint32_t)(refSample(Q{3, 2}) / kBlockSamples), 6);
+    const int nodes0 = gLive.liveNodes();
+    SEXPECT(gS.punch(0, gEdit, gEdit.at(gEdit.block[1]).first, 1000), "punch");
+    run((uint32_t)(refSample(Q{17, 10}) / kBlockSamples), 6);
+    evalSlot(0);
+    SEXPECT(!gS.punch(0, gEdit, 0, 1000), "no release while an evaluate waits");
+    run((uint32_t)(refSample(Q{5, 2}) / kBlockSamples), 6);
+    SEXPECT(!gS.punched(0) && gS.playing(0) && gLive.liveNodes() == nodes0, "evaluate over a punch: %d nodes, %d before",
+            gLive.liveNodes(), nodes0);
+    uint32_t at = 0;
+    SEXPECT(gS.nextStart(0, at) && at >= gS.block() && !gS.nextStart(7, at), "nextStart");
+    // code without a silence is refused; a drop: the punch comes off at the bar, not before
+    SEXPECT(!gS.punch(0, gEdit, gEdit.at(gEdit.block[0]).first, 1000), "code without a silence");
+    SEXPECT(gLive.liveNodes() == nodes0, "refused: %d nodes, %d before", gLive.liveNodes(), nodes0);
+    const uint16_t code2 = gEdit.at(gEdit.block[1]).first;
+    SEXPECT(gS.punch(0, gEdit, code2, 1000), "punch before the drop");
+    run((uint32_t)(refSample(Q{27, 10}) / kBlockSamples), 6);
+    gVoice.on.clear();
+    SEXPECT(gS.punch(0, gEdit, 0, 1000, nullptr, nullptr, Q{3, 1}), "drop at 3");
+    run((uint32_t)(refSample(Q{29, 10}) / kBlockSamples), 6);
+    // the drop is queued: one more punch counts from it on
+    SEXPECT(gS.punch(0, gEdit, code2, 1000), "punch between the drop and its bar");
+    run((uint32_t)(refSample(Q{4, 1}) / kBlockSamples) + 1, 6);
+    const int before = (int)played(0, refSample(Q{3, 1}) - 2).size();
+    const int in = (int)played(refSample(Q{3, 1}) - 1, refSample(Q{4, 1}) - 1).size();
+    SEXPECT(before == 2 && in == 8, "drop at the bar: %d notes before, %d in the cycle after", before, in);
+    // hush with a punch held
+    SEXPECT(gS.punch(0, gEdit, gEdit.at(gEdit.block[1]).first, 1000), "punch again");
+    gS.hush();
+    SEXPECT(!gS.punched(0) && gLive.liveNodes() == 0, "hush: %d nodes left", gLive.liveNodes());
+}
+
+// ---- an outside MIDI clock (docs/tidal_midi_clock.md) ----
+// The device's glue (core/tidal/tidal_player.cpp) around a clock with uneven
+// pulses. Real time is in blocks; notes are logged with the one they played in.
+struct Outside {
+    ClockFollow f;
+    double now = 0, next = 0, bpm = 120, jitter = 0;  // next: the next pulse; jitter: blocks, +-
+    double due = 0;
+    bool clockOn = true, sends = true;
+    int fill = 0;           // blocks the main loop takes for a restart
+    int busy = 0;
+    int32_t base = 0;
+    float part = 0, per = 0;
+    int64_t s0 = 0;
+    std::vector<std::pair<double, Rec>> heard;
+    int cuts = 0;
+    static constexpr double kPerSecond = 750000.0 / 17 / kBlockSamples;
+
+    double pulseBlocks() const { return kPerSecond * 60 / bpm / 24; }
+    void snap() {
+        s0 = (int64_t)(gS.block() + 1) * kBlockSamples;
+        const Q c = gS.cycleAt(s0), cps = gS.cpsAt(c);
+        const int64_t p = (int64_t)c.n * 96;
+        base = (int32_t)(p / c.d);
+        part = (float)(p % c.d) / (float)c.d;
+        per = (float)((double)cps.n / cps.d * 96 / kPerSecond);
+    }
+    void pulseTime() { due = next + jitter * (2.0 * rand() / RAND_MAX - 1); }
+    void block() {
+        // interrupt
+        while (sends && due <= now) f.clock(), next += pulseBlocks(), pulseTime();
+        int n = f.step(base, part + (float)((int64_t)gS.block() * kBlockSamples - s0) / kBlockSamples * per, per, 0,
+                       clockOn, true);
+        if (f.takeCut()) gS.quiet(gVoice), cuts++;
+        while (n--) {
+            const size_t had = gVoice.on.size();
+            gVoice.now = gS.block();
+            gS.tick(gVoice);
+            for (size_t i = had; i < gVoice.on.size(); i++) heard.push_back({now, gVoice.on[i]});
+        }
+        now++;
+        // main loop
+        uint32_t id;
+        int32_t at;
+        if (f.wanted(id, at)) {
+            if (busy < fill) return (void)busy++;
+            busy = 0;
+            gS.restart(qmake(at, 96));
+            gS.update();
+            snap();
+            f.ready(id);
+        }
+        if (f.settled()) {
+            const int bpm10 = (int)(f.perBlock() * kPerSecond * 25 + 0.5);
+            const Q cps = gS.cps();
+            if (fabs((double)cps.n / cps.d * 2400 - bpm10) >= 2.5) gS.setCps(qmake(bpm10, 2400));
+        }
+        gS.update();
+        if ((int64_t)now % 7 == 0) snap();
+    }
+    void run(double seconds) {
+        for (double end = now + seconds * kPerSecond; now < end;) block();
+    }
+    // farthest a note since `from` was from the clock's 1/16s (a note every 6 pulses), in blocks
+    double worst(double from) const {
+        double w = 0;
+        for (const auto& h : heard) {
+            if (h.first < from) continue;
+            const double d = (h.first - next) / (pulseBlocks() * 6);  // next: some pulse, on a multiple of ...
+            const double q = d * 6 - floor(d * 6 + 0.5);              // ... one: from the nearest pulse
+            w = std::max(w, fabs(q) * pulseBlocks());
+        }
+        return w;
+    }
+    int late() const {
+        int n = 0;
+        for (const auto& h : heard) n += h.second.late > 0;
+        return n;
+    }
+};
+
+void outside(Outside& o, const char* code, Q cps) {
+    reset();
+    gS.setCps(cps);
+    load(code);
+    evalSlot(0);
+    gS.update();
+    o.snap();
+    o.pulseTime();
+}
+
+void testOutsideClock() {
+    const double kSec = Outside::kPerSecond;
+    for (double jitter : {0.0, 0.35, 1.0})  // 0, +-1 and +-2.9 ms
+        for (double bpm : {61.3, 120.0, 174.0, 240.0}) {
+            Outside o;
+            o.bpm = bpm, o.jitter = jitter;
+            outside(o, "d1 $ s \"bd*16\"\n", Q{23, 40});
+            o.run(8);
+            const double from = o.now, before = (double)o.heard.size();
+            o.run(20);
+            const double w = o.worst(from), n = o.heard.size() - before, want = bpm / 60 * 4 * 20;
+            SEXPECT(w < 1.6 + jitter * 0.6, "%.1f BPM +-%.2f blocks: a note %.2f blocks off", bpm, jitter, w);
+            SEXPECT(fabs(n - want) <= 1, "%.1f BPM: %.0f notes in 20 s, want %.1f", bpm, n, want);
+            SEXPECT(gS.stats().dropped == 0, "%.1f BPM: %u notes dropped", bpm, gS.stats().dropped);
+            const double got = (double)gS.cps().n / gS.cps().d * 240;
+            SEXPECT(fabs(got - bpm) < 0.5, "%.1f BPM +-%.2f: setcps went to %.2f", bpm, jitter, got);
+        }
+    {  // another tempo: the queued notes go along
+        Outside o;
+        o.jitter = 0.35;
+        outside(o, "d1 $ s \"bd*16\"\n", Q{1, 2});
+        o.run(6);
+        for (double bpm : {126.0, 100.0, 150.0}) {
+            o.bpm = bpm;
+            const double at = o.now;
+            o.run(1.5);
+            const double during = o.worst(at);
+            const double from = o.now;
+            o.run(4);
+            SEXPECT(o.worst(from) < 1.9, "to %.0f BPM: %.2f blocks off after 1.5 s", bpm, o.worst(from));
+            SEXPECT(during < 8, "to %.0f BPM: %.2f blocks off on the way", bpm, during);
+        }
+        SEXPECT(gS.stats().dropped == 0, "tempo changes: %u notes dropped", gS.stats().dropped);
+        // the clock goes away: the music goes on at its tempo
+        o.sends = false;
+        const size_t had = o.heard.size();
+        o.run(8);
+        SEXPECT(!o.f.following() && abs((int)(o.heard.size() - had) - 80) <= 1, "without a clock: %d notes in 8 s, want 80",
+                (int)(o.heard.size() - had));
+    }
+    {  // Stop, Start: the first note is on the first pulse
+        Outside o;
+        outside(o, "d1 $ s \"<bd sn hh cp>*4\"\n", Q{1, 2});
+        o.run(5.3);
+        o.f.stop();
+        o.run(1);
+        SEXPECT(o.cuts == 1 && o.f.held(), "Stop: %d cuts", o.cuts);
+        size_t had = o.heard.size();
+        o.run(2);
+        SEXPECT(o.heard.size() == had, "stopped: %d notes", (int)(o.heard.size() - had));
+        // evaluated while stopped: from the first beat on
+        load("d1 $ s \"<sn bd hh cp>*4\"\n");
+        evalSlot(0);
+        gS.switchNow(0, 0);
+        o.run(0.5);
+        o.f.start();
+        const double pulse = ceil(o.next);
+        o.run(3);
+        SEXPECT(o.heard.size() > had && o.heard[had].first == pulse && o.heard[had].second.note == hashNote("sn", 0),
+                "Start: the first note in block %.0f, want %.0f", o.heard.size() > had ? o.heard[had].first : -1, pulse);
+        SEXPECT(gS.cycleAt((int64_t)gS.block() * kBlockSamples) < (Q{8, 5}), "Start: from the first cycle");
+        // Continue: where it stopped (1.5 cycles), from the next pulse on
+        o.f.stop();
+        const Q was = gS.cycleAt((int64_t)gS.block() * kBlockSamples);
+        o.run(1);
+        o.f.resume();
+        o.run(0.1);
+        const Q is = gS.cycleAt((int64_t)gS.block() * kBlockSamples);
+        SEXPECT(!(is < was) && is < was + (Q{1, 10}), "Continue: at %.3f, stopped at %.3f", (double)is.n / is.d,
+                (double)was.n / was.d);
+        // a song position (bar 3) and Continue
+        o.f.stop();
+        o.f.songPosition(32);
+        o.run(0.5);
+        had = o.heard.size();
+        o.f.resume();
+        o.run(1);
+        const Q bar3 = gS.cycleAt((int64_t)gS.block() * kBlockSamples);
+        SEXPECT(o.heard.size() == had + 2 && !(bar3 < Q{2, 1}) && bar3 < (Q{13, 5}), "from bar 3: at %.3f after a second",
+                (double)bar3.n / bar3.d);
+        // hush lets go of it
+        o.f.stop();
+        o.run(0.2);
+        o.f.release();
+        had = o.heard.size();
+        o.run(2);
+        SEXPECT(o.heard.size() > had && o.worst(o.now - kSec) < 1.6, "let go: plays, on the clock (%.2f)", o.worst(o.now - kSec));
+    }
+    {  // Start while it plays, a main loop that takes 60 ms for it
+        Outside o;
+        outside(o, "d1 $ s \"bd*16\"\n", Q{1, 2});
+        o.run(5.2);
+        o.fill = 20;
+        const size_t had = o.heard.size();
+        const double at = o.now;
+        o.next = at + 1, o.pulseTime();
+        o.f.start();
+        o.run(4);
+        SEXPECT(o.heard.size() > had && o.heard[had].first < at + 26 && o.heard[had].second.late == 0,
+                "Start while playing: the first note after %.0f blocks", o.heard[had].first - at);
+        SEXPECT(o.worst(at + 0.4 * kSec) < 1.6, "Start while playing: %.2f blocks off after 0.4 s", o.worst(at + 0.4 * kSec));
+    }
+    {  // Transport in without a clock: at its own tempo
+        Outside o;
+        o.sends = o.clockOn = false;
+        outside(o, "d1 $ s \"bd*4\"\n", Q{1, 2});
+        o.run(1);
+        o.f.stop();
+        o.run(1);
+        const size_t had = o.heard.size();
+        o.f.start();
+        o.run(1.9);
+        SEXPECT(o.heard.size() == had + 4, "Start without a clock: %d notes in a bar, want 4", (int)(o.heard.size() - had));
+    }
+}
+
 void testScheduler(int& pass, int& fail) {
     gPassP = &pass;
     gFailP = &fail;
@@ -956,9 +1296,11 @@ void testScheduler(int& pass, int& fail) {
     testMono();
     testPlayers();
     testMute();
+    testPunch();
     testIdleUpdates();
     testHushAndErrors();
     testLit();
     testAcid();
+    testOutsideClock();
     printf("scheduler: %s\n", fail == f0 ? "ok" : "FAILED");
 }

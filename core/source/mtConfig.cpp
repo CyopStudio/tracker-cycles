@@ -233,6 +233,13 @@ void readConfig()
     }
 }
 
+static void resetPerfConfig()
+{
+    static const uint8_t kKeys[] = { 0, 1, 3, 5, 0, 6, 8, 1, 1, 0 };
+    static_assert(sizeof kKeys == sizeof mtConfig.general.perfKeys);
+    memcpy(mtConfig.general.perfKeys, kKeys, sizeof kKeys);
+}
+
 void checkConfig()
 {
 
@@ -424,6 +431,12 @@ void checkConfig()
     if (mtConfig.general.confirmFileDelete > 2)
         mtConfig.general.confirmFileDelete = 1;
 
+    for (int i = 0; i < 10; i++)
+        if (mtConfig.general.perfKeys[i] >= (i < 4 ? 8 : i < 8 ? 10 : i == 8 ? 4 : 2))
+            resetPerfConfig();
+    if (mtConfig.general.newTempo < 60 || mtConfig.general.newTempo > 200)
+        mtConfig.general.newTempo = 138;
+
     mtConfig.general.lineInOutType = 0;
 
     if (mtConfig.general.theme >= ThemeManager::kMaxCustomThemes)
@@ -588,6 +601,8 @@ void resetConfig()
     mtConfig.general.recThreshold = recThreshold_default;
     mtConfig.general.noteDisplayMode = NoteDisplayMode::kNoteDisplayModeDefault;
     mtConfig.general.confirmFileDelete = 1;
+    resetPerfConfig();
+    mtConfig.general.newTempo = 138;
 
     // interface ----------------------------------------
     mtConfig.interface.fxPopupDescription = 0;

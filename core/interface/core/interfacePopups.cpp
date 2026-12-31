@@ -7,6 +7,7 @@
 
 #include "mtSequencer.h"
 #include "padToBeatNoteConverter.h"
+#include "../tidal/tidal_banks.h"
 
 #ifdef GUI_HANDLE_SYNTH
 #include "Synth.h"
@@ -28,6 +29,7 @@ static void functEncoderPopup(int16_t value);
 static void functPadsPopup(uint8_t pad, uint8_t state, int16_t velo);
 
 static void functDescriptionButton();
+static void functBankPopup(uint8_t button);
 
 static void functNoteActionButton(uint8_t button, uint8_t state);
 
@@ -146,6 +148,16 @@ void InterfacePopups::initPopupsDisplayControls()
     prop2.data = nullptr;
     prop2.colors = display.getTheme().stepPopupBgLabelColor;
     bgLabel = display.createControl<cLabel>(&prop2);
+
+    prop2.style = controlStyleBackground;
+    for (uint8_t i = 0; i < 8; i++)
+    {
+        prop2.x = (800 / 8) * i + (800 / 16);
+        prop2.y = 425;
+        prop2.w = 800 / 8 - 3;
+        prop2.h = 54;
+        bankLabels[i] = display.createControl<cLabel>(&prop2);
+    }
 
     notesKeyboardData.labels = interfaceGlobals.padNamesPointer;
     prop2.text = nullptr;
@@ -307,7 +319,10 @@ void InterfacePopups::showInstrumentsPopup(enumStepPopups mode)
     display.setControlStyle(bgLabel, controlStyleShow | controlStyleBackground);
     display.refreshControl(bgLabel);
 
-    display.setControlText(textLabel1, "  Instruments");
+    static char title[16];
+    snprintf(title, sizeof(title), "  Bank %c", tc::bankLetter(tc::bankOf(banks::current())));
+    const bool hasBanks = mode == stepPopupInstr;
+    display.setControlText(textLabel1, hasBanks ? title : "  Instruments");
     display.setControlColors(textLabel1, display.getTheme().stepPopupTitleLabelColor);
     display.setControlPosition(textLabel1, 600 + 1, 0);
     display.setControlSize(textLabel1, 200, 26);
@@ -326,6 +341,11 @@ void InterfacePopups::showInstrumentsPopup(enumStepPopups mode)
     instrList.data = interfaceGlobals.ptrIntrumentsNames;
     instrList.lineWidthMax = 800 / 4 - 30;
     instrList.lineTextLenMax = 21;
+    instrList.dimTab = hasBanks ? instrDimTab : nullptr;
+    if (hasBanks)
+    {
+        showBankKeys(bankLabels, tc::bankOf(banks::current()));
+    }
 
     display.setControlSize(popupListControl, -1, 390);
     display.setControlPosition(popupListControl, 600, 30);
@@ -360,6 +380,7 @@ void InterfacePopups::showFxesPopup()
 
     instrList.start = selectedActualItem;
     instrList.linesCount = 15;
+    instrList.dimTab = nullptr;
     instrList.length = FX_COUNT - FX_COUNT_HIDDEN_FXes;
     instrList.data = (char**)interfaceGlobals.ptrFxNames;
 
@@ -424,6 +445,7 @@ int InterfacePopups::convertInstrumentIdxToPopupListPos(enumStepPopups stepPopup
 
     if (stepPopupType == stepPopupInstr)
     {
+        instrIdx = banks::currentOther() >= 0 ? banks::currentOther() : tc::bankSlot(banks::current());
 #if GUI_HANDLE_SYNTH
         listPos = instrIdx < SYNTH_INSTRUMENTS_START_IDX ? instrIdx + kSynthInstrumentsCount
                                                          : instrIdx - SYNTH_INSTRUMENTS_START_IDX;
@@ -578,6 +600,10 @@ void InterfacePopups::hideStepPopups()
         display.setControlHide(textLabel2);
 
         display.setControlHide(textBox);
+        for (hControl bankLabel : bankLabels)
+        {
+            display.setControlHide(bankLabel);
+        }
 
         mtInterface.ip->clearButton(interfaceButtonRec);
         //		mtInterface.ip->clearButton(interfaceButtonShift);
@@ -612,6 +638,11 @@ void InterfacePopups::setPopupFunct()
             mtInterface.ip->clearButton(interfaceButtonFx2);
             break;
         case stepPopupInstr:
+            for (uint8_t i = 0; i < tc::kBanks; i++)
+            {
+                mtInterface.ip->setButtonObj(interfaceButton0 + i, buttonPress, functBankPopup);
+            }
+            [[fallthrough]];
         case stepPopupOnlyMidiInstr:
         case stepPopupOnlySynthAndMidiInstr:
             mtInterface.ip->clearButton(interfaceButtonNote);
@@ -681,18 +712,7 @@ void InterfacePopups::setStepPopupValue(int16_t value)
         {
             value = clamp<int8_t>(value, 0, kTotalInstrumentsCount - 1);
             selectedActualItem = value;
-#if GUI_HANDLE_SYNTH
-            if (value < kSynthInstrumentsCount)
-            {
-                mtProject.values.lastUsedInstrument = SYNTH_INSTRUMENTS_START_IDX + value;
-            }
-            else
-            {
-                mtProject.values.lastUsedInstrument = value - kSynthInstrumentsCount;
-            }
-#else
-            mtProject.values.lastUsedInstrument = value;
-#endif
+            setPopupInstrument(value);
 
             display.setControlValue(popupListControl, selectedActualItem);
             display.refreshControl(popupListControl);
@@ -810,19 +830,7 @@ void InterfacePopups::changeStepPopupValue(int16_t value, InterfacePopups::Popup
             selectedActualItem =
               clamp<int8_t>(selectedActualItem + value, 0, kTotalInstrumentsCount - 1);
 
-#if GUI_HANDLE_SYNTH
-            if (selectedActualItem < kSynthInstrumentsCount)
-            {
-                mtProject.values.lastUsedInstrument =
-                  SYNTH_INSTRUMENTS_START_IDX + selectedActualItem;
-            }
-            else
-            {
-                mtProject.values.lastUsedInstrument = selectedActualItem - kSynthInstrumentsCount;
-            }
-#else
-            mtProject.values.lastUsedInstrument = selectedActualItem;
-#endif
+            setPopupInstrument(selectedActualItem);
 
             display.setControlValue(popupListControl, selectedActualItem);
             display.refreshControl(popupListControl);
@@ -958,8 +966,56 @@ void InterfacePopups::showActualInstrument()
     display.refreshControl(textLabel2);
 }
 
+// A line of the instrument popup: the screen under it opens the instrument when it is let go.
+void InterfacePopups::setPopupInstrument(int listPos)
+{
+#if GUI_HANDLE_SYNTH
+    const int idx = listPos < kSynthInstrumentsCount ? SYNTH_INSTRUMENTS_START_IDX + listPos
+                                                     : listPos - kSynthInstrumentsCount;
+#else
+    const int idx = listPos;
+#endif
+    if (idx < kSampleInstrumentsCount)
+    {
+        banks::setCurrent(tc::soundId(tc::bankOf(banks::current()), idx));
+    }
+    else
+    {
+        banks::setCurrentOther(idx);
+    }
+}
+
+void InterfacePopups::showPopupBank(int bank)
+{
+    banks::setCurrent(tc::soundId(bank, tc::bankSlot(banks::current())));
+    setStepPopupValue(convertInstrumentIdxToPopupListPos(stepPopupInstr, 0));
+    showInstrumentsPopup(stepPopupInstr);
+}
+
+void InterfacePopups::showBankKeys(hControl* labels, int bank)
+{
+    for (uint8_t i = 0; i < tc::kBanks; i++)
+    {
+        snprintf(bankTexts[i][0], sizeof(bankTexts[i][0]), "Bank %c", tc::bankLetter(i));
+        snprintf(bankTexts[i][1], sizeof(bankTexts[i][1]), "%d/%d", banks::activeCount(i), tc::kBankSlots);
+        display.setControlText(labels[i], bankTexts[i][0]);
+        display.setControlText2(labels[i], bankTexts[i][1]);
+        display.setControlValue(labels[i], 1);
+        display.setControlStyle(labels[i],
+                                controlStyleCenterX | controlStyleCenterY | controlStyleFont3);
+        display.setControlStyle2(labels[i],
+                                 controlStyleCenterX | controlStyleCenterY | controlStyleFont2);
+        display.setControlColors(labels[i],
+                                 i == bank ? display.getTheme().activeLabelsColors
+                                           : display.getTheme().activeButtonLabelsColors);
+        display.setControlShow(labels[i]);
+        display.refreshControl(labels[i]);
+    }
+}
+
 int InterfacePopups::listInstruments(enumStepPopups mode)
 {
+    memset(instrDimTab, 0, sizeof(instrDimTab));
     int instrIdx = 0;
 
 #if GUI_HANDLE_SYNTH
@@ -982,12 +1038,14 @@ int InterfacePopups::listInstruments(enumStepPopups mode)
     {
         for (uint8_t i = 0; i < kSampleInstrumentsCount; i++)
         {
+            const int id = tc::soundId(tc::bankOf(banks::current()), i);
             sprintf(&interfaceGlobals.intrumentsNames[instrIdx][0], "%d. ", i + 1);
+            instrDimTab[instrIdx] = banks::active(id) && !banks::loaded(id);
 
-            if (mtProject.instrument[i].isActive)
+            if (banks::active(id))
             {
                 strncat(&interfaceGlobals.intrumentsNames[instrIdx][0],
-                        mtProject.instrument[i].sample.file_name,
+                        banks::info(id).sample.file_name,
                         SAMPLE_NAME_SIZE);
                 interfaceGlobals.intrumentsNames[instrIdx][SAMPLE_NAME_SIZE + 5] = 0;
             }
@@ -1152,6 +1210,12 @@ static void functDescriptionButton()
 }
 
 //=========================================================================================================
+static void functBankPopup(uint8_t button)
+{
+    mtPopups.showPopupBank(button);
+}
+
+//=========================================================================================================
 static void functNoteActionButton(uint8_t button, uint8_t state)
 {
     mtPopups.processNotePadInput(button, state);
@@ -1176,6 +1240,10 @@ static void functPadsPopup(uint8_t pad, uint8_t state, int16_t)
             case stepPopupInstr:
             {
                 int8_t noteToPlay = Sequencer::STEP_NOTE_DEFAULT;
+                if (!banks::openCurrent(true))
+                {
+                    break; // it doesn't fit beside what plays
+                }
                 sequencer.handleNoteOn(Sequencer::GRID_OUTSIDE_PATTERN, noteToPlay, -1, pad);
                 break;
             }
@@ -1389,6 +1457,7 @@ void InterfacePopups::hideProgressPopup()
 void InterfacePopups::showInfoPopup(const char* text1, const char* text2)
 {
     globalPopupDisplayTime = 0;
+    infoPopupShown = true;
 
     textLines[0] = (char*)text1;
     if (text2 == nullptr)
@@ -1434,6 +1503,7 @@ void InterfacePopups::showInfoPopup(const char* text1, const char* text2)
 
 void InterfacePopups::hideInfoPopup()
 {
+    infoPopupShown = false;
     display.setControlHide(progressBar);
     display.setControlHide(textPopup);
     display.refreshControl(textPopup);

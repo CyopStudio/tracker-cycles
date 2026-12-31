@@ -1,0 +1,45 @@
+-- TB303 on Tracker Synths: the SuperCollider synth `tb303` as an engine
+-- One voice. `slid` (or # legato > 1) slides, `acc` (velocity 101 and up) accents.
+-- Values are those of the SuperCollider synth, except cutoff, which is 0 to 127:
+--   100 Hz 40, 200 Hz 54, 300 Hz 62, 400 Hz 67, 700 Hz 78, 1000 Hz 85,
+--   1400 Hz 91, 2400 Hz 101, 5000 Hz 114
+-- Patches: # progNum N, with the number that the module shows. Not one of the module's
+-- first eight engines: give it to a synth there, on this channel.
+name    tb303
+type    mono
+channel 8
+
+cc level        7
+cc pan         10            -- 64 is the middle
+cc room         8            -- reverb send
+cc delay        9            -- delay send
+
+-- oscillator
+cc wave        20 0 1        -- Wave: 0 saw, 1 square
+cc sawcurve    21 0 0.5      -- Saw Curve
+cc sqbias      22 -0.5 0.5   -- Square Bias
+cc sqslope     23 0 0.5      -- Square Slope
+
+-- filter
+cc cutoff      74            -- Cutoff
+cc res         71 0 1        -- Resonance
+cc env         77 0 1        -- Env Mod
+cc dec         81 0.02 2     -- Decay, seconds
+cc fatk        80 0 0.05     -- Attack, seconds
+cc ftype       70 0 1        -- Type: 0 ladder, 1 diode
+cc fdrive      30 0.1 10     -- Diode Drive
+cc resmax      31 0.03 0.4   -- Diode Res Limit
+
+-- accent and slide
+cc accamt      25 0 1        -- Accent
+cc accbuild    26 0 1        -- Accent Build
+cc slidetime   27 0.001 0.5  -- Slide Time, seconds
+cc gatelen     91 5 101      -- Gate Len: percent of a sixteenth, 101 is Full.
+--   Leave it at Full here and use legato, which lets `slid` slide without a gap.
+
+-- drive and drift
+cc drive       28 0.1 10     -- Drive
+cc asym        29 0 0.6      -- Asymmetry
+cc drift       54 0 1        -- Drift
+cc quirk       85 0 1        -- Quirk: how far this unit is off
+cc unitnr      86 0 7        -- Unit: which one of eight (0 is No. 1)

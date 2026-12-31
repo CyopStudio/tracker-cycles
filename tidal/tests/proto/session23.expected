@@ -9,9 +9,9 @@ msg: MFast : Pat String
 msg: gap 1 of 4: pads / Screen 3-6 insert, Delete removes the step before
 msg: MSub : Pat String
 msg: gap 2 of 4: pads / Screen 3-6 insert, Delete removes the step before
-msg: MWord : Pat String
+msg: bd: bank A, slot 1
 msg: gap 3 of 4: pads / Screen 3-6 insert, Delete removes the step before
-msg: MWord : Pat String
+msg: sd: bank A, slot 2
 msg: gap 4 of 4: pads / Screen 3-6 insert, Delete removes the step before
 msg: Op # : ControlPattern
 msg: Fn gain : function
@@ -19,9 +19,9 @@ msg: Num : Pat Double
 msg: Fn gain : function
 msg: Op # : ControlPattern
 msg: gap 4 of 4: pads / Screen 3-6 insert, Delete removes the step before
-msg: MWord : Pat String
+msg: sd: bank A, slot 2
 msg: gap 3 of 4: pads / Screen 3-6 insert, Delete removes the step before
-msg: MWord : Pat String
+msg: bd: bank A, slot 1
 msg: gap 2 of 4: pads / Screen 3-6 insert, Delete removes the step before
 msg: MSub : Pat String
 msg: gap 1 of 4: pads / Screen 3-6 insert, Delete removes the step before

@@ -7,7 +7,7 @@ Tracker Cycles turns the Original Polyend Tracker into a standalone live-coding 
 It is a fork of [Polyend Tracker Community Edition (CE)](https://github.com/polyend/tracker-ce). The step sequencer, pattern editor and song mode have been replaced by a Tidal pattern engine and a structured code editor. The sample engine, instruments, sample loader and editor, mixer, effects and MIDI are the Tracker's own.
 
 * **Hardware:** Original Polyend Tracker (MK66) only. Tracker+ and Tracker Mini are not supported.
-* **Version:** 1.1.1. See [`CHANGELOG.md`](CHANGELOG.md).
+* **Version:** 1.2.0. See [`CHANGELOG.md`](CHANGELOG.md).
 * Tracker Cycles is inspired by [TidalCycles](https://tidalcycles.org). It is an independent implementation and is not affiliated with the TidalCycles project or with Polyend.
 
 ---
@@ -25,7 +25,7 @@ Back up your SD card before flashing. Tracker Cycles has no patterns or songs: i
 1. Download `PolyendTracker_Cycles_<version>.ptf` from [Releases](../../releases).
 2. Copy it to the `/Firmware/` folder on the Tracker's microSD card.
 3. On the Tracker: **Config → Firmware → Firmware update**, select the file and confirm.
-4. After the reboot, **Config → Firmware** shows `tracker-cycles 1.1.1`.
+4. After the reboot, **Config → Firmware** shows `tracker-cycles 1.2.0`.
 
 ### Recovery
 
@@ -41,24 +41,26 @@ If a firmware build ever fails to boot:
 
 ## Quick start
 
-The screen shows your code: a `setcps` line and blocks `d1` to `d16`.
+The screen shows your code: a `setcps` line and blocks: `d1` to `d8` and `m1` to `m8`.
 
-* **d1–d8** play the 8 sample tracks (the project's 48 instruments, chosen by name with `s`).
-* **d9–d16** send MIDI: d9 on channel 1 through d16 on channel 8 (`# midichan` overrides). `velocity 1` (the default) is MIDI velocity 127. A pattern with MIDI controls but no `n` / `note` (`ccv "0 64 127" # ccn 74`) sends only those messages, no notes.
+* **d1–d8** play the 8 sample tracks (the project's instruments, chosen by name with `s`).
+* **m1–m8** send MIDI: m1 on channel 1 through m8 on channel 8. `# s "td3"` plays a device described in `/Tidal/Midi/` on its own channel ([`docs/tidal_midi_identities.md`](docs/tidal_midi_identities.md)), and `# midichan` overrides both. `velocity 1` (the default) is MIDI velocity 127. A pattern with MIDI controls but no `n` / `note` (`ccv "0 64 127" # ccn 74`) sends only those messages, no notes.
 
 1. **Shift + pad 1** goes to `d1`. On an empty slot, press **Instrument** to start a block with `s "<first instrument>"`, or **Note** for `n "0"`.
 2. Move with the **arrows**. The editor starts in **cursor mode**: **Left / Right** go token by token, **Up / Down** line by line and on to the blocks around. **Rec** switches to tree mode, where Left / Right step through the code tree and Up / Down go to the parent / first child.
 3. Turn the **jog wheel** to change the value under the cursor (numbers, notes, sample names, functions). **Shift + jog** takes bigger steps; on a sample it changes the file index (`bd` → `bd:1` …).
-4. In a `"..."` sequence the **pads** enter values (notes on the keyboard layout, or the 48 instruments in an `s` pattern). Holding pads together enters a chord.
+4. In a `"..."` sequence the **pads** enter values (notes on the keyboard layout, or the 48 instruments of the page's bank in an `s` pattern). Holding pads together enters a chord.
 5. Press **Play** to evaluate the block. It flashes, and its `dN` turns green.
-6. Hold **Pattern** and press a slot pad to mute / unmute it; Pattern + Screen 8 unmutes all. **Shift + Pattern** alone is `hush`.
+6. Hold **Pattern** and press a slot pad to mute / unmute it; Pattern + pad 12 unmutes all. **Shift + Pattern** alone is `hush`.
 
 ### Main controls
 
 | Control | Action |
 | :--- | :--- |
 | Play | evaluate the block (Shift: silence it) |
-| Pattern (held) + pad N | mute / unmute dN (Shift: solo); Pattern + Screen 8: unmute all; Shift + Pattern alone: `hush` (Pattern alone does nothing) |
+| Pattern (held) + pad N | mute / unmute dN (Shift: solo); Pattern + pad 12: unmute all; Shift + Pattern alone: `hush` |
+| Pattern (held) + Screen 1–8 | the pages of code ([`docs/tidal_pages.md`](docs/tidal_pages.md)) |
+| Perform | Moves: the pads change what plays ([`docs/tidal_perform.md`](docs/tidal_perform.md)); again: Time, hold a part of the bar ([`docs/tidal_time.md`](docs/tidal_time.md)) |
 | Shift + pad N | go to dN; the same pad twice in a row: a new dN block |
 | Shift + ↑ / ↓ | previous / next block |
 | Screen 1 / 2 | menus: functions (`$`), controls (`#`) |
@@ -71,8 +73,10 @@ The screen shows your code: a `setcps` line and blocks `d1` to `d16`.
 | Shift + Screen 7 | on a step `?` (maybe: `x?0.5`), at a gap between two numbers `..` (`0 .. 7`), elsewhere `\n` (a line break) |
 | Shift + Screen 8 | Ctrl+Z (undo) |
 | Note / Instrument | jump to the block's `n` / `s` pattern (Shift + Note: chord names) |
+| Instrument (held) + Screen 1–8 | the page's bank of instruments, A to H ([`docs/tidal_instruments.md`](docs/tidal_instruments.md)) |
+| Shift + FX2 / Shift + FX1 | the lets page / put a let into the block ([`docs/tidal_lets.md`](docs/tidal_lets.md)) |
 | FX1 / FX2 | functions (`$`) / effects (the sound `#` controls) |
-| Song | launch menu (`dN $`, `jumpMod`, `jumpIn`); Shift + Song: tempo (`setcps`) |
+| Song | Launch: start blocks from any page ([`docs/tidal_launch.md`](docs/tidal_launch.md)); held: launch menu (`dN $`, `jumpMod`, `jumpIn`); Shift + Song: tempo (`setcps`) |
 | Copy / Shift + Copy | copy / paste (at a block's top: duplicate the block) |
 | Delete / Shift + Delete | delete the token (inside `"..."`: a step becomes `~`; on a function, `$` or `#`: unwrap) / the token to the left (tree mode: unwrap) |
 | Insert / Shift + Insert | on a function's name: a `$` function in front; elsewhere a `#` control behind; inside `"..."`: a copy of the step / the block's top |
@@ -97,7 +101,7 @@ Tracker Cycles evaluates real Tidal syntax: function application, `$`, `.`, oper
 * **Layering:** `superimpose` `off` `jux` `juxBy` `stut` `stutter` `echo` `echoWith` `ghost` `chunk` `chunk'` `plyWith` `layer` `pickF` `selectF`
 * **Harmony:** `scale` `toScale` `arp` `rolled` `rolledBy`, chord names (`"c'maj e'min7"`)
 * **Signals:** `sine` `cosine` `saw` `isaw` `tri` `square` `envL` `envLR` `envEq` `envEqR`
-* **Controls:** `s` `n` `note` `gain` `pan` `cutoff` `resonance` `hpf` `bandf` `delay` `room` `crush` `shape` `begin` `end` `speed` `legato` `attack` `release` `cut` `djf` `size` `delaytime` `delayfeedback` and more, plus the MIDI controls on d9–d16 (`ccn` / `ccv`, `midibend`, `progNum`, `miditouch`)
+* **Controls:** `s` `n` `note` `gain` `pan` `cutoff` `resonance` `hpf` `bandf` `delay` `room` `crush` `shape` `begin` `end` `speed` `legato` `attack` `release` `cut` `djf` `size` `delaytime` `delayfeedback` and more, plus the MIDI controls on m1–m8 (`ccn` / `ccv`, `midibend`, `progNum`, `miditouch`)
 * **Operators:** `#` and the `|+|` `|-|` `|*|` `|/|` `|%|` `|**|` `|<|` `|>|` families, `+ - * /`
 
 ### Differences from TidalCycles
@@ -108,8 +112,8 @@ Tracker Cycles evaluates real Tidal syntax: function application, `$`, `.`, oper
   * The reverb and delay are global: `size`, `delaytime` and `delayfeedback` set them for everything (the last note wins). `coarse` isn't available (use `crush`).
   * `chop` and `striate` are not available on the device yet: the editor accepts them, but evaluating refuses them.
 * **Voices:** each track plays one note at a time unless you ask for more with `# voices 2` or `# voices 3` (Tracker Cycles' own control). The editor adds it for you when an edit brings in overlapping notes: `jux`, `superimpose`, `off` (2), `stut` / `echo` / `stutter` / `echoWith` (their count), `ghost`, `rolled`, chords (3), `stack` / `layer` / `"[a, b]"` (one per layer). In total at most 16 notes sound, fewer when the CPU is busy.
-* **Samples:** `s` picks one of the project's 48 instruments by name. Sample folders (below) bring back Tidal's `s "bd:3"` folder lookup.
-* **Language:** there are no lambdas, `let`, user-defined functions or type annotations. Tuples are pairs only. `echoWith` and `plyWith` are limited to 8 layers.
+* **Samples:** `s` picks one of the project's instruments by name (eight banks of 48). Sample folders (below) bring back Tidal's `s "bd:3"` folder lookup.
+* **Language:** `let` names patterns and control chains at the top level only. There are no lambdas, user-defined functions or type annotations. Tuples are pairs only. `echoWith` and `plyWith` are limited to 8 layers.
 * **Random values:** they follow Tidal's probabilities but differ from Tidal's actual values.
 
 ---
@@ -118,7 +122,9 @@ Tracker Cycles evaluates real Tidal syntax: function application, `$`, `.`, oper
 
 ```
 /Projects/<Name>/            a Tracker project (instruments, samples, settings)
-/Projects/<Name>/<Name>.tidal   the project's code
+/Projects/<Name>/Pages/      the project's code, a .tidal file per page
+/Projects/<Name>/lets.tidal  its lets
+/Tidal/                      your MIDI devices (Midi/), Templates.txt and Moves.txt, for every project
 /Workspace/project.tidal     the working copy (saved ~2 s after every edit)
 /Firmware/                   firmware files (.ptf)
 /System/                     fonts, themes, hints and Sample Editor effects (from the download)
@@ -147,6 +153,12 @@ The [Dirt-Samples](https://github.com/tidalcycles/Dirt-Samples) set used by Supe
 
 ---
 
+## The desktop app
+
+`apps/desktop/run.sh` builds and opens the same editor on Linux, or Windows with WSL (SDL2 needed). It types code freely, opens Tracker projects, plays through SuperDirt, converts Tidal songs ([`apps/convert/README.md`](apps/convert/README.md)), and shows a connected Tracker's code on a projector or sends it to visuals ([`docs/tidal_mirror.md`](docs/tidal_mirror.md)).
+
+---
+
 ## Sample Editor effects (optional)
 
 Add-on effects for the Tracker's **Sample Editor**, inherited from Polyend Tracker CE, come with the SD card content (up to 1.0.1: `PolyendTracker_Cycles_Effects.zip`, for `/Effects`). They have nothing to do with Tidal; they process or create the samples your instruments play. They live in `/System/Effects/*.ptfx`. The Sample Editor lists them after its built-in effects, and an effect from any other folder can be opened with its file browser.
@@ -171,7 +183,7 @@ Writing your own: [`docs/modular_effects_system.md`](docs/modular_effects_system
 Requirements: GNU Arm Embedded Toolchain 10.3-2021.10 (`arm-none-eabi-gcc`), `make` and `python3`. See [`CLAUDE.md`](CLAUDE.md) for the developer notes.
 
 ```bash
-make original              # -> build/PolyendTracker_Cycles_1.1.1.ptf
+make original              # -> build/PolyendTracker_Cycles_1.2.0.ptf
 make -C tidal test         # host tests: engine, editor, golden cases from Tidal
 make -C tidal smoke        # editor sessions in the desktop prototype
 tidal/run_proto.sh         # the desktop prototype (needs GHC + Tidal + SuperDirt for sound)

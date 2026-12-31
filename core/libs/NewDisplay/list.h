@@ -36,6 +36,8 @@ struct strList
     // Rows that show a small number at the right edge: numberedRows[n] is the row with n + 1.
     const uint16_t* numberedRows = nullptr;
     uint8_t numberedRowsCount = 0;
+
+    const uint8_t* dimTab = nullptr; // rows drawn dim, like selectTab
 };
 
 //--------------------------------------------------------------------

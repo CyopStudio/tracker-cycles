@@ -7,6 +7,13 @@ on:
   pull_request:
     branches: [ main, develop ]
   workflow_dispatch:
+    inputs:
+      defines:
+        description: 'Test image: compiler flags, e.g. -DTIDAL_PUNCH_TEST (core/tidal/README.md); Original only'
+        default: ''
+      name:
+        description: 'Test image: PolyendTracker_<name>.ptf (at most 12 characters)'
+        default: ''
 
 permissions:
   contents: write
@@ -44,7 +51,13 @@ jobs:
       - name: Host tests (Tidal engine, editor, golden cases)
         run: make -C tidal test
 
+      - name: Song converter tests
+        run: make -C apps/convert test
+
       - name: Build Original Tracker firmware
+        env:
+          TEST_DEFINES: ${{ inputs.defines }}
+          TEST_NAME: ${{ inputs.name }}
         run: |
           set -o pipefail
           POSTFIX_ARGS=""
@@ -53,11 +66,15 @@ jobs:
             SHORT_SHA=$(git rev-parse --short=7 HEAD)
             POSTFIX_ARGS="ORIGINAL_POSTFIX=Cyc_${SHORT_SHA}"
           fi
-          make original $POSTFIX_ARGS 2>&1 | tee build_output.log
+          if [[ -n "$TEST_DEFINES" ]]; then
+            make original "ORIGINAL_POSTFIX=${TEST_NAME:-Test}" "CUSTOM_DEFINES=$TEST_DEFINES" 2>&1 | tee build_output.log
+          else
+            make original $POSTFIX_ARGS 2>&1 | tee build_output.log
+          fi
 
       - name: Build Tracker Mini firmware (test builds only)
         # the Mini port is in device testing: not attached to releases yet
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') && !inputs.defines }}
         run: |
           set -o pipefail
           SHORT_SHA=$(git rev-parse --short=7 HEAD)
@@ -130,7 +147,7 @@ jobs:
           path: build/*.ptf
 
       - name: Upload Tracker Mini Firmware Artifact (.ptf)
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') && !inputs.defines }}
         uses: actions/upload-artifact@v4
         with:
           name: tracker-cycles-mini-firmware

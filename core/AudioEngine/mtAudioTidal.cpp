@@ -55,6 +55,8 @@ AUDIO_CORE_RAM uint8_t playerEngine::tidalNoteOn(uint8_t player,
         return 0;
     if (isBlockedNoteOn[instr_idx])
         return 0;
+    if (mtProject.sampleMemory[instr_idx].address[0] == nullptr) // Tracker Cycles: not loaded
+        return 0;
     if (player >= kTidalPlayers)
         player = 0;
 
@@ -182,6 +184,11 @@ AUDIO_CORE_RAM uint8_t playerEngine::tidalNoteOn(uint8_t player,
         seq[(int)parameterList::panning] = 1;
         currentSeqModValues.panning = (int16_t)clamp<int>(val(TMod::Pan), PANNING_MIN, PANNING_MAX);
         setRefreshBit(PANNING_MASK);
+#ifndef PLATFORM_IMX
+        // at once, for this player: the other note of a `jux` can come in the
+        // same block, before update() gets to this one's pan
+        modPanning(currentSeqModValues.panning);
+#endif
     }
     if (has & bit(TMod::BitDepth))
     {

@@ -1,3 +1,4 @@
+#include "../tidal/tidal_banks.h"
 #include "core/graphicProcessing.h"
 #include "core/interfaceMenuPopup.h"
 #include "core/interfacePopups.h"
@@ -93,6 +94,10 @@ void cSampleEditor::start(uint32_t options)
 {
     moduleRefresh = 1;
 
+    if (options != 1)
+    {
+        banks::openCurrent(false);
+    }
     if (mtProject.values.lastUsedInstrument < kSampleInstrumentsCount &&
         mtProject.instrument[mtProject.values.lastUsedInstrument].sample.length >
           EDIT_BUFF_SIZE / 2)
@@ -146,6 +151,15 @@ void cSampleEditor::start(uint32_t options)
         showPopupSeqWindow();
         setStopSeqFunctions();
         return;
+    }
+
+    // nothing plays now: the instrument goes below the editor's buffers
+    newFileManager.flushWorkspaceSave();
+    banks::reserveEditBuffer(true);
+    if (!banks::openCurrent(true))
+    {
+        banks::reserveEditBuffer(false); // too large for that
+        banks::openCurrent(true);
     }
 
     engine.blockDelayRefresh();
@@ -477,7 +491,6 @@ void cSampleEditor::update()
         if (reloadOnEndSaving)
         {
             reloadOnEndSaving = false;
-            mtProject.values.lastUsedInstrument = afterReloadInstrumentIdx;
             start(0);
         }
         else
@@ -501,6 +514,8 @@ void cSampleEditor::stop()
     moduleRefresh = 0;
     if (!avoidStop)
     {
+        banks::closeCurrent();
+        banks::reserveEditBuffer(false);
         engine.unblockDelayRefresh();
         engine.clearDelay();
         engine.clearReverb();
@@ -1931,7 +1946,6 @@ static void functInstrument(uint8_t state)
 {
     if (state == buttonRelease)
     {
-        SE->afterReloadInstrumentIdx = mtProject.values.lastUsedInstrument;
         if (SE->confirmedDataIsChanged)
             mtProject.values.lastUsedInstrument = SE->beforeReloadInstrumentIdx;
         SE->cancelGlobalPopups();
@@ -1941,6 +1955,10 @@ static void functInstrument(uint8_t state)
     {
         SE->hideUselessControls();
         SE->beforeReloadInstrumentIdx = mtProject.values.lastUsedInstrument;
+        if (SE->confirmedDataIsChanged)
+        {
+            banks::keep(mtProject.values.lastUsedInstrument); // it is saved when the button goes up
+        }
         mtPopups.showStepPopup(stepPopupInstr, mtProject.values.lastUsedInstrument);
     }
 }
@@ -2099,7 +2117,7 @@ static void functLoadWav()
 
         newFileManager.flushWorkspaceSave();
         if (newFileManager.importSampleToProject(
-              dirBuf, nameBuf, mtProject.values.lastUsedInstrument))
+              dirBuf, nameBuf, banks::current()))
         {
             SE->ip->blockAllInputs();
         }
@@ -3265,16 +3283,9 @@ static void functPreview()
         return;
     }
 
-    uint32_t oldRamFrames =
-      mtProject.sampleMemory[mtProject.values.lastUsedInstrument].isStreamed
-        ? mtProject.sampleMemory[mtProject.values.lastUsedInstrument].ramFrames
-        : std::min<uint32_t>(
-            mtProject.instrument[mtProject.values.lastUsedInstrument].sample.length,
-            kStreamPreCacheFrames);
     uint32_t newRamFrames = std::min<uint32_t>(processedLength, kStreamPreCacheFrames);
-    int32_t memoryBankChange = (int32_t)newRamFrames - (int32_t)oldRamFrames;
 
-    if (mtProject.used_memory + memoryBankChange > mtProject.max_memory)
+    if (banks::staysBytes(mtProject.values.lastUsedInstrument) + newRamFrames * 2 > mtProject.max_memory)
     {
         SE->showPopupTooLongProcessedSampleWindow();
         SE->setTooLongProcessedSampleFunctions();
@@ -3383,16 +3394,9 @@ static void functSave()
         return;
     }
 
-    uint32_t oldRamFrames =
-      mtProject.sampleMemory[mtProject.values.lastUsedInstrument].isStreamed
-        ? mtProject.sampleMemory[mtProject.values.lastUsedInstrument].ramFrames
-        : std::min<uint32_t>(
-            mtProject.instrument[mtProject.values.lastUsedInstrument].sample.length,
-            kStreamPreCacheFrames);
     uint32_t newRamFrames = std::min<uint32_t>(processedLength, kStreamPreCacheFrames);
-    int32_t memoryBankChange = (int32_t)newRamFrames - (int32_t)oldRamFrames;
 
-    if (mtProject.used_memory + memoryBankChange > mtProject.max_memory)
+    if (banks::staysBytes(mtProject.values.lastUsedInstrument) + newRamFrames * 2 > mtProject.max_memory)
     {
         SE->showPopupTooLongProcessedSampleWindow();
         SE->setTooLongProcessedSampleFunctions();

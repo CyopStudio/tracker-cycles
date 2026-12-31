@@ -7,37 +7,44 @@ they are dropped. Nothing has to be set in the Config menu.
 
 ## Keys
 
+From the first key on, the keys type code as in the desktop app (free typing,
+1.2): UPCOMING.md / the app's keymap describe the typing itself. The Tracker's
+own controls keep working next to it.
+
 | Key | Does |
 | :--- | :--- |
-| arrows | the arrows |
-| Ctrl + arrows | Shift + arrows (Up / Down: the previous / next block, Left / Right: select steps) |
-| `+` `=` / `-`, PgUp / PgDn | the jog wheel, one step up / down (Ctrl + PgUp / PgDn: Shift + jog) |
-| Ctrl + Enter, `e` | evaluate the block (Shift + `e`: silence it) |
-| `h`, Ctrl + `.` | hush |
-| `1`-`8`, Ctrl + `1`-`8` | go to d1-d8, m1-m8 |
-| Alt + `1`-`8` | mute / unmute d1-d8 (with Ctrl: m1-m8) |
-| Tab / Ctrl + Tab | next / previous slot |
-| `$` `#` `[` `<` `{` `(` <code>&#124;</code> | Screen 1-7 |
-| `*` `/` `!` `@` `,` `"` `?` | Shift + Screen 1-7 |
-| `~` | a rest, where the pads enter numbers |
-| F1-F8, Ctrl + F1-F8 | Screen 1-8, Shift + Screen 1-8 |
-| Home | the block's top |
-| Backspace / Delete, `x` | delete the token to the left (tree mode: delete) / the one at the cursor |
-| Ctrl + C / V / Z / S, `z` | copy, paste, undo, save, undo |
-| `n` `s` `f` `c` `l` `i` | Note, Instrument, FX1, FX2, Song (launch menu), Insert; capitals: with Shift |
-| `m` | cursor mode / tree mode |
-| `t` | Tracker mode on / off |
-| `p` | the block's comment |
+| letters, digits, signs | type at the text cursor (`\` types `~`, Ctrl + `\` a <code>&#124;</code>) |
+| Left / Right, Home / End | the text cursor; with Shift select, Ctrl + Left / Right by items |
+| Up / Down | rows, then blocks; with Shift the jog wheel, with Ctrl the block above / below |
+| PgUp / PgDn | the jog wheel (with Shift or Ctrl: Shift + jog) |
+| Tab | takes the suggestion / next placeholder, else the next slot (Shift + Tab: the previous one) |
+| Ctrl + Space | all that fits at the cursor |
+| Ctrl + Enter, Ctrl + `.` | evaluate the block, hush |
+| Ctrl + `1`-`8`, with Shift | go to d1-d8, m1-m8 |
+| Alt + `1`-`8`, with Shift | mute / unmute d1-d8, m1-m8 |
+| Ctrl + C / X / V / Z / S / A | copy, cut, paste, undo, save, select all |
+| Ctrl + L / R / T / `/` | launch menu, cursor / tree mode, Tracker mode, the block's comment |
+| F1-F8, F9-F12, Insert | Screen 1-8; Note, Instrument, FX1, FX2; Insert (with Shift: the Tracker's Shift) |
 
-* **In a menu** only the arrows, `+` `-`, PgUp / PgDn, Enter or Space (OK), Esc
-  (cancel) and F1 / F8 do something.
+The numpad follows Num: lit, it types numbers and signs; off (at start), it is
+the track pad, as in the desktop app:
+
+| Numpad key | Does |
+| :--- | :--- |
+| `1`-`8` | go to d1-d8, with Ctrl m1-m8; with Alt mute / unmute them |
+| `0`, `.` | Play, mute the block the cursor is in; with Ctrl: Insert, Delete |
+| `+`, `-` | the jog wheel (with Shift or Ctrl: Shift + jog) |
+| `/`, `*` | the previous, next page; with Ctrl the page's instrument bank (1.2) |
+| Enter | Enter |
+
+* **In a menu** typing filters it; Up / Down, PgUp / PgDn, Enter (OK), Esc
+  (cancel), Backspace (the filter).
 * **On the keyboard screen** (comments, names) the keys type. It has the
   letters, digits, space, `-`, `+` and `@`. Left / Right move the text cursor,
   Enter is OK, Esc is Cancel.
 * While Pattern is held on the Tracker, typed keys do nothing.
-* The keys are those of the prototype window (tidal/README.md), plus the ones a
-  MIDI message can carry: it has no key releases, so muting is Alt + digit, and
-  no Shift for the arrows and F keys, so Ctrl stands in for it there.
+* A firmware built with `-DTC_FREE_TYPING=0` has the keys of 1.1 instead (single
+  letters are commands: `letterKey()` in typing.cpp).
 
 ## Messages
 
@@ -47,8 +54,8 @@ one key press; key repeat comes from the box.
 | CC | Value |
 | :--- | :--- |
 | 20 | a character in ASCII (8 Backspace, 9 Tab, 13 Enter, 27 Esc, 127 Delete) |
-| 21 | 1 Up, 2 Down, 3 Left, 4 Right, 5 Home, 6 End, 7 PgUp, 8 PgDn, 16-27 F1-F12 |
-| 22 | the modifiers held, sent when they change: 1 Ctrl + 2 Alt + 4 Meta |
+| 21 | 1 Up, 2 Down, 3 Left, 4 Right, 5 Home, 6 End, 7 PgUp, 8 PgDn, 9 Insert, 16-27 F1-F12; the numpad with Num off: 32-41 = 0-9, 42 `.`, 43 `/`, 44 `*`, 45 `-`, 46 `+` |
+| 22 | the modifiers held, sent when they change: 1 Ctrl + 2 Alt + 4 Meta + 8 Shift (characters have it resolved) |
 
 TrackerHead's `firmware-plan.md` owns the mapping (tried on an Original Tracker
 2026-12-27). These three CCs on channel 16 never reach the "CC
@@ -63,4 +70,6 @@ channel does.
 * `handleJackControlChange()` (core/source/mtMidi.cpp) hands the messages over.
 * `updateTyping()` (core/tidal/tidal_editor.cpp) runs at most one edit per
   main-loop pass, only while the scheduler is 0.15 s ahead, as the jog wheel
-  does. The queue holds 32 keys; more are dropped.
+  does. The queue holds 32 keys; more are dropped. The suggestions and
+  Ctrl + Space's menu are searched a name at a time between passes
+  (`Editor::offerMore()`): each name is up to seven trial edits.

@@ -7,6 +7,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 #include <new>
 
@@ -21,8 +22,18 @@
 #include "tidal_config.h"
 #include "../../tidal/core/check.h"
 #include "../../tidal/core/parse.h"
+#include "../../tidal/core/clock_follow.h"
 #include "../../tidal/core/scheduler.h"
+#include "../../tidal/core/sample_pool.h"
+#include "../../tidal/editor/usb_mirror.h"
+#include "tidal_banks.h"
 #include "tidal_device.h"
+
+#ifndef PLATFORM_IMX
+extern "C" char* __brkval;  // the heap's end (teensy core)
+#else
+extern "C" char _vStackBase[];  // the stack region's low end (linkerScript.ld)
+#endif
 
 namespace {
 
@@ -40,14 +51,15 @@ constexpr int kFastEvents = 256, kFastCtls = 1024, kFastParams = 128;
 // 25,616 B with 52-B events; 27,664 B with TC_EVENT_SRC (60-B events, 4 steps);
 // 28,688 B with 6 steps per event (64-B events: every pattern of an acid line
 // lights); 29,200 B with 2 steps per patterned-argument value (36-B params:
-// fast "<1 2>" lights its 1 / 2). Too small and the engine quietly uses its
+// fast "<1 2>" lights its 1 / 2); 31,248 B with function marks (every,
+// sometimes ...: 72-B events). Too small and the engine quietly uses its
 // SDRAM arena (slower)
 #ifndef PLATFORM_IMX
-unsigned char fastMem[29 * 1024] __attribute__((aligned(8)));
+unsigned char fastMem[31 * 1024] __attribute__((aligned(8)));
 #else
 // IMX: SRAM_DTC is full; its SDRAM sits behind the M7's D-cache (unlike the
 // MK66's uncached bus), so the working set lives there
-__NOINIT(EXTERNAL_RAM) unsigned char fastMem[29 * 1024] __attribute__((aligned(8)));
+__NOINIT(EXTERNAL_RAM) unsigned char fastMem[31 * 1024] __attribute__((aligned(8)));
 #endif
 #if TC_EVENT_SRC
 // lit steps (the editor's highlighting): source steps of queued entries, and
@@ -87,7 +99,8 @@ void irqOn() { __asm volatile("cpsie i" ::: "memory"); }
 // and sends a pulse whenever it crosses one, with its offset inside the block.
 struct ClockSnap {
     int64_t s0;
-    float pulse0;
+    int32_t base;  // whole pulses (hours of music: too many for a float)
+    float pulse0;  // the rest, and pulseAt(): from there
     float pulsesPerSample;
 };
 ClockSnap gSnap[2];
@@ -96,14 +109,18 @@ volatile bool gClockArmed = false;  // send Start at gStartPulse
 volatile bool gClockRunning = false;
 volatile int32_t gStartPulse = 0;
 int32_t gLastPulse = 0;             // interrupt only
+tc::ClockFollow gFollow;            // the outside clock (docs/tidal_midi_clock.md)
+constexpr float kBlocksPerSecond = kSampleRate / tc::kBlockSamples;
 
 void publishSnap() {
     const int64_t s0 = (int64_t)(sched->block() + 1) * tc::kBlockSamples;
     const tc::Q c = sched->cycleAt(s0);
-    const tc::Q cps = sched->cps();
+    const tc::Q cps = sched->cpsAt(c);
     ClockSnap& n = gSnap[gSnapIdx ^ 1];
     n.s0 = s0;
-    n.pulse0 = (float)((double)c.n * kPulsesPerCycle / c.d);
+    const int64_t p = (int64_t)c.n * kPulsesPerCycle;
+    n.base = (int32_t)(p / c.d);
+    n.pulse0 = (float)(p % c.d) / (float)c.d;
     n.pulsesPerSample = (float)cps.n / (float)cps.d * kPulsesPerCycle / kSampleRate;
     gSnapIdx = (uint8_t)(gSnapIdx ^ 1);
 }
@@ -111,7 +128,7 @@ void publishSnap() {
 float pulseAt(const ClockSnap& s, int64_t sample) { return s.pulse0 + (float)(sample - s.s0) * s.pulsesPerSample; }
 
 // ---- project / evaluate -------------------------------------------------------------
-uint32_t instrumentSignature() {
+uint32_t instrumentSignature() {  // of what is in the engine's slots
     uint32_t h = 2166136261u;
     for (int i = 0; i < kSampleInstrumentsCount; i++) {
         const strInstrument& ins = mtProject.instrument[i];
@@ -121,12 +138,6 @@ uint32_t instrumentSignature() {
         h = (h ^ ins.playMode) * 16777619u;
     }
     return h;
-}
-
-int activeInstruments() {
-    int n = 0;
-    for (int i = 0; i < kSampleInstrumentsCount; i++) n += mtProject.instrument[i].isActive == 1;
-    return n;
 }
 
 void transportPlay() {}  // the editor evaluates (Pattern); Play on other screens does nothing
@@ -218,15 +229,13 @@ namespace {
 void armClockIfStarting(bool wasPlaying) {
     if (wasPlaying || gClockRunning) return;
     publishSnap();
-    const ClockSnap& s = gSnap[gSnapIdx];
-    const int32_t now = (int32_t)floorf(s.pulse0);
-    gStartPulse = (now / kPulsesPerCycle + 1) * kPulsesPerCycle;
+    gStartPulse = gFollow.held() ? gSnap[gSnapIdx].base : (gSnap[gSnapIdx].base / kPulsesPerCycle + 1) * kPulsesPerCycle;
     gClockArmed = true;
 }
 }  // namespace
 
 void tidalPlayerSetCps(const tc::Program& p) {
-    if (!gStarted || !p.cpsExpr) return;
+    if (!gStarted || !p.cpsExpr || gFollow.following()) return;
     tc::Event* buf = reinterpret_cast<tc::Event*>(bufRaw);
     tc::Error qe;
     int q = tc::queryPattern(p, p.cpsExpr, tc::Arc{tc::Q{0, 1}, tc::Q{1, 1}}, buf, kQueryCap, qe);
@@ -242,8 +251,124 @@ bool tidalPlayerEvaluate(const tc::Program& p, int slot, char* msg, int msgLen, 
     const bool wasPlaying = tidalPlayerAnyPlaying();
     tc::Error err;
     if (!sched->evaluate(p, slot, err, liveRoot)) return snprintf(msg, msgLen, "%s", err.msg), false;
+    if (gFollow.held()) sched->switchNow(slot, 0);  // from the first beat after Start on
     gSlotError[slot][0] = 0;
     armClockIfStarting(wasPlaying);
+    return true;
+}
+
+#ifdef TIDAL_PUNCH_TEST
+tc::Scheduler* tidalPlayerScheduler() { return gStarted ? sched : nullptr; }
+DeviceVoice& tidalPlayerVoice() { return voice; }
+const tc::Program* tidalPlayerParse(const char* code) {
+    tc::Error e, ce;
+    edit->clear();
+    return tc::parseFile(*edit, code, (int)strlen(code), e) && tc::checkProgram(*edit, ce) ? edit : nullptr;
+}
+#endif
+
+// Perform mode's moves (EditorOutput::punch). The numbers are the punch-in
+// test's (core/tidal/README.md): the change is 40 ms after the key, and 150 ms
+// from there are queued before anything else runs.
+static void fillAhead(uint32_t slots, uint32_t t0) {
+    const int64_t enough = (int64_t)sched->block() * tc::kBlockSamples + (uint32_t)kTidalSampleRate * 190 / 1000;
+    for (bool full = !slots; !full && clockUs() - t0 < 150000;) {
+        sched->update(clockUs, 100);  // a query takes longer: one or a few cheap ones, then look again
+        engine.updateSdStream();
+        full = true;
+        for (int s = 0; s < tc::kSlots; s++)
+            if ((slots >> s & 1) && sched->playing(s) && sched->sampleAt(sched->horizon(s)) < enough) full = false;
+    }
+}
+
+uint32_t tidalPlayerRequeue(uint32_t slots, bool now) {
+    const uint32_t t0 = clockUs();
+    for (int s = 0; s < tc::kSlots; s++)
+        if ((slots >> s & 1) && !(now ? sched->switchNow(s, (uint32_t)kTidalSampleRate * 40 / 1000) : sched->cancelSwitch(s)))
+            slots &= ~(1u << s);
+    if (now) fillAhead(slots, t0);
+    return slots;
+}
+
+uint16_t tidalPlayerPlainRoot(int slot) { return sched->plainRoot(slot); }
+
+uint32_t tidalPlayerPunch(uint32_t slots, const char* code, int32_t fromCycle, void (*moved)(int, uint16_t, uint16_t)) {
+    if (!gStarted) return slots;
+    constexpr uint32_t kHz = (uint32_t)kTidalSampleRate;
+    uint16_t root = 0;
+    if (code[0]) {
+        tc::Error e;
+        edit->clear();
+        root = tc::parseExpr(*edit, code, (int)strlen(code), e);
+        if (!root) return slots;  // (the moves are ours: only a full pool)
+    }
+    const uint32_t t0 = clockUs();
+    uint32_t done = 0;
+    for (int s = 0; s < tc::kSlots; s++) {
+        uint16_t from = 0, to = 0;
+        if (!(slots >> s & 1)) continue;
+        if (!sched->punch(s, *edit, root, kHz * 40 / 1000, &from, &to, tc::qint(fromCycle))) continue;
+        moved(s, from, to);
+        done |= 1u << s;
+    }
+    fillAhead(done, t0);
+    return done;
+}
+
+tc::Program& tidalPlayerScratch() { return *edit; }
+
+void tidalPlayerMidiIn(TidalMidiIn what, int beats) {
+    switch (what) {
+        case TidalMidiIn::Clock: return gFollow.clock();
+        case TidalMidiIn::Start: return gFollow.start();
+        case TidalMidiIn::Stop: return gFollow.stop();
+        case TidalMidiIn::Continue: return gFollow.resume();
+        case TidalMidiIn::Position: return gFollow.songPosition(beats);
+    }
+}
+bool tidalPlayerFollows() { return gFollow.following(); }
+bool tidalPlayerWaits() { return gFollow.held(); }
+
+// Main loop: the music from where the outside transport wants it, and its tempo
+static void followClock() {
+    uint32_t id;
+    int32_t at;
+    if (gFollow.wanted(id, at)) {
+        const uint32_t t0 = clockUs();
+        sched->restart(tc::qmake(at, kPulsesPerCycle));
+        fillAhead(0xFFFF, t0);
+        publishSnap();
+        if (tidalPlayerAnyPlaying()) {  // clock out: Start on this bar, or the next
+            gStartPulse = (at + kPulsesPerCycle - 1) / kPulsesPerCycle * kPulsesPerCycle;
+            gClockArmed = true;
+        }
+        gFollow.ready(id);
+    }
+    if (!gFollow.settled()) return;
+    // setcps goes along, in steps of 0.1 BPM: what is queued from now on is
+    // made for the right tempo, and step() has little to do
+    const int bpm10 = (int)(gFollow.perBlock() * kBlocksPerSecond * 25.0f + 0.5f);
+    const tc::Q cps = sched->cps();
+    if (fabsf((float)cps.n / (float)cps.d * 2400.0f - (float)bpm10) < 2.5f) return;
+    sched->setCps(tc::qmake(bpm10, 2400));
+    setTempoFromCps();
+}
+
+uint32_t tidalPlayerNotes(int slot, uint32_t hold) {
+    sched->holdNotes(hold);
+    return sched->notes(slot);
+}
+
+uint32_t tidalPlayerPunchFailed() { return sched->takePunchFailed(); }
+
+uint16_t tidalPlayerPunchRoot(int slot) { return sched->punchRoot(slot); }
+
+bool tidalPlayerClock(int32_t& cycle, float& part, float& cps) {
+    if (!gStarted) return false;
+    const tc::Q c = sched->cycleAt((int64_t)sched->block() * tc::kBlockSamples), r = sched->cps();
+    cycle = (int32_t)tc::qfloor(c);
+    part = (float)(c.n - (int64_t)cycle * c.d) / (float)c.d;
+    cps = (float)r.n / (float)r.d;
     return true;
 }
 
@@ -256,7 +381,9 @@ int tidalPlayerTakeLit(tc::LitRecord* out, int cap, int64_t& nowSample) {
 }
 
 void tidalPlayerSilence(int slot) {
-    if (gStarted) sched->silence(slot);
+    if (!gStarted) return;
+    sched->silence(slot);
+    if (gFollow.held()) sched->switchNow(slot, 0);
 }
 void tidalPlayerMute(int slot, bool on) {
     if (gStarted) sched->setMuted(slot, on);
@@ -308,20 +435,14 @@ bool tidalPlayerReload() {
         }
     }
     setTempoFromCps();
-    if (!wasPlaying && !gClockRunning) {
-        // MIDI Start on the next cycle boundary (where `dN $` switches)
-        publishSnap();
-        const ClockSnap& s = gSnap[gSnapIdx];
-        const int32_t now = (int32_t)floorf(s.pulse0);
-        gStartPulse = (now / kPulsesPerCycle + 1) * kPulsesPerCycle;
-        gClockArmed = true;
-    }
+    armClockIfStarting(wasPlaying);
     return true;
 }
 
 void tidalPlayerHush() {
     if (!gStarted) return;
     sched->hush();
+    gFollow.release();
     gClockArmed = false;
     if (gClockRunning) {
         gClockRunning = false;
@@ -374,15 +495,11 @@ int tidalPlayerAudioLoad() { return voice.loadPercent(); }
 // folders) backs off while it is short, so the scheduler keeps the main loop.
 float tidalPlayerAheadSeconds() {
     if (!gStarted || !sched) return 1e9f;
-    const tc::Q now = sched->cycleAt((int64_t)sched->block() * tc::kBlockSamples);
-    const tc::Q cps = sched->cps();
-    const float c = cps.d ? (float)cps.n / (float)cps.d : 0.0f;
-    if (c <= 0) return 1e9f;
+    const int64_t now = (int64_t)sched->block() * tc::kBlockSamples;
     float best = 1e9f;
     for (int s = 0; s < tc::kSlots; s++) {
         if (!sched->playing(s)) continue;
-        const tc::Q d = sched->horizon(s) - now;
-        const float sec = (float)d.n / (float)d.d / c;
+        const float sec = (float)(sched->sampleAt(sched->horizon(s)) - now) / kSampleRate;
         if (sec < best) best = sec;
     }
     return best;
@@ -395,18 +512,84 @@ int tidalPlayerSounding() {
 }
 int tidalPlayerCap() { return voice.effectiveCap(); }
 
+void tidalPlayerMirror(tc::Mirror& m, const uint16_t* toEd, bool start, bool clock) {
+    if (!gStarted) return;
+    if (start) sched->feedFrom();
+    m.feed(*sched, toEd);
+    if (!clock) return;
+    tc::MirrorClock c{};
+    c.block = sched->block();
+    tidalPlayerClock(c.cycle, c.part, c.cps);
+    c.load = (uint8_t)tidalPlayerAudioLoad();
+    c.voices = (uint8_t)tidalPlayerSounding();
+    c.cap = (uint8_t)tidalPlayerCap();
+    m.clock(c);
+}
+
+void tidalPlayerSounds(void (*fn)(void* ctx, const tc::Program& p, uint16_t node), void* ctx) {
+    if (!gStarted) return;
+    for (int s = 0; s < tc::kSampleSlots; s++) {
+        uint16_t now, next;
+        sched->playingRoots(s, now, next);
+        if (now) tc::forEachSound(*live, now, fn, ctx);
+        if (next) tc::forEachSound(*live, next, fn, ctx);
+    }
+}
+void tidalPlayerRenameSound(const char* from, const char* to) {
+    if (!gStarted) return;
+    struct Names {
+        const char* from;
+        int to;
+    } n{from, live->intern(to, (int)strlen(to))};
+    if (n.to < 0) return;  // no room for the name: the block goes quiet until it is evaluated again
+    tidalPlayerSounds([](void* ctx, const tc::Program& p, uint16_t node) {
+        const Names& n = *static_cast<Names*>(ctx);
+        if (!strcasecmp(p.str((int)p.at(node).a), n.from)) live->at(node).a = (uint32_t)n.to;
+    }, &n);
+}
+tc::Program* tidalPlayerSpare() { return edit; }
+bool tidalPlayerNextStart(int slot, uint32_t& inUs) {
+    uint32_t block = 0;
+    if (!gStarted || !sched->nextStart((uint8_t)slot, block)) return false;
+    const int32_t d = (int32_t)(block - sched->block());
+    inUs = d > 0 ? (uint32_t)d * 2902u : 0;
+    return true;
+}
+static void refill() {
+    // an instrument was loaded or unloaded: `s` names find their slots again
+    static uint32_t seen = 0;
+    if (banks::version() != seen) {
+        seen = banks::version();
+        mapper.instrumentsChanged();
+    }
+    // (the clock is read between the queries: the streams go on there)
+    sched->update([] { return engine.updateSdStream(), clockUs(); }, kUpdateBudgetUs);
+}
+void tidalPlayerRefill() {
+    if (gStarted) refill();
+}
+
 void tidalPlayerUpdate(Platform* platform) {
     gPlatform = platform;
     const uint32_t ms = platform->getTimer()->millis();
     if (!gStarted) {
         // wait for the project's instruments (loading takes a while): some
         // loaded and the file manager done, or the latest start time
-        const bool loaded = activeInstruments() && newFileManager.getCurrentOperation() == fmNoOperation;
+        const bool loaded = banks::activeCount(-1) && newFileManager.getCurrentOperation() == fmNoOperation;
         if (ms < kStartMs || (ms < kStartLatestMs && !loaded)) return;
         start();
         return;
     }
-    sched->update(clockUs, kUpdateBudgetUs);
+    // the heap's end (it can still grow; on the Mini the stack's own region)
+    // + room for the interrupts and for what the evaluator puts on top
+    // between two checks
+#ifndef PLATFORM_IMX
+    tc::engineSetStackFloor((uintptr_t)__brkval + 4096);
+#else
+    tc::engineSetStackFloor((uintptr_t)_vStackBase + 4096);
+#endif
+    followClock();
+    refill();
     if (ms - gLastSnapMs >= 20) {  // the MIDI clock's view of the cycle clock (soft double: not every pass)
         gLastSnapMs = ms;
         publishSnap();
@@ -416,7 +599,7 @@ void tidalPlayerUpdate(Platform* platform) {
         const uint32_t sig = instrumentSignature();
         if (sig != gInstrumentSig) {
             gInstrumentSig = sig;
-            mapper.instrumentsChanged();
+            banks::changed();
         }
     }
 }
@@ -424,25 +607,35 @@ void tidalPlayerUpdate(Platform* platform) {
 void tidalPlayerTick() {
     if (!gStarted) return;
     voice.blockLoad(Profiler::getInstance()->lastAudioUs());
-    sched->tick(voice);
+    const ClockSnap& s = gSnap[gSnapIdx];
+    int n = gFollow.step(s.base, pulseAt(s, (int64_t)sched->block() * tc::kBlockSamples),
+                         s.pulsesPerSample * tc::kBlockSamples,
+                         (float)(mtConfig.midi.slaveClockComp - kExternalClockCompDefaultVal),
+                         mtConfig.midi.clkIn != clockIn_Internal, mtConfig.midi.transportIn != clockIn_Internal);
+    if (gFollow.takeCut()) {
+        sched->quiet(voice);
+        gClockArmed = false;
+        if (gClockRunning) gClockRunning = false, sendMidiStop();
+    }
+    if (!n) return;
+    while (n--) sched->tick(voice);
 
     // MIDI clock out
     if (!gClockArmed && !gClockRunning) return;
-    const ClockSnap& s = gSnap[gSnapIdx];
     const int64_t b0 = (int64_t)(sched->block() - 1) * tc::kBlockSamples;  // the block tick() just played
     const float p1 = pulseAt(s, b0 + tc::kBlockSamples);
     if (gClockArmed) {
-        if (p1 < (float)gStartPulse) return;
+        if (p1 < (float)(gStartPulse - s.base)) return;
         gClockArmed = false;
         gClockRunning = true;
         gLastPulse = gStartPulse - 1;
         sendMidiStart();
     }
-    const int32_t last = (int32_t)floorf(p1);
+    const int32_t last = s.base + (int32_t)floorf(p1);
     if (last - gLastPulse > 8) gLastPulse = last - 1;  // a jump (cps change, stall): don't burst
     while (gLastPulse < last) {
         gLastPulse++;
-        const float atSample = (float)(s.s0 - b0) + ((float)gLastPulse - s.pulse0) / s.pulsesPerSample;
+        const float atSample = (float)(s.s0 - b0) + ((float)(gLastPulse - s.base) - s.pulse0) / s.pulsesPerSample;
         const float us = atSample < 0 ? 0 : atSample / kSampleRate * 1e6f;
         midiSetClockSubBlockOffsetUs((uint32_t)us);
         sendMidiClock();

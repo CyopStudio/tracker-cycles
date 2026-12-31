@@ -10,12 +10,29 @@
 #include <stdint.h>
 
 #include "fixed.h"
+#include "perform.h"
 #include "../core/tree.h"
 #include "../core/render.h"
+#include "../core/sound_banks.h"
+
+// Free typing (editor_text.cpp, editor_fields.cpp: ~28 KB of flash).
+// -DTC_FREE_TYPING=0 leaves it out.
+#ifndef TC_FREE_TYPING
+#define TC_FREE_TYPING 1
+#endif
 
 namespace tc {
 class IdentitySet;  // core/midi_ident.h
 struct Identity;
+
+// What the host wants done every few ms while the editor works (nullptr:
+// nothing). The Tracker reads the samples that stream from the SD card here:
+// a slice beyond a sample's start is silent until its first read is done.
+// It mustn't touch the editor.
+extern void (*betweenWork)();
+inline void pauseWork() {
+    if (betweenWork) betweenWork();
+}
 class TemplateSet;  // templates.h
 
 
@@ -32,6 +49,10 @@ public:
     virtual void mute(int slot, bool on) = 0;
     virtual void unmuteAll() = 0;
     virtual void setCps(const Program& p) = 0;  // p.cpsExpr, checked
+    // An outside clock sets the tempo (setCps does nothing) / has stopped the
+    // music: what is evaluated plays from its next Start on.
+    virtual bool tempoFollows() { return false; }
+    virtual bool waitsForStart() { return false; }
     // Save the program (File); msg says where or what went wrong.
     virtual bool save(const Program& p, Label& msg) = 0;
     // Steps of evaluated blocks sounding since the last call (node ids of the
@@ -40,6 +61,9 @@ public:
         int slot;
         uint16_t node;
         double on, off;  // seconds, the output's clock
+        // a function mark (engine.h): the Fn node of an `every`, `sometimes`
+        // ... that this event went through, applied or not
+        enum Mark : uint8_t { Step, FnOff, FnOn } mark = Step;
     };
     virtual int litSteps(Lit* out, int cap) {
         (void)out, (void)cap;
@@ -65,15 +89,55 @@ public:
     // map its sounding steps to p.block[slot]
     virtual void relink(const Program& p, int slot) { (void)p, (void)slot; }
     virtual bool pageFiles() const { return false; }  // readFile / writeFile work (else: one page)
+    // Perform mode (docs/tidal_perform.md): the slots of the mask play `code`
+    // from now on, with what they play in its `silence`'s place; "": back to
+    // their own code. Not before cycle `from` (0: at once). Returns the
+    // slots that took it; the editor tries the others again.
+    virtual uint32_t punch(uint32_t slots, const char* code, int32_t from) {
+        (void)code, (void)from;
+        return slots;
+    }
+    // the slots (since the last call) whose `code` was too much for the
+    // player: they play their own code until the next punch
+    virtual uint32_t punchFailed() { return 0; }
+    // where the music is, in cycles; false: not known
+    virtual bool clock(int32_t& cycle, float& part, float& cps) {
+        (void)cycle, (void)part, (void)cps;
+        return false;
+    }
+    // Time (docs/tidal_time.md): where notes of the slot started in the bar
+    // that went by last, a bit per 1/32 of a cycle; 0: not known. The slots of
+    // `hold` keep what they have (what they play now isn't their own bar).
+    virtual uint32_t notes(int slot, uint32_t hold) { return (void)slot, (void)hold, 0; }
     // a buffer the editor may fill between readFile and writeFile (a let
     // renamed in the other pages' files); nullptr: none
     virtual char* scratch(int& cap) {
         cap = 0;
         return nullptr;
     }
+    // ---- instruments (1.2, docs/tidal_instruments.md) ----
+    // The sound code calls `name`: a block that names one still loading is
+    // grey, missing ones (and ones with no room) are red.
+    enum class Sound : uint8_t { Ready, Loading, NoRoom, Missing };
+    virtual Sound sound(const char* name) {
+        (void)name;
+        return Sound::Ready;
+    }
+    // Look for a missing sound among files ("Find kick..."); false: can't here
+    virtual bool canFindSounds() const { return false; }
+    virtual void findSound(const char* name) { (void)name; }
+    // room for another page's code (Editor::pageSounds / renameSound), nullptr: none
+    virtual Program* spareProgram() { return nullptr; }
+    // Launch (docs/tidal_launch.md): the switches of the mask's slots that are
+    // still to come (a block evaluated with jumpMod) don't, or do now. Returns
+    // the slots it worked for (not: the notes are already on their way).
+    // Done: they have happened (nothing to do for most outputs).
+    enum class Requeue : uint8_t { Cancel, Now, Done };
+    virtual uint32_t requeue(uint32_t slots, Requeue how) { return (void)how, slots; }
+    virtual void betweenPages() {}  // between two pages of those: the music goes on
 };
 
-constexpr int kInstrumentSlots = 48;
+constexpr int kInstrumentSlots = kBankSlots;
 // Pages (1.1, docs/tidal_pages.md): a project's code in several .tidal files
 // that share the lets (lets.tidal) and the instruments
 constexpr int kMaxPages = 32;
@@ -82,6 +146,9 @@ constexpr int kPageNameLen = 15;
 int parsePageNames(const char* t, int len, char (*names)[kPageNameLen + 1]);
 constexpr int kLetsFile = -1;      // EditorOutput::readFile / writeFile ids: the lets
 constexpr int kPageListFile = -2;  // the page names, one per line (pages.txt)
+constexpr int kPageBanksFile = -3;  // the pages' banks, a letter each (banks.txt)
+// a sound named on page `page` (kLetsFile: in a let)
+using PageSoundFn = void (*)(void* ctx, int page, const char* name);
 constexpr int kMenuMax = 160;
 using NodeList = FixVec<uint16_t, 512>;
 
@@ -133,6 +200,10 @@ const char* actionName(Action a);
 int jogFitTrials();  // trial checks the last function / operator jog list took
 bool actionFromName(const char* s, Action& out);
 
+// How many notes the code under node n layers at once, 1 to kMaxVoices (jux,
+// off, stack, chords...): what `# voices` should be. editor.cpp
+int voicesNeeded(const Program& p, uint16_t n);
+
 enum class SlotState { Empty, Edited, Playing, Error };
 
 // One edit, as data: what a menu item does when it is applied. The editor
@@ -164,6 +235,7 @@ struct EditSpec {
     Str<4> op;
 };
 
+constexpr const char* kFindSoundLabel = "Find ";  // + the name and "..."
 constexpr const char* kDrumVoiceLabel = "+ drum voice (stack)";
 
 struct MenuItem {
@@ -171,6 +243,7 @@ struct MenuItem {
     EditSpec spec;          // what choosing it does
     uint16_t cursor = 0;    // the cursor afterwards (node ids repeat, see EditSpec)
     bool checked = false;   // tried and type-checked (unchecked items may still go)
+    uint16_t order = 0;     // its place in the unfiltered menu
 };
 using MenuList = FixVec<MenuItem, kMenuMax>;
 
@@ -187,6 +260,48 @@ public:
     void setOutput(EditorOutput* o) { out_ = o; }
 
     void act(Action a);
+    // Free typing (1.2, editor_text.cpp): the current block as text with a
+    // text cursor; the tree is its last valid version, so the code is valid
+    // after every key. Only in text mode (the desktop app; with the keys as
+    // pads, and on the Tracker, the cursor stops on tokens: cursor.cpp).
+    void setTextMode(bool on);
+    bool textMode() const { return textMode_ && cursorMode_; }
+    bool typeText(char c);  // false: not a place to type. In a menu: filters it
+    bool offerMore(int n);  // lazy menus: looks for n more names that fit; false: done
+    bool menuSearching() const { return menuOpen_ && menu_.empty(); }  // nothing to choose yet
+    bool offersPending() const { return run_.on; }
+    bool typeTab();         // Tab: the selected suggestion (false: none)
+    void openHere();        // Ctrl+Space: a menu of all that fits at the text cursor
+    bool menuFilterBack();  // Backspace in a filtered menu (false: no filter)
+    bool textCutOut();      // Ctrl+X (false: nothing selected)
+    enum class TextJump : uint8_t { Home, End, PrevItem, NextItem, All };
+    void textJump(TextJump to, bool select);
+    void textSync();        // before drawing: the text follows edits made outside act()
+    bool textBusy() const;  // Enter / Esc belong to what is being typed
+    // for the view: the text shows instead of the block's own rendering
+    bool textShown() const { return textMode() && !textLong_ && (textOpen_ || (textKey_ && textKey_ == textKeyNow())); }
+    bool textTyping() const { return textShown() && textOpen_; }  // it differs from the tree's
+    bool textValid() const { return textOk_; }
+    bool textRefused() const { return textBad_; }  // a key was refused because it isn't valid
+    uint32_t textVersion() const { return textOpen_ ? textVer_ : 0; }
+    const Label& textPrefix() const { return textPre_; }
+    const char* text() const { return text_; }
+    int textSize() const { return textN_; }
+    int textCaret() const { return caret_; }
+    int textAnchor() const { return anchor_; }
+    bool textAtHead() const { return head_; }  // on the block's own $ (what is typed goes in front)
+    bool textHeld(int& held, int& partner) const {  // the bracket the cursor holds
+        if (!hold_) return false;
+        held = holdLeft_ ? holdOpen_ : holdClose_;
+        partner = holdLeft_ ? holdClose_ : holdOpen_;
+        return true;
+    }
+    // the placeholders not taken yet (editor_fields.cpp)
+    int textFields() const { return fieldN_; }
+    void textField(int i, int& a, int& b) const { a = fields_[i].a, b = fields_[i].b; }
+    int partnerOf(int at) const;       // of the bracket at this character (-1: none)
+    int typeOffers(int& from) const;   // suggestions (menu(), menuSel()), and where they start
+    const Str<24>& menuFilterText() const { return menuWord_; }
     void selectMenu(int i);   // jump to a menu entry (scripted use)
     // Menus are built by trial: every item is applied, type-checked and
     // rolled back. Lazy (the device): openMenu() shows the menu at once and
@@ -220,12 +335,37 @@ public:
     bool insertAddsBlock() const;
     bool newBlockArmed() const { return newBlockArmed_; }
     void enterInstrument(int slot);
-    // instrument slot names (48, "" = empty), for pads and menus
+    // instrument slot names (48 of the bank shown, "" = empty), for pads and menus
     const char* instrument(int i) const { return i >= 0 && i < kInstrumentSlots ? samples_[i] : ""; }
-    void setInstrument(int i, const char* name);
+    void setInstrument(int id, const char* name);  // id: bank * 48 + slot
+    // ---- instrument banks (editor_banks.cpp) ----
+    int bank() const { return bank_; }  // the bank shown (the page's, unless Instrument is held)
+    int bankUsed(int b) const;
+    const char* bankSound(int id) const { return banks_[bankOf(id)][bankSlot(id)]; }  // id 0 .. 383
+    const char* cursorSound() const { return cursorOnSample() && !midiSlot() ? prog_->str((int)prog_->at(cursor_).a) : nullptr; }
+    int findSound(const char* name) const;  // its id, the bank shown first; -1
+    void setPageBank(int b);
+    void stepBank(int d);  // the next / previous bank for the page
+    // Instrument is a modifier while held: Screen 1-8 = the banks (the page's
+    // from then on), a pad = that slot's sound into the code (the page keeps
+    // its bank). A short press acts on release, as before 1.2 on press.
+    void instrDown();
+    void instrUp();
+    void instrCancel();                      // the screen is left meanwhile
+    void instrLooked() { instrUsed_ = true; }  // held a while: no short press any more
+    bool instrHeld() const { return instrHeld_; }
+    void pressBankKey(int b);
+    void borrowInstrument(int slot);
+    // Every page's sample blocks and the lets: the names given to s / sound
+    // (a name used twice comes twice). False: a page couldn't be read.
+    bool pageSounds(PageSoundFn fn, void* ctx);
+    // `from` is now called `to`, in the code of every page; false: not in all of it
+    bool renameSound(const char* from, const char* to);
+    EditorOutput::Sound soundState(const char* name) const { return out_ ? out_->sound(name) : EditorOutput::Sound::Ready; }
     // MIDI identity names (docs/tidal_midi_identities.md): on MIDI blocks the
     // s pattern names a device, so pads / menus / jog offer these instead
     void setMidiIdentity(int i, const char* name);
+    const char* midiName(int i) const { return i >= 0 && i < kInstrumentSlots ? midiNames_[i] : ""; }
     // The identities themselves (their parameters' ranges and which device
     // has which, for the # / FX2 menus on MIDI blocks); nullptr = none.
     void setIdentities(const IdentitySet* ids) { ids_ = ids; drumValid_ = false; }
@@ -261,6 +401,38 @@ public:
     // last drum pattern), its first step
     void cursorToSoundPattern(int k);
     const char* padSound(int i) const { return i >= 0 && i < kInstrumentSlots ? sounds()[i] : ""; }
+
+    // ---- perform mode (perform.h, editor_perform.cpp) ----
+    bool performOpen() const { return perfOpen_; }
+    void perfKey(int key, bool shift);  // kPerfPad0 ...
+    void perfRelease(int pad);
+    void perfWheel(int n);
+    bool perfIn(int s) const { return perfIn_ >> s & 1; }
+    const PerfMove* perfMoves() const { return perfOn_; }     // by column
+    const PerfMove* perfPrepared() const { return perfNext_; }
+    int perfWhen() const { return launchOpen() ? launchWhen_ : timeOpen() ? timeWhen_ : perfWhen_; }
+    bool perfMuting() const { return perfMute_; }  // Rec: the Screen keys mute
+    void setMoves(const MoveSet* m);  // the user's own (nullptr: none); every editor's
+    int perfBar() const { return perfBar_; }  // 0-3, -1 not known
+    bool perfDropping() const { return perfDrop_ > 0; }
+    // its other page, Launch (editor_launch.cpp)
+    bool launchOpen() const { return perfOpen_ && perfPage_ == PerfPage::Launch; }
+    LaunchCell launchCell(int pad, Str<24>& name) const;
+    int launchWait(int& queued) const;  // bars to the next switch, how many tracks
+    uint32_t launchPages() const;  // the pages it shows (bits), 0: not open: their sounds are loaded
+    bool launchMidi() const { return launchOpen() && launchMidi_; }  // the columns are m1-m8
+    bool launchSaving() const { return launchSave_; }
+    // and Time (editor_time.cpp)
+    bool timeOpen() const { return perfOpen_ && perfPage_ == PerfPage::Time; }
+    int timeRow(int row) const { return timeRow_[row]; }  // its track, -1 none
+    const TimePart& timeOf(int slot) const { return time_[slot]; }
+    uint32_t timeNotes(int row) const { return timeNotes_[row]; }  // a bit per 1/32 of the bar
+    int timeHead(int row) const { return timeHead_[row]; }         // where the track is, in 1/32, -1 not known
+    bool timeLit(int pad) const;
+    int timeRoll(int when) const { return timeRoll_[when]; }  // 1/64; 0 loop, 255 jump
+    int launchBars(int when) const { return kLaunchBars[perfKeys_[when]]; }
+    void setPerfKeys(const uint8_t* k) { perfKeys_ = k; }  // kPerfKeys settings, kept by the caller
+    uint32_t perfShown() const { return perfShown_; }  // counts what its screen shows
 
     // state for the view
     const Program& prog() const { return *prog_; }
@@ -313,6 +485,7 @@ public:
     bool operatorSides(uint16_t& l, uint16_t& r) const;
     // Several blocks per dN (v2 step 6): the block dN last evaluated (0 = none)
     uint16_t playingBlock(int s) const { return playing_[s]; }
+    Text perfCodeOf(int s, bool voices) const;  // everything around track s, `silence` in its place; "": nothing
     // Per-event highlighting: steps of playing blocks lit while their
     // events sound (backends that report them: engine). pollHighlights()
     // drains the backend; true if what is lit may have changed.
@@ -322,6 +495,23 @@ public:
         double on, off;  // steadySeconds()
     };
     bool pollHighlights(double now);
+    // Functions that do something only sometimes (engine.h, condFn), by the
+    // marks on the notes: every, whenmod, within ... are on from the first
+    // note they changed to the next one they passed as it was (Lit / Dim: the
+    // change itself is dimmed); sometimes ... light with each note they
+    // changed and fade out. None: nothing known yet, or not such a function.
+    enum class FnShow : uint8_t { None, Dim, Fade, Lit };
+    static constexpr double kFnFade = 0.2;  // seconds
+    struct FnLit {
+        uint16_t node;
+        uint8_t slot;
+        bool perNote;
+        bool on;         // !perNote: the last mark that counted
+        double off;      // the end of the last changed note
+    };
+    const FixVec<FnLit, 64>& fnLits() const { return fnLit_; }
+    FnShow fnShow(int slot, uint16_t node, double now) const;  // slot kLetSlot: whichever slot plays it
+    uint32_t fnDims() const { return fnDims_; }  // counts the changes of what is dimmed (the text's colours)
     // The evaluate flash (UI v3 C): the block flashed (green: accepted, red:
     // refused) and whether it shows at `now` (pollHighlights times it).
     static constexpr double kFlashSeconds = 0.15;
@@ -515,7 +705,7 @@ private:
     void doUnwrap();
     void evaluate();
     MenuList& menuBuild();  // clears the menu storage for a new menu; items are only collected
-    void sortMenu(MenuList& items);  // alphabetical (function / control menus)
+    void sortMenu(MenuList& items, int from = 0);  // alphabetical (function / control menus)
     MenuItem menuTmp_;
     bool openMenu(const Label& title);  // checks (or starts checking) and opens; false if empty
     bool buildOnly_ = false;            // while building: try* fill the spec without trying it
@@ -540,6 +730,168 @@ private:
                    EditSpec* spec = nullptr);
     Text renderNode(const Program& p, uint16_t n) const;
     bool isTransparent(const Program& p, uint16_t n) const;
+
+    // ---- free typing (editor_text.cpp) ----
+    static constexpr int kTextMax = 2047, kOffers = 16;
+    char text_[kTextMax + 1] = {};      // what is shown
+    char textAlt_[kTextMax + 1] = {};   // scratch: a trial, the text before
+    char textFill_[kTextMax + 1] = {};  // scratch: with the missing steps as ~
+    int textN_ = 0, caret_ = 0, anchor_ = 0;  // selected: between caret and anchor
+    Label textPre_;                     // "d1 $ "
+    Label textErr_;                     // why it isn't valid
+    uint32_t textKey_ = 0, textChg_ = 0, textVer_ = 0;  // the code textLoad() read; typed changes
+    bool head_ = false;                 // the stop left of the pattern (caret 0)
+    int textCol_ = -1;                  // the column Up / Down keep
+    int textVoices_ = 1;                // voices the block needed before the typing
+#if TC_FREE_TYPING
+    bool textMode_ = false;
+#else
+    static constexpr bool textMode_ = false;  // the compiler drops the code behind it
+#endif
+    bool textOpen_ = false;   // typed text that isn't settled yet
+    bool textNew_ = false;    // it isn't in the tree yet
+    bool textOk_ = true, textBad_ = false, textLong_ = false;
+    bool wordOpen_ = false, opOpen_ = false;  // the item at the cursor is still being typed
+    bool autoSp_ = false, autoDollar_ = false, typedSp_ = false;  // what was added with it
+    bool selShift_ = false;   // selected with Shift (else: the item the arrows are on)
+    bool selNew_ = false;     // the selection is an example value just inserted
+    bool offers_ = false, picked_ = false;
+    bool hold_ = false, holdLeft_ = false;    // a bracket held by the cursor
+    int holdOpen_ = 0, holdClose_ = 0;
+    bool menuText_ = false;   // the open menu is openHere()'s
+    int menuTotal_ = 0;       // items of the filtered menu (0: not filtered yet)
+    Str<24> menuWord_;
+    // placeholders (editor_fields.cpp): arguments that still hold a suggestion
+    static constexpr int kFields = 12;
+    static constexpr int kArgName = -1;  // Field::arg: the control's name in `# crush 4` (id: the control)
+    struct Field {
+        int16_t a, b;  // characters of text_
+        int16_t id;    // the function
+        int8_t arg;
+    };
+    Field fields_[kFields] = {};
+    int fieldN_ = 0;
+    Field cur_ = {};         // the placeholder being typed over: what stands there now
+    bool curOn_ = false;
+    bool fieldPop_ = false;  // the suggestions are a field's choices
+    bool holesOk_ = false;   // textTry: ?? may stand for an argument
+    static int fnArgs(int id);
+    static const char* fieldTypeName(int id, int arg);
+    bool fieldChoice(int id, int arg, int at, int i, Text& out, Label& note) const;
+    bool fieldFirst(int id, int arg, Text& out) const;
+    bool controlUsual(int id, const Text& op, Text& out) const;
+    Text fieldOp(int at, bool name) const;
+    static Label fieldLabel(const Text& code, const Label& note);
+    void fieldAdd(int id, int arg, int a, int b);
+    void fieldDrop(int i);
+    void fieldNest(int a, int b);
+    bool fieldNeedsMore() const;
+    void fieldClose();
+    bool fieldFits(int a, int b, const Text& code);
+    void fieldsFill(int a, int b, int id);
+    void fieldsShift(int at, int n);
+    int fieldAt(int a, int b) const;
+    void fieldGo(int i);
+    bool fieldNext();
+    void fieldDone(int b);
+    void fieldTake(const Text& code, int a, int b);
+    void fieldsMap(const char* old, int oldN, bool fromEnd);
+    bool offerFn(int a, int b, const char* form, int id, int args);
+    void textWrapFn(const EditSpec& s);
+    bool clipText_ = false;   // clip_ was copied from the text
+    struct TextWas {
+        uint32_t key, changes;
+        uint16_t cursor, gap;
+        int gapPos;
+        bool menu;
+    };
+    TextWas textWas() const;
+    uint32_t textKeyNow() const;
+    void textLoad();
+    void textFromCursor(bool changed);
+    void textToCursor(bool gap);
+    void textStop();
+    void textClose();
+    void textStopSpans();
+    bool inString(int at) const;
+    bool textPut(int at, const char* s);
+    void textCut(int a, int b);
+    void textTouched();
+    int textFilled(const char* t, int n, char* out) const;
+    bool textTry(const char* t, int n, bool keep);
+    void textChanged();
+    bool textSettle(bool voices = true);
+    bool textLeave(bool gap = true);  // before a key from outside act(); false: the text isn't valid
+    int textMap(const char* from, int at) const;
+    int slotAfter(int b) const;
+    bool itemAfter(int at, int& a, int& b) const;
+    bool itemBefore(int at, int& a, int& b) const;
+    void textMove(int dir, bool select, bool word);
+    void textRow(int at, int& row, int& col, int& rows);
+    int textPlace(int row, int col);
+    void textLine(int dir);
+    void textCaretInfo();
+    int stepEnd(int i) const;
+    void holdStart(int open, int close, bool left);
+    void holdInfo();
+    void holdMove(int dir);
+    bool textReady();
+    bool textStart();
+    void typeKey(char c);
+    bool typeOver(char c);
+    void typeStep(char c, bool word, bool sp);
+    void typeCode(char c, bool word, bool op, bool sp);
+    void textErase(int a, int b);
+    void textDelete(bool back);
+    bool offer(int a, int b, const Text& code, bool trial);
+    Label stringOwner() const;
+    void offerNames(int a, int b, int most, bool pin = false);
+    void offerFits(int a, const Str<24>& f);
+    // a search for the names that fit, a step at a time
+    static constexpr int kSigs = 40;
+    struct {
+        bool on = false;
+        bool pin = false, pins = false;  // the wheel's names stand first; so in this menu
+        bool menu = false;  // for openHere()'s menu, in its order (else suggestions)
+        int16_t a = 0, b = 0, n = 0, most = 0;  // the word [a, b), n typed characters of it
+        int16_t len = 0, id = 0;   // suggestions: the next name
+        int16_t exact = -1;        // the menu: the name typed, found first
+        int16_t last = -1;         // the menu: the last one, by name
+        uint8_t level = 0;
+        Str<24> filter, good;  // good: the last one with a name that fits
+        uint32_t ver = 0;
+        struct {
+            const char* sig;
+            uint8_t kind;
+            int8_t form;  // the form that fitted, -1 none
+        } sig[kSigs] = {};
+        int sigN = 0;
+    } run_;
+    void offerStart(int a, int b, int most, bool pin = false);
+    bool offerStep();
+    int offerNext(int last) const;
+    template <class F>
+    bool offerForms(const char* sig, int kind, int count, bool control, F&& form);
+    bool offerPlace(Text& lead, Text& tail) const;
+    void offerName(const char* sig, int kind, const Text& name, const Text& arg, bool control);
+    void offerLet(const char* name);
+    void offerLib(int id);
+    void offersInfo();
+    void menuSearch(int a, int b);
+    void menuNothing();
+    int callEnd(uint16_t fn, int b);
+    void menuOpened(const char* title);
+    void suggest();
+    void offersClose();
+    void offerTake(int i);
+    bool menuShow(const Str<24>& f);
+    void menuFilter(char c);
+    bool textAct(Action a);
+    void typePaste();
+    void textDrop();
+    void textDiff();
+    void textAfter(const TextWas& was, Action a);
+    int blockVoices() const;
 
     Program* prog_;
     Checkpoint* cp_;  // the open edit's checkpoint
@@ -587,6 +939,17 @@ private:
     uint16_t playing_[kAllSlots] = {};
     FixVec<LitStep, 512> lit_;  // up to kLitSrc steps per note (UI notes 2026-11-22: every pattern lights)
     double litPolled_ = 0;  // the last pollHighlights() time
+    struct FnMark {
+        uint16_t node;
+        uint8_t slot;
+        bool on;
+        double at, off;
+    };
+    FixVec<FnMark, 128> fnMarks_;  // not due yet (a backend may tell ahead), in time order per slot
+    FixVec<FnLit, 64> fnLit_;
+    uint32_t fnDims_ = 0;
+    bool applyFnMark(const FnMark& m);
+    void clearFnLits(int slot);  // -1: all
     uint16_t flashBlk_ = 0;
     bool flashOk_ = true, flashPending_ = false, flashShown_ = false;
     double flashStart_ = -1;
@@ -619,7 +982,98 @@ private:
     void renameInPages(const char* from, const char* to);
     // lets page: an empty let starts as a bare "..." (Note, Instrument, "", [ ] < > { }); true if it did
     bool startBareLet(const Text& code);
-    void forgetPlaying(int s) { playing_[s] = 0, playPage_[s] = -1; }
+    void forgetPlaying(int s) { playing_[s] = 0, playPage_[s] = -1, perfForget(s); }
+    bool slotPlays(int s) const { return playing_[s] || playPage_[s] >= 0; }
+    // ---- perform mode ----
+    struct PerfHeld {
+        int8_t row;      // the pad that is down
+        uint32_t at;     // ms
+        PerfMove under;  // what a held pad gives back
+    };
+    bool perfOpen_, perfLastNext_, perfLeft_, perfSoon_, perfMute_;  // (set by perfReset)
+    uint8_t perfWhen_;
+    int8_t perfLast_, perfBar_;
+    uint16_t perfOrder_, perfVer_ = 1;
+    uint32_t perfIn_, perfShown_ = 0;
+    PerfMove perfOn_[kPerfCols], perfNext_[kPerfCols];
+    PerfHeld perfHeld_[kPerfCols];
+    uint16_t perfApplied_[kSlots];  // the perfVer_ each slot plays (0: its own code)
+    uint32_t perfNow_ = 0, perfSynced_ = 0;  // ms
+    int32_t perfDrop_, perfFrom_;  // cycles, 0 none: the drop to come; the punches not before
+    bool perfAny(const PerfMove* mv) const;
+    void perfSync();
+    void perfChanged();
+    void perfForget(int s);
+    void perfReset();
+    void perfToggle(PerfPage page);
+    void perfClose();
+    void perfPad(int pad, bool shift);
+    void perfTrack(int s);
+    void perfOff(bool prepared);
+    void perfSwap(int32_t at);
+    void perfKeep();
+    bool perfPoll(double now);
+    // ---- Launch ----
+    static constexpr int kLaunchRows = 64;
+    enum : int8_t { kClipKeep = -1, kClipStop = -2 };
+    struct Clip {
+        int8_t page;
+        uint8_t idx;  // its place among the page's blocks
+        bool operator==(const Clip& o) const { return page == o.page && (page < 0 || idx == o.idx); }
+    };
+    struct LaunchRow {
+        int8_t page;
+        uint8_t version;        // 0: the page's first row
+        uint8_t block[kSlots];  // Clip::idx + 1, 0 none
+        char name[kSlots][16];
+    };
+    struct LaunchSnap {
+        Clip clip[kSlots];
+        uint16_t muted, in;
+        bool used;
+        PerfMove on[kPerfCols];
+    };
+    PerfPage perfPage_;  // (set by perfReset)
+    bool launchMidi_, launchSave_;
+    uint8_t launchWhen_;
+    int8_t snapOn_, snapNext_;
+    int launchRows_, launchTop_;
+    int32_t launchCycle_, snapAt_;
+    int32_t launchAt_[kSlots];  // the cycle its switch is at, 0: none to come
+    Clip launchNext_[kSlots];
+    LaunchSnap launchSnap_[12];
+    LaunchRow launchRow_[kLaunchRows];
+    Clip playingClip(int s) const;
+    void linkPlaying(int s);
+    bool launchScan();
+    void launchScroll(int n);
+    bool launch(const Clip* c);
+    void launchDone(int s);
+    void launchPoll(bool clock, int32_t cycle);
+    bool tempoFollows();
+    void launchRequeue(EditorOutput::Requeue how);
+    void launchSnapKey(int i);
+    void launchPad(int pad, bool shift);
+    void launchKey(int key, bool shift);
+    // ---- Time ----
+    TimePart time_[kSlots];
+    uint16_t timeVer_ = 0;
+    uint8_t timeWhen_, timeRoll_[kPerfWhens], timeSet_[kPerfWhens];  // timeSet_: the settings timeRoll_ is from
+    const uint8_t* perfKeys_ = kPerfKeyDefault;
+    int8_t timeLast_;
+    int timeTop_;
+    int8_t timeRow_[kPerfRows], timeHead_[kPerfRows];
+    uint32_t timeNotes_[kPerfRows];
+    uint32_t timeMask() const;
+    void timeChanged(int s);
+    void timeRows();
+    void timePoll(bool clock, int32_t cycle, float part);
+    void timeDrop(bool all);
+    void timePad(int pad, bool shift);
+    void timeRelease(int pad);
+    void timeTell(int s);
+    void timeWheel(int n);
+    void timeKey(int key, bool shift);
     // ---- lets (editor_lets.cpp) ----
     int codeSlot_ = 0;  // the slot to go back to from the lets page
     void toggleLets();
@@ -662,7 +1116,16 @@ private:
     void setMuted(int s, bool on);
     bool trackerMode_ = true;
     EditorOutput* out_ = nullptr;
-    char samples_[kInstrumentSlots][16];
+    char banks_[kBanks][kInstrumentSlots][16];
+    char (*samples_)[16] = banks_[0];  // the bank shown
+    int bank_ = 0;
+    int8_t pageBank_[kMaxPages] = {};
+    bool instrHeld_ = false, instrUsed_ = false, instrPad_ = false;
+    void showBank(int b);
+    void bankMessage();
+    bool writeBanks(Label& msg);
+    void readBanks();
+    bool readSpare(Program& p, int page);
     char midiNames_[kInstrumentSlots][16];
     // the names an s pattern takes in the current block
     const char (*sounds() const)[16];  // editor_pads.cpp (a drum pattern: the device's drum sounds)

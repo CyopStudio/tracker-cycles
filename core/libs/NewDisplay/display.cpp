@@ -27,6 +27,7 @@
 #include "images/poly_logo_172x172_L8.h"
 #endif
 #include "CompressionRLE.h"
+#include "Inflate.h"
 #include "images/arrowIcons.h"
 #include "images/battery_28x13_L4.h"
 #include "images/battery_ch_28x19_L4.h"
@@ -66,24 +67,24 @@ const uint8_t displayFontCount = 5;
 const CompressedFontData fontsData1[displayFontCount] =
 {
     {
-      Roboto_Mono_Light_14_L4_compressed,
-      sizeof(Roboto_Mono_Light_14_L4_compressed) / sizeof(Roboto_Mono_Light_14_L4_compressed[0])
+      Roboto_Mono_Light_14_L4_packed,
+      sizeof(Roboto_Mono_Light_14_L4_packed)
     },
     {
-      Roboto_Mono_Light_17_L4_compressed,
-      sizeof(Roboto_Mono_Light_17_L4_compressed) / sizeof(Roboto_Mono_Light_17_L4_compressed[0])
+      Roboto_Mono_Light_17_L4_packed,
+      sizeof(Roboto_Mono_Light_17_L4_packed)
     },
     {
-      Roboto_Mono_Regular_14_L4_compressed,
-      sizeof(Roboto_Mono_Regular_14_L4_compressed) / sizeof(Roboto_Mono_Regular_14_L4_compressed[0])
+      Roboto_Mono_Regular_14_L4_packed,
+      sizeof(Roboto_Mono_Regular_14_L4_packed)
     },
     {
-      Roboto_Mono_Bold_17_L4_compressed,
-      sizeof(Roboto_Mono_Bold_17_L4_compressed) / sizeof(Roboto_Mono_Bold_17_L4_compressed[0])
+      Roboto_Mono_Bold_17_L4_packed,
+      sizeof(Roboto_Mono_Bold_17_L4_packed)
     },
     {
-      Roboto_Mono_Regular_12_L4_compressed,
-      sizeof(Roboto_Mono_Regular_12_L4_compressed) / sizeof(Roboto_Mono_Regular_12_L4_compressed[0])
+      Roboto_Mono_Regular_12_L4_packed,
+      sizeof(Roboto_Mono_Regular_12_L4_packed)
     },
 };
 
@@ -1661,7 +1662,7 @@ void cDisplay::showBatteryScreen(bool empty, bool charging, int8_t level, float 
 
 uint8_t* cDisplay::decompressFont(const CompressedFontData* compressedFontData)
 {
-    decompress(compressedFontData->data, compressedFontData->count, decompressedFontsCommonBuffer);
+    inflateData(compressedFontData->data, compressedFontData->size, decompressedFontsCommonBuffer, kMaxFontBufferSize);
 
     return decompressedFontsCommonBuffer;
 }

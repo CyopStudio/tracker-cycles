@@ -17,18 +17,15 @@ class SampleMemoryReload : public FileManagerOperation
     {
         initStep,
         loadInstrumentStruct,
-        loadInstrumentSample,
         finishStep,
     };
 
     SampleMemoryReloadStep operationStep;
 
     int currentInstrument;
-    uint8_t sampleLoadStep;
-    uint32_t currentInstrumentFileDataOffset;
 
     void sampleMemoryReloadInit();
-    bool loadInstrStruct(int idx, uint32_t& instrumentFileDataOffsetOut);
+    bool loadInstrStruct(int idx);
     void sampleMemoryReloadFinish();
 };
 

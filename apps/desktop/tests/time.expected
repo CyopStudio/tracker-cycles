@@ -1,0 +1,54 @@
+> setcps (120/60/4)
+> d1 $ every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1
+> d2 $ s "hh*8" # gain 0.8 # pan sine
+last: key Ctrl+E -> Perform -> perform
+last: key Ctrl+E -> Perform -> Time
+msg: hold a pad: that part of the bar repeats. Two pads: from one to the other
+> d1 $ (0.25 ~>) $ linger 0.125 $ (0.25 <~) $ (every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1)
+> d1 $ every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1
+last: key 3 -> Pad 3 -> 3
+msg: d1 is back in time
+> d1 $ (0.25 ~>) $ linger 0.125 $ (0.25 <~) $ (every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1)
+last: key Shift+3 -> Shift+Pad 3 -> 3
+msg: d1: (0.25 ~>) $ linger 0.125 $ (0.25 <~)
+> d2 $ rev $ (s "hh*8" # gain 0.8 # pan sine)
+last: key Shift+] -> Shift+Pad 24 -> reverse
+msg: d2: rev
+last: key F10 -> Instrument -> roll 1/16
+> d2 $ rev $ (0.125 ~>) $ linger 0.0625 $ (0.125 <~) $ (s "hh*8" # gain 0.8 # pan sine)
+last: key Shift+W -> Shift+Pad 14 -> 2
+msg: d2: rev $ (0.125 ~>) $ linger 0.0625 $ (0.125 <~)
+last: key PgDn -> Jog - -> shorter
+msg: d2: rev $ (0.125 ~>) $ linger 0.0625 $ (0.125 <~)
+last: key Down -> Down -> tracks
+last: key Up -> Up -> tracks
+last: key Ctrl+Right -> nextword
+> d1 $ every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1
+> d2 $ s "hh*8" # gain 0.8 # pan sine
+last: key Space -> Play -> in time
+msg: back in time
+last: key F9 -> Note -> loop
+> d1 $ linger 0.125 $ (every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1)
+msg: d1: linger 0.125
+> d1 $ linger 0.125 $ every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1
+last: key Ins -> Insert -> keep in code
+msg: kept: new blocks below play now (undo takes them back)
+last: key Ctrl+E -> Perform -> Moves
+last: key Ctrl+E -> Perform -> Time
+last: key Ctrl+L -> Song -> Launch
+last: key Esc -> Shift+Perform -> exit
+msg: back to the code
+setcps (120/60/4)
+
+-- kick and snare
+d1 $ every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1
+
+d1 $ linger 0.125 $ every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1
+
+-- hats
+d2 $ s "hh*8" # gain 0.8 # pan sine
+
+d3 $ n "0 .. 7" # s "arpy" # speed "<1 2>"
+
+-- MIDI channel 1
+m1 $ n "c'maj e'min" # legato 0.5

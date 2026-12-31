@@ -2,6 +2,7 @@
 // GPL-3.0-or-later, with an additional permission for Polyend Tracker CE (tidal/LICENSE).
 // Scheduler, see scheduler.h and docs/tidal_scheduler.md.
 #include "scheduler.h"
+#include "library.h"
 #include "split.h"
 
 #include <string.h>
@@ -63,10 +64,13 @@ void Scheduler::init(Program* live, Event* buf, int cap, Mapper* mapper, Entry* 
     pendingCps_ = false;
     nextCps_ = Q{0, 1};
     memset(&stats_, 0, sizeof stats_);
+    memset(notes_, 0, sizeof notes_);
+    notesHeld_ = 0;
     for (int i = 0; i < kSlots; i++) {
         Slot& s = slot_[i];
-        s.expr = s.next = 0;
-        s.pending = false;
+        s.expr = s.next = s.punched = s.inner = 0;
+        punchFailed_ = 0;
+        s.pending = s.keepTrig = false;
         s.at = s.h = s.trig = Q{0, 1};
         s.failed = false;
         s.err = Error();
@@ -74,6 +78,7 @@ void Scheduler::init(Program* live, Event* buf, int cap, Mapper* mapper, Entry* 
         ring_[i].head = 0;
         ring_[i].tail = 0;
     }
+    feedFrom();
     memset(off_, 0, sizeof off_);
     memset(nOff_, 0, sizeof nOff_);
     litSrc_ = nullptr;
@@ -165,12 +170,38 @@ void Scheduler::truncate(int slot, int64_t fromSample) {
     }
     r.tail = t;
     if (hooks_.unlock) hooks_.unlock();
+    if ((int32_t)(fed_[slot] - t) > 0) {  // the mirror has some of them
+        fed_[slot] = t;
+        if (!(cut_ >> slot & 1) || fromSample < cutFrom_[slot]) cutFrom_[slot] = fromSample;
+        cut_ |= (uint16_t)(1u << slot);
+    }
+}
+
+const Entry* Scheduler::takeQueued(int i) {
+    const Ring& r = ring_[i];
+    if (r.tail - fed_[i] > (uint32_t)kRingSize) fed_[i] = r.tail - kRingSize;
+    return fed_[i] == r.tail ? nullptr : &r.e[fed_[i]++ & (kRingSize - 1)];
+}
+
+bool Scheduler::takeCut(int i, int64_t& from) {
+    if (!(cut_ >> i & 1)) return false;
+    cut_ &= (uint16_t)~(1u << i);
+    from = cutFrom_[i];
+    return true;
+}
+
+void Scheduler::feedFrom() {
+    for (int i = 0; i < kSlots; i++) fed_[i] = ring_[i].head;
+    cut_ = 0;
 }
 
 void Scheduler::switchTo(int i, uint16_t root, Q at) {
     idleValid_ = false;
     Slot& s = slot_[i];
-    if (s.pending && s.next) live_->freeTree(s.next);
+    if (s.pending && s.next) {
+        if (s.punched == s.next) s.punched = 0;
+        live_->freeTree(s.next);
+    }
     if (!s.expr && !s.pending) s.h = at;  // idle slot: starts at `at`
     if (s.h > at) {
         truncate(i, sampleAt(at));
@@ -178,8 +209,75 @@ void Scheduler::switchTo(int i, uint16_t root, Q at) {
     }
     s.next = root;
     s.pending = true;
+    s.keepTrig = false;
     s.at = at;
     s.failed = false;
+}
+
+// the link (a first / next field) to the `silence` in the tree at *link, or nullptr
+static uint16_t* silenceLink(Program& p, uint16_t* link) {
+    for (; *link; link = &p.at(*link).next) {
+        Node& n = p.at(*link);
+        if (n.kind == Kind::Fn && !strcmp(lib((int)n.a).name, "silence")) return link;
+        if (uint16_t* in = silenceLink(p, &n.first)) return in;
+    }
+    return nullptr;
+}
+
+uint16_t findSilence(Program& p, uint16_t root) {
+    uint16_t at = root;
+    const uint16_t* link = silenceLink(p, &at);
+    return link ? *link : 0;
+}
+
+bool Scheduler::punch(int i, const Program& tpl, uint16_t code, uint32_t lead, uint16_t* from, uint16_t* to,
+                      Q notBefore) {
+    Slot& s = slot_[i];
+    if (!s.expr || s.pending || (!code && !s.punched)) return false;
+    const uint16_t base = s.punched ? s.inner : s.expr;
+    const uint16_t copy = live_->copyTree(*live_, base);
+    if (!copy) return false;
+    uint16_t root = copy;
+    if (code) {
+        root = live_->copyTree(tpl, code);
+        uint16_t* link = root ? silenceLink(*live_, &live_->at(root).first) : nullptr;
+        if (!link) {
+            if (root) live_->freeTree(root);
+            live_->freeTree(copy);
+            return false;
+        }
+        const uint16_t arg = *link;
+        live_->at(copy).next = live_->at(arg).next;
+        *link = copy;
+        live_->at(arg).next = 0;
+        live_->freeTree(arg);
+    }
+    if (from) *from = base;
+    if (to) *to = copy;
+    Q at = cycleAt((int64_t)block_ * kBlockSamples + lead);
+    if (at < notBefore) at = notBefore;
+    if (at < s.at) at = s.at;  // the last switch isn't heard yet: nothing of the new expression before it
+    switchTo(i, root, at);
+    s.keepTrig = true;
+    s.punched = code ? root : 0;
+    s.inner = copy;
+    return true;
+}
+
+bool Scheduler::nextStart(uint8_t chan, uint32_t& block) const {
+    bool found = false;
+    for (int i = 0; i < kSampleSlots; i++) {
+        const Ring& r = ring_[i];
+        const uint32_t t = r.tail;
+        for (uint32_t h = r.head; h != t; h++) {
+            const Entry& e = r.e[h & (kRingSize - 1)];
+            if (e.chan != chan) continue;
+            if (!found || (int32_t)(e.block - block) < 0) block = e.block;
+            found = true;
+            break;
+        }
+    }
+    return found;
 }
 
 bool Scheduler::evaluate(const Program& edit, int i, Error& err, uint16_t* liveRoot) {
@@ -208,6 +306,30 @@ bool Scheduler::evaluate(const Program& edit, int i, Error& err, uint16_t* liveR
 
 void Scheduler::silence(int i) { switchTo(i, 0, launchTime(Launch::Now, 0, nowCycle())); }
 
+bool Scheduler::cancelSwitch(int i) {
+    Slot& s = slot_[i];
+    if (!s.pending) return false;
+    if (s.next) live_->freeTree(s.next);
+    s.next = 0;
+    s.pending = false;
+    idleValid_ = false;
+    return true;
+}
+
+bool Scheduler::switchNow(int i, uint32_t lead) {
+    Slot& s = slot_[i];
+    if (!s.pending) return false;
+    const Q at = cycleAt((int64_t)block_ * kBlockSamples + lead);
+    if (!(at < s.at)) return true;
+    idleValid_ = false;
+    if (s.h > at) {
+        truncate(i, sampleAt(at));
+        s.h = at;
+    }
+    s.at = at;
+    return true;
+}
+
 void Scheduler::hush() {
     idleValid_ = false;
     int64_t now = (int64_t)block_ * kBlockSamples;
@@ -217,11 +339,36 @@ void Scheduler::hush() {
         truncate(i, now);
         if (s.expr) live_->freeTree(s.expr);
         if (s.pending && s.next) live_->freeTree(s.next);
-        s.expr = s.next = 0;
+        s.expr = s.next = s.punched = 0;
         s.pending = false;
         s.h = nowC;
     }
     hushReq_ = hushReq_ + 1;
+}
+
+// the pending switch happens
+void Scheduler::takeNext(Slot& s) {
+    if (s.punched != s.next) s.punched = 0;  // not a punch: an evaluate over one
+    if (s.expr) live_->freeTree(s.expr);
+    s.expr = s.next;
+    s.next = 0;
+    s.pending = false;
+    if (!s.keepTrig) s.trig = s.at;
+    s.keepTrig = false;
+}
+
+void Scheduler::restart(Q at) {
+    idleValid_ = false;
+    const int64_t now = (int64_t)block_ * kBlockSamples;
+    cur_ = makeAnchor(at, now, 0, cps());
+    hasPrev_ = pendingCps_ = false;
+    for (int i = 0; i < kSlots; i++) {
+        Slot& s = slot_[i];
+        truncate(i, now);
+        ring_[i].head = ring_[i].tail;  // (starts the cap had put off)
+        if (s.pending) takeNext(s);
+        s.h = s.at = s.trig = at;
+    }
 }
 
 void Scheduler::setCps(Q c) {
@@ -278,9 +425,26 @@ void Scheduler::fail(int i, const char* msg) {
     Slot& s = slot_[i];
     s.err = Error();
     s.err.set(-1, "%s", msg);
+    if (s.expr && s.punched == s.expr && s.inner != s.expr) {
+        // too much with the punch: the plain pattern inside it plays on (as
+        // a punch of nothing, for the owner of the punch to take off)
+        if (const uint16_t gap = live_->alloc(Kind::MRest)) {
+            live_->replace(s.inner, gap);
+            live_->freeTree(s.expr);
+            s.expr = s.punched = s.inner;
+            punchFailed_ |= 1u << i;
+            return;
+        }
+    }
     s.failed = true;
+    if (s.punched == s.expr) s.punched = 0;
     if (s.expr) live_->freeTree(s.expr);
     s.expr = 0;
+}
+
+// t in 1/32 cycles, rounded down or up
+static __attribute__((noinline)) int32_t step32(Q t, bool up) {
+    return (int32_t)(((int64_t)t.n * 32 + (up ? t.d - 1 : 0)) / t.d);
 }
 
 // Query [s, e) of slot i into its ring. False: the ring has no room yet
@@ -300,6 +464,7 @@ bool Scheduler::queryWindow(int i, Q s, Q e) {
         setQueryTrigger(Q{0, 1});
         bool tooMany = n < 0;
         int cnt = 0;
+        uint32_t starts = 0;
         const Anchor& a = anchorFor(s);
         float spc = (float)a.num / (float)a.den;
         for (int j = 0; j < n && !tooMany; j++) {
@@ -322,15 +487,20 @@ bool Scheduler::queryWindow(int i, Q s, Q e) {
             Q len = ev.whole.e - ev.whole.s;
             Entry& out = tmp_[cnt];
             memset(&out, 0, sizeof out);
-            if (!mapper_->map(*live_, i, ev, spc, (float)len.n / (float)len.d * spc, out)) continue;
+            const float lenSamples = (float)len.n / (float)len.d * spc;
+            if (!mapper_->map(*live_, i, ev, spc, lenSamples, out)) continue;
+            starts |= 1u << (step32(ev.whole.s, false) & 31);
             out.block = (uint32_t)(smp / kBlockSamples);
             out.offset = (uint8_t)(smp % kBlockSamples);
             if (litSrc_) {  // its source steps, by its index before the sort (pad[0])
-                uint16_t* row = litSrc_ + (kSlots * kRingSize + cnt) * kLitSrc;
+                uint16_t* row = litSrc_ + (kSlots * kRingSize + cnt) * kLitRow;
                 out.pad[0] = (uint8_t)cnt;
-                for (int k = 0; k < kLitSrc; k++) row[k] = 0;
+                for (int k = 0; k < kLitRow; k++) row[k] = 0;
 #if TC_EVENT_SRC
                 for (int k = 0; k < ev.nsrc && k < kLitSrc; k++) row[k] = ev.src[k];
+                for (int k = 0; k < ev.nfn; k++) row[kLitSrc + k] = ev.fn[k];
+                const float blocks = lenSamples / (float)kBlockSamples;
+                row[kLitRow - 1] = blocks < 65535.0f ? (uint16_t)blocks : 65535;
 #endif
             }
             // stable insertion sort by time (pattern order for ties)
@@ -361,13 +531,17 @@ bool Scheduler::queryWindow(int i, Q s, Q e) {
         for (int j = 0; j < cnt; j++) r.e[(t + j) & (kRingSize - 1)] = tmp_[j];
         if (litSrc_)
             for (int j = 0; j < cnt; j++) {
-                const uint16_t* from = litSrc_ + (kSlots * kRingSize + tmp_[j].pad[0]) * kLitSrc;
-                uint16_t* to = litSrc_ + (i * kRingSize + ((t + j) & (kRingSize - 1))) * kLitSrc;
-                for (int k = 0; k < kLitSrc; k++) to[k] = from[k];
+                const uint16_t* from = litSrc_ + (kSlots * kRingSize + tmp_[j].pad[0]) * kLitRow;
+                uint16_t* to = litSrc_ + (i * kRingSize + ((t + j) & (kRingSize - 1))) * kLitRow;
+                for (int k = 0; k < kLitRow; k++) to[k] = from[k];
             }
         fence();  // entries before the new tail
         r.tail = t + cnt;
         sl.h = e;
+        if (!(notesHeld_ >> i & 1)) {  // the steps that start in the window are new
+            for (int32_t k = step32(s, true), end = step32(e, true); k < end; k++) notes_[i] &= ~(1u << (k & 31));
+            notes_[i] |= starts;
+        }
         return true;
     }
 }
@@ -427,11 +601,7 @@ int Scheduler::update(uint32_t (*clockUs)(), uint32_t budgetUs) {
             stats_.skips++;
         }
         if (s.pending && !(s.h < s.at)) {
-            if (s.expr) live_->freeTree(s.expr);
-            s.expr = s.next;
-            s.next = 0;
-            s.pending = false;
-            s.trig = s.at;
+            takeNext(s);
             if (s.h > s.at) truncate(i, sampleAt(s.at));  // after a skip
         }
         if (!s.expr) {  // silent until the switch (or for good)
@@ -493,8 +663,9 @@ void Scheduler::releaseHeld(Voice& v, int i, uint32_t b, uint16_t onChans, uint1
 // The steps entry h of slot i came from, for the editor (interrupt).
 void Scheduler::recordLit(int i, uint32_t h, const Entry& e) {
     if (!litRing_) return;
-    const uint16_t* src = litSrc_ + (i * kRingSize + (h & (kRingSize - 1))) * kLitSrc;
-    if (!src[0]) return;
+    const uint16_t* src = litSrc_ + (i * kRingSize + (h & (kRingSize - 1))) * kLitRow;
+    const uint16_t* fn = src + kLitSrc;
+    if (!src[0] && !fn[0]) return;
     LitRecord& l = litRing_[litTail_ & (kLitRing - 1)];
     l.block = e.block;
     l.dur = e.dur;
@@ -502,17 +673,24 @@ void Scheduler::recordLit(int i, uint32_t h, const Entry& e) {
     l.slot = (uint8_t)i;
     l.n = 0;
     for (int k = 0; k < kLitSrc && src[k]; k++) l.src[l.n++] = src[k];
+    l.nfn = 0;
+    for (int k = 0; k < kLitFn && fn[k]; k++) l.fn[l.nfn++] = fn[k];
+    l.len = src[kLitRow - 1];
     fence();
     litTail_ = litTail_ + 1;
+}
+
+void Scheduler::quiet(Voice& v) {
+    memset(off_, 0, sizeof off_);
+    memset(nOff_, 0, sizeof nOff_);
+    v.allOff();
 }
 
 void Scheduler::tick(Voice& v) {
     const uint32_t b = block_;
     if (hushReq_ != hushSeen_) {
         hushSeen_ = hushReq_;
-        memset(off_, 0, sizeof off_);
-        memset(nOff_, 0, sizeof nOff_);
-        v.allOff();
+        quiet(v);
     }
     // MIDI slots (docs/tidal_acid.md): a due note-off waits for this
     // block's note-ons when it slides into the next note (Slide) or a Tie on

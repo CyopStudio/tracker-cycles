@@ -254,8 +254,9 @@ int TrackerMapper::findInstrument(const char* name) {
             if (!strcmp(c.name, name)) return c.instr;
         }
     }
-    int found = -1;
-    const int n = host_->instrumentCount();
+    int found = host_->findInstrument(name);
+    const int n = found == -2 ? host_->instrumentCount() : 0;
+    if (found == -2) found = -1;
     for (int i = 0; i < n && found < 0; i++) {
         InstrumentInfo info = host_->instrument(i);
         if (info.active && stemMatches(name, info.name)) found = i;
@@ -444,6 +445,7 @@ bool TrackerMapper::map(const Program& p, int slot, const Event& e, float, float
                                         : 127);
         out.voices = (uint8_t)((slid ? kEntrySlide : 0) | (tie ? kEntryTie : 0));  // MIDI: flags
         float len = hasLegato ? lenSamples * legato : hasSustain ? sustain * fs_ : lenSamples;
+        if (slid && len < lenSamples) len = lenSamples;  // a slide holds its whole step (short `legato`)
         out.dur = len > 1.0f ? (uint32_t)len : 1;
         // no n / note but MIDI controls (`ccv "0 64" # ccn 74`): just those
         // messages, as Tidal users send them; no note (an event with neither

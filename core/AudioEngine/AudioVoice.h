@@ -36,9 +36,15 @@ class AudioVoice
     AudioPlayMemory* getPlayer(int k) { return k == 0 ? &memoryPlayer : &extraPlayers[k - 1]; }
     AudioSumPlayers<kPlayers>* getPlayerSum() { return &playerSum; }
     AudioPlayMemory* getMemoryPlayer();
-    AudioBitDepth* getBitDepth();
-    AudioFilterStateVariable* getFilter();
-    AudioAmplifier* getAmplifier();
+    // The chain is there twice: [0] left, or the whole track while its players
+    // share one pan (then [1] gets no input and costs nothing), [1] right.
+    static constexpr int kSides = 2;
+    AudioBitDepth* getBitDepth(int side);
+    AudioFilterStateVariable* getFilter(int side);
+    AudioAmplifier* getAmplifier(int side);
+    // the track in mono, both sides of it: after the filter, after the amp
+    AudioSideSum* getFilterSum() { return &sideSum[0]; }
+    AudioSideSum* getAmpSum() { return &sideSum[1]; }
     MonoToStereo* getMonoToStereo();
     AudioAnalyzeRMS* getRMS();
 #else
@@ -58,9 +64,10 @@ class AudioVoice
     AudioPlayMemory memoryPlayer;
     AudioPlayMemory extraPlayers[kPlayers - 1];
     AudioSumPlayers<kPlayers> playerSum;
-    AudioBitDepth bitDepth;
-    AudioFilterStateVariable filter;
-    AudioAmplifier amplifier;
+    AudioBitDepth bitDepth[kSides];
+    AudioFilterStateVariable filter[kSides];
+    AudioAmplifier amplifier[kSides];
+    AudioSideSum sideSum[2];
     MonoToStereo monoToStereo;
     AudioAnalyzeRMS rms;
 #else

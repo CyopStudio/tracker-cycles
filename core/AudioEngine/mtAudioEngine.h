@@ -276,8 +276,8 @@ class playerEngine
     // track's sample player that plays it (picked by the caller); the note's
     // volume becomes that player's gain into the track's shared chain, so
     // the track amp / sends run at unity (tidalVolume). Pitch, start / end,
-    // slice, reverse and the amp envelope are per player; filter, crush,
-    // drive, pan and sends are per track (the latest note's).
+    // slice, reverse, pan and the amp envelope are per player; filter, crush,
+    // drive and sends are per track (the latest note's).
 #ifndef PLATFORM_IMX
     static constexpr int kTidalPlayers = 3;
 #else
@@ -297,6 +297,15 @@ class playerEngine
     void tidalCut(uint8_t player);      // fade it out in a few ms (voice stolen / `voices` limit)
     bool tidalPlaying(uint8_t player);  // sounding (release tail included)
     void tidalAllOff();
+    // where the sample that player sounds starts in memory (nullptr: silent)
+    const int16_t* tidalSampleAddress([[maybe_unused]] uint8_t player)
+    {
+#ifdef PLATFORM_IMX
+        return playMemPtr[0]->getStartAddresIfPlaying();
+#else
+        return audioVoice.getPlayer(player)->getStartAddresIfPlaying();
+#endif
+    }
     // the stock noteOn paths call this: back to player 0, instrument volume
     void tidalRestoreStock()
     {
@@ -508,9 +517,7 @@ class playerEngine
     friend audioEngine;
 
     AudioVoice audioVoice;
-#ifndef PLATFORM_IMX
-    MonoToStereo* monoToStereoPtr;
-#else
+#ifdef PLATFORM_IMX
     std::vector<AudioAmplifier*> panningAmplifierPtr;
 #endif
     std::vector<AudioPlayMemory*> playMemPtr;

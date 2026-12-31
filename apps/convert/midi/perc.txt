@@ -1,0 +1,73 @@
+-- PERC on Tracker Synths: drum machine: 6 drums
+-- Values are 0 to 127, or the range at the end of the line. Patches: # progNum N,
+-- with the number that the module shows. Channel: as on the module's screen.
+-- More of its parameters: # ccn N # ccv V, with the numbers in docs/synth_module.md.
+name    perc
+type    drum
+channel 13
+
+cc level        7
+cc pan         10            -- 64 is the middle
+cc room         8            -- reverb send
+cc delay        9            -- delay send
+
+drum bd  60   -- kick
+drum sn  62   -- snare
+drum ch  64   -- closed hihat
+drum oh  67   -- open hihat
+drum cy  69   -- cymbal
+drum cp  71   -- percussion: claps and more, see cpmodel
+drum lt  41   -- toms: any other note plays one, tuned to it
+drum mt  48
+drum ht  55
+
+-- kick
+cc bdlevel     61            -- Kick Level
+cc bdtune      13            -- Pitch
+cc bddecay     15            -- Body Decay
+cc bdtone      16            -- Transient Timbre
+cc bdclick     17            -- Transient Level
+cc bdmod       19            -- Mod Amount
+cc bdmodel     20 0 2        -- Model:
+--   0 Classic8, 1 Synced8, 2 Classic9
+
+-- toms (their pitch is the note)
+cc tomlevel    66            -- Tom Level
+cc tomdecay    23            -- Body Decay
+
+-- snare
+cc snlevel     71            -- Snare Level
+cc sntune      31            -- Pitch
+cc sndecay     34            -- Body Decay
+cc sntone      32            -- Tone
+cc snnoise     37            -- Body/Snap Mix
+cc snmodel     33 0 4        -- Model:
+--   0 Classic8, 1 Classic9, 2 Classic9+, 3 Modern, 4 Modern+
+
+-- hihat
+cc hhlevel     76            -- Hihat Level
+cc chdecay     40            -- Closed Decay
+cc ohdecay     41            -- Open Decay
+cc hhtone      43            -- LPF Cutoff
+cc hhmodel     47 0 1        -- Model:
+--   0 Classic, 1 FM
+
+-- cymbal
+cc cylevel     81            -- Cymbal Level
+cc cydecay     50            -- Body Decay
+cc cytone      48            -- Body Filter
+cc cytune      52            -- Tone Pitch
+
+-- percussion
+cc cplevel     86            -- Perc Level
+cc cpdecay     60            -- Decay
+cc cpfilter    59            -- Timbre
+cc cpmodel     57 0 4        -- Model:
+--   0 Clap, 1 Clap+, 2 Maracas, 3 Shaker, 4 Cowbell
+
+-- all drums
+cc drive       91            -- Waveshaper Level
+cc disttype    92 0 4        -- Waveshaper Type:
+--   0 Saturate, 1 Overdrive, 2 Overdrive+, 3 Bitcrush, 4 Bitcrush+
+cc eqlow       93            -- EQ Low 80 Hz
+cc eqhigh      95            -- EQ High 12 kHz

@@ -85,13 +85,27 @@ endif
 # Build rules
 
 # Tracker Cycles, Original Tracker: flash is the tightest budget, so the stock
-# screens that only do work on a key press are built for size (the code view,
-# the waveform screens and everything on the audio path stay at -O2).
+# screens that only do work on a key press are built for size (the code view
+# and everything on the audio path stay at -O2; so does what draws the waveforms,
+# interface/core/graphicProcessing.cpp).
 SIZE_OPT_DIRS = interface/fileBrowser interface/fileManager interface/infoViewer interface/projectEditor \
-	interface/configEditor interface/masterParams interface/instrumentEditor
+	interface/configEditor interface/masterParams interface/instrumentEditor \
+	interface/sampleImporter
+# Single files of the same kind: popups, the factory test, SD card housekeeping
+# (they wait for the card, not the CPU), and Tidal's glue around the engine.
+SIZE_OPT_OBJS = $(addprefix $(OBJ_DIR)/,interface/core/interfacePopups.o interface/core/interfaceMisc.o interface/core/interface.o AudioEngine/AudioVoice.o \
+	source/mtTest.o source/SdPaths.o source/FileBrowser.o source/mtConfig.o source/Themes.o source/SdTextFile.o source/mtKeyboardManager.o \
+	FileManager/fileManager.o FileManager/fileManagerProject.o FileManager/fileManagerInstrument.o FileManager/ProjectOpen.o \
+	FileManager/ProjectSave.o FileManager/WorkspaceProjectLoad.o FileManager/WorkspaceProjectSave.o FileManager/SampleExport.o FileManager/InstrumentDelete.o FileManager/instrumentFileValidation.o FileManager/fileManagerWorkspace.o \
+	FileManager/mtFileManagerOldVersionRecovery.o FileManager/PatternsMetadata.o FileManager/fileManagerSamples.o FileManager/fileManagerBrowse.o FileManager/fileTransfer.o FileManager/SampleImport.o FileManager/BeatSliceImport.o FileManager/InstrumentCopy.o \
+	interface/samplePlayback/gSamplePlay.o interface/sampleEditor/gSampleEdit.o \
+	interface/samplePlayback/fSamplePlay.o interface/sampleEditor/fSampleEdit.o tidal/tc_parse.o \
+	tidal/tidal_player.o tidal/tidal_editor.o tidal/tidal_midi.o tidal/tc_clock_follow.o source/mtMidi.o \
+	$(addprefix libs/NewDisplay/,bar.o battery.o bgLabel.o boxMenu.o edit.o frame.o horizontalBar.o img.o imgGrid.o keyboard.o label.o list.o multiLabel.o newList.o notePopout.o notesKeyboard.o paramValueList.o points.o simpleBox.o simpleTextControl.o startScreen.o textBox.o textPopup.o))
 ifneq ($(PLATFORM),IMX)
 ifndef DEBUG
-$(foreach d,$(SIZE_OPT_DIRS),$(OBJ_DIR)/$(d)/%.o) $(OBJ_DIR)/source/ThemeManager.o: COMPILER_OPTIONS += -Os
+$(foreach d,$(SIZE_OPT_DIRS),$(OBJ_DIR)/$(d)/%.o) $(OBJ_DIR)/source/ThemeManager.o \
+	$(SIZE_OPT_OBJS): COMPILER_OPTIONS += -Os
 endif
 endif
 

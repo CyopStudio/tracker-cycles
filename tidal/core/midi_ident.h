@@ -46,6 +46,7 @@ struct Identity {
     IdentType type;
     uint8_t nchan;    // 1 or 2 (two: n1 / n2)
     uint8_t chan[2];  // 0-based MIDI channels
+    uint8_t fileChan[2];  // as the file says (chan: what plays, see setDevice)
     uint8_t nparams, ndrums, npresets;
     IdentParam params[kMaxIdentParams];
     IdentDrum drums[kMaxIdentDrums];
@@ -80,6 +81,15 @@ public:
     bool fromProject(int i) const { return project_[i]; }
     const Identity& at(int i) const { return id_[i]; }
     const Identity* find(const char* name) const;
+    // The devices put on channels in Config > MIDI devices: one name per
+    // channel (0-based). A device on none plays on its file's channel. A
+    // second channel moves along. They outlive clear(): every project has them.
+    int deviceOn(int ch) const;     // the identity a channel plays, -1: none
+    void setDevice(int ch, int i);  // i -1: none, what the files say
+    // As text, a line per channel: "05 td3". Read after loading the files.
+    void readChannels(const char* text);
+    void applyChannels();
+    int writeChannels(char* text, int cap) const;
     const PresetValue& presetValue(int i) const { return values_[i]; }
     int presetValues() const { return nvalues_; }
     // Make every identity's parameter names controls (library.h device
@@ -92,6 +102,7 @@ public:
 private:
     Identity id_[kMaxIdents + 1];  // +1: where a file is parsed before it replaces one
     bool project_[kMaxIdents];
+    char onChan_[16][kIdentNameLen + 1];  // setDevice's names, "" = none
     PresetValue values_[kMaxPresetValues];
     int n_ = 0;
     int nvalues_ = 0;

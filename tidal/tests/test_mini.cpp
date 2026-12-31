@@ -218,4 +218,58 @@ void testMiniInput(int& pass, int& fail) {
         tap(be, bm, MiniKey::Screen1);
         EXPECT(fileOf(be).find("time \"0 ~ 1 0\"") != std::string::npos, "entered 0 ~ 1: %s", fileOf(be).c_str());
     }
+
+    // Shift+Instrument held with + / -: the slices of the sample at the
+    // cursor (user). Shift with + / - alone stays the stock master volume
+    {
+        using Does = MiniInput::PlusMinus;
+        static Program sp;
+        static Checkpoint sc;
+        static uint8_t su[64 * 1024];
+        static Editor se(sp, sc, su, (int)sizeof su);
+        se.setInstrument(0, "kick");
+        se.setInstrument(1, "snare");
+        const char* code = "d1 $ stack [s \"kick snare\", s \"snare\" # n \"0 3\"]\n";
+        EXPECT(se.loadText(code, (int)strlen(code), err), "slices: %s", err.c_str());
+        auto has = [&](const char* want, const char* what) {
+            EXPECT(fileOf(se).find(want) != std::string::npos, "%s: %s", what, fileOf(se).c_str());
+        };
+        se.setCursorMode(true);
+        se.gotoSlot(0);
+        se.act(Action::JumpSamples);
+        MiniInput sm;
+        EXPECT(se.cursorOnSample(), "on a sample name");
+        EXPECT(sm.plusMinus(se, false) == Does::Wheel && sm.plusMinus(se, true) == Does::Volume, "+ / - alone, with Shift");
+
+        const auto at = se.cursor();
+        EXPECT(sm.press(se, MiniKey::Instr, true).kind == MiniTarget::None && se.cursor() == at, "the jump waits");
+        EXPECT(sm.plusMinus(se, true) == Does::Slices, "Shift+Instrument: the slices");
+        se.jog(1, true);
+        has("\"kick:0 snare\"", "+1");
+        se.jog(10, true);
+        has("\"kick:10 snare\"", "+10");
+        EXPECT(sm.release(MiniKey::Instr).kind == MiniTarget::None, "used: no jump at the release");
+        EXPECT(sm.plusMinus(se, true) == Does::Volume, "released: the volume again");
+        se.act(Action::Undo);
+        has("\"kick:0 snare\"", "+10 is one undo step");
+        se.gotoSlot(0);
+        se.act(Action::JumpSamples);
+        se.jog(-10, true);
+        has("\"kick snare\"", "-10: down to the plain name");
+
+        // without + / -: the next s pattern, as before, at the release
+        sm.press(se, MiniKey::Instr, true);
+        const MiniTarget late = sm.release(MiniKey::Instr);
+        EXPECT(late.kind == MiniTarget::Press && late.late && late.shift && late.ctl == Control::Instr, "the late jump");
+
+        // elsewhere Shift+Instrument jumps at once; + / - then act on the sample it reached
+        se.act(Action::JumpNotes);
+        EXPECT(!se.cursorOnSample(), "on a number");
+        const MiniTarget now = sm.press(se, MiniKey::Instr, true);
+        EXPECT(now.kind == MiniTarget::Press && !now.late, "jumps at once");
+        EXPECT(sm.plusMinus(se, true) == Does::Nothing, "not on a sample: nothing, not the volume");
+        press(se, now.ctl, now.shift);
+        EXPECT(se.cursorOnSample() && sm.plusMinus(se, true) == Does::Slices, "on the sample it reached");
+        sm.release(MiniKey::Instr);
+    }
 }
