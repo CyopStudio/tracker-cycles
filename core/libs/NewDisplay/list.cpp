@@ -157,6 +157,51 @@ void cList::setData(void* data)
     }
 }
 
+// Numbers and stars. They are drawn over the end of a long text, so they have a background of
+// their own. firstRowY is the vertical centre of the first row.
+void cList::drawRowMarks(uint16_t firstRow, uint16_t rowsCount, int16_t right, int16_t firstRowY)
+{
+    constexpr int16_t kRowHeight = 27;
+    constexpr int16_t kBoxWidth = 20;
+    constexpr int16_t kBoxHalfHeight = 8;
+    constexpr int16_t kStarOffsetY = 1; // the glyph sits in the upper half of its cell
+
+    const strFont* markFont = &fonts[controlStyleFont5 / controlStyleFont1 - 1];
+    const int16_t centerX = right - kBoxWidth / 2;
+
+    auto drawBox = [&](int16_t y)
+    {
+        API_COLOR(colors[5] != colors[4] ? colors[5] : display.getTheme().red);
+        API_LINE_WIDTH(16);
+        API_BEGIN(RECTS);
+        API_VERTEX2F(right - kBoxWidth, y - kBoxHalfHeight);
+        API_VERTEX2F(right, y + kBoxHalfHeight);
+        API_END();
+        API_COLOR(colors[3]);
+    };
+
+    for (uint8_t i = 0; list->numberedRows != nullptr && i < list->numberedRowsCount; i++)
+    {
+        const uint16_t row = list->numberedRows[i];
+        if (row >= firstRow && row < firstRow + rowsCount)
+        {
+            const int16_t y = firstRowY + (row - firstRow) * kRowHeight;
+            drawBox(y);
+            API_CMD_NUMBER(centerX, y, markFont->handle, OPT_CENTER, i + 1);
+        }
+    }
+
+    for (uint16_t i = 0; list->selectTab != nullptr && i < rowsCount; i++)
+    {
+        if (firstRow + i < list->length && list->selectTab[firstRow + i] == kListRowStarred)
+        {
+            const int16_t y = firstRowY + i * kRowHeight;
+            drawBox(y);
+            API_CMD_TEXT(centerX, y + kStarOffsetY, markFont->handle, OPT_CENTER, "*");
+        }
+    }
+}
+
 //--------------------------------------------------------------------------------
 //--------------------------------------------------------------------------------
 //--------------------------------------------------------------------------------
@@ -288,6 +333,7 @@ void cList::update()
                 API_COLOR(colors[4]);
             }
 
+            API_COLOR_A(list->dimTab != nullptr && list->dimTab[rowIdx] ? 100 : 255);
             char** row_text = (list->data + rowIdx);
 
             if (row_text != nullptr)
@@ -374,6 +420,9 @@ void cList::update()
             //				}
             //			}
         }
+
+        API_COLOR_A(255);
+        drawRowMarks(textListPos, lines, posX + w_bar - 3, y_pos);
 
         API_RESTORE_CONTEXT();
     }
@@ -518,6 +567,8 @@ void cList::update()
                         API_COLOR(colors[4]);
                     }
 
+                    API_COLOR_A(list->dimTab != nullptr && list->dimTab[rowIdx] ? 100 : 255);
+
                     API_CMD_TEXT(x_pos,
                                  y_pos + (i * h_row),
                                  font->handle,
@@ -544,6 +595,9 @@ void cList::update()
                     //						}
                     //					}
                 }
+
+                API_COLOR_A(255);
+                drawRowMarks(textListPos, lines, posX + w_bar - 3, y_pos);
             }
             else if (dir == -1) // tekst porusza sie w dol (wartosci w gore)
             {
@@ -566,6 +620,8 @@ void cList::update()
                     {
                         API_COLOR(colors[4]);
                     }
+
+                    API_COLOR_A(list->dimTab != nullptr && list->dimTab[rowIdx] ? 100 : 255);
 
                     API_CMD_TEXT(x_pos,
                                  y_pos + (i * h_row),
@@ -592,6 +648,10 @@ void cList::update()
                     //						}
                     //					}
                 }
+
+                API_COLOR_A(255);
+                drawRowMarks(
+                  textListPos > 0 ? textListPos - 1 : 0, lines + 1, posX + w_bar - 3, y_pos);
             }
         }
         else
@@ -611,6 +671,8 @@ void cList::update()
                 {
                     API_COLOR(colors[4]);
                 }
+
+                API_COLOR_A(list->dimTab != nullptr && list->dimTab[rowIdx] ? 100 : 255);
 
                 API_CMD_TEXT(x_pos,
                              y_pos + (i * h_row),
@@ -637,6 +699,9 @@ void cList::update()
                     }
                 }
             }
+
+            API_COLOR_A(255);
+            drawRowMarks(textListPos, lines, posX + w_bar - 3, y_pos);
         }
 
         API_RESTORE_CONTEXT();

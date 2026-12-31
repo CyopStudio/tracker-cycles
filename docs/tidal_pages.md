@@ -10,6 +10,7 @@ uses the same 16 tracks, the same instruments and the same lets
 | :--- | :--- | :--- |
 | page N | `Pages/NN-<name>.tidal` (01 ... 32) | `Workspace/project.tidal` (page 1), `Workspace/pageNN.tidal` |
 | the lets | `lets.tidal` | `Workspace/lets.tidal` |
+| the pages' instrument banks (1.2, docs/tidal_instruments.md) | `banks.txt` | `Workspace/banks.txt` (a letter per page) |
 | the page names | the file names | `Workspace/pages.txt` (one per line) |
 
 The project folder's page files are named after their pages (1.1 device

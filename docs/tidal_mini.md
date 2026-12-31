@@ -44,7 +44,9 @@ everything else in controls.cpp is unchanged.
 | Mini key | Does |
 | :--- | :--- |
 | Screen 1-8, Note, Instrument, FX1, FX2, Play, Rec, Copy, Insert, Delete, Shift, arrows | as on the Original |
-| +1 / -1 / +10 / -10 | the jog wheel (the stock firmware sends them as pot steps; +10 / -10 = 10 steps, 8 at most for samples). Shift+± is the stock master volume, so there is no fast jog (`bd:n` index, octave steps) |
+| +1 / -1 / +10 / -10 | the jog wheel (the stock firmware sends them as pot steps; +10 / -10 = 10 steps, 8 at most for sample names) |
+| Shift + (+1 / -1 / +10 / -10) | the stock master volume, so there are no fast steps (octaves) |
+| Shift+Instrument held, then +1 / -1 / +10 / -10 | the slices of the sample at the cursor (`kick` → `kick:0` → `kick:1` ..., 10 at a time with +10 / -10), as Shift + jog on the Original. On a sample name Shift+Instrument alone jumps to the next `s` pattern when it is let go |
 | **Insert on a dN** (a block's top) | Screen 1-8 become d1-d8 for a new block above this one (Shift+Insert: d9-d16); the Original's Insert + slot pad (RC3 notes) |
 | Instrument on a sample name | the sample menu (both models, RC3 notes); elsewhere as on the Original (to the `s` pattern) |
 | Fn1 | Pattern: the mute modifier (Shift+Fn1: solo / hush) |
@@ -52,7 +54,6 @@ everything else in controls.cpp is unchanged.
 | Fn3 | File (Shift: save) |
 | Fn4 | Config (Shift: the block's comment) |
 | Menu (hold, pick, release) | the stock module menu (Sample Loader, Params, Master, ...) |
-| Shift+Menu | the Tidal sample folders (Original: Shift+Smp Load) |
 | Middle | OK in menus and the keyboard; elsewhere the chord menu (Original: Shift+Note) |
 | Shift+Middle | the status view (Original: Shift+Master) |
 | **Shift+Note** | **note entry on / off** (the user's choice): Screen 1-8 are 8 pads of a window |
@@ -83,7 +84,7 @@ core/interface/tidalEditor/tidalEditor.cpp is the only place to change.
 
 - Polyphony on IMX: 3 stereo players per track summed into the chain
   (AudioVoice's IMX branch, `kTidalPlayers` / `DeviceVoice::kPlayers`).
-- The prototype has no Mini panel (tidal/proto/panel.cpp draws the
+- The prototype has no Mini panel (tidal/host/panel.cpp draws the
   Original). The Mini layer is covered by host tests only.
 - Pad LEDs: none on the Mini; the editor skips them there.
 - USB storage mode: the Tidal hooks (hush, flush, hold the card) are on
@@ -134,7 +135,7 @@ first draws, to see which step stops it. If it comes back,
 7. Fn2 launch menu, Shift+Fn2 setcps; Shift+Fn3 saves; Fn3 / Fn4 / Menu
    leave and come back with the Fn keys working in the other modules.
 8. +1 / -1 / +10 / -10 change values and move in menus.
-9. Shift+Menu: Tidal sample folders load (mono instruments in the stereo pool).
+9. Sample Loader: mark several files with Select, Import (Beat Slice) builds a Beat Slice instrument.
 10. USB storage mode (Config): playback hushes, the card mounts, the code
     is saved first.
 11. Status view (Shift+Middle): audio load, stack depth.

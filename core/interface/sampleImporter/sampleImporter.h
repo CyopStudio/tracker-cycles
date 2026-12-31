@@ -121,7 +121,10 @@ class cSampleImporter : public ModuleBase
     void copyInstruments();
     void pasteInstruments();
 
-    uint8_t instrCopyStart;
+    int instrCopyStart; // an instrument's id, like pasteStart
+    int pasteStart = 0;
+    int pasteLeft = 0;
+    bool pasteNext();
 
     uint8_t commonPreviewButton; // = interfaceButton2; // ustawiane w setDefaultScreenFunct()
 
@@ -130,6 +133,41 @@ class cSampleImporter : public ModuleBase
 
     void BrowseOrAdd();
     void importSamples();
+
+    // Order of the selected files. The files selected with Shift are in list order and stay
+    // selected until the cursor moves. The Select button marks single files in any order, and
+    // marked files stay selected while the cursor moves.
+    // Marked files can be in several folders, so they are kept by their paths.
+    static constexpr uint16_t kNoRow = 0xFFFF;    // the file is not in the open folder
+    static uint16_t fileOrder[MAX_SELECT];        // rows, selectionLength[listFiles] of them
+    char (*fileOrderPaths)[PATCH_SIZE] = nullptr; // of marked files only
+    static uint32_t fileOrderMemory[MAX_SELECT];
+    static bool fileOrderIsStereo[MAX_SELECT];
+    static char* fileOrderNames[MAX_SELECT];
+    bool filesMarked = false;
+    void toggleFileMark();
+    bool markFile(uint16_t row);
+    int getFileOrder(uint16_t row) const;
+    void setFileOrderFromList();
+    void updateFileOrder();
+    void showMarksOfOpenFolder();
+    bool hasMarksInside(uint16_t folderRow) const;
+    bool openFolderOfFirstMark();
+    void clearFileSelection();
+    uint16_t collectFilesToImport();
+    const char* getImportDirectory() const; // where the collected names start
+    bool hasFilesToImport() const;
+    // The file for Import: the only marked one, or the one under the cursor.
+    const char* getImportFileName() const;
+
+    // Beat Slice: the selected files become one instrument with a slice per file.
+    bool canImportBeatSlices() const;
+    void importBeatSlices();
+    void showBeatSliceResult();
+    bool isBeatSliceImport = false;
+    bool beatSliceMessagePending = false;
+    elapsedMillis beatSliceMessageDelay;
+    char beatSliceMessage[40];
 
     // pliki wybranym folderze
     static constexpr uint16_t kMaxExplorerEntries = 8192;
@@ -160,7 +198,31 @@ class cSampleImporter : public ModuleBase
     // instrumenty
     void listInstrumentSlots();
     std::optional<uint8_t> getFirstEmptyInstrumentSlot();
-    uint8_t selectedSlot = 0;
+    uint8_t selectedSlot = 0; // in the bank shown
+
+    // Tracker Cycles: the banks (core/tidal/tidal_banks.h)
+    int bank = 0;
+    int idOf(int slot) const;
+    bool isSound(int slot) const;
+    const strInstrument& soundAt(int slot) const;
+    bool isStreamed(int slot) const;
+    bool listLoaded();
+    void showBank(int newBank);
+    void showBankTitle();
+    void showBankKeys();
+    void jumpToSlot(uint8_t slot);
+    void showNumberedName();
+    void warnUsed(uint8_t from, uint8_t to);
+    void openLibrary(const char* wanted);
+    void showLookingFor(const char* wanted);
+    char usedOnPages[72];
+    static constexpr const char* kLibraryPath = "/Instruments";  // sounds shared by the projects
+    bool bankKeysShown = false;
+    uint8_t instrumentDimTab[kSampleInstrumentsCount] = {};
+    uint32_t shownVersion = 0;
+    elapsedMillis versionDelay;
+    char bankTitle[8];
+    char messageLine2[40] = "";
 
     uint8_t instrUseMap[kSampleInstrumentsCount + 1];
     bool stepDelete;
@@ -329,7 +391,6 @@ class cSampleImporter : public ModuleBase
 
     char instrToCreate[15];
     char* parseNewName(uint8_t num);
-    uint8_t willCopyInstrFit(uint8_t length);
     uint8_t getActiveInstrInSelection();
     void resetInstrSel();
 
@@ -367,7 +428,7 @@ class cSampleImporter : public ModuleBase
     };
 
     const char* firstLineDeleteUnusedPopupOptions =
-      "This action will delete all unused instruments.";
+      "This deletes the sounds of this bank that no page uses.";
 
     const char* firstLineDeleteInfoPopup =
       firstLineDeletePopupOptions[oneInstrumentInfoPupupFirstLineText];

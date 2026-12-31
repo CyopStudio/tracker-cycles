@@ -1,3 +1,4 @@
+#include "../tidal/tidal_banks.h"
 #include "core/interfaceMenuPopup.h"
 #include "core/interfacePopups.h"
 #include "instrumentEditor/instrumentEditor.h"
@@ -184,6 +185,11 @@ void cSamplePlayback::start(uint32_t options)
 
     loadedInstrumentType = mtSampleTypeWaveFile;
 
+    if (!banks::openCurrent(true))
+    {
+        mtPopups.show(0, "Not enough sample memory");
+    }
+
     if (mtProject.values.lastUsedInstrument >= kSampleInstrumentsCount ||
         mtProject.values.lastUsedInstrument != displayedInstrument)
     {
@@ -335,6 +341,7 @@ void cSamplePlayback::start(uint32_t options)
 
 void cSamplePlayback::stop()
 {
+    banks::closeCurrent();
     mtPopups.hideInfoPopup();
 
     if (mtPopups.isNoteKeyboardPopupActive())
@@ -3321,19 +3328,9 @@ uint8_t cSamplePlayback::convertWavetableWindowsSizeToCounter(uint16_t size)
 
 void cSamplePlayback::onControlChangeReceive(int param, int value)
 {
-    extern cInstrumentEditor instrumentEditor;
     if (mtProject.values.lastUsedInstrument >= kSampleInstrumentsCount)
     {
-        if (instrumentEditor.instListPos < 0)
-        {
-            instrumentEditor.instListPos = 0;
-        }
-        else if (instrumentEditor.instListPos >= kSampleInstrumentsCount)
-        {
-            instrumentEditor.instListPos = 0;
-        }
-
-        editorInstrument = &mtProject.instrument[instrumentEditor.instListPos];
+        editorInstrument = &mtProject.instrument[banks::currentSlot()];
     }
     else
     {

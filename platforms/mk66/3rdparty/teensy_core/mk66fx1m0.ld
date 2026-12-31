@@ -100,7 +100,7 @@ SECTIONS
 		_edata = .; 
 	} > RAM
 
-	/* Tracker Cycles: flash reserved for the TrackerHead receiver
+	/* Tracker Cycles: flash reserved for the TrackerHead encoders
 	   (TC_FLASH_RESERVE in platforms/mk66/makefile) */
 	__tc_flash_used = _etext + SIZEOF(.data);
 	ASSERT(__tc_flash_used <= ORIGIN(FLASH) + LENGTH(FLASH) - __tc_flash_reserve,

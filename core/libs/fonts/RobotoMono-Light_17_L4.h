@@ -5,6 +5,6 @@
 
 /* 148 Metric Block Begin +++  */
 /*('file properties ', 'format ', 'L4', ' stride ', 5, ' width ', 10, 'height', 22)*/
-#include "NewDisplay/CompressionRLE.h"
+#include <stdint.h>
 
-extern const CompressedData Roboto_Mono_Light_17_L4_compressed[3553];
+extern const uint8_t Roboto_Mono_Light_17_L4_packed[2715];

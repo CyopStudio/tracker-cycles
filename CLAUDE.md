@@ -11,8 +11,8 @@ Mini keys via tidal/editor/mini.h; test images
 `build/TrackerMini_<Name>RC<n>.ptf`, the Mini updater wants a `TrackerMini`
 prefix).
 
-Status: **1.0.1 released** (2026-11-13; 1.0.0 on 2026-11-12). Work for 1.1
-is on branches off `develop`; changes go in UPCOMING.md as they land.
+Status: **1.2.0** (1.1.0 released 2026-12-27; 1.1.1 was never released).
+New work is on branches off `develop`; changes go in UPCOMING.md as they land.
 The development log (RC1-RC25, benches, tick tests, plan steps 0-4e) is in
 **docs/history.md**: read it when you need the why behind a design or a
 past measurement.
@@ -50,17 +50,34 @@ past measurement.
   trial edit, undo checkpoints), split by job: editor.cpp (core: actions,
   undo, edit machinery, evaluate, highlights), editor_menus / _edits /
   _wrap / _pads / _nav (tree mode) / _jog / _keyboard.cpp, cursor.cpp
-  (cursor mode); shared helpers in editor_impl.h (tc::ed). controls.cpp
+  (cursor mode), editor_text.cpp (free typing, 1.2: the block as text
+  with a text cursor, the tree is its last valid version; only in text mode,
+  the desktop app; tests/test_text.cpp), editor_fields.cpp (its placeholders:
+  a function's arguments by type, tried with ?? that never stay in the code). -DTC_FREE_TYPING=0
+  (editor.h) leaves both out (~28 KB of flash); shared helpers in editor_impl.h (tc::ed). controls.cpp
   (`controlCommand()`: every Tracker button -> editor action), layout.cpp
   (code view layout used by both the prototype and the FT812 view).
-- **tidal/proto**: SDL prototype (mock front panel, backends: GHCi ->
-  SuperDirt, or our engine -> OSC).
+- **tidal/proto**: SDL prototype (mock front panel; keys press Tracker
+  controls).
+- **tidal/host**: shared by the prototype and apps/desktop
+  (build/libtidal_host.a): backends (GHCi -> SuperDirt, or our engine ->
+  OSC), BackendOutput, the 800x480 framebuffer + firmware fonts, the view.
+- **apps/desktop**: the PC app (keyboard, real Tidal; plan in
+  apps/desktop/PLAN.md, branch feature/desktop-app).
+- **apps/convert**: tidal2tracker, SuperDirt songs + sample folders ->
+  projects (README.md there; `make -C apps/convert test`).
 - **core/tidal**: device glue built into libTracker.a: unity files
   `tc_*.cpp` (include tidal/core and tidal/editor sources), tidal_player
   (evaluate, mute, tempo, MIDI clock out), tidal_editor (SDRAM storage,
   pacing, autosave, project hooks), tidal_device (DeviceHost / DeviceVoice:
-  players, governor, MIDI out), tidal_folders (/Tidal/ sample folders),
+  players, governor, MIDI out),
   test images (`-DTIDAL_TICK`, `-DTIDAL_BENCH`, ...: core/tidal/README.md).
+- **Instruments** (1.2, docs/tidal_instruments.md): eight banks of 48;
+  core/tidal/tidal_banks.* has the table of all 384, the engine's 48 slots
+  (`mtProject.instrument`) are a cache of it, loaded in the background. An
+  instrument is an id (bank * 48 + slot), not an engine slot: use
+  `banks::find / slotOf / held`, call `banks::changed()` after a name changes.
+  Anything that places samples itself calls `banks::settle()` first.
 - **core/interface/tidalEditor**: the FT812 view (bitmap-glyph code view,
   menus, info box, soft keys); module slot 2.
 - **core/AudioEngine/mtAudioTidal.cpp**: playerEngine::tidalNoteOn.
@@ -91,7 +108,7 @@ revert or rewrite it; new notes go under a dated heading, `git diff` shows
 what's new). Main points:
 - Every input goes through an Original Tracker control (tidal/editor/
   controls.cpp); prototype keys press a control or do nothing. The
-  prototype draws the real front panel (tidal/proto/panel.cpp).
+  prototype draws the real front panel (tidal/host/panel.cpp).
   FX1 = `interfaceButtonVol`, FX2 = `interfaceButtonFx`.
 - Two modes: cursor mode (default at boot, token by token, purple cursor)
   and tree mode (Rec toggles; blue cursor). Both edit the same tree; the
@@ -100,8 +117,10 @@ what's new). Main points:
 - Play = evaluate (Shift: silence); Pattern + pad = mute, Shift+Pattern +
   pad = solo, Pattern + Screen 8 = unmute all, Shift+Pattern = hush.
   Song = launch menu, Shift+Song = setcps. File = save, Config = Tracker
-  mode, Shift+Config = comment, Shift+Master = status, Shift+Smp Load =
-  Tidal sample folders.
+  mode, Shift+Config = comment, Shift+Master = status. Instrument held:
+  Screen 1-8 = the instrument banks (it acts on release). Sample
+  folders: Sample Loader, mark files with Select, Import = Beat Slice
+  (core/FileManager/BeatSliceImport.*, a CE-side feature).
 - Screen 1-8: structure ($ # [] <> {} () | operators); Shift+Screen 1-8:
   * / ! @ , "" (? | .. | <CR>) Ctrl+Z (undo). FX1 = functions, FX2 =
   effects, Note / Instrument = the block's n / s pattern.
@@ -110,7 +129,19 @@ what's new). Main points:
 - Menus are alphabetical except value lists; a menu with one fitting item
   applies at once. Smoke sessions pick items by label (`pick:LABEL`).
 - Reserved / free keys: Params (instrument parameters), Master (master
-  settings), Perform (free), Smp Play / Edit / Rec.
+  settings), Smp Play / Edit / Rec.
+- Perform = perform mode, Moves (docs/tidal_perform.md; editor_perform.cpp,
+  perform_view.cpp; not on the Mini yet), again = Time (docs/tidal_time.md,
+  editor_time.cpp). Its third page is Launch (docs/tidal_launch.md,
+  editor_launch.cpp): a quick press of Song on the device, held = the launch
+  menu.
+
+- MIDI clock in (docs/tidal_midi_clock.md): tidal/core/clock_follow.* decides in
+  the audio interrupt how many scheduler blocks to play (0-2), so
+  `sched->block()` isn't real time while a clock is followed or MIDI Stop holds it.
+- The USB mirror (docs/tidal_mirror.md): tidal/editor/usb_mirror.* makes the
+  stream (Tracker and app), apps/desktop/visuals.* reads it. A change to
+  `Entry` or to its messages changes the stream: raise `kMirrorVersion`.
 
 ## Merged from CE after 1.1.1 (its main at 24e7d40)
 - Taken: GlobalFileBrowser, FileManagerModule, infoViewer (module slots 11,
@@ -144,6 +175,10 @@ what's new). Main points:
   folder loading and autosave SD writes run only while the scheduler is
   far enough ahead (`tidalPlayerAheadSeconds()` >= 0.15-0.2 s) and in
   small time slices. Stock file manager steps are ~100 ms (256 KB pieces).
+- Streamed samples are read by `engine.updateSdStream()` on the main loop: a
+  start beyond the first 32768 frames (`splice` / `slice` / `begin` on a long
+  one-shot) is silent until two calls have come by. Main-loop work over ~5 ms calls it in
+  between: `tc::pauseWork()` in the editor, the scheduler's clock between queries.
 - Menus are built by trial edits (copy, apply, type-check, roll back);
   they are checked lazily on the device and cached by type context.
 - Stack: the engine recurses on the C stack (~1.3 KB per nesting level);
@@ -200,7 +235,8 @@ what's new). Main points:
 ## Build
 - `make original` -> build/PolyendTracker_Cycles_<ver>.ptf (the editor
   firmware; test images: CUSTOM_DEFINES=-DTIDAL_TICK etc.)
-  (version in version.mk, ORIGINAL_VER_*; currently 1.1.1)
+  (version in version.mk, ORIGINAL_VER_*; currently 1.2.0;
+  1.1.1 was never released, its fix is in 1.2)
 - Host: `make -C tidal test smoke arm` (unit + golden tests, scripted
   prototype sessions, ARM size check); prototype: tidal/run_proto.sh.
 - `make clean`, `make version`

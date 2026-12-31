@@ -214,7 +214,7 @@ bool cFileManager::drawSampleWaveform(const char* filePath,
 
     status = fmDrawingSampleWaveform;
     currentOperationStep = 0;
-    currentOperation = fmDrawSampleWaveform;
+    setCurrentOperation(fmDrawSampleWaveform);
 
     return true;
 }

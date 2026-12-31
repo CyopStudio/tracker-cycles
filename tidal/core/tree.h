@@ -194,6 +194,8 @@ public:
     int findString(const char* s, int len) const;  // its id, -1 if not interned
     const char* str(int id) const { return strings_[id]; }
     int stringCount() const { return nstrings_; }
+    // forgets the words no node uses; ids change, so no checkpoint or undo step may be left
+    void dropUnusedStrings();
 
     // blocks: the selected root per slot (0 = empty): what evaluate / check /
     // map use. The file can hold several blocks for one dN (alternatives,

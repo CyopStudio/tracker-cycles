@@ -1,0 +1,4 @@
+# Perform mode from the keyboard: Ctrl+E, letters = pads, F1-F8 = tracks,
+# Shift = prepared, Space = the drop, Insert = keep, Esc = back.
+Ctrl+Return last Ctrl+E msg 1 text msg w text last F2 msg Shift+W text msg
+Space msg last Delete msg Escape msg last print

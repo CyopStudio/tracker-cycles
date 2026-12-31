@@ -17,6 +17,8 @@ void I2cBus::init(I2cBusController* busController)
 
     this->busController = busController;
 
+    // a restart without a power cut can leave a chip in the middle of a byte
+    busController->unblockBus();
     busController->init();
     busController->setTimeout(kTimeoutUs);
 }

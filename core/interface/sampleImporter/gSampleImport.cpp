@@ -1,3 +1,4 @@
+#include "../tidal/tidal_banks.h"
 #include "ampLogarythmicValues.h"
 #include "core/interfacePopups.h"
 #include "math.h"
@@ -202,9 +203,7 @@ void cSampleImporter::showDefaultScreen()
     display.setControlText(explorerLabelControl, "SD Card");
     display.setControlShow(explorerLabelControl);
     display.refreshControl(explorerLabelControl);
-    display.setControlText(instrumentLabelControl, "Instruments");
-    display.setControlShow(instrumentLabelControl);
-    display.refreshControl(instrumentLabelControl);
+    showBankTitle();
 
     keyboardManager.deactivateKeyboard();
 
@@ -275,6 +274,19 @@ void cSampleImporter::showPreviewVolume()
 
     display.setControlText2(label[6], previewVolumeText);
     display.refreshControl(label[6]);
+}
+
+void cSampleImporter::showBankTitle()
+{
+    snprintf(bankTitle, sizeof(bankTitle), "Bank %c", tc::bankLetter(bank));
+    display.setControlText(instrumentLabelControl, bankTitle);
+    display.setControlShow(instrumentLabelControl);
+    display.refreshControl(instrumentLabelControl);
+}
+
+void cSampleImporter::showBankKeys()
+{
+    mtPopups.showBankKeys(label, bank);
 }
 
 void cSampleImporter::showMemoryUsage()
@@ -448,17 +460,8 @@ void cSampleImporter::showActualInstrument()
 {
     static char actualInstrName[SAMPLE_NAME_SIZE + 4];
 
-    uint8_t i = mtProject.values.lastUsedInstrument;
-
-    if (i < kSampleInstrumentsCount)
-    {
-        sprintf(actualInstrName, "%d.", i + 1);
-        strncat(actualInstrName, mtProject.instrument[i].sample.file_name, 25);
-    }
-    else
-    {
-        sprintf(actualInstrName, "%d. MIDI Channel %d", i + 3, i);
-    }
+    sprintf(actualInstrName, "%d.", selectedSlot + 1);
+    strncat(actualInstrName, soundAt(selectedSlot).sample.file_name, 25);
 
     display.setControlText(instrumentLabel, actualInstrName);
     display.refreshControl(instrumentLabel);
@@ -520,7 +523,7 @@ void cSampleImporter::showAddOrEnter(bool isShiftPressed)
 
 void cSampleImporter::addNextColorControl()
 {
-    if (isFileRow(selectedFile))
+    if (hasFilesToImport())
     {
         display.setControlColors(label[1], display.getTheme().activeButtonLabelsColors);
     }
@@ -545,7 +548,7 @@ void cSampleImporter::previewColorControl()
     }
     else
     {
-        if (mtProject.instrument[selectedSlot].isActive != 1)
+        if (!isSound(selectedSlot))
         {
             colors = display.getTheme().inactiveButtonLabelsColors;
         }
@@ -559,12 +562,22 @@ void cSampleImporter::renameColorControl()
 {
     const uint32_t* colors = display.getTheme().inactiveButtonLabelsColors;
 
-    if (selectedPlace == 1)
+    if (selectedPlace == 0)
     {
-        if (mtProject.instrument[selectedSlot].isActive == 1)
+        // The left pane has nothing to rename; the button marks files there.
+        if (isFileRow(selectedFile))
         {
             colors = display.getTheme().activeButtonLabelsColors;
         }
+        display.setControlText(label[3], getFileOrder(selectedFile) < 0 ? "Select" : "Unselect");
+    }
+    else
+    {
+        if (selectedPlace == 1 && isSound(selectedSlot))
+        {
+            colors = display.getTheme().activeButtonLabelsColors;
+        }
+        display.setControlText(label[3], "Rename");
     }
 
     display.setControlColors(label[3], colors);
@@ -575,11 +588,15 @@ void cSampleImporter::deleteUnusedColorControl()
 {
     const uint32_t* colors = display.getTheme().inactiveButtonLabelsColors;
 
-    if (selectedPlace == 1)
+    const bool hasFileSelection = selectionLength[listFiles] > 0;
+
+    if (selectedPlace == 1 || hasFileSelection)
     {
         colors = display.getTheme().activeButtonLabelsColors;
     }
 
+    display.setControlText(label[5], hasFileSelection ? "Clear" : "Delete");
+    display.setControlText2(label[5], hasFileSelection ? "selection" : "unused");
     display.setControlColors(label[5], colors);
     display.refreshControl(label[5]);
 }
@@ -599,7 +616,7 @@ void cSampleImporter::deleteColorControl()
         }
         else
         {
-            if (mtProject.instrument[selectedSlot].isActive != 1)
+            if (!isSound(selectedSlot))
             {
                 colors = display.getTheme().inactiveButtonLabelsColors;
             }
@@ -613,16 +630,19 @@ void cSampleImporter::deleteColorControl()
 void cSampleImporter::importColorControl()
 {
     const uint32_t* colors = display.getTheme().activeButtonLabelsColors;
+    const bool isBeatSlice = canImportBeatSlices();
 
-    if (!isFileRow(selectedFile))
+    display.setControlText(label[4], isBeatSlice ? "Beat" : "Import");
+    display.setControlText2(label[4], isBeatSlice ? "Slice" : "");
+    display.setControlValue(label[4], isBeatSlice ? 1 : 0);
+    display.setControlStyle2(label[4],
+                             controlStyleCenterX | controlStyleCenterY | controlStyleFont3);
+
+    if (isBeatSlice)
     {
-        colors = display.getTheme().inactiveButtonLabelsColors;
+        // active, whatever row the cursor is on
     }
-    else if (getSelectionEnd(listFiles) - getSelectionStart(listFiles) > 0)
-    {
-        colors = display.getTheme().inactiveButtonLabelsColors;
-    }
-    else if (hasFileExtension(explorerRowName(selectedFile), "pti"))
+    else if (getImportFileName() == nullptr || hasFileExtension(getImportFileName(), "pti"))
     {
         colors = display.getTheme().inactiveButtonLabelsColors;
     }
@@ -658,6 +678,7 @@ void cSampleImporter::setSelect()
 {
     explorerList.selectTab = fileSelectionTab;
     instrumentList.selectTab = instrumentSelectionTab;
+    instrumentList.dimTab = instrumentDimTab;
 }
 
 void cSampleImporter::frameSelectMode(uint8_t place, uint8_t mode)
@@ -1011,11 +1032,11 @@ void cSampleImporter::showImportApplyButtonStyle()
 void cSampleImporter::updateMemoryButtonLabel()
 {
     if (selectedPlace == 1 && selectedSlot < kSampleInstrumentsCount &&
-        mtProject.instrument[selectedSlot].isActive)
+        isSound(selectedSlot))
     {
-        bool streamed = mtProject.sampleMemory[selectedSlot].isStreamed;
-        bool canStream = (mtProject.instrument[selectedSlot].sample.length > kStreamPreCacheFrames) &&
-                         isPlayModeStreamable(mtProject.instrument[selectedSlot].playMode);
+        bool streamed = isStreamed(selectedSlot);
+        bool canStream = (soundAt(selectedSlot).sample.length > kStreamPreCacheFrames) &&
+                         isPlayModeStreamable(soundAt(selectedSlot).playMode);
         display.setControlText(label[7], streamed ? "Mode: [S]" : "Mode: RAM");
         display.setControlColors(
           label[7],

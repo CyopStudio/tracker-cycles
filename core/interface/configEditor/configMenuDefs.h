@@ -106,44 +106,6 @@ const char* const ptrFont[1] = {
     "Original",
 };
 
-const char* const radioRegion[4] = {
-    "Europe",
-    "US",
-    "Australia",
-    "Japan",
-};
-
-const char* const recOptionsTexts[4] = {
-    "Only notes",
-    "Microtiming",
-    "Velocity",
-    "Microtiming + Velocity",
-};
-
-const char* const recThresholdTexts[16] = {
-    "0",
-    "-4",
-    "-8",
-    "-12",
-    "-16",
-    "-20",
-    "-24",
-    "-28",
-    "-32",
-    "-36",
-    "-40",
-    "-44",
-    "-48",
-    "-52",
-    "-56",
-    "-60",
-};
-
-const char* const performanceSourceTexts[2] = {
-    "Global",
-    "Per Project",
-};
-
 const char* const padsLayoutTexts[12] = {
     "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12",
 };
@@ -157,46 +119,27 @@ const char* const sendsModeTexts[2] = { "Pre-fader", "Post-fader" };
 
 const char* const maxTracksTexts[kMaxTracksModeCount] = { "4", "8", "12", "16" };
 
-const char* const numberingModeTexts[3] = {
-    "Decimal, Steps from 0",
-    "Decimal, Steps from 1",
-    "Hexadecimal",
-};
-
-const char* const padPreviewInPatternEditTexts[3] = {
-    "Off",
-    "Track",
-    "Pattern",
-};
-
-const char* const patternArrangementTexts[3] = {
-    "Vertical Revolver",
-    "Vertical Original",
-    "Horizontal",
-};
-
-const char* const patternInfoTexts[3] = {
-    "Additional info",
-    "Track names",
-    "Off",
-};
-
-const char* const noteDisplayModeTexts[2] = {
-    "Original",
-    "Traditional",
-};
-
 const char* const fileManagerConfirmTexts[3] = {
     "Confirm all",
     "Confirm delete",
     "Never ask",
 };
 
-// metronome
-
-const char* const metroTimeSig[12] = {
-    "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12",
+#ifndef PLATFORM_IMX
+// perform mode (tidal/editor/perform.h: kLaunchBars, kTimeHolds, kPerfHolds, in this order)
+const char* const launchBarsTexts[8] = {
+    "Next bar", "2 bars", "3 bars", "4 bars", "6 bars", "8 bars", "12 bars", "16 bars",
 };
+
+const char* const timeHoldTexts[10] = {
+    "Loop",     "Jump",      "Roll 1/4",  "Roll 3/16", "Roll 1/8",
+    "Roll 3/32", "Roll 1/16", "Roll 3/64", "Roll 1/32", "Roll 1/64",
+};
+
+const char* const perfHoldTexts[4] = { "0.2 s", "0.3 s", "0.5 s", "0.8 s" };
+
+const char* const launchPageTexts[2] = { "Stops other tracks", "Leaves other tracks" };
+#endif
 
 //===========================================================
 //===========================================================
@@ -265,15 +208,10 @@ const char* const kUsbAudioList[2] = {
 //						OPISY PARAMETROW MENU CONFIG (SD keys -> /System/Text/config_hints.txt)
 //############################################################################################
 
-constexpr const char pattDivDesc[] = "pattDiv";
-constexpr const char radioRegDesc[] = "radioReg";
 constexpr const char displBrightDesc[] = "displBright";
 constexpr const char displThemeDesc[] = "displTheme";
 constexpr const char displFontDesc[] = "displFont";
 constexpr const char padsBrightDesc[] = "padsBright";
-constexpr const char recNotesDesc[] = "recNotes";
-constexpr const char recThresholdDesc[] = "recThreshold";
-constexpr const char perfPresDesc[] = "perfPres";
 
 #ifdef TRACKER_MINI
 constexpr const char scaleDesc[] = "scale.mini";
@@ -289,16 +227,17 @@ constexpr const char sendsDesc[] = "sends";
 constexpr const char headroomDesc[] = "headroom";
 constexpr const char snapToZeroDesc[] = "snapToZero";
 constexpr const char maxTracksDesc[] = "maxTracks";
-constexpr const char hexModeDesc[] = "hexMode";
-constexpr const char patternArraDesc[] = "patternArra";
-constexpr const char patternInfo[] = "patternInfo";
-constexpr const char noteDisplayModeDesc[] = "noteDisplayMode";
 constexpr const char confirmFileDeleteDesc[] = "confirmFileDelete";
+constexpr const char launchDesc[] = "launchKeys";
+constexpr const char launchPageDesc[] = "launchPage";
+constexpr const char timeDesc[] = "timeKeys";
+constexpr const char perfHoldDesc[] = "movesHold";
+constexpr const char midiDeviceDesc[] = "midiDevice";
+constexpr const char newTempoDesc[] = "newTempo";
 constexpr const char usbAudioDesc[] = "usbAudio";
 #ifdef PLATFORM_IMX
 constexpr const char usbSpeedDesc[] = "usbSpeed";
 #endif
-constexpr const char padsPrevDesc[] = "padsPrev";
 constexpr const char firmUpdDesc[] = "firmUpd";
 constexpr const char slaveClockCompDesc[] = "slaveClockComp";
 constexpr const char supportedCcInDesc[] = "supportedCcIn";

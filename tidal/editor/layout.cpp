@@ -1,16 +1,20 @@
 // Tracker Cycles. Copyright (C) 2026 CyopStudio and Tracker Cycles contributors.
 // GPL-3.0-or-later, with an additional permission for Polyend Tracker CE (tidal/LICENSE).
-// See layout.h. The rules are the prototype view's (tidal/proto/view.cpp
+// See layout.h. The rules are the prototype view's (tidal/host/view.cpp
 // before step 3), unchanged: blocks in file order with setcps first and an
 // empty current slot's hint last; wrapping at spaces with continuation lines
 // indented by 4; the current block scrolled into view by its pixel height.
 #include "layout.h"
+#include "../core/engine.h"
+#include "../core/sample_pool.h"
 #include "wrap.h"
 
 #include <stdio.h>
 #include <string.h>
 
 namespace tc {
+
+void (*betweenWork)() = nullptr;
 
 namespace {
 
@@ -68,10 +72,110 @@ void paint(const Program& p, uint16_t idx, LayoutScratch& s, int n) {
     for (uint16_t ch = nd.first; ch; ch = p.at(ch).next) paint(p, ch, s, n);
 }
 
+// every, sometimes ...: the word while it does something, and its change
+// (with its brackets) dim while it doesn't.
+void paintFns(const Editor& ed, int slot, double now, LayoutScratch& s, int n) {
+    const Program& p = ed.prog();
+    for (int pass = 0; pass < 2; pass++)  // the dimmed parts last: a function in one doesn't light
+        for (const Editor::FnLit& l : ed.fnLits()) {
+            if ((slot != kLetSlot && l.slot != slot) || p.at(l.node).kind != Kind::Fn) continue;
+            const int arg = condFn((int)p.at(l.node).a).arg;
+            const Editor::FnShow show = ed.fnShow(slot, l.node, now);
+            if (arg < 0 || show == Editor::FnShow::None || (show == Editor::FnShow::Dim) != (pass == 1)) continue;
+            uint16_t x = l.node;
+            if (pass)
+                for (int k = 0; k <= arg && x; k++) x = p.at(x).next;
+            int a = s.spans[x].start, b = s.spans[x].end;
+            if (!x || b <= a || b > n) continue;  // another block's
+            if (pass && a > 0 && b < n && s.text[a - 1] == '(' && s.text[b] == ')') a--, b++;
+            for (int i = a; i < b; i++) {
+                if (pass) s.flags[i] = (uint16_t)((s.flags[i] & ~(kCellLit | kCellFade)) | kCellDim);
+                else s.flags[i] |= show == Editor::FnShow::Lit ? kCellLit : kCellFade;
+            }
+        }
+}
+
+// The current block as the text being edited (free typing, editor_text.cpp):
+// its characters and cursor; typing: also its styles, by what the characters
+// are (there is no tree of it).
+int typedText(const Editor& ed, bool cps, LayoutScratch& s, int n) {
+    const int pre = ed.textPrefix().size(), size = ed.textSize();
+    if (ed.textTyping() || cps) {
+        n = pre + size;
+        memcpy(s.text, ed.textPrefix().c_str(), (size_t)pre);
+        memcpy(s.text + pre, ed.text(), (size_t)size);
+        if (cps) s.text[n++] = ')';
+        bool in = false;
+        for (int i = 0; i < n; i++) s.style[i] = CodeStyle::Text, s.flags[i] = 0;
+        for (int i = pre; i < pre + size;) {
+            const char c = s.text[i];
+            auto word = [&](int k) {
+                const char d = s.text[k];
+                return (d >= 'a' && d <= 'z') || (d >= 'A' && d <= 'Z') || (d >= '0' && d <= '9') || d == '\'' || d == '_';
+            };
+            const bool digit = c >= '0' && c <= '9';
+            if (c == '"') s.style[i++] = CodeStyle::Quote, in = !in;
+            else if (!word(i)) i++;
+            else for (const CodeStyle st = digit ? CodeStyle::Num : in ? CodeStyle::Word : CodeStyle::Fn;
+                      i < pre + size && (word(i) || (digit && s.text[i] == '.' && s.text[i + 1] != '.' && s.text[i + 1] != ' ')); i++)
+                    s.style[i] = st;
+        }
+    }
+    const int a = pre + (ed.textAnchor() < ed.textCaret() ? ed.textAnchor() : ed.textCaret());
+    const int b = pre + (ed.textAnchor() < ed.textCaret() ? ed.textCaret() : ed.textAnchor());
+    if (n < kLayoutText && !cps) s.text[n] = ' ', s.style[n] = CodeStyle::Text, s.flags[n] = 0, n++;  // the cursor behind the end
+    int held, partner;
+    if (ed.textAtHead() && !cps) {  // the block's own $ (a let's =)
+        int d = pre - 1;
+        while (d > 0 && s.text[d] == ' ') d--;
+        s.flags[d] |= kCellSel;
+    } else if (ed.textHeld(held, partner)) {
+        s.flags[pre + held] |= kCellHold;
+        s.flags[pre + partner] |= kCellPair;
+    } else if (b > a) {
+        for (int i = a; i < b && i < n; i++) s.flags[i] |= kCellSel;
+        const int mate = b == a + 1 ? ed.partnerOf(a - pre) : -1;
+        if (mate >= 0) s.flags[pre + mate] |= kCellPair;
+    } else if (a < n) {
+        s.flags[a] |= kCellGap;
+    }
+    for (int f = 0; f < ed.textFields(); f++) {
+        int fa, fb;
+        ed.textField(f, fa, fb);
+        for (int i = pre + fa; i < pre + fb && i < n; i++) s.flags[i] |= kCellField;
+    }
+    int from;
+    if (ed.typeOffers(from) && pre + from < n) s.flags[pre + from] |= kCellOffer;
+    return n;
+}
+
+// The sounds a sample block names: missing ones red; returns whether one is
+// still being loaded (the block is grey).
+struct SoundPaint {
+    const Editor& ed;
+    uint16_t blk;
+    LayoutScratch& s;
+    int n;
+    bool loading;
+};
+bool paintSounds(const Editor& ed, uint16_t blk, LayoutScratch& s, int n) {
+    SoundPaint c{ed, blk, s, n, false};
+    forEachSound(ed.prog(), blk, [](void* ctx, const Program& p, uint16_t node) {
+        SoundPaint& c = *static_cast<SoundPaint*>(ctx);
+        const EditorOutput::Sound st = c.ed.soundState(p.str((int)p.at(node).a));
+        if (st == EditorOutput::Sound::Loading) c.loading = true;
+        if (st != EditorOutput::Sound::Missing && st != EditorOutput::Sound::NoRoom) return;
+        const Span& sp = c.s.spans[node];  // (0, 0: in a let's own code)
+        for (int i = sp.start; i < sp.end && i < c.n; i++) c.s.style[i] = CodeStyle::SlotErr;
+    }, &c);
+    return c.loading;
+}
+
 // One block (or the setcps line) into s: text, styles, flags, rows /
 // columns. Returns the character count; rows = wrapped line count.
 int layoutText(const Editor& ed, uint16_t blk, bool cps, bool cur, bool lit, int slot, double now, int cols,
-               LayoutScratch& s, int& rows) {
+               LayoutScratch& s, int& rows, bool* waiting = nullptr) {
+    pauseWork();
     const Program& p = ed.prog();
     if (s.clean != kSpansClean) {  // the first use (raw storage on the device)
         memset(s.spans, 0, sizeof s.spans);
@@ -109,6 +213,9 @@ int layoutText(const Editor& ed, uint16_t blk, bool cps, bool cur, bool lit, int
         }
         for (int i = 0; i < n && s.text[i] != ' '; i++) s.style[i] = st;
     }
+    // (measuring its height doesn't ask for them)
+    if (waiting) *waiting = !cps && blk && (slot == kLetSlot || slot < kSampleSlots) && paintSounds(ed, blk, s, n);
+    if (lit) paintFns(ed, slot, now, s, n);
     if (lit)  // steps whose events sound now (only on the slot's playing block)
         for (const Editor::LitStep& l : ed.litSteps()) {
             if ((slot != kLetSlot && l.slot != slot) || !(l.on <= now && now < l.off) || !l.node || l.node >= kMaxNodes)
@@ -118,7 +225,9 @@ int layoutText(const Editor& ed, uint16_t blk, bool cps, bool cur, bool lit, int
         }
     int ta, tb, pa, pb;
     int barAt;
-    if (cur && !cps && ed.cursorBarChar(barAt)) {  // a bar: before the pattern / an operator / `$`
+    if (cur && ed.textShown()) {
+        n = typedText(ed, cps, s, n);
+    } else if (cur && !cps && ed.cursorBarChar(barAt)) {  // a bar: before the pattern / an operator / `$`
         if (barAt < n) s.flags[barAt] |= kCellGap;
     } else if (cur && !cps && ed.cursorTokenChars(ta, tb, pa, pb)) {  // just the bracket / quote / dN
         for (int i = ta; i < tb && i < n; i++) s.flags[i] |= kCellSel;
@@ -152,6 +261,7 @@ int layoutText(const Editor& ed, uint16_t blk, bool cps, bool cur, bool lit, int
         s.col[i] = (uint8_t)(c < 255 ? c : 255);
     }
     rows = w.rows();
+    pauseWork();
     clearSpans(p, cps ? p.cpsExpr : blk, s);  // all zero again for the next block
     return n;
 }
@@ -267,6 +377,7 @@ void layoutCode(const Editor& ed, double now, const CodeGeometry& gIn, CodeScree
     uint32_t key = 2166136261u;
     auto mix = [&](uint32_t v) { key = (key ^ v) * 16777619u; };
     mix(ed.changes());
+    mix(ed.textShown() ? ed.textVersion() + 1 : 0);
     mix((uint32_t)(empty + 1));
     mix((uint32_t)ed.slot());
     mix((uint32_t)nrows);
@@ -298,15 +409,16 @@ void layoutCode(const Editor& ed, double now, const CodeGeometry& gIn, CodeScree
             if (rw.idx >= 0)
                 for (const char* c = p.blockComment(rw.idx); *c; c++) hh = (hh ^ (uint8_t)*c) * 16777619u;
             h = -1;
-            for (int i = 0; i < s.nKnown && h < 0; i++)
+            const bool typed = isCur(rw) && ed.textShown();  // its height is its text's
+            for (int i = 0; !typed && i < s.nKnown && h < 0; i++)
                 if (s.known[i].blk == root && s.known[i].hash == hh) h = s.known[i].h;
             if (h < 0) {
                 int lines = 1;
-                layoutText(ed, rw.blk, rw.idx == -2, false, false, rw.slot, now, g.cols, s, lines);
+                layoutText(ed, rw.blk, rw.idx == -2, typed, false, rw.slot, now, g.cols, s, lines);
                 const bool hasComment = rw.idx >= 0 && p.blockComment(rw.idx)[0];
                 h = (hasComment ? g.lineH : 0) + lines * g.lineH + g.blockGap;
             }
-            if (fresh.n < kMaxBlocks + 2) fresh.e[fresh.n++] = LayoutScratch::BlockHeight{root, hh, (int16_t)h};
+            if (!typed && fresh.n < kMaxBlocks + 2) fresh.e[fresh.n++] = LayoutScratch::BlockHeight{root, hh, (int16_t)h};
         }
         if (!haveHeights) s.heights[k] = (int16_t)h;
         if (isCur(rw)) {
@@ -366,22 +478,25 @@ void layoutCode(const Editor& ed, double now, const CodeGeometry& gIn, CodeScree
             } else {
                 const bool cps = rw.idx == -2;
                 int lines = 1;
-                const int n = layoutText(ed, rw.blk, cps, cur, !cps && litFor(rw), rw.slot, now, g.cols, s, lines);
+                bool waiting = false;
+                const int n = layoutText(ed, rw.blk, cps, cur, !cps && litFor(rw), rw.slot, now, g.cols, s, lines, &waiting);
                 const bool selected = cps || p.block[rw.slot] == rw.blk;  // dN's selected alternative
                 const LineBar bar = cps ? (ed.cpsSent() ? LineBar::CpsSent : LineBar::CpsEdited)
+                                        : cur && ed.textTyping() && ed.textRefused() ? LineBar::Refused
+                                        : cur && ed.textTyping() && !ed.textValid() ? LineBar::Typing
                                         : (rw.blk == ed.playingBlock(rw.slot) ? LineBar::Playing : LineBar::None);
                 int i = 0;
                 for (int r = 0; r < lines; r++) {
                     CodeLine* l = newLine(out, yy + r * g.lineH, cps ? LineKind::Cps : LineKind::Code);
                     if (!l) break;
                     l->bar = bar;
-                    l->dim = !selected;
+                    l->dim = !selected || waiting;
                     while (i < n && s.row[i] == r) {
                         if (l->n < kCodeCols) {
                             CodeCell& c = l->cell[l->n];
                             c.ch = s.text[i] == '\n' ? ' ' : s.text[i];
                             c.style = s.style[i];
-                            c.flags = cps ? (uint8_t)(s.flags[i] & kCellSel) : s.flags[i];
+                            c.flags = cps && !(cur && ed.textShown()) ? (uint8_t)(s.flags[i] & kCellSel) : s.flags[i];
                             l->col[l->n] = s.col[i];
                             l->n++;
                         }

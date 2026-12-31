@@ -858,6 +858,107 @@ static std::string srcString(const char* code, int cycles = 1) {
     return out;
 }
 
+static std::string fnMarks(const std::string& code, int cycles);
+// slice and the like: the number that picks each piece lights with it
+static void testPieceSources() {
+#if TC_EVENT_SRC
+    const struct { const char* code; const char* want; } cases[] = {
+        {"slice 8 \"0 [2 3]\" $ s \"bd\"", "0/1:bd+0 1/2:bd+2 3/4:bd+3"},
+        {"slice 8 \"{0 1 2 1 0 [2 2]}%8\" $ s \"bd\"", "0/1:bd+0 1/8:bd+1 1/4:bd+2 3/8:bd+1 1/2:bd+0 5/8:bd+2 11/16:bd+2 3/4:bd+0 7/8:bd+1"},
+        {"slice \"<4 8>\" \"0 2\" $ s \"bd\"", "0/1:bd+0+4 1/2:bd+2+4"},
+        {"splice 8 \"0 2\" $ s \"bd\"", "0/1:bd+0 1/2:bd+2"},
+        {"slice 8 (every 2 rev \"0 2\") $ s \"bd\" # speed \"1 2\"", "0/1:bd+1+2 1/2:bd+2+0"},
+        {"randslice 8 $ s \"bd sd\"", "0/1:bd 1/2:sd"},
+        {"chop 2 $ s \"bd sd\"", "0/1:bd 1/4:bd 1/2:sd 3/4:sd"},
+        {"chop \"<2 4>\" $ s \"bd\"", "0/1:bd+2 1/2:bd+2"},
+        {"striate 2 $ s \"bd\"", "0/1:bd 1/2:bd"},
+        {"s \"bd*2\" # n \"0 2\"", "0/1:bd+0 1/2:bd+2"},
+        {"n \"0 2\" # s \"bd\"", "0/1:0+bd 1/2:2+bd"},
+        {"chew 4 \"0 1\" $ n \"0 1 2 3\" # s \"bd\"", "0/1:0+bd+0 1/2:1+bd+1"},
+        {"bite 4 \"0 2\" $ n \"0 1 2 3\" # s \"bd\"", "0/1:0+bd+0 1/2:2+bd+2"},
+        {"squeeze \"0 1\" [s \"bd\", s \"sd cp\"]", "0/1:bd+0 1/2:sd+1 3/4:cp+1"},
+        {"loopAt 1 $ slice 4 \"0 3\" $ s \"bd\"", "0/1:bd+0 1/2:bd+3"},
+    };
+    for (auto& c : cases) {
+        const std::string got = srcString(c.code);
+        EXPECT(got == c.want, "steps of %s:\n  got  %s\n  want %s", c.code, got.c_str(), c.want);
+    }
+    EXPECT(fnMarks("slice 8 (every 2 rev \"0 2\") $ s \"bd\"", 2) == "0:every! 0.5:every! 1:every 1.5:every", "slice's marks");
+#endif
+}
+
+// Function marks (Event::fn): "time:mark+mark" per onset over `cycles`; a mark
+// is the function's name, with ! where it was applied.
+static std::string fnMarks(const std::string& code, int cycles) {
+    const std::string text = "d1 $ " + code + "\n";
+    Error e, ce, qe;
+    if (!parseFile(gProg, text.c_str(), (int)text.size(), e)) return std::string("parse: ") + e.msg;
+    if (!checkProgram(gProg, ce)) return std::string("check: ") + ce.msg;
+    const int n = queryPattern(gProg, gProg.at(gProg.block[0]).first, Arc{Q{0, 1}, Q{cycles, 1}}, gEvents, 4096, qe);
+    if (n < 0) return std::string("query: ") + qe.msg;
+    std::vector<std::pair<double, std::string>> rows;
+    for (int i = 0; i < n; i++) {
+        const Event& ev = gEvents[i];
+        if (!ev.hasWhole || !(ev.whole.s == ev.part.s)) continue;
+        std::vector<std::string> marks;
+        for (int k = 0; k < ev.nfn; k++) {
+            const Node& nd = gProg.at(ev.fn[k] & ~kFnOn);
+            marks.push_back(nd.kind == Kind::Fn ? std::string(lib((int)nd.a).name) + (ev.fn[k] & kFnOn ? "!" : "") : "?");
+        }
+        std::sort(marks.begin(), marks.end());
+        char t[32];
+        snprintf(t, sizeof t, "%g:", (double)ev.whole.s.n / ev.whole.s.d);
+        std::string row = t;
+        for (size_t k = 0; k < marks.size(); k++) row += (k ? "+" : "") + marks[k];
+        rows.push_back({(double)ev.whole.s.n / ev.whole.s.d, row});
+    }
+    std::sort(rows.begin(), rows.end());
+    std::string out;
+    for (auto& r : rows) out += (out.empty() ? "" : " ") + r.second;
+    return out;
+}
+
+static void testFnMarks() {
+#if TC_EVENT_SRC
+    const struct { const char* code; int cycles; const char* want; } cases[] = {
+        {"every 2 (# speed 2) $ s \"bd sd\"", 2, "0:every! 0.5:every! 1:every 1.5:every"},
+        {"every 2 (fast 2) $ s \"bd\"", 2, "0:every! 0.5:every! 1:every"},
+        // time outside the function: counting cycles on the screen would be wrong
+        {"fast 2 $ every 2 (# speed 2) $ s \"bd\"", 1, "0:every! 0.5:every"},
+        {"every' 3 1 (# speed 2) $ s \"bd\"", 3, "0:every' 1:every'! 2:every'"},
+        {"whenmod 4 2 (# speed 2) $ s \"bd\"", 4, "0:whenmod 1:whenmod 2:whenmod! 3:whenmod!"},
+        {"foldEvery [2, 3] (# speed 2) $ s \"bd\"", 4, "0:foldEvery! 1:foldEvery 2:foldEvery! 3:foldEvery!"},
+        {"within (0, 0.5) (# speed 2) $ s \"bd sd\"", 1, "0:within! 0.5:within"},
+        {"while \"1 0\" (# speed 2) $ s \"bd sd\"", 1, "0:while! 0.5:while"},
+        {"chunk 2 (# speed 2) $ s \"bd sd\"", 2, "0:chunk! 0.5:chunk 1:chunk 1.5:chunk!"},
+        // nested, joined by #, and on the right of it
+        {"every 2 (every 4 (# speed 2)) $ s \"bd\"", 3, "0:every!+every! 1:every 2:every+every!"},
+        {"n (every 2 (+ 1) \"0\") # s \"bd\"", 2, "0:every! 1:every"},
+        {"s \"bd\" # n (every 2 (+ 1) \"0\")", 2, "0:every! 1:every"},
+        // always on: no marks
+        {"jux rev $ off 0.25 (# speed 2) $ s \"bd\"", 1, "0: 0: 0.25: 0.75:"},
+        {"sometimesBy 1 (# speed 2) $ s \"bd sd\"", 1, "0:sometimesBy! 0.5:sometimesBy!"},
+        {"sometimesBy 0 (# speed 2) $ s \"bd sd\"", 1, "0: 0.5:"},
+        {"sometimesBy' 1 (# speed 2) $ s \"bd\"", 1, "0:sometimesBy'!"},
+        {"someCyclesBy 1 (# speed 2) $ s \"bd\"", 1, "0:someCyclesBy!"},
+    };
+    for (auto& c : cases) {
+        const std::string got = fnMarks(c.code, c.cycles);
+        EXPECT(got == c.want, "marks of %s:\n  got  %s\n  want %s", c.code, got.c_str(), c.want);
+    }
+    // sometimes marks exactly the notes it changed (speed 2)
+    fnMarks("sometimes (# speed 2) $ s \"bd*16\"", 4);
+    Error qe;
+    const int n = queryPattern(gProg, gProg.at(gProg.block[0]).first, Arc{Q{0, 1}, Q{4, 1}}, gEvents, 4096, qe);
+    int on = 0, bad = 0;
+    for (int i = 0; i < n; i++) {
+        on += gEvents[i].nfn;
+        bad += (gEvents[i].nctl == 2) != (gEvents[i].nfn == 1);
+    }
+    EXPECT(n == 64 && on > 10 && on < 54 && !bad, "sometimes: %d events, %d marked, %d wrong", n, on, bad);
+#endif
+}
+
 // qtrigger / trigger: the pattern's cycle 0 where the block took effect
 // (setQueryTrigger, the scheduler's switch cycle); 0 = as written
 static void testTrigger() {
@@ -1070,10 +1171,22 @@ void testTemplates(int& pass, int& fail);  // test_editor.cpp
 void testLets(int& pass, int& fail);       // test_editor.cpp
 void testPages(int& pass, int& fail);      // test_editor.cpp
 void testMidiMenus(int& pass, int& fail);  // test_editor.cpp
+void testSampleMenu(int& pass, int& fail);  // test_editor.cpp
 void testWavParse(int& pass, int& fail);     // test_wav.cpp
+void testPlayerPan(int& pass, int& fail);    // test_pan.cpp
+void testSamplePool(int& pass, int& fail);   // test_sample_pool.cpp
+void testSoundBanks(int& pass, int& fail);   // test_sound_banks.cpp
+void testEditorBanks(int& pass, int& fail);  // test_banks.cpp
 void testMiniInput(int& pass, int& fail);    // test_mini.cpp
 void testIdentities(int& pass, int& fail);   // test_ident.cpp
 void testTyping(int& pass, int& fail);       // test_typing.cpp
+void testText(int& pass, int& fail);        // test_text.cpp
+void testPerform(int& pass, int& fail);     // test_perform.cpp
+void testLaunch(int& pass, int& fail);      // test_launch.cpp
+void testTime(int& pass, int& fail);        // test_time.cpp
+void testMirror(int& pass, int& fail);      // test_mirror.cpp
+void testKeys(int& pass, int& fail);
+void testKeysImx(int& pass, int& fail);
 
 int main() {
     testNodeSize();
@@ -1088,6 +1201,8 @@ int main() {
     testRefinement();
     testGolden();
     testEventSrc();
+    testPieceSources();
+    testFnMarks();
     testTrigger();
     testScheduler(gPass, gFail);
     testMapping(gPass, gFail);
@@ -1096,10 +1211,22 @@ int main() {
     testLets(gPass, gFail);
     testPages(gPass, gFail);
     testMidiMenus(gPass, gFail);
+    testSampleMenu(gPass, gFail);
     testWavParse(gPass, gFail);
+    testPlayerPan(gPass, gFail);
+    testSamplePool(gPass, gFail);
+    testSoundBanks(gPass, gFail);
+    testEditorBanks(gPass, gFail);
     testMiniInput(gPass, gFail);
     testIdentities(gPass, gFail);
     testTyping(gPass, gFail);
+    testText(gPass, gFail);
+    testPerform(gPass, gFail);
+    testLaunch(gPass, gFail);
+    testTime(gPass, gFail);
+    testMirror(gPass, gFail);
+    testKeys(gPass, gFail);
+    testKeysImx(gPass, gFail);
     printf("%d passed, %d failed\n", gPass, gFail);
     return gFail ? 1 : 0;
 }

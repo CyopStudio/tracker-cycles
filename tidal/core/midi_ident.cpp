@@ -138,6 +138,62 @@ const Identity* IdentitySet::find(const char* name) const {
     return nullptr;
 }
 
+int IdentitySet::deviceOn(int ch) const {
+    int first = -1, second = -1;
+    for (int i = n_ - 1; i >= 0; i--) {
+        const Identity& id = id_[i];
+        if (id.chan[0] == ch) {
+            if (strcmp(id.name, onChan_[ch]) == 0) return i;
+            first = i;
+        } else if (id.nchan == 2 && id.chan[1] == ch) {
+            second = i;
+        }
+    }
+    return first >= 0 ? first : second;
+}
+
+void IdentitySet::setDevice(int ch, int i) {
+    const char* name = i >= 0 ? id_[i].name : "";
+    for (auto& c : onChan_)  // it was on another channel: it moves
+        if (strcmp(c, name) == 0) c[0] = 0;
+    strcpy(onChan_[ch], name);
+    applyChannels();
+}
+
+void IdentitySet::applyChannels() {
+    for (int i = 0; i < n_; i++) {
+        Identity& id = id_[i];
+        id.chan[0] = id.fileChan[0];
+        for (int c = 0; c < 16; c++)
+            if (strcmp(onChan_[c], id.name) == 0) id.chan[0] = (uint8_t)c;
+        id.chan[1] = (uint8_t)((id.fileChan[1] - id.fileChan[0] + id.chan[0]) & 15);
+    }
+}
+
+void IdentitySet::readChannels(const char* p) {
+    memset(onChan_, 0, sizeof onChan_);
+    while (*p) {
+        int c = -1;
+        if (isdigit((unsigned char)p[0]) && isdigit((unsigned char)p[1]) && p[2] == ' ') {
+            c = (p[0] - '0') * 10 + p[1] - '1';
+            p += 3;
+        }
+        int n = 0;
+        while (isalnum((unsigned char)p[n]) || p[n] == '_') n++;
+        if (c >= 0 && c < 16 && n <= kIdentNameLen) memcpy(onChan_[c], p, (size_t)n);
+        while (*p && *p++ != '\n') {}
+    }
+    applyChannels();
+}
+
+int IdentitySet::writeChannels(char* text, int cap) const {
+    int n = 0;
+    text[0] = 0;
+    for (int c = 0; c < 16; c++)
+        if (onChan_[c][0] && n < cap) n += snprintf(text + n, (size_t)(cap - n), "%02d %s\n", c + 1, onChan_[c]);
+    return n < cap ? n : cap - 1;
+}
+
 bool IdentitySet::load(const char* text, int len, IdentError& err, bool project, bool* replaced) {
     err = IdentError{};
     if (replaced) *replaced = false;
@@ -309,6 +365,7 @@ bool IdentitySet::load(const char* text, int len, IdentError& err, bool project,
     if (!haveChan) return P.fail(0, "no channel line (e.g. channel 1)");
     if (drumLine && id.type != IdentType::Drum) return P.fail(drumLine, "drum sounds need: type drum");
     if (bLine && id.nchan < 2) return P.fail(bLine, "chan b needs two channels (e.g. channel 3 4)");
+    memcpy(id.fileChan, id.chan, sizeof id.chan);
     nvalues_ = values;
     if (replace < 0) {
         project_[n_++] = project;

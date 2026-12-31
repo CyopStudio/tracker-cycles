@@ -34,6 +34,11 @@ __pycache__/
 # Tracker Cycles host build
 tidal/build/
 tidal/build-*/
+apps/convert/build/
 
 # Tracker Cycles prototype: personal working file
 tidal/work.tidal
+
+# Tracker Cycles desktop app
+apps/desktop/build/
+apps/desktop/work.tidal

@@ -42,7 +42,7 @@ bool cFileManager::previevSamplefromSD(const char* filePath, uint16_t from, uint
 
     status = fmPreviewSampleFromSd;
     currentOperationStep = 0;
-    currentOperation = fmPreviewSamplesFromSD;
+    setCurrentOperation(fmPreviewSamplesFromSD);
 
     return true;
 }

@@ -386,6 +386,31 @@ void Editor::openWrap(WrapMode mode) {
         add("[" + t + ", " + t + "]", "[" + t + ", " + t + "]");
         return (void)openMenu("wrap");
     }
+    // a function in front, with its usual arguments; free typing: with
+    // placeholders (editor_fields.cpp), so tried with ?? for them
+    const bool fields = textMode();
+    auto addFn = [&](int id) {
+        const char* defs = libDefaults(id, midiSlot());
+        Text head = lib(id).name, label = head;
+        const int args = fields ? fnArgs(id) - 1 : 0;
+        for (int i = 0; !fields && !defs && i < fnArgs(id) - 1; i++) {  // overlay, sew ...: a second pattern
+            Text t;
+            if (!fieldFirst(id, i, t)) return;
+            head += Text(" ") + t;
+        }
+        for (int i = 0; i < args; i++) {
+            head += " ??";
+            label += i ? ", " : "  ";
+            label += fieldTypeName(id, i);
+        }
+        if (!fields && defs) head += Text(" ") + defs;
+        if (args <= 0) label = head + " $ ...";
+        uint16_t nn;
+        EditSpec sp;
+        if (!tryWrapApp(head, nn, &sp)) return;
+        if (args > 0) sp.launch = id + 1;
+        items.push_back(MenuItem{label, sp, nn});
+    };
     auto addOp = [&](const char* op, const Text& rhs, bool left, const Text& label) {
         uint16_t nn;
         EditSpec sp;
@@ -512,11 +537,7 @@ void Editor::openWrap(WrapMode mode) {
                                                  e.cat == Cat::Random || e.cat == Cat::Layer ||
                                                  e.cat == Cat::Sample))
                 continue;
-            Text head = e.name;
-            if (const char* defs = libDefaults(id, midiSlot())) head += Text(" ") + defs;
-            uint16_t nn;
-            EditSpec sp;
-            if (tryWrapApp(head, nn, &sp)) items.push_back(MenuItem{head + " $ ...", sp, nn});
+            addFn(id);
         }
         addLists();  // last, so the menu's other items keep their places
         sortMenu(items);
@@ -532,11 +553,7 @@ void Editor::openWrap(WrapMode mode) {
         for (int id = 0; id < libCount(); id++) {
             const LibEntry& e = lib(id);
             if (libIsOp(id) || libIsAlias(id) || e.cat == Cat::Control) continue;
-            Text head = e.name;
-            if (const char* defs = libDefaults(id, midiSlot())) head += Text(" ") + defs;
-            uint16_t nn;
-            EditSpec sp;
-            if (tryWrapApp(head, nn, &sp)) items.push_back(MenuItem{head + " $ ...", sp, nn});
+            addFn(id);
         }
         if (mode == WrapMode::All) addControls();
         if (mode == WrapMode::All) addLists();

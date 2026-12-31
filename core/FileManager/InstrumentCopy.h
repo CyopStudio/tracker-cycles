@@ -5,42 +5,24 @@
 
 #include <stdint.h>
 
+// Tracker Cycles: copies one instrument to another place in the project, in any bank, from file
+// to file. The copy is loaded like any other instrument, when something needs it.
 class InstrumentCopy : public FileManagerOperation
 {
   public:
     virtual void update() override;
     virtual float getProgress() override;
 
-    bool copyInstrumentsInWorkspace(uint8_t copyInstrSrc,
-                                    uint8_t copyInstrCount,
-                                    uint8_t copyInstrDest);
+    bool copyInstrument(int from, int to);
 
   private:
-    enum InstrumentCopyStep
-    {
-        initStep,
-        manageMemory,
-        copyInstrumentFiles,
-        finishStep,
-    };
+    int source;
+    int dest;
+    bool isStarted;
+    uint32_t offset;
+    uint32_t bytes;
 
-    InstrumentCopyStep operationStep;
-
-    uint8_t copyStep;
-    uint8_t copySrcSlot;
-    uint8_t copyDestSlot;
-    uint8_t copySlotsCount;
-    uint8_t firstSlotToMoveInMemory;
-    int32_t oldSamplesSize;
-    int32_t newSamplesSize;
-
-    uint32_t memoryToCopyTotal;
-    uint32_t memoryToCopyDone;
-
-    void copyInstrumentInit();
-    void copyInstrumentSampleMemory(int srcIdx, int destIdx);
-    bool copyInstruments(int srcIdx, int destIdx, uint8_t& copyState);
-    void copyInstrumentFinish();
+    bool start();
 };
 
 #endif /* FILEMANAGER_INSTRUMENTCOPY_H_ */

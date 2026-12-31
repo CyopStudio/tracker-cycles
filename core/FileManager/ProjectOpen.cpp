@@ -1,6 +1,5 @@
-// Tracker Cycles (plan 4a): pattern files are copied as files; progress weight
-static constexpr uint32_t kPatternFileBytes = 8192;
 #include "../tidal/tidal_editor.h"
+#include "../tidal/tidal_banks.h"
 #include "ProjectOpen.h"
 
 #include "fileManager.h"
@@ -29,11 +28,12 @@ void ProjectOpen::update()
         }
         case ProjectOpenStep::loadProjectFile:
         {
-            loadProjectFileFromSd();
+            if (!loadProjectFileFromSd())
+            {
+                return;
+            }
             // clean flag because project is always updated in this moment
             mtProject.values.projectNotSavedFlag = 0;
-            //
-            memoryToCopyTotal += countProjectPatterns() * kPatternFileBytes;
             nextStep = ProjectOpenStep::saveProjectFile;
             break;
         }
@@ -46,7 +46,6 @@ void ProjectOpen::update()
         case ProjectOpenStep::copyPatternFiles:
         {
             copyPaterns(currentPattern);
-            memoryToCopyDone += kPatternFileBytes;
             currentPattern++;
             if (currentPattern > PATTERN_INDEX_MAX)
             {
@@ -56,17 +55,25 @@ void ProjectOpen::update()
         }
         case ProjectOpenStep::copyInstrumentFiles:
         {
-            if (copyInstruments(currentInstrument, copyStep))
+            // empty slots of banks B to H take no time
+            bool isEmpty = true;
+            while (isEmpty && copyInstruments(currentInstrument, copyStep))
             {
                 currentInstrument++;
                 copyStep = 0;
-                if (currentInstrument >= kSampleInstrumentsCount)
+                if (currentInstrument >= tc::kBankSounds)
                 {
                     currentInstrument = 0;
                     nextStep = ProjectOpenStep::copySampleFiles;
+                    break;
                 }
-                memoryToCopyDone += fileTransfer.getBytesComplited();
-                fileTransfer.clearBytesComplited();
+                if (tc::bankSlot(currentInstrument) == 0)
+                {
+                    listProjectNewInstruments(tc::bankOf(currentInstrument));
+                }
+                isEmpty = tc::bankOf(currentInstrument) != 0 &&
+                          (instrumentsList == nullptr ||
+                           instrumentsList[tc::bankSlot(currentInstrument)] == nullptr);
             }
             break;
         }
@@ -81,8 +88,6 @@ void ProjectOpen::update()
                 {
                     nextStep = ProjectOpenStep::finishStep;
                 }
-                memoryToCopyDone += fileTransfer.getBytesComplited();
-                fileTransfer.clearBytesComplited();
             }
             break;
         }
@@ -100,7 +105,6 @@ void ProjectOpen::update()
 float ProjectOpen::getProgress()
 {
     float progress = 0;
-    float complited = memoryToCopyDone;
 
     switch (operationStep)
     {
@@ -111,19 +115,9 @@ float ProjectOpen::getProgress()
             progress = 0.05;
             break;
         }
-        case copySampleFiles:
-        case copyInstrumentFiles:
-        {
-            complited += fileTransfer.getBytesComplited();
-            [[fallthrough]];
-        }
-        case copyPatternFiles:
-        {
-            float memoryProgress =
-              memoryToCopyTotal > 0 ? ((float)complited / memoryToCopyTotal * 0.95f) : 0;
-            progress = 0.05 + memoryProgress;
-            break;
-        }
+        case copyPatternFiles: progress = 0.05f; break;
+        case copyInstrumentFiles: progress = 0.1f + 0.8f * currentInstrument / tc::kBankSounds; break;
+        case copySampleFiles: progress = 0.9f + 0.1f * currentInstrument / kSampleInstrumentsCount; break;
         default: break;
     }
 
@@ -142,17 +136,15 @@ void ProjectOpen::openProjectInit()
     copyStep = 0;
 
     newFileManager.stopAudioEngine();
+    banks::clear();
 
-    listProjectNewInstruments();
+    listProjectNewInstruments(0);
 
     newFileManager.clearWorkspace();
     newFileManager.createWorkspaceDirs();
-
-    memoryToCopyTotal = calcProjectInstrumentsSize();
-    memoryToCopyDone = 0;
 }
 
-void ProjectOpen::loadProjectFileFromSd()
+bool ProjectOpen::loadProjectFileFromSd()
 {
     char projectFilePath[PATCH_SIZE];
     strProjectFile fileManagerProjectBuffer;
@@ -167,17 +159,13 @@ void ProjectOpen::loadProjectFileFromSd()
     uint8_t loadStatus = fileTransfer.loadFileToMemory(
       projectFilePath, (uint8_t*)&fileManagerProjectBuffer, sizeof(strProjectFile), fileWholeOnce);
 
-    if (loadStatus == fileTransferEnd)
+    if (loadStatus == fileTransferEnd &&
+        newFileManager.loadProjectFileFormFileStruct(&mtProject, &fileManagerProjectBuffer))
     {
-        if (!newFileManager.loadProjectFileFormFileStruct(&mtProject, &fileManagerProjectBuffer))
-        {
-            operationError();
-        }
+        return true;
     }
-    else if (loadStatus >= fileTransferError)
-    {
-        operationError();
-    }
+    operationError();
+    return false;
 }
 
 bool ProjectOpen::copyPaterns(int& idx)
@@ -227,7 +215,8 @@ bool ProjectOpen::copyInstruments(int idx, uint8_t& copyState)
 {
     static char srcInstrFilePath[PATCH_SIZE];
     static char destInstrFilePath[PATCH_SIZE];
-    bool isNewPtiInstrument = (instrumentsList != nullptr && instrumentsList[idx] != nullptr);
+    const char* const name = instrumentsList != nullptr ? instrumentsList[tc::bankSlot(idx)] : nullptr;
+    bool isNewPtiInstrument = name != nullptr;
 
     if (copyState == 0)
     {
@@ -235,26 +224,19 @@ bool ProjectOpen::copyInstruments(int idx, uint8_t& copyState)
 
         if (isNewPtiInstrument)
         {
-            snprintf(srcInstrFilePath,
-                     pathSize,
-                     cProjectsInstrumentFileFormatNew,
-                     newFileManager.getCurrentProjectPath(),
-                     newFileManager.getCurrentProjectName(),
-                     idx + 1,
-                     instrumentsList[idx]);
-
+            char folder[PATCH_SIZE];
+            newFileManager.getProjectSoundFolder(tc::bankOf(idx), folder, sizeof(folder));
+            snprintf(srcInstrFilePath, pathSize, "%s/%d %s.pti", folder, tc::bankSlot(idx) + 1, name);
             if (!fileSystem->exists(srcInstrFilePath))
             {
-                snprintf(srcInstrFilePath,
-                         pathSize,
-                         cProjectsInstrumentFileFormatNewAlt,
-                         newFileManager.getCurrentProjectPath(),
-                         newFileManager.getCurrentProjectName(),
-                         idx + 1,
-                         instrumentsList[idx]);
+                snprintf(srcInstrFilePath, pathSize, "%s/%02d %s.pti", folder, tc::bankSlot(idx) + 1, name);
             }
 
             snprintf(destInstrFilePath, pathSize, cWorkspaceInstrumentFileFormatNew, idx + 1);
+        }
+        else if (tc::bankOf(idx) != 0)
+        {
+            return true;
         }
         else
         {
@@ -385,14 +367,11 @@ bool ProjectOpen::openProject(char* path, char* name)
     if (newFileManager.getCurrentOperation() != fmNoOperation)
         return false;
 
-    if (strlen(name) >= PROJECT_NAME_SIZE)
+    // Tracker Cycles: the project that is open stays as it is, and the screen says why
+    if (strlen(name) >= PROJECT_NAME_SIZE || !newFileManager.projectCanBeOpened(path, name))
     {
-        return false;
-    }
-
-    if (!newFileManager.projectExist(path, name))
-    {
-        return false;
+        newFileManager.setStatus(fmLoadError);
+        return true;
     }
 
     newFileManager.addCurrentProjectToRecentList();
@@ -412,7 +391,7 @@ bool ProjectOpen::openProject(char* path, char* name)
 //=================================================================================================
 //=================================================================================================
 
-void ProjectOpen::listProjectNewInstruments()
+void ProjectOpen::listProjectNewInstruments(int bank)
 {
     clearInstrumentList();
 
@@ -424,13 +403,7 @@ void ProjectOpen::listProjectNewInstruments()
 
     instrumentsSizeOut = 0;
     char projectInstrumentPath[PATCH_SIZE];
-    volatile int pathSize = sizeof(projectInstrumentPath);
-
-    snprintf(projectInstrumentPath,
-             pathSize,
-             cProjectsInstrumentsPathFormat,
-             newFileManager.getCurrentProjectPath(),
-             newFileManager.getCurrentProjectName());
+    newFileManager.getProjectSoundFolder(bank, projectInstrumentPath, sizeof(projectInstrumentPath));
 
     int instrumentsFound = fileSystem->createInstrumentsList(
       projectInstrumentPath, instrumentsList, kSampleInstrumentsCount, &instrumentsSizeOut);
@@ -463,61 +436,13 @@ void ProjectOpen::clearInstrumentList()
 void ProjectOpen::operationError()
 {
     clearInstrumentList();
-    stopOperationWithError(fmLoadError);
+    // Tracker Cycles: the working copy is gone by now, and the name is the new project's. With
+    // the code of the one before still in the editor, a save would write it into the new one.
+    newFileManager.getCurrentProjectName()[0] = 0;
+    newFileManager.createNewProjectInWorkspace();
+    newFileManager.loadProjectValues();
+    stopOperationWithError(fmError);
 }
 
 //=================================================================================================
 //=================================================================================================
-uint32_t ProjectOpen::calcProjectInstrumentsSize()
-{
-    char srcInstrFilePath[PATCH_SIZE];
-    volatile int pathSize = sizeof(srcInstrFilePath);
-    uint32_t size = 0;
-
-    for (uint8_t idx = 0; idx < kSampleInstrumentsCount; idx++)
-    {
-        if (instrumentsList != nullptr && instrumentsList[idx] != nullptr)
-        {
-            size += sizeof(strInstrumentFile);
-        }
-        else
-        {
-            snprintf(srcInstrFilePath,
-                     pathSize,
-                     cProjectsInstrumentFileFormatOld,
-                     newFileManager.getCurrentProjectPath(),
-                     newFileManager.getCurrentProjectName(),
-                     idx + 1);
-            size += fileSystem->getFileSize(srcInstrFilePath);
-
-            char srcSampleFilePath[PATCH_SIZE];
-            snprintf(srcSampleFilePath,
-                     pathSize,
-                     cProjectsSamplesFilesFormat,
-                     newFileManager.getCurrentProjectPath(),
-                     newFileManager.getCurrentProjectName(),
-                     idx + 1);
-
-            size += newFileManager.getWaveSizeIfValid(srcSampleFilePath);
-        }
-    }
-    return size;
-}
-
-uint32_t ProjectOpen::countProjectPatterns()
-{
-    uint32_t count = 0;
-
-    for (size_t pattern = 0; pattern < PATTERN_INDEX_MAX; pattern++)
-    {
-        uint8_t midiPatternBitmask = mtProject.values.allPatternsBitmaskMidi[pattern];
-
-        if (mtProject.values.allPatternsBitmask[pattern] > 0 ||
-            (midiPatternBitmask > 0 && midiPatternBitmask < (1 << kAllTracks)))
-        {
-            count++;
-        }
-    }
-
-    return count;
-}

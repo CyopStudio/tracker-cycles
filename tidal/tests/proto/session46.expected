@@ -1,0 +1,48 @@
+> setcps (120/60/4)
+> d2 $ s "hh*8" # gain 0.8 # pan sine
+> d1 $ every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1
+msg: tap a pad: stays on. Hold it: only while held
+msg: hold a pad: that part of the bar repeats. Two pads: from one to the other
+> d1 $ (0.25 ~>) $ linger 0.125 $ (0.25 <~) $ (every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1)
+msg: d1: (0.25 ~>) $ linger 0.125 $ (0.25 <~)
+> d2 $ rev $ (s "hh*8" # gain 0.8 # pan sine)
+msg: d2: rev
+> d1 $ (0.125 ~>) $ linger 0.0625 $ (0.125 <~) $ (every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1)
+msg: d1: (0.125 ~>) $ linger 0.0625 $ (0.125 <~)
+msg: d1: (0.125 ~>) $ linger 0.0625 $ (0.125 <~)
+> d1 $ every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1
+msg: d1 is back in time
+> d1 $ linger 0.03125 $ (every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1)
+msg: d1: linger 0.03125
+> d1 $ linger 0.0625 $ (every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1)
+msg: d1: linger 0.0625
+> d2 $ rev $ fast 2 $ (s "hh*8" # gain 0.8 # pan sine)
+> d2 $ rev $ (s "hh*8" # gain 0.8 # pan sine)
+msg: d2: rev
+> d1 $ every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1
+> d2 $ s "hh*8" # gain 0.8 # pan sine
+msg: back in time
+> d1 $ (0.5 ~>) $ linger 0.125 $ (0.5 <~) $ (every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1)
+msg: d1: (0.5 ~>) $ linger 0.125 $ (0.5 <~)
+> d1 $ fast 2 $ (0.5 ~>) $ linger 0.125 $ (0.5 <~) $ (every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1)
+msg: d1: fast 2 $ (0.5 ~>) $ linger 0.125 $ (0.5 <~)
+> mute 2
+msg: d2 muted
+> d1 $ fast 2 $ (0.5 ~>) $ linger 0.125 $ (0.5 <~) $ every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1
+msg: kept: new blocks below play now (undo takes them back)
+msg: tap a pad: stays on. Hold it: only while held
+msg: back to the code
+setcps (120/60/4)
+
+-- kick and snare
+d1 $ every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1
+
+d1 $ fast 2 $ (0.5 ~>) $ linger 0.125 $ (0.5 <~) $ every 4 (fast 2) $ s "bd*2 [~ sd] bd sd" # gain 1
+
+-- hats
+d2 $ s "hh*8" # gain 0.8 # pan sine
+
+d3 $ n "0 .. 7" # s "arpy" # speed "<1 2>"
+
+-- MIDI channel 1
+m1 $ n "c'maj e'min" # legato 0.5

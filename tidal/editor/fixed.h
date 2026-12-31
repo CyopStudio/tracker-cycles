@@ -183,6 +183,7 @@ public:
     void pop_back() {
         if (n_) n_--;
     }
+    void setSize(int n) { n_ = n < 0 ? 0 : n > N ? N : n; }  // items past the end keep their values
     void erase_at(int i) {
         if (i < 0 || i >= n_) return;
         for (int k = i; k + 1 < n_; k++) a_[k] = a_[k + 1];

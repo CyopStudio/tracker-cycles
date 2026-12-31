@@ -224,6 +224,14 @@ void cBar::update()
                      (valueSub < 0) ? barY + barFillY + compareBarHeight : barY + barFillY);
         API_VERTEX2F(barX + barWidth - 1, barY + barHeight);
 
+        if (data->loaded > value)
+        {
+            API_COLOR_A(90);
+            API_VERTEX2F(barX + 1, barY + barHeight - (barHeight * data->loaded) / 100);
+            API_VERTEX2F(barX + barWidth - 1, barY + barFillY);
+            API_COLOR_A(255);
+        }
+
         if (valueSub > 0)
         {
             API_COLOR(colors[1]);

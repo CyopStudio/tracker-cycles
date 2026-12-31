@@ -79,7 +79,7 @@ uint16_t removeApps(Program& p, uint16_t root, const char* name, const char** wh
 void walkExcept(const Program& p, uint16_t n, const char* skip, uint16_t* out, int cap, int& cnt) {
     for (; n; n = p.at(n).next) {
         if (isControlApp(p, n, skip)) continue;
-        if (isStepAtom(p.at(n).kind)) {
+        if (isLitNode(p, n)) {
             if (cnt < cap) out[cnt] = n;
             cnt++;
         }
@@ -152,7 +152,7 @@ int splitAtomOrder(const Program& p, uint16_t root, uint16_t* out, int cap) {
     int cnt = 0;
     for (const char* skip : {"n2", "n1"}) {
         if (isControlApp(p, root, skip)) continue;
-        if (isStepAtom(p.at(root).kind)) {
+        if (isLitNode(p, root)) {
             if (cnt < cap) out[cnt] = root;
             cnt++;
         }

@@ -51,6 +51,12 @@ class AudioAmplifier : public AudioStream
         previousMultiplier = multiplier;
         multiplier = gain * kUnityGain;
     }
+    // Tracker Cycles: the same gains, with the same slide still to do
+    void continueFrom(const AudioAmplifier& o)
+    {
+        multiplier = o.multiplier;
+        previousMultiplier = o.previousMultiplier;
+    }
 
   private:
     int32_t multiplier;

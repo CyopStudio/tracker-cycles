@@ -377,7 +377,6 @@ static constexpr int kMaxFileMemoryPerPatternMetadata = 50;
 static constexpr int kExternalClockCompMaxVal = 12;
 static constexpr int kExternalClockCompDefaultVal = kExternalClockCompMaxVal / 2;
 
-static constexpr int kOpenMetronomeConfig = 1;
 
 //=====================================================================
 //=====================================================================
@@ -1154,6 +1153,9 @@ struct strMtConfig
         uint8_t recThreshold;
         uint8_t noteDisplayMode;
         uint8_t confirmFileDelete;
+        // Tracker Cycles
+        uint8_t perfKeys[10] = { 0, 1, 3, 5, 0, 6, 8, 1, 1, 0 }; // tc::kPerfKeyDefault
+        uint8_t newTempo = 138;                                  // BPM
     } general;
 
     struct strInterfaceState

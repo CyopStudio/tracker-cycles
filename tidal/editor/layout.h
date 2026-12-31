@@ -18,16 +18,22 @@ constexpr int kCodeLines = 40;  // lines kept (those of blocks that reach the ar
 // Slot*: the block's "dN" by its slot's state (the d1-d16 list is gone, UI
 // notes Editor14): playing, edited (not sent), error, muted.
 enum class CodeStyle : uint8_t { Text, Fn, Num, Word, Quote, Hole, SlotPlay, SlotEdit, SlotErr, SlotMuted };
-constexpr uint8_t kCellSel = 1;  // inside the cursor's selection
-constexpr uint8_t kCellLit = 2;  // a sounding step (per-event highlighting)
-constexpr uint8_t kCellGap = 4;  // the gap cursor's bar is just before this cell
-constexpr uint8_t kCellPlayTab = 16;  // a playing page's tab (solid green background)
-constexpr uint8_t kCellPair = 8; // the partner of the bracket / quote at the cursor (cursor mode)
+constexpr uint16_t kCellSel = 1;  // inside the cursor's selection
+constexpr uint16_t kCellLit = 2;  // a sounding step (per-event highlighting)
+constexpr uint16_t kCellGap = 4;  // the gap cursor's bar is just before this cell
+constexpr uint16_t kCellPlayTab = 16;  // a playing page's tab (solid green background)
+constexpr uint16_t kCellHold = 32;   // the bracket the cursor holds (free typing): the cursor is this cell
+constexpr uint16_t kCellOffer = 64;  // the suggestions are for the word from here (free typing)
+constexpr uint16_t kCellField = 128;  // a placeholder's suggestion, not taken yet (free typing)
+constexpr uint16_t kCellPair = 8; // the partner of the bracket / quote at the cursor (cursor mode)
+
+constexpr uint16_t kCellFade = 256;  // a function that just changed a note (Editor::FnShow; kCellLit while it sounds)
+constexpr uint16_t kCellDim = 512;   // a function's change while it isn't applied: drawn dim
 
 struct CodeCell {
     char ch;
     CodeStyle style;
-    uint8_t flags;
+    uint16_t flags;
 };
 
 enum class LineKind : uint8_t {
@@ -36,14 +42,16 @@ enum class LineKind : uint8_t {
     Comment,  // the comment above a block: one string, dim
     Hint,     // "dN   (empty: ...)", dim; "dN" selected when it's the current slot
 };
-enum class LineBar : uint8_t { None, Playing, CpsSent, CpsEdited };
+// Typing / Refused (free typing): the text isn't valid yet / a key was refused for that
+enum class LineBar : uint8_t { None, Playing, CpsSent, CpsEdited, Typing, Refused };
 
 struct CodeLine {
     int16_t y;        // px from the area's top (may be < 0 or past the area: clip)
     uint8_t n;        // cells / characters used
     LineKind kind;
     LineBar bar;      // the 2-px bar left of the code
-    bool dim;         // an alternative block that isn't dN's selected one
+    bool dim;         // an alternative block that isn't dN's selected one, or one waiting for its
+                      // samples (all but SlotErr cells: names that are missing stay red)
     CodeCell cell[kCodeCols];  // Code / Cps: the cells; Comment / Hint: the text (style Text)
     uint8_t col[kCodeCols];    // Code / Cps: the column of each cell
 };
@@ -102,7 +110,7 @@ struct LayoutScratch {
     Span spans[kMaxNodes];
     char text[kLayoutText + 1];
     CodeStyle style[kLayoutText];
-    uint8_t flags[kLayoutText];
+    uint16_t flags[kLayoutText];
     uint16_t row[kLayoutText];
     uint8_t col[kLayoutText];
 };

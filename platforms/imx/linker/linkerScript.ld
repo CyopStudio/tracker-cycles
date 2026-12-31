@@ -341,7 +341,7 @@ SECTIONS
         _pvHeapLimit = .;
     } > SRAM_DTC
 
-     _StackSize = 0x5000;
+     _StackSize = 0x9000;  /* Tracker Cycles: 36 KB, nested patterns (docs/tidal_perform.md) */
      /* Reserve space in memory for Stack */
     .heap2stackfill  :
     {

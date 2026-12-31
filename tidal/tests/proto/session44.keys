@@ -1,0 +1,1 @@
+hw:shift+pad1 msg hw:instr+s2 msg hw:instr+s1 msg hw:right hw:right msg hw:instr+pad3 msg print hw:instr msg hw:s1 hw:instr+s4+pad1 msg

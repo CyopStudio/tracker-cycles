@@ -3,6 +3,9 @@
 #include "usb_desc.h"
 #include "usb_dev.h"
 #include "usb_msc.h"
+#include "usb_serial.h"
+
+#include <string.h>
 
 void UsbImpl::init()
 {
@@ -88,4 +91,24 @@ bool UsbImpl::getClassState(Usb::ClassType type)
 bool UsbImpl::isAttached()
 {
     return usb_configuration != 0 && !usb_suspended;
+}
+
+uint32_t UsbImpl::serialListener()
+{
+    // DTR: a program has the port open
+    return isAttached() && (usb_cdc_line_rtsdtr & 1) ? usb_cdc_line_rtsdtr_millis | 1 : 0;
+}
+
+int UsbImpl::serialSend(const uint8_t* data, int len)
+{
+    // a few packets only: MIDI out takes its own from the same pool of 32. 63
+    // bytes: a short packet, so the computer hands it on at once
+    if (usb_tx_packet_count(CDC_TX_ENDPOINT) >= 4) return 0;
+    usb_packet_t* p = usb_malloc();
+    if (!p) return 0;
+    if (len > CDC_TX_SIZE - 1) len = CDC_TX_SIZE - 1;
+    memcpy(p->buf, data, len);
+    p->len = len;
+    usb_tx(CDC_TX_ENDPOINT, p);
+    return len;
 }

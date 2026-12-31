@@ -105,6 +105,9 @@ class AudioFilterStateVariable : public AudioStream
         lastEnabled = isEnabled;
         isEnabled = 0;
     }
+    // Tracker Cycles: take over from another filter that got this signal until
+    // now, at `gain` (Q16) of its level. Itself is allowed.
+    void continueFrom(const AudioFilterStateVariable& o, int32_t gain);
     virtual void update(void);
 
   private:

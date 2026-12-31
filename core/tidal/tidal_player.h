@@ -13,6 +13,14 @@
 #include <stdint.h>
 
 class Platform;
+namespace tc {
+class Program;
+class Mirror;
+}
+
+// Messages of the outside MIDI clock (docs/tidal_midi_clock.md); beats: 1/16
+// notes, for Position.
+enum class TidalMidiIn : uint8_t { Clock, Start, Stop, Continue, Position };
 
 #if (!defined(PLATFORM_IMX) || defined(TIDAL_EDITOR)) && !defined(TIDAL_TICK) && !defined(TIDAL_BENCH)
 #define TC_TIDAL_PLAYER 1
@@ -21,6 +29,11 @@ class Platform;
 void tidalPlayerUpdate(Platform* platform);
 // Audio interrupt, once per block (where sequencer.tick runs).
 void tidalPlayerTick();
+
+// Audio interrupt: what the outside MIDI clock sends
+void tidalPlayerMidiIn(TidalMidiIn what, int beats = 0);
+bool tidalPlayerFollows();  // the tempo is an outside clock's
+bool tidalPlayerWaits();    // stopped from outside: plays from the next Start on
 
 // For the editor's status view (main loop).
 constexpr const char* kTidalPlayerFile = "/project.tidal";
@@ -34,6 +47,17 @@ const char* tidalPlayerSlotError(int slot);  // evaluate / Tracker-mode error, o
 const char* tidalPlayerSlotWarning(int slot, char* buf, int len);  // mapping warnings, or nullptr
 float tidalPlayerCps();
 int tidalPlayerAudioLoad();            // smoothed audio load, %
+// the notes queued since (toEd: live node -> the editor's), and where the music is
+void tidalPlayerMirror(tc::Mirror& m, const uint16_t* toEd, bool start, bool clock);
+// The words `s` names in what plays (and in a switch that is pending): `fn` for each.
+void tidalPlayerSounds(void (*fn)(void* ctx, const tc::Program& p, uint16_t node), void* ctx);
+// An instrument is called `to` from now on: the playing blocks that say `from` follow.
+void tidalPlayerRenameSound(const char* from, const char* to);
+// A program to read other code into on the main loop (nullptr before the player starts)
+tc::Program* tidalPlayerSpare();
+// us until the queued note of an engine slot that comes first; false: none is queued
+bool tidalPlayerNextStart(int slot, uint32_t& inUs);
+void tidalPlayerRefill();  // one round of queries, for a wait on the main loop
 float tidalPlayerAheadSeconds();       // music queued beyond now (least over playing slots; large if none)
 int tidalPlayerSounding();             // sample players sounding now
 int tidalPlayerCap();                  // the load-driven polyphony cap now
@@ -66,6 +90,18 @@ constexpr double kTidalSampleRate = 750000.0 / 17.0;  // MK66: 180 MHz * 16 / 25
 constexpr double kTidalSampleRate = 44100.0;  // IMX: SAI1 MCLK 11.2896 MHz = 256 * 44100
 #endif
 void tidalPlayerSilence(int slot);
+// Perform mode: `code` (with a `silence`) around what the slots play, "" = off;
+// not before cycle fromCycle. `moved`: a slot's own code went from one live
+// root to another. Returns the slots that took it.
+uint32_t tidalPlayerPunch(uint32_t slots, const char* code, int32_t fromCycle, void (*moved)(int, uint16_t, uint16_t));
+tc::Program& tidalPlayerScratch();  // the program evaluating parses into: free between calls
+// EditorOutput::requeue: `now` false cancels
+uint32_t tidalPlayerRequeue(uint32_t slots, bool now);
+uint16_t tidalPlayerPlainRoot(int slot);  // the live root of its own code
+uint32_t tidalPlayerNotes(int slot, uint32_t hold);  // EditorOutput::notes
+uint32_t tidalPlayerPunchFailed();  // slots whose code was too much since the last call
+uint16_t tidalPlayerPunchRoot(int slot);  // the live root with the moves, 0 = none
+bool tidalPlayerClock(int32_t& cycle, float& part, float& cps);
 void tidalPlayerMute(int slot, bool on);
 void tidalPlayerUnmuteAll();
 void tidalPlayerSetCps(const tc::Program& p);
@@ -74,7 +110,16 @@ void tidalPlayerSetCps(const tc::Program& p);
 // mode") and the editor holds its autosave and folder loading.
 void tidalPlayerSetCardSuspended(bool on);
 bool tidalPlayerCardSuspended();
+#ifdef TIDAL_PUNCH_TEST  // punch_test.cpp works on the runtime itself
+namespace tc { class Scheduler; }
+class DeviceVoice;
+tc::Scheduler* tidalPlayerScheduler();  // nullptr before the start
+DeviceVoice& tidalPlayerVoice();
+// `code` parsed and checked in the player's spare program; nullptr on an error
+const tc::Program* tidalPlayerParse(const char* code);
+#endif
 #else
 inline void tidalPlayerUpdate(Platform*) {}
 inline void tidalPlayerTick() {}
+inline void tidalPlayerMidiIn(TidalMidiIn, int = 0) {}
 #endif

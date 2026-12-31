@@ -1,6 +1,7 @@
 #ifndef FILEMANAGER_WORKSPACEPROJECTLOAD_H_
 #define FILEMANAGER_WORKSPACEPROJECTLOAD_H_
 
+#include "../tidal/tidal_banks.h"
 #include "FileManagerOperation.h"
 
 #include <stdint.h>
@@ -30,17 +31,17 @@ class WorkspaceProjectLoad : public FileManagerOperation
     uint8_t sampleLoadStep;
     uint32_t currentInstrumentFileDataOffset;
 
-    uint32_t memoryToLoadTotal;
-    uint32_t memoryToLoadDone;
+    int currentSlot; // the engine slot an old .wav sample is converted in
+    uint8_t present[(tc::kBankSounds + 7) / 8]; // instruments with a file, by id
 
     void loadProjectFromWorkspaceInit();
     void loadProjectFromWorkspaceFinish();
 
     void loadProjectFileFromWorkspace();
 
-    bool loadInstrStruct(int idx, uint32_t& instrumentFileDataOffsetOut);
-
-    uint32_t calcWorkspaceInstrumentsSize();
+    void listInstruments();
+    bool hasOldSample(int id);
+    bool loadInstrStruct(int id);
 };
 
 #endif /* FILEMANAGER_WORKSPACEPROJECTLOAD_H_ */

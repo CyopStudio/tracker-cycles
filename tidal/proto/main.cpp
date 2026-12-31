@@ -40,6 +40,7 @@
 //                                 <project>/Midi: replace --midi's by name)
 //     --templates FILE            block templates (as /Tidal/Templates.txt;
 //                                 Shift+Instrument on an empty slot)
+//     --moves FILE                perform mode's pads (as /Tidal/Moves.txt; proto/Moves.txt)
 //     --project-templates FILE    a project's own (<project>/Templates.txt)
 #include <stdio.h>
 #include <stdlib.h>
@@ -152,6 +153,24 @@ static bool runKeys(Editor& ed, Framebuffer& fb, const std::string& keys) {
                 }
                 continue;
             }
+            if (id.rfind("instr+", 0) == 0) {  // hw:instr+s2+pad3 = pressed in turn while Instrument is held (+hold: it stays held)
+                press(ed, Control::Instr, false);
+                for (size_t at = 6; at <= id.size();) {
+                    size_t plus = id.find('+', at);
+                    if (plus == std::string::npos) plus = id.size();
+                    Control c2;
+                    if (id.compare(at, plus - at, "hold") == 0) break;
+                    if (!ctlFromId(id.substr(at, plus - at).c_str(), c2)) {
+                        fprintf(stderr, "unknown control '%s'\n", id.c_str());
+                        return false;
+                    }
+                    press(ed, c2, false);
+                    release(ed, c2);
+                    at = plus + 1;
+                }
+                if (id.find("+hold") == std::string::npos) release(ed, Control::Instr);
+                continue;
+            }
             // hw:pad20+pad24+pad27 = pads pressed in turn and held together
             // (a chord), released at the end; every press is released
             std::vector<Control> held;
@@ -224,7 +243,7 @@ static bool runKeys(Editor& ed, Framebuffer& fb, const std::string& keys) {
 }
 
 int main(int argc, char** argv) {
-    std::string backendName = "print", ghci = "ghci", boot = "proto/boot.ghci", keys, shot, file, instruments, midiDir, projectMidiDir, tplFile, projectTplFile;
+    std::string backendName = "print", ghci = "ghci", boot = "proto/boot.ghci", keys, shot, file, instruments, midiDir, projectMidiDir, tplFile, projectTplFile, movesFile;
     std::string osc = "127.0.0.1:57120";
     double latency = 0.1;
     std::vector<std::string> sends;
@@ -255,6 +274,7 @@ int main(int argc, char** argv) {
         else if (a == "--midi") midiDir = next();
         else if (a == "--project-midi") projectMidiDir = next();
         else if (a == "--templates") tplFile = next();
+        else if (a == "--moves") movesFile = next();
         else if (a == "--project-templates") projectTplFile = next();
         else if (a == "--panel") gPanelShots = true;
         else if (a == "--mode") cursorMode = next() != "tree";
@@ -301,14 +321,14 @@ int main(int argc, char** argv) {
         }
         std::vector<std::string> names;
         char line[256];
-        while (names.size() < 48 && fgets(line, sizeof line, f)) {
+        while (names.size() < tc::kBankSounds && fgets(line, sizeof line, f)) {
             std::string s = line;
             while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' ')) s.pop_back();
             while (!s.empty() && s[0] == ' ') s.erase(0, 1);
             names.push_back(s);
         }
         fclose(f);
-        for (int i = 0; i < tc::kInstrumentSlots; i++) ed.setInstrument(i, i < (int)names.size() ? names[i].c_str() : "");
+        for (int i = 0; i < tc::kBankSounds; i++) ed.setInstrument(i, i < (int)names.size() ? names[i].c_str() : "");
     }
     if (!midiDir.empty() || !projectMidiDir.empty()) {  // as the device: every DIR/*.txt, a file with errors skipped
         static tc::IdentitySet ids;
@@ -367,6 +387,18 @@ int main(int argc, char** argv) {
                 fprintf(stderr, "%s:%d: %s\n", path.c_str(), err.line, err.msg);
         }
         ed.setTemplates(&tpl);
+    }
+    if (!movesFile.empty()) {
+        static tc::MoveSet moves;
+        static tc::Program scratch;
+        moves.clear();
+        FILE* f = fopen(movesFile.c_str(), "rb");
+        static char text[16384];
+        const int n = f ? (int)fread(text, 1, sizeof text, f) : 0;
+        if (f) fclose(f);
+        tc::TemplateError err;
+        if (!f || !moves.load(text, n, err, scratch)) fprintf(stderr, "%s:%d: %s\n", movesFile.c_str(), f ? err.line : 0, f ? err.msg : "can't open");
+        ed.setMoves(&moves);
     }
     if (!trackerMode) ed.act(Action::ToggleTrackerMode);
     ed.setCursorMode(cursorMode);  // cursor mode at boot (UI v3 D); Rec switches

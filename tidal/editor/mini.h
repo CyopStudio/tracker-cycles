@@ -6,9 +6,13 @@
 //
 //   Fn1 = Pattern (mute modifier; Shift: solo / hush)   Fn2 = Song (Shift: setcps)
 //   Fn3 = File (Shift: save)                            Fn4 = Config (Shift: comment)
-//   Menu = the stock module menu (the device handles it; Shift+Menu = Tidal folders)
+//   Menu = the stock module menu (the device handles it)
 //   Middle = OK in menus and the keyboard, else the chord menu (Shift: status)
 //   +1 / -1 / +10 / -10 = the jog wheel (the stock firmware already sends them as pot steps)
+//   Shift with them = the stock master volume
+//   Shift+Instrument held with them = the slices of the sample at the cursor (kick:2; user).
+//     On a sample name Shift+Instrument itself (the next s pattern) waits for the release,
+//     so the cursor stays; with + / - in between it does nothing
 //   Shift+Note = note entry on / off: Screen 1-8 are 8 pads of a window
 //     numbers / notes: Left / Right move it 1, Up / Down an octave (12)
 //     instruments (s patterns): the loaded ones (empty slots skipped),
@@ -44,6 +48,7 @@ struct MiniTarget {
     } kind = None;
     Control ctl = Control::Count;
     bool shift = false;
+    bool late = false;  // from release(): press it now, then release it (Shift+Instrument on a sample)
 };
 
 class MiniInput {
@@ -60,6 +65,9 @@ public:
     // the Shift a screen key presses its control with (slot pads for a new
     // block go with Shift: always slots)
     bool screenShift(const Editor& ed, bool shift) const { return shift || armed(ed); }
+    // what + / - do now (called when one is pressed or repeats)
+    enum class PlusMinus : uint8_t { Wheel, Slices, Volume, Nothing };
+    PlusMinus plusMinus(const Editor& ed, bool shift);
 
     bool noteEntry() const { return noteEntry_; }
     void setNoteEntry(bool on) { noteEntry_ = on; }
@@ -77,6 +85,7 @@ private:
     int insWin_ = 0;
     int bank_ = 0;
     int armBank_ = 0;  // Insert armed a new block: 0 d1-d8, 1 d9-d16 (Shift+Insert)
+    bool instrShift_ = false;  // Shift+Instrument is held
     MiniTarget down_[kMiniKeyCount];
 };
 

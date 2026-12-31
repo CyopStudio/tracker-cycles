@@ -210,6 +210,77 @@ void testEditorModel(int& pass, int& fail) {
         eager.setOutput(&out1);
     }
 
+    // every / sometimes: the word lit while its change plays, the change dim while not
+    {
+        struct LitOut : RecOutput {
+            std::vector<Lit> q;
+            int litSteps(Lit* out, int cap) override {
+                int n = 0;
+                while (n < cap && !q.empty()) out[n++] = q.front(), q.erase(q.begin());
+                return n;
+            }
+        } lo;
+        static Program prog;
+        static Checkpoint cp;
+        static uint8_t arena[16384];
+        static Editor ed(prog, cp, arena, sizeof arena);
+        static LayoutScratch scratch;
+        static CodeScreen scr;
+        ed.setOutput(&lo);
+        Label err;
+        const char* code = "d1 $ every 2 (fast 2) $ sometimes (# speed 2) $ s \"bd\"\n";
+        EXPECT(ed.loadText(code, (int)strlen(code), err), "load: %s", err.c_str());
+        ed.act(Action::Evaluate);
+        uint16_t nodes[16];
+        const int nn = atomOrder(prog, prog.at(prog.block[0]).first, nodes, 16);
+        uint16_t every = 0, some = 0;
+        for (int i = 0; i < nn; i++)
+            if (prog.at(nodes[i]).kind == Kind::Fn) (every ? some : every) = nodes[i];
+        EXPECT(every && some, "both functions are in the step order (%d nodes)", nn);
+        using L = EditorOutput::Lit;
+        auto shown = [&](double t) {  // the code with [lit] ~fading~ {dim}
+            layoutCode(ed, t, CodeGeometry{100, 16, 8, 300}, scr, scratch);
+            std::string s;
+            const char* open = "";
+            const char* close = "";
+            for (int l = 0; l < scr.n; l++)
+                for (int i = 0; i < scr.line[l].n; i++) {
+                    const CodeCell& c = scr.line[l].cell[i];
+                    const char* o = c.flags & kCellDim ? "{" : c.flags & kCellLit ? "[" : c.flags & kCellFade ? "~" : "";
+                    if (strcmp(o, open)) s += close, s += o, open = o, close = *o == '{' ? "}" : *o == '[' ? "]" : o;
+                    s += c.ch;
+                }
+            return s + close;
+        };
+        const std::string rest = " s \"bd\"";
+        auto expect = [&](double t, const char* want) {
+            const std::string got = shown(t);
+            EXPECT(got.find(want) != std::string::npos, "at %g: %s (want %s)", t, got.c_str(), want);
+        };
+        ed.pollHighlights(0.0);
+        expect(0.0, "$ every 2 (fast 2) $ sometimes (# speed 2) $");
+        lo.q = {{0, every, 1.0, 1.4, L::FnOn}, {0, some, 1.0, 1.4, L::FnOn}, {0, every, 2.0, 2.5, L::FnOff}};
+        EXPECT(ed.pollHighlights(1.1), "the marks redraw");
+        expect(1.1, "$ [every] 2 (fast 2) $ [sometimes] (# speed 2) $");
+        uint32_t dims = ed.fnDims();
+        EXPECT(!ed.pollHighlights(1.2) && ed.fnDims() == dims, "nothing changes at 1.2");
+        EXPECT(ed.pollHighlights(1.5), "sometimes starts to fade");
+        expect(1.5, "$ [every] 2 (fast 2) $ ~sometimes~ (# speed 2) $");
+        EXPECT(ed.pollHighlights(1.7) && ed.fnDims() == dims, "sometimes is out; the text's colours stay");
+        expect(1.7, "$ [every] 2 (fast 2) $ sometimes (# speed 2) $");
+        EXPECT(ed.pollHighlights(2.1) && ed.fnDims() != dims, "the unchanged cycle dims the change");
+        expect(2.1, "$ every 2 {(fast 2)} $ sometimes (# speed 2) $");
+        // an echo of a changed note into the unchanged cycle: no flicker
+        lo.q = {{0, every, 3.0, 3.5, L::FnOn}, {0, every, 3.25, 3.75, L::FnOff}};
+        ed.pollHighlights(3.3);
+        expect(3.3, "$ [every] 2 (fast 2) $");
+        lo.q = {{0, every, 4.0, 4.5, L::FnOff}};
+        ed.pollHighlights(4.1);
+        expect(4.1, "{(fast 2)}");
+        ed.act(Action::Evaluate);  // known again with the first note
+        expect(4.2, "$ every 2 (fast 2) $");
+    }
+
     // a menu with one item applies it at once, lazily checked or not:
     // | at the gap inside [~ sd] -> [~ | sd]
     {
@@ -398,41 +469,9 @@ void testEditorModel(int& pass, int& fail) {
         eager.act(Action::Undo);
     }
 
-    // Sample Loader: the output's folders as a menu; OK hands the name to
-    // loadFolder (no edit, no type check); one folder loads at once
-    {
-        struct FolderOut : RecOutput {
-            std::vector<std::string> names;
-            std::string loaded;
-            int folders() override { return (int)names.size(); }
-            const char* folderName(int i) override { return names[i].c_str(); }
-            bool loadFolder(const char* name, Label& msg) override {
-                loaded = name;
-                msg = "loading";
-                return true;
-            }
-        } fo;
-        fo.names = {"bd", "hi-hat", "jvbass"};
-        const std::string before = fileOf(eager);
-        eager.setOutput(&fo);
-        EXPECT(!press(eager, Control::SmpLoad, false), "Sample Loader alone: the stock loader (not the editor)");
-        EXPECT(press(eager, Control::SmpLoad, true), "Shift+Sample Loader pressed");
-        EXPECT(eager.menuOpen() && eager.menu().size() == 3, "folder menu: %d items", eager.menu().size());
-        eager.act(Action::WheelUp);
-        eager.act(Action::Confirm);
-        EXPECT(fo.loaded == "hi-hat" && !eager.menuOpen() && fileOf(eager) == before, "loaded '%s'",
-               fo.loaded.c_str());
-        lazy.setOutput(&fo);
-        fo.names = {"bd"};
-        fo.loaded.clear();
-        lazy.act(Action::MenuFolders);  // one folder: no menu (lazy menus too)
-        EXPECT(fo.loaded == "bd" && !lazy.menuOpen(), "single folder loaded at once: '%s'", fo.loaded.c_str());
-        fo.names.clear();
-        eager.act(Action::MenuFolders);
-        EXPECT(eager.messageIsError() && !eager.menuOpen(), "no folders: %s", eager.message().c_str());
-        eager.setOutput(&out1);
-        lazy.setOutput(&out2);
-    }
+    // Sample Loader (with Shift too) opens the stock loader: not the editor's
+    EXPECT(!press(eager, Control::SmpLoad, false), "Sample Loader: the stock loader");
+    EXPECT(!press(eager, Control::SmpLoad, true), "Shift+Sample Loader: the stock loader");
 
     // jog(n): a fast spin folded into one edit (device: one per main-loop pass)
     {
@@ -899,6 +938,13 @@ void testEditorModel(int& pass, int& fail) {
         const CodeGeometry g{96, 10, 2, 50};  // 12 px per block: 4 whole blocks fit
         auto layout = [&]() {
             layoutCode(se, 0, g, scr, scratch);
+            // the streams go on while a page is laid out and while edits are tried
+            static int pauses;
+            pauses = 0;
+            betweenWork = [] { pauses++; };
+            layoutCode(se, 0, g, scr, scratch);
+            EXPECT(pauses > 0, "no pause in the layout");
+            betweenWork = nullptr;
             return (int)scr.scroll;
         };
         auto boxTop = [&]() { return scr.box.on ? (int)scr.box.y : -1; };
@@ -1425,4 +1471,46 @@ void testMidiMenus(int& pass, int& fail) {
         EXPECT(e.loadText(code.c_str(), (int)code.size(), err) && trackerCheck(p, kSampleSlots, te), "%s: %s %s",
                code.c_str(), err.c_str(), te.msg);
     }
+}
+
+// Instrument on a name in an s pattern: one entry for each sample, all 48
+// slots (four entries each once left out the last 8).
+void testSampleMenu(int& pass, int& fail) {
+    static Program p;
+    static Checkpoint c;
+    static uint8_t undo[64 * 1024];
+    static Editor e(p, c, undo, (int)sizeof undo);
+    static RecOutput out;
+    e.setOutput(&out);
+    std::vector<std::string> names;
+    for (int i = 0; i < kInstrumentSlots; i++) {
+        names.push_back("smp" + std::to_string(i + 1));
+        e.setInstrument(i, names.back().c_str());
+    }
+    Label err;
+    const char* code = "d1 $ s \"smp1:2 smp3\"\n";
+    EXPECT(e.loadText(code, (int)strlen(code), err), "load: %s", err.c_str());
+    e.gotoSlot(0);
+    e.act(Action::JumpSamples);  // the first step, smp1:2
+    EXPECT(e.cursorOnSample() && e.cursorInstrument() == 0, "on the first sample (%d)", e.cursorInstrument());
+    e.act(Action::MenuSamples);
+    EXPECT(e.menuOpen() && labels(e) == names, "one entry a sample: %d items, last %s", (int)e.menu().size(),
+           labels(e).empty() ? "-" : labels(e).back().c_str());
+    e.selectMenu(kInstrumentSlots - 1);
+    e.act(Action::Confirm);
+    EXPECT(fileOf(e).find("d1 $ s \"smp48 smp3\"") != std::string::npos, "the last one picked: %s", fileOf(e).c_str());
+    // the slices: Shift + wheel on the name
+    e.act(Action::WheelUpFast);
+    e.act(Action::WheelUpFast);
+    EXPECT(fileOf(e).find("d1 $ s \"smp48:1 smp3\"") != std::string::npos, "Shift + wheel: %s", fileOf(e).c_str());
+    // on the pattern itself: s "name", one a sample too
+    const char* code2 = "d1 $ s \"smp1\"\n";
+    EXPECT(e.loadText(code2, (int)strlen(code2), err), "load: %s", err.c_str());
+    e.gotoSlot(0);
+    e.act(Action::Home);
+    e.act(Action::Right);  // the expression
+    e.act(Action::MenuSamples);
+    const std::vector<std::string> l = labels(e);
+    EXPECT(e.menuOpen() && (int)l.size() == kInstrumentSlots && l.back() == "s \"smp48\"", "whole patterns: %d items",
+           (int)l.size());
 }

@@ -13,6 +13,10 @@
 
 #include "projectEditor/projectEditor.h"
 
+#include "../tidal/tidal_editor.h"
+#include "../tidal/tidal_banks.h"
+#include "util_string.h"
+
 __NOINIT(EXTERNAL_RAM) uint8_t externalRamFileManagerSrcBuff[READ_WRITE_BUFOR_SIZE]; // 32768
 __NOINIT(EXTERNAL_RAM) uint8_t externalRamFileManagerBuffL[READ_WRITE_BUFOR_SIZE];   // 32768
 //__NOINIT(EXTERNAL_RAM) uint8_t externalRamFileManagerBuffR[READ_WRITE_BUFOR_SIZE];   // 32768
@@ -50,6 +54,16 @@ void cFileManager::init(FileSystem* fileSystem, Synth* synth, bool stereoSampleM
     FileManagerOperation::init(fileSystem);
 
     this->stereoSampleMode = stereoSampleMode;
+    banks::init();
+}
+
+void cFileManager::setCurrentOperation(uint8_t operation)
+{
+    if (operation != fmNoOperation)
+    {
+        banks::cancel();
+    }
+    currentOperation = operation;
 }
 
 void cFileManager::update()
@@ -71,6 +85,13 @@ void cFileManager::update()
         case fmBrowseFirmwares: updateBrowseFirmwares(); break;
 
         case fmImportSamplesToWorkspace: sampleImport.update(); break;
+        case fmImportBeatSlices:
+            // Tracker Cycles: Tidal's queries run on this main loop, they go first
+            if (tidalLoadingAllowed())
+            {
+                beatSliceImport.update();
+            }
+            break;
         case fmCopyInstrumentsInWorkspace: instrumentCopy.update(); break;
         case fmPreviewSamplesFromSD: break;
         case fmDeleteInstruments: instrumentDelete.update(); break;
@@ -122,6 +143,7 @@ uint8_t cFileManager::getProgress()
             return 100;
         }
         case fmImportingSamplesToWorkspace: return sampleImport.getProgress() * 100;
+        case fmImportingBeatSlices: return beatSliceImport.getProgress() * 100;
         case fmCopyingInstrumentsInWorkspace: return instrumentCopy.getProgress() * 100;
         case fmSavingRecordedSound: return sampleExport.getProgress() * 100;
         default: return 100;
@@ -199,7 +221,7 @@ bool cFileManager::importSamplesToProject(const char* sourceDirPath,
                                           char* const* sourceFileList,
                                           uint16_t fileFrom,
                                           uint16_t fileTo,
-                                          uint8_t instrumentSlot,
+                                          int instrument,
                                           uint16_t dataFrom,
                                           uint16_t dataTo,
                                           bool isLofi,
@@ -212,7 +234,7 @@ bool cFileManager::importSamplesToProject(const char* sourceDirPath,
       sourceFileList,
       fileFrom,
       fileTo,
-      instrumentSlot,
+      instrument,
       dataFrom,
       dataTo,
       isLofi,
@@ -220,15 +242,26 @@ bool cFileManager::importSamplesToProject(const char* sourceDirPath,
       loadMode);
 }
 
-bool cFileManager::importSampleToProject(char* filePath, char* fileName, uint8_t instrumentSlot)
+bool cFileManager::importSampleToProject(char* filePath, char* fileName, int instrument)
 {
     stopAutosave();
 
     return sampleImport.importSampleToProject(filePath,
                                               fileName,
-                                              instrumentSlot,
+                                              instrument,
                                               stereoSampleMode ? FileManagerOperation::kLeftAndRight
                                                                : FileManagerOperation::kLeft);
+}
+
+bool cFileManager::importBeatSlicesToProject(const char* sourceDirPath,
+                                             char* const* sourceFileList,
+                                             uint16_t fileFrom,
+                                             uint16_t fileTo,
+                                             int instrument)
+{
+    stopAutosave();
+
+    return beatSliceImport.start(sourceDirPath, sourceFileList, fileFrom, fileTo, instrument);
 }
 
 // Tracker Cycles (plan 4a): MOD / IT import and IT export are removed; the
@@ -257,17 +290,14 @@ bool cFileManager::saveProject(char* projectPathToSave, char* projectNameToSave)
     return projectSave.saveProject(projectPathToSave, projectNameToSave);
 }
 
-// narazie kopiowanie dziala tylko na 1 instrument
-bool cFileManager::copyInstrumentsInWorkspace(uint8_t copyInstrSrc,
-                                              uint8_t copyInstrCount,
-                                              uint8_t copyInstrDest)
+bool cFileManager::copyInstrument(int from, int to)
 {
-    stopAutosave();
+    flushWorkspaceSave(); // the copy is made from the files
 
-    return instrumentCopy.copyInstrumentsInWorkspace(copyInstrSrc, copyInstrCount, copyInstrDest);
+    return instrumentCopy.copyInstrument(from, to);
 }
 
-bool cFileManager::deleteInstruments(uint8_t instrumentSlotFrom, uint8_t instrumentSlotTo)
+bool cFileManager::deleteInstruments(int instrumentSlotFrom, int instrumentSlotTo)
 {
     stopAutosave();
 
@@ -321,7 +351,8 @@ bool cFileManager::reloadSamplesFromWorkspace()
 //=================================================================================================
 void cFileManager::autoSaveProjectToWorkspace()
 {
-    if (autoSaveTimer > 10000 || changesFlags.save_asap)
+    // not between the parts of a sample that is being loaded
+    if ((autoSaveTimer > 10000 || changesFlags.save_asap) && !banks::busy())
     {
         autoSaveTimer = 0;
         saveProjectToWorkspace();
@@ -607,7 +638,7 @@ bool cFileManager::isWorkspaceInstrumentPtiFileValid(int idx)
 {
     char instrFilePath[PATCH_SIZE];
     volatile int pathSize = sizeof(instrFilePath);
-    snprintf(instrFilePath, pathSize, cWorkspaceInstrumentFileFormatNew, idx + 1);
+    snprintf(instrFilePath, pathSize, cWorkspaceInstrumentFileFormatNew, banks::fileNumber(idx));
 
     bool stereo = false;
 
@@ -678,99 +709,86 @@ bool cFileManager::getPtiFileDataOffset(const char* path, uint32_t& dataOffsetOu
 
 bool cFileManager::resolveProjectInstrumentPtiPath(int idx, char* outPath, size_t maxLen)
 {
-    if (idx < 0 || idx >= kSampleInstrumentsCount)
+    return resolveProjectSoundPath(banks::held(idx), outPath, maxLen);
+}
+
+void cFileManager::getProjectSoundFolder(int bank, char* outPath, size_t maxLen, const char* path, const char* name)
+{
+    snprintf(outPath,
+             maxLen,
+             "%s/%s/instruments%s",
+             path != nullptr ? path : currentProjectPatch,
+             name != nullptr ? name : currentProjectName,
+             tc::bankFolder(bank));
+}
+
+// The file of an instrument in a project's folder: of the open project, or of the one at
+// `path` / `name` (a save under another name copies from there).
+bool cFileManager::resolveProjectSoundPath(int id, char* outPath, size_t maxLen, const char* path, const char* name)
+{
+    if (id < 0)
     {
         return false;
     }
-    if (currentProjectName[0] == 0 || currentProjectPatch[0] == 0 ||
-        (mtProject.values.projectNotSavedFlag & 2) != 0)
-    {
-        return false;
-    }
-
-    if (mtProject.instrument[idx].sample.file_name[0] != 0)
-    {
-        snprintf(outPath,
-                 maxLen,
-                 cProjectsInstrumentFileFormatNew,
-                 currentProjectPatch,
-                 currentProjectName,
-                 idx + 1,
-                 mtProject.instrument[idx].sample.file_name);
-        if (fileSystem->exists(outPath))
-        {
-            return true;
-        }
-
-        snprintf(outPath,
-                 maxLen,
-                 cProjectsInstrumentFileFormatNewAlt,
-                 currentProjectPatch,
-                 currentProjectName,
-                 idx + 1,
-                 mtProject.instrument[idx].sample.file_name);
-        if (fileSystem->exists(outPath))
-        {
-            return true;
-        }
-    }
-
-    char projectInstrumentPath[PATCH_SIZE];
-    snprintf(projectInstrumentPath,
-             sizeof(projectInstrumentPath),
-             cProjectsInstrumentsPathFormat,
-             currentProjectPatch,
-             currentProjectName);
-
-    if (!fileSystem->exists(projectInstrumentPath))
+    if (path == nullptr && (currentProjectName[0] == 0 || currentProjectPatch[0] == 0 ||
+                            (mtProject.values.projectNotSavedFlag & 2) != 0))
     {
         return false;
     }
 
-    char* list[kSampleInstrumentsCount] = { nullptr };
-    uint32_t sizeOut = 0;
-    int found = fileSystem->createInstrumentsList(
-      projectInstrumentPath, list, kSampleInstrumentsCount, &sizeOut);
+    const int number = tc::bankSlot(id) + 1;
+    const char* const fileName = banks::info(id).sample.file_name;
+    char folder[PATCH_SIZE];
+    getProjectSoundFolder(tc::bankOf(id), folder, sizeof(folder), path, name);
 
-    bool resolved = false;
-    if (found != FileSystem::kListError && list[idx] != nullptr)
+    if (fileName[0] != 0)
     {
-        snprintf(outPath,
-                 maxLen,
-                 cProjectsInstrumentFileFormatNew,
-                 currentProjectPatch,
-                 currentProjectName,
-                 idx + 1,
-                 list[idx]);
-        if (fileSystem->exists(outPath))
+        for (const char* format : { "%s/%d %s.pti", "%s/%02d %s.pti" })
         {
-            resolved = true;
-        }
-        else
-        {
-            snprintf(outPath,
-                     maxLen,
-                     cProjectsInstrumentFileFormatNewAlt,
-                     currentProjectPatch,
-                     currentProjectName,
-                     idx + 1,
-                     list[idx]);
+            snprintf(outPath, maxLen, format, folder, number, fileName);
             if (fileSystem->exists(outPath))
             {
-                resolved = true;
+                return true;
             }
         }
     }
 
-    for (int i = 0; i < kSampleInstrumentsCount; i++)
+    // renamed since the last save: the file with its number
+    if (!fileSystem->exists(folder))
     {
-        if (list[i] != nullptr)
-        {
-            delete[] list[i];
-        }
+        return false;
     }
-
-    return resolved;
+    char found[SAMPLE_NAME_SIZE + 12] = "";
+    char unused[1];
+    char* list[1];
+    int count = 1;
+    fileSystem->listDirContents(
+      folder,
+      FileSystem::kFiles,
+      [&](const char* file)
+      {
+          if (*file == '/')
+          {
+              file++;
+          }
+          const char* const space = strchr(file, ' ');
+          if (space != nullptr && atoi(file) == number && hasFileExtension(file, "pti") && strlen(file) < sizeof(found))
+          {
+              strcpy(found, file);
+          }
+          return false; // only looking
+      },
+      unused,
+      sizeof(unused),
+      sizeof(found),
+      count,
+      list);
+    if (found[0] == 0)
+    {
+        return false;
+    }
+    snprintf(outPath, maxLen, "%s/%s", folder, found);
+    return true;
 }
 
 // check if pti file contains audio data

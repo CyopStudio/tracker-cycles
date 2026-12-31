@@ -9,8 +9,10 @@ namespace tc {
 
 MenuList& Editor::menuBuild() {
     menuOpen_ = false;
-    menuVoices_ = false;
-    menuFolders_ = false;
+    menuVoices_ = menuText_ = false;
+    run_.on = run_.menu = offers_ = picked_ = fieldPop_ = false;  // the suggestions were in it
+    menuTotal_ = 0;
+    menuWord_.clear();
     menu_.clear();
     menuNext_ = 0;
     buildOnly_ = true;
@@ -27,10 +29,7 @@ static uint32_t fnvNum(uint32_t h, uint32_t v) {
 }
 
 int Editor::checkMenu(int n) {
-    if (menuFolders_) {  // names, not edits: nothing to check
-        for (MenuItem& it : menu_) it.checked = true;
-        menuNext_ = menu_.size();
-    }
+    if (offers_ || (menuSearching() && run_.on)) return 0;  // not a menu to check: offerMore()
     while (n-- > 0 && menuNext_ < menu_.size()) {
         MenuItem& it = menu_[menuNext_];
         uint16_t nn = 0;
@@ -125,7 +124,7 @@ bool Editor::openMenu(const Label& title) {
     buildOnly_ = false;
     menuNext_ = 0;
     menuTitle_ = title;
-    menuKey_ = lazyMenus_ && !menuFolders_ ? menuKeyNow() : 0;
+    menuKey_ = lazyMenus_ ? menuKeyNow() : 0;
     const MenuCache* hit = nullptr;
     for (int i = 0; i < kMenuCache && menuKey_ && !hit; i++)
         if (menuCache_[i].key == menuKey_) hit = &menuCache_[i];
@@ -172,14 +171,16 @@ bool Editor::openMenu(const Label& title) {
 }
 
 void Editor::applyMenuItem(int i, bool wasOnOp) {
+    if (textMode_ && menuText_) return offerTake(i);
+    if (textMode() && menu_[i].spec.kind == EditKind::WrapApp && menu_[i].spec.launch) {
+        const EditSpec s = menu_[i].spec;
+        menuOpen_ = false;
+        return textWrapFn(s);
+    }
     MenuItem& it = menu_[i];
-    if (menuFolders_) {
-        menuOpen_ = menuFolders_ = false;
-        Label msg;
-        if (!out_) return error("no output");
-        if (out_->loadFolder(it.label.c_str(), msg)) info(msg);
-        else error(msg);
-        return;
+    if (it.label.startsWith(kFindSoundLabel)) {
+        menuOpen_ = false;
+        return out_->findSound(it.label.substr((int)strlen(kFindSoundLabel), it.label.size() - (int)strlen(kFindSoundLabel) - 3).c_str());
     }
     if (it.label.startsWith("# ")) lastControl_ = it.label.substr(2);
     menuOpen_ = false;
@@ -200,18 +201,6 @@ void Editor::applyMenuItem(int i, bool wasOnOp) {
     state_[slot_] = SlotState::Edited;
     if (menuVoices_ && !it.label.startsWith("single")) ensureVoices();
     info(menuTitle_ + ": " + it.label);
-}
-
-// Sample Loader: the Tidal folders on the card; OK loads one (the output
-// builds a sliced instrument in the background).
-void Editor::openFolders() {
-    MenuList& items = menuBuild();
-    if (!out_) return error("no output");
-    const int n = out_->folders();
-    if (n <= 0) return error("no sample folders (put them in /Tidal/<name>/ on the card)");
-    for (int i = 0; i < n && items.push_back(MenuItem{}); i++) items.back().label = out_->folderName(i);
-    menuFolders_ = true;
-    openMenu("load a Tidal folder");
 }
 
 void Editor::addReplaceItems(MenuList& items, const Label& label, const Text& code,
@@ -245,22 +234,24 @@ void Editor::openNotes() {
     openMenu("notes");
 }
 
-// Instrument button: samples. Inside "..." names (and name:n), otherwise s "name".
+// Instrument button: samples, one entry each (user: the slices are reached
+// another way; four entries each left out the last 8 of 48). Inside "..."
+// names, otherwise s "name".
 void Editor::openSamples() {
     ensureBlock();
     if (!cursor_) return;
     MenuList& items = menuBuild();
     bool mini = isMiniKind(prog_->at(cursor_).kind);
+    if (out_ && out_->canFindSounds() && !midiSlot() && prog_->at(cursor_).kind == Kind::MWord && padInstruments()) {
+        const Text w = prog_->str((int)prog_->at(cursor_).a);
+        if (soundState(w.c_str()) == EditorOutput::Sound::Missing)  // (as an edit it changes nothing)
+            addReplaceItems(items, kFindSoundLabel + w + "...", w, true);
+    }
     for (int si = 0; si < kInstrumentSlots; si++) {
         const Text s = sounds()[si];
         if (s.empty()) continue;
-        if (mini) {
-            addReplaceItems(items, s, s, true);
-            if (!midiSlot())  // sample index variants (a MIDI identity has none)
-                for (int i = 1; i <= 3; i++) addReplaceItems(items, s + ":" + tnum(i), s + ":" + tnum(i), true);
-        } else {
-            addReplaceItems(items, "s \"" + s + "\"", "s \"" + s + "\"", false);
-        }
+        if (mini) addReplaceItems(items, s, s, true);
+        else addReplaceItems(items, "s \"" + s + "\"", "s \"" + s + "\"", false);
     }
     EditSpec voice;  // a drum pattern: one more voice (a stack of them)
     if (mini && drumVoiceSpec(voice) && items.push_back(MenuItem{})) {
@@ -383,11 +374,12 @@ void Editor::openReplace() {
 // Function / control menus in alphabetical order (user, after RC18), case
 // ignored and a leading "# " / symbol skipped; ties keep the library order.
 // Sorted through an index and moved once each (items are ~700 B).
+namespace ed {
 static const char* sortKey(const char* l) {
     while (*l && !((*l >= 'a' && *l <= 'z') || (*l >= 'A' && *l <= 'Z') || (*l >= '0' && *l <= '9'))) l++;
     return l;
 }
-static int keyCmp(const char* a, const char* b) {
+int menuKeyCmp(const char* a, const char* b) {
     a = sortKey(a);
     b = sortKey(b);
     for (;; a++, b++) {
@@ -397,12 +389,13 @@ static int keyCmp(const char* a, const char* b) {
         if (ca != cb || !ca) return ca - cb;
     }
 }
-void Editor::sortMenu(MenuList& items) {
+}  // namespace ed
+void Editor::sortMenu(MenuList& items, int from) {
     const int n = (int)items.size();
     uint8_t idx[kMenuMax];
     for (int i = 0; i < n; i++) idx[i] = (uint8_t)i;
-    for (int i = 1; i < n; i++)
-        for (int k = i; k > 0 && keyCmp(items[idx[k - 1]].label.c_str(), items[idx[k]].label.c_str()) > 0; k--) {
+    for (int i = from + 1; i < n; i++)
+        for (int k = i; k > from && menuKeyCmp(items[idx[k - 1]].label.c_str(), items[idx[k]].label.c_str()) > 0; k--) {
             const uint8_t t = idx[k];
             idx[k] = idx[k - 1];
             idx[k - 1] = t;

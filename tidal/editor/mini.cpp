@@ -63,7 +63,7 @@ Control sameControl(MiniKey k) {
 
 Control MiniInput::screenControl(const Editor& ed, int i, bool shift) const {
     const Control screen = (Control)((int)Control::Screen0 + i);
-    if (i < 0 || i >= kWindow || overlay(ed)) return screen;
+    if (i < 0 || i >= kWindow || overlay(ed) || ed.instrHeld()) return screen;  // (Instrument held: the banks)
     if (armed(ed)) return padCtl(armBank_ * kPadCols + i);  // the new block's dN
     const Control slot = padCtl(bank_ * kPadCols + i);  // d1-d8 / d9-d16 (slotPad's layout)
     if (ed.playHeld()) return slot;
@@ -104,7 +104,6 @@ MiniTarget MiniInput::map(const Editor& ed, MiniKey k, bool shift) {
         case MiniKey::Fn3: return pressOf(Control::File, shift);
         case MiniKey::Fn4: return pressOf(Control::Config, shift);
         case MiniKey::Menu:
-            if (shift) return pressOf(Control::SmpLoad, true);  // the Tidal folders
             {
                 MiniTarget t;
                 t.kind = MiniTarget::ModuleMenu;
@@ -148,15 +147,32 @@ MiniTarget MiniInput::map(const Editor& ed, MiniKey k, bool shift) {
 
 MiniTarget MiniInput::press(const Editor& ed, MiniKey k, bool shift) {
     if (k >= MiniKey::Count) return {};
-    const MiniTarget t = map(ed, k, shift);
+    MiniTarget t = map(ed, k, shift);
+    if (k == MiniKey::Instr) {
+        instrShift_ = shift && !overlay(ed);
+        if (instrShift_ && ed.cursorOnSample()) {  // + / - may follow: stay on the sample until the release
+            t.late = true;
+            down_[(int)k] = t;
+            return {};
+        }
+    }
     down_[(int)k] = t;
     return t;
+}
+
+MiniInput::PlusMinus MiniInput::plusMinus(const Editor& ed, bool shift) {
+    MiniTarget& instr = down_[(int)MiniKey::Instr];
+    if (instr.late) instr = MiniTarget{};  // used with + / -: the release does nothing
+    if (!shift) return PlusMinus::Wheel;
+    if (!instrShift_) return PlusMinus::Volume;
+    return ed.cursorOnSample() ? PlusMinus::Slices : PlusMinus::Nothing;
 }
 
 MiniTarget MiniInput::release(MiniKey k) {
     if (k >= MiniKey::Count) return {};
     const MiniTarget t = down_[(int)k];
     down_[(int)k] = MiniTarget{};
+    if (k == MiniKey::Instr) instrShift_ = false;
     return t;
 }
 

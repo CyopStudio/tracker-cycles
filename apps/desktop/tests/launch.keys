@@ -1,0 +1,4 @@
+# Launch from the keyboard: Ctrl+E and Ctrl+L, letters = pads, F9-F12 =
+# when, Insert = save, Space = now, Delete = cancel, Esc = back to the code.
+Ctrl+E Ctrl+L last msg F11 last 1 last msg wait:50 F9 2 last Insert = msg
+Shift+1 msg wait:50 Delete last Down last Ctrl+R last Escape last msg print

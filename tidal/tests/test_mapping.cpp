@@ -553,6 +553,12 @@ void testAcid() {
     MEXPECT(o.e.vel == 127 && o.e.voices == 0, "plain MIDI line unchanged: vel %d flags %d", o.e.vel, o.e.voices);
     o = one(8, "n 0 # slid \"1\"");
     MEXPECT(o.e.voices == kEntrySlide && o.e.kind == EntryKind::Note, "slide flag: %d", o.e.voices);
+    o = one(8, "n 0 # legato 0.5 # slid \"1\"");
+    MEXPECT(o.e.dur == (uint32_t)kSpc, "a slide holds its whole step: %u", (unsigned)o.e.dur);
+    o = one(8, "n 0 # legato 0.5 # slid \"0\"");
+    MEXPECT(o.e.dur == (uint32_t)(kSpc / 2), "without a slide, legato counts: %u", (unsigned)o.e.dur);
+    o = one(8, "n 0 # legato 1.5 # slid \"1\"");
+    MEXPECT(o.e.dur == (uint32_t)(kSpc * 1.5f), "a longer legato stays: %u", (unsigned)o.e.dur);
     o = one(8, "n 0 # time \"0\" # slid \"t\"");
     MEXPECT(o.e.voices == (kEntrySlide | kEntryTie), "tie + slide flags: %d", o.e.voices);
     o = one(8, "n 0 # time \"1\"");

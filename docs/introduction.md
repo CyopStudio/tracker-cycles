@@ -22,7 +22,7 @@ It's a free firmware for the Original Tracker (MK66), built on Polyend's Tracker
   * The jog wheel changes values in steps that suit them: `gain` in 0.05, `cutoff` in semitones, `fast` along a ladder of tempos.
   * Insert adds a function in front or a control behind, depending on where you are.
   * Delete unwraps functions and operators without ever leaving a hole.
-* **Pads enter music.** In a number pattern the pads are a keyboard; in an `s` pattern they are your 48 instruments. Hold several to enter a chord.
+* **Pads enter music.** In a number pattern the pads are a keyboard; in an `s` pattern they are the 48 instruments of the page's bank. Hold several to enter a chord.
 * **One-press structure.**
   * Screen keys put brackets, alternations, polymeters or euclid rhythms around a step.
   * Shift + Screen adds step marks (`*2`, `/2`, `!2`, `@2`), a new layer `,` or a `?`.
@@ -35,6 +35,7 @@ It's a free firmware for the Original Tracker (MK66), built on Polyend's Tracker
 ### Performance
 
 * **Play evaluates** the block under the cursor. **Hold Pattern and press pads** to mute and unmute, with Shift to solo. Shift + Pattern alone is `hush`.
+* **Perform mode** turns the pads into moves on what plays, and **Launch** starts blocks from any page.
 * **Launch modes** bring a block in on the next cycle or at a chosen point (`jumpIn`, `jumpMod`).
 * **Several blocks per track**, to prepare the next idea while the current one plays.
 * **Tempo** with `setcps`. The MIDI clock out follows it.
@@ -48,12 +49,12 @@ It's a free firmware for the Original Tracker (MK66), built on Polyend's Tracker
   * `crush` and `shape`;
   * sample start and end, envelopes, pitch and slices.
 * **Polyphony when you want it.** `# voices 2` or `# voices 3` lets a track's notes overlap. The editor adds it for you when you bring in `jux`, `off`, echoes, stacks or chords. A load-aware limit keeps the audio safe.
-* **Tidal-style sample folders.** Copy folders of WAVs to `/Tidal/` on the card and load one as a sliced instrument, so `s "bd:3"` works as it does with SuperDirt.
-* **d9–d16 send MIDI** on channels 1–8: notes, chords, CCs, pitch bend, program changes and aftertouch, plus clock out.
+* **Tidal-style sample folders.** Select the WAVs of a folder in the Sample Loader and build one sliced instrument from them, so `s "bd:3"` works as it does with SuperDirt.
+* **m1–m8 send MIDI** on channels 1–8, or to your devices by name: notes, chords, CCs, pitch bend, program changes and aftertouch, plus clock in and out.
 
 ### Projects
 
-* Your code is saved with the project as `<Name>.tidal`, a plain Tidal file you can open on a computer.
+* Your code is saved with the project: a plain `.tidal` file per page, which you can open on a computer.
 * A working copy is saved a couple of seconds after every edit, so a power cut doesn't lose your set.
 * Stock projects open with their instruments and samples, and the stock firmware can still open them afterwards.
 
@@ -68,15 +69,15 @@ The Tracker runs the whole of Tidal's pattern model itself. Patterns are queried
 ## What's different from TidalCycles
 
 * The Tracker's sample engine replaces SuperDirt, so there are no SuperCollider synths. Playback speed is approximated with tuning, and the reverb and delay are shared by all tracks.
-* There are no lambdas, `let` or user-defined functions. Tuples are pairs only.
+* `let` names patterns and control chains at the top level only. There are no lambdas or user-defined functions. Tuples are pairs only.
 * Random functions follow Tidal's probabilities but produce different values.
-* At most 48 instruments and about 7.5 MB of sample memory.
+* 384 instruments in eight banks, with about 7.5 MB of sample memory for what plays and what the page needs.
 
 ---
 
 ## Getting started
 
-1. Copy `PolyendTracker_Cycles_1.0.1.ptf` to `/Firmware/` on the card and update from **Config → Firmware**.
+1. Copy `PolyendTracker_Cycles_1.2.0.ptf` to `/Firmware/` on the card and update from **Config → Firmware**.
 2. Press **Shift + pad 1** to go to `d1`, then **Instrument** to start a block with your first sample.
 3. Turn the jog wheel to change things, tap pads to enter steps, and press **Play**.
 
