@@ -1,9 +1,9 @@
--- PIANO on Tracker Synths: the piano of SuperDirt's `superpiano` as an engine
+-- CPiano on Tracker Synths: the piano of SuperDirt's `superpiano` as an engine
 -- muffle, stereo and detune are superpiano's, with its values. A velocity of 100 is its 1.
 -- Its decay goes with the length of a note: 0.1 for one second, 0.05 for half of one.
 -- Patches: # progNum N, with the number that the module shows. Not one of the module's
 -- first eight engines: give it to a synth there, on this channel.
-name    piano
+name    cpiano
 type    poly
 channel 10
 
