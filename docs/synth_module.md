@@ -714,7 +714,10 @@ its tracker-cycles file. It also runs in the normal Community Edition firmware.
   be given other parameters in the patch editor.
   A value stays until the next one in that column, so put a 0 (Octave: 64) on the step after it.
   Slide goes on the note that is slid *to*; `slid` in tracker-cycles goes on the note before it.
-  Other instruments' MIDI can use CC 105 to 107, or 88 to 90.
+- **By step, over MIDI to Tracker Synths**: CC 105 to 107, or 88 to 90, are Slide, Accent and Octave with the same
+  values. Each only counts for the note it comes with, just before or after it. The next note without it goes back to
+  what the patch has. Nothing changes until that note, so one that still sounds keeps its accent and octave.
+  Cutoff, Resonance and Env Mod stay until they are changed. To keep slide on, turn on Step Slide in the patch.
 - **Its screen**: a filter sweep with and without an accent, three accents in a row, the slide, what the drive does
   to a sine, and the unit. The arrow keys and the value buttons change the values below them.
 - **Slides from tracker-cycles** need the note to last its whole step. Up to version 1.2 a `legato` below 1

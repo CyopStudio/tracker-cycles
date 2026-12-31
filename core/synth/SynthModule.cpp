@@ -415,6 +415,7 @@ bool SynthModule::usePatch(int i, int typeId, std::shared_ptr<Patch> patch)
     slot.voices = std::min(static_cast<int>(slot.voices), slot.maxVoices);
     slot.generation++;
     mapControls(i);
+    findStepMacros(i);
     if (changed)
     {
         listPatches(i);
@@ -502,6 +503,37 @@ void SynthModule::mapControls(int i)
     }
 }
 
+// The macros that move nothing but one of the parameters called "Step ...". They can be assigned in
+// the patch editor, so this is for each patch. The slot has to be held, or the audio locked.
+void SynthModule::findStepMacros(int i)
+{
+    auto& slot = slots[i];
+    const auto& metadata = slot.patchData->getMetadata();
+    slot.stepMacros = {};
+    size_t found = 0;
+    const int macros = std::min<int>(metadata.macros.size(), polysynth::kUserMacroCount);
+    for (int m = 0; m < macros && found < slot.stepMacros.size(); m++)
+    {
+        int param = -1;
+        int count = 0;
+        for (const auto& modifier : metadata.macros[m].modifiers)
+        {
+            if (modifier.paramId)
+            {
+                param = *modifier.paramId;
+                count++;
+            }
+        }
+        if (count == 1 && param >= 0 && param < std::min<int>(metadata.params.size(), kNoParam) &&
+            metadata.params[param].displayName.starts_with("Step "))
+        {
+            slot.stepMacros[found++] = { .cc = static_cast<uint8_t>(Patch::Metadata::Macro::kMacroCCStart + m),
+                                         .neutral = static_cast<uint8_t>(metadata.macros[m].bipolar ? 64 : 0),
+                                         .param = static_cast<uint8_t>(param) };
+        }
+    }
+}
+
 // The slot has to be held.
 void SynthModule::loadPatch(int i, int patch)
 {
@@ -517,6 +549,7 @@ void SynthModule::loadPatch(int i, int patch)
         slot.generation++;
     }
     host.lockAudio();
+    findStepMacros(i);
     if (loaded)
     {
         slot.patch = patch;
@@ -811,6 +844,7 @@ void SynthModule::endEdit(bool edited)
     slots[i].controls.fill(kUnknown);
     editing = -1;
     editorBusy = nullptr;
+    findStepMacros(i);
     host.unlockAudio();
 }
 
@@ -1136,6 +1170,7 @@ void SynthModule::handle(int i, const Event& event)
     switch (event.message)
     {
         case Message::kNoteOn:
+            endStepMacros(i);
             slot.lastNote = event.data1;
             slot.noteCount = slot.noteCount + 1;
             slot.sounding[event.data1] = true;
@@ -1164,9 +1199,38 @@ void SynthModule::handle(int i, const Event& event)
     notes.send(i, out, note);
 }
 
+// Slide, accent and octave only count for the note they come with. The others go back to the patch's
+// own. One that comes after its note is still in time: the engine starts the note again.
+void SynthModule::endStepMacros(int i)
+{
+    // A sequencer that sends them first does so in the same step. Two batches of notes may be late.
+    constexpr uint32_t kTogether = 9; // blocks, 26 ms
+    for (auto& macro : slots[i].stepMacros)
+    {
+        if (macro.moved && blockCounter - macro.block > kTogether)
+        {
+            macro.moved = false;
+            MidiEvent out = { .type = MidiEvent::Type::kControlChange, .channel = static_cast<uint8_t>(i), .data = {} };
+            out.data.controlChange = { .id = macro.cc, .value = macro.neutral };
+            notes.send(i, out, 0);
+        }
+    }
+}
+
 void SynthModule::control(int i, uint8_t number, uint8_t value)
 {
     auto& slot = slots[i];
+    for (auto& macro : slot.stepMacros)
+    {
+        // The parameter's own number does the same, so that it doesn't change the patch.
+        if (macro.cc != 0 && (number == macro.cc || (number < kControls && slot.params[number] == macro.param)))
+        {
+            number = macro.cc;
+            macro.moved = value != macro.neutral;
+            macro.block = blockCounter;
+            break;
+        }
+    }
     if (number == kVolumeCC)
     {
         slot.level = (value * kMaxLevel + 63) / 127;

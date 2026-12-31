@@ -736,7 +736,7 @@ void testTb303()
     expect(play(20).peak() < 0.001f, "a note hangs after a slide", slot);
 
     // Slide, accent and octave by macro, as a pattern of the Tracker sends them: the last note ends,
-    // the next one starts, and then come the macros. A value stays until the next one.
+    // the next one starts, and then come the macros.
     constexpr uint8_t kSlideMacro = 105;
     constexpr uint8_t kAccentMacro = 106;
     constexpr uint8_t kOctaveMacro = 107;
@@ -799,6 +799,55 @@ void testTb303()
         send(slot, Message::kNoteOff, 60);
         play(300);
     }
+
+    // They only count for their own note, whether they come before or after it, by either number.
+    for (const int step : { 0, 1, 2, 3 })
+    {
+        const auto steps = [&]
+        {
+            send(slot, Message::kControl, step < 2 ? kOctaveMacro : 90, 96);
+            send(slot, Message::kControl, step < 2 ? kAccentMacro : 89, 127);
+        };
+        if (step % 2 == 0)
+        {
+            steps();
+        }
+        send(slot, Message::kNoteOn, 48, 80);
+        if (step % 2 == 1)
+        {
+            steps();
+        }
+        play(20);
+        const float with = pitch();
+        send(slot, Message::kNoteOff, 48);
+        play(8);
+        send(slot, Message::kNoteOn, 48, 80);
+        play(20);
+        const float without = pitch();
+        send(slot, Message::kNoteOff, 48);
+        play(300);
+        printf("octave for one step: %.0f Hz, then %.0f Hz\n", with, without);
+        expect(std::fabs(with - 261.6f) < 8 && std::fabs(without - 130.8f) < 5, "octave for one step", slot);
+    }
+    // The slide goes with the step as well: the third note starts at its own pitch.
+    send(slot, Message::kNoteOn, 48, 80);
+    play(40);
+    float third = 0;
+    for (const int note : { 60, 48 })
+    {
+        send(slot, Message::kNoteOff, 108 - note);
+        send(slot, Message::kNoteOn, note, 80);
+        if (note == 60)
+        {
+            send(slot, Message::kControl, kSlideMacro, 127);
+        }
+        third = pitch();
+        play(40);
+    }
+    send(slot, Message::kNoteOff, 48);
+    play(600);
+    printf("after a slide: %.0f Hz\n", third);
+    expect(std::fabs(third - 130.8f) < 5, "slide for one step", slot);
 
     // Instructions in a block, with one held note. "None" is what the module itself takes.
     const auto cost = [](int s)

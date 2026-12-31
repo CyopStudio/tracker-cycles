@@ -274,6 +274,16 @@ class SynthModule
         // Audio interrupt only (or with the slot held).
         EventQueue events;
         std::array<uint8_t, kControls> controls{}; // the last value of each CC
+        // The macros for single steps, as the TB303's slide, accent and octave.
+        struct StepMacro
+        {
+            uint8_t cc = 0;          // 0 = there is none
+            uint8_t neutral = 0;     // changes nothing
+            uint8_t param = kNoParam; // which one it moves
+            bool moved = false;
+            uint32_t block = 0; // when it came
+        };
+        std::array<StepMacro, 3> stepMacros{};
         bool notesDeferred = false;
         std::bitset<128> sounding; // notes that are held
         std::array<float, 2> gain{};
@@ -308,6 +318,8 @@ class SynthModule
                 editorBusy->load(std::memory_order_acquire));
     }
     void mapControls(int slot);
+    void findStepMacros(int slot);
+    void endStepMacros(int slot);
     void applyVoices(int slot);
     void applySetup(Setup setup);
     [[nodiscard]] std::string setupPatch(int slot) const;
