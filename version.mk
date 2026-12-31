@@ -1,6 +1,8 @@
 # Polyend Tracker Community Edition (CE) Centralized Version Configuration
 
-EDITION_NAME := CE
+# CE303 = CE with the built-in TB303 for the Original Tracker. The version numbers below are CE's own:
+# don't change them here, they come with each merge of CE (docs/ce303.md).
+EDITION_NAME := CE303
 VER_ROOT_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 BUILD_TAG    ?= $(shell git -C "$(VER_ROOT_DIR)" rev-parse --short=7 HEAD 2>/dev/null || date +"%Y%m%d")
 
