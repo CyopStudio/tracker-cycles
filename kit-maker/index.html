@@ -1,0 +1,919 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Build beat-sliced .pti instruments for the Polyend Tracker from your own samples, in the browser.">
+<title>PTI Kit Maker</title>
+<style>
+:root{
+  --bg:#17191b; --panel:#1f2225; --pad:#2a2e32; --pad-empty:#1c1f21; --line:#363b40;
+  --text:#eceeec; --dim:#9aa19f; --hot:#ff5a36; --wave:#c9d2cd; --ok:#7fc99a; --warn:#f0b849;
+  --mono:ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;
+  --sans:"Segoe UI",system-ui,-apple-system,sans-serif;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 var(--sans);display:flex;flex-direction:column;min-height:100vh}
+button,input,select{font:inherit;color:inherit}
+button,select,input[type=text],input[type=number]{background:var(--pad);border:1px solid var(--line);border-radius:4px;padding:6px 11px;min-height:34px}
+button{cursor:pointer;white-space:nowrap}
+button:hover:not(:disabled){border-color:var(--dim)}
+button:disabled{opacity:.4;cursor:default}
+button.primary{background:var(--hot);border-color:var(--hot);color:#1a0b06;font-weight:600}
+button.primary:hover:not(:disabled){background:#ff7354}
+:focus-visible{outline:2px solid var(--text);outline-offset:2px}
+header{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:end;padding:14px 18px;border-bottom:1px solid var(--line)}
+header h1{font-size:17px;font-weight:600;margin:0;align-self:center}
+.field{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--dim)}
+.field>input,.field>select{font-size:14px;color:var(--text)}
+#name{width:200px}
+#device{width:210px}
+#chans{width:120px}
+.acts{display:flex;flex-wrap:wrap;gap:8px}
+.spacer{flex:1}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 18px}
+.meter{color:var(--dim);font-variant-numeric:tabular-nums}
+.meter b{color:var(--text);font-weight:600}
+.meter.over,.meter.over b{color:var(--warn)}
+main{flex:1;padding:0 18px 18px;display:flex;flex-direction:column;gap:14px}
+#grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:6px}
+.pad{position:relative;height:92px;background:var(--pad);border:1px solid var(--line);border-radius:5px;padding:5px 6px;text-align:left;overflow:hidden;display:flex;flex-direction:column;cursor:grab;user-select:none;min-width:0;min-height:0}
+.pad.empty{background:var(--pad-empty);border-color:#24282b;cursor:default;color:#59605f}
+.pad .top{display:flex;justify-content:space-between;font:11px/1.2 var(--mono);color:var(--dim)}
+.pad.empty .top{color:#4d5452}
+.pad canvas{width:100%;height:36px;flex:none;margin:3px 0;pointer-events:none}
+.pad .nm{font-size:12px;line-height:1.2;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere;white-space:normal}
+.pad.sel{border-color:var(--text);box-shadow:inset 0 0 0 1px var(--text)}
+.pad.play{background:var(--hot);border-color:var(--hot);color:#1a0b06}
+.pad.play .top{color:#1a0b06}
+.pad.drag{opacity:.35}
+.pad.swap{border-color:var(--hot);box-shadow:inset 0 0 0 2px var(--hot)}
+.pad.swap::after{content:"Replace";position:absolute;inset:auto 0 0 0;background:var(--hot);color:#1a0b06;font-size:12px;font-weight:600;text-align:center;padding:2px}
+.pad.drag.off{opacity:1;border-color:var(--warn);background:transparent}
+.pad.drag.off>*{opacity:.25}
+.pad.drag.off::after{content:"Remove";position:absolute;inset:0;display:grid;place-items:center;color:var(--warn);font-size:13px;font-weight:600}
+.pad.before::before,.pad.after::after{content:"";position:absolute;top:0;bottom:0;width:4px;background:var(--hot)}
+.pad.before::before{left:0}.pad.after::after{right:0}
+#hint{border:1px dashed #4a5155;border-radius:6px;padding:26px 20px;text-align:center;color:var(--dim)}
+#hint strong{display:block;color:var(--text);font-size:17px;font-weight:600;margin-bottom:4px}
+body.over #hint,body.over #grid{outline:2px solid var(--hot);outline-offset:4px;border-radius:6px}
+#detail{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px 14px}
+#detail .row{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:end}
+#itemName{width:220px}
+#wave{width:100%;height:130px;display:block;margin:10px 0;background:#141617;border-radius:4px;touch-action:none;cursor:ns-resize}
+.num{width:84px}
+.check{display:flex;gap:6px;align-items:center;min-height:34px}
+.check input{accent-color:var(--hot);width:16px;height:16px;margin:0}
+#msg{flex:1 1 260px;min-height:22px;padding-left:6px;color:var(--dim)}
+#msg.bad{color:var(--warn)}#msg.good{color:var(--ok)}
+dialog{background:var(--panel);color:var(--text);border:1px solid #4a5155;border-radius:8px;padding:18px 20px;width:min(720px,calc(100vw - 32px));max-height:calc(100vh - 40px)}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+dialog h2{margin:0 0 6px;font-size:17px;font-weight:600}
+dialog p{margin:6px 0 12px;color:var(--dim);max-width:64ch}
+#slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:4px;max-height:44vh;overflow:auto;margin:10px 0;padding:3px}
+#slots button{text-align:left;overflow:hidden;text-overflow:ellipsis;padding:4px 8px;min-height:32px;font-size:13px}
+#slots button span{font-family:var(--mono);color:var(--dim);margin-right:7px}
+#slots button.free{background:transparent;color:var(--dim)}
+#slots button[aria-pressed=true]{outline:2px solid var(--hot);outline-offset:0;color:var(--text)}
+.foot{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;align-items:center;margin-top:12px}
+.mem{height:12px;border-radius:3px;background:#101213;border:1px solid var(--line);display:flex;overflow:hidden}
+.mem i{display:block;height:100%;flex:none}
+.mem .was{background:#8b9491}.mem .kit{background:var(--hot);min-width:2px}
+.mem.over{border-color:var(--warn)}
+#kitMem{padding:0 18px 12px;display:grid;grid-template-columns:1fr auto;gap:12px;align-items:center}
+#projMem{margin:10px 0 6px}
+.key::before{content:"";display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;background:var(--hot)}
+.key.was::before{background:#8b9491}
+.warnline{color:var(--warn)!important}
+@media(max-width:900px){#grid{grid-template-columns:repeat(6,minmax(0,1fr))}}
+@media(max-width:520px){#grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+<header>
+  <h1>PTI Kit Maker</h1>
+  <label class="field">Instrument name<input type="text" id="name" maxlength="31" value="New kit" spellcheck="false"></label>
+  <label class="field">Play mode<select id="mode"><option value="5">Beat Slice</option><option value="4">Slice</option></select></label>
+  <label class="field">Device<select id="device"></select></label>
+  <label class="field">Audio<select id="chans"><option value="1">Mono</option><option value="2">Stereo</option></select></label>
+  <span class="spacer"></span>
+  <div class="acts">
+  <button id="wavs" disabled>Export WAVs</button>
+  <button id="save" disabled>Save .pti</button>
+  <button id="project" class="primary" disabled>Add to project</button>
+  </div>
+</header>
+<div class="bar">
+  <button id="add">Add files</button>
+  <button id="playAll" disabled>Play all</button>
+  <button id="sort" disabled>Sort by name</button>
+  <button id="trimAll" disabled>Trim all silence</button>
+  <label class="check">below <select id="level" aria-label="Silence level"><option value="-60">-60 dB</option><option value="-48">-48 dB</option><option value="-36">-36 dB</option></select></label>
+  <button id="undo" disabled>Undo</button>
+  <button id="clear" disabled>Clear</button>
+  <div id="msg" role="status" aria-live="polite"></div>
+  <span class="meter" id="meter"></span>
+  <input type="file" id="file" multiple hidden accept="audio/*,.wav,.aif,.aiff,.aifc,.flac,.mp3,.ogg,.m4a,.pti">
+</div>
+<div id="kitMem"><div class="mem" role="img"></div><span class="meter" id="memText"></span></div>
+<main>
+  <div id="hint"><strong>Drop samples here</strong>WAV, AIFF, FLAC, MP3 or OGG, up to 48. Each one becomes a slice. Drop a .pti to open its slices.<br>Your files stay on this computer. Unofficial tool, not made by Polyend.</div>
+  <div id="grid"></div>
+  <section id="detail" hidden aria-label="Selected slice">
+    <div class="row">
+      <label class="field">Slice name<input type="text" id="itemName" spellcheck="false"></label>
+      <label class="field">Gain (dB)<input type="number" id="gain" class="num" step="0.5" min="-60" max="24"></label>
+      <label class="field">Pitch (semitones)<input type="number" id="pitch" class="num" step="1" min="-24" max="24"></label>
+      <label class="field">Fade out (ms)<input type="number" id="fade" class="num" step="1" min="0" max="5000"></label>
+      <label class="check"><input type="checkbox" id="norm">Normalise</label>
+      <label class="check"><input type="checkbox" id="rev">Reverse</label>
+      <span class="spacer"></span>
+      <span class="check" role="group" aria-label="Zoom">Zoom <button id="zOut" aria-label="Zoom out">&minus;</button><button id="zIn" aria-label="Zoom in">+</button><button id="zFit">Fit</button></span>
+      <span class="meter" id="itemInfo"></span>
+    </div>
+    <canvas id="wave" title="Drag the ends to trim. Drag up or down to zoom, sideways to scroll. Click to play." aria-label="Waveform. Drag either end to trim, or drag up and down to zoom."></canvas>
+    <div class="row">
+      <button id="left" aria-label="Move earlier">Move left</button>
+      <button id="right" aria-label="Move later">Move right</button>
+      <button id="trimSil">Trim silence</button>
+      <button id="untrim">Reset trim</button>
+      <button id="dup">Duplicate</button>
+      <label class="check">Chop into <select id="chopN"><option>2</option><option>4</option><option selected>8</option><option>16</option><option>32</option></select></label>
+      <button id="chop">Chop</button>
+      <span class="spacer"></span>
+      <button id="del">Remove</button>
+    </div>
+  </section>
+</main>
+
+<dialog id="dlg" aria-labelledby="dlgT">
+  <h2 id="dlgT">Add to project</h2>
+  <p id="dlgInfo"></p>
+  <label class="field" style="margin-bottom:10px">Instrument name<input type="text" id="dlgName" maxlength="31" spellcheck="false"></label>
+  <label class="field" id="projWrap" hidden>Project<select id="projSel"></select></label>
+  <div id="slots" role="group" aria-label="Instrument slot"></div>
+  <p id="slotInfo"></p>
+  <div id="projMem" class="mem" role="img"></div>
+  <div class="meter" id="projMemText"></div>
+  <div class="foot"><button id="dlgFolder">Choose another folder</button><span class="spacer"></span><button id="dlgCancel">Cancel</button><button id="dlgOk" class="primary">Add</button></div>
+</dialog>
+
+<script id="core">
+"use strict";
+/* File format and audio maths. No DOM in here, so it can be tested on its own. */
+const PTI = (() => {
+  const RATE = 44100, MAX_SLICES = 48, HEADER = 392, NAME_MAX = 31;
+  const GUARD = 8; // silent frames each side of a slice point
+
+  // Same arithmetic as the firmware: slice points are 16-bit fractions of the length, in 32-bit float.
+  const f = Math.fround;
+  const slicePos = (s, len) => Math.floor(f(s * f(f(len) / 65535)));
+
+  function cleanName(s) {
+    s = String(s).normalize("NFKD").replace(/[^\x20-\x7e]/g, "").replace(/[\\/:*?"<>|]/g, "-").replace(/\s+/g, " ");
+    return s.slice(0, NAME_MAX).replace(/^[ .]+|[ .]+$/g, "");
+  }
+
+  const crcT = new Uint32Array(256).map((_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n; });
+  function crc32(b) { let c = ~0; for (const x of b) c = crcT[(c ^ x) & 255] ^ (c >>> 8); return ~c >>> 0; }
+
+  /* Place each clip so that its slice point lands in silence just before it.
+     Without this a slice point could fall inside the previous sample. */
+  function layout(lengths) {
+    const n = lengths.length;
+    const sum = lengths.reduce((a, b) => a + b, 0);
+    let total = sum, step = 0;
+    for (let i = 0; i < 8; i++) { step = Math.ceil(total / 65535) + 1; total = sum + n * (2 * GUARD + step + 1) + GUARD; }
+    const points = [], starts = [];
+    let end = 0;
+    for (let i = 0; i < n; i++) {
+      let s = 0;
+      if (i) {
+        const want = end + GUARD;
+        s = Math.max(0, Math.floor(want / total * 65535) - 2);
+        while (slicePos(s, total) < want) s++;
+      }
+      const start = slicePos(s, total) + GUARD;
+      points.push(s); starts.push(start);
+      end = start + lengths[i];
+    }
+    if (end > total || points[n - 1] > 65535) throw new Error("Slice layout does not fit");
+    return { points, starts, total };
+  }
+
+  /* clips: [{ch:[Float32Array] or [L,R]}] -> bytes of a .pti */
+  function build({ name, mode = 5, channels = 1, clips }) {
+    if (!clips.length || clips.length > MAX_SLICES) throw new Error("An instrument needs 1 to 48 slices");
+    name = cleanName(name);
+    if (!name) throw new Error("The instrument needs a name");
+    const { points, starts, total } = layout(clips.map(c => c.ch[0].length));
+    const buf = new ArrayBuffer(HEADER + total * channels * 2);
+    const d = new DataView(buf), u8 = new Uint8Array(buf);
+    const u16 = (o, v) => d.setUint16(o, v, true), u32 = (o, v) => d.setUint32(o, v, true), fl = (o, v) => d.setFloat32(o, v, true);
+    u8.set([0x54, 0x49]); u16(2, 1);           // "TI", type: instrument
+    u8.set([1, 5, 0, 1], 4);                   // firmware version
+    u8.set([9, 9, 9, 9], 8);                   // structure version
+    u16(12, 372);
+    u8[16] = 1;                                // active
+    for (let i = 0; i < name.length; i++) u8[21 + i] = name.charCodeAt(i);
+    u32(60, total); u16(64, 2048);
+    u8[76] = mode; u16(78, 0); u16(80, 1); u16(82, 65534); u16(84, 65535);
+    for (let e = 0; e < 6; e++) {              // envelopes: amount, delay, attack, hold, decay, sustain, release, loop, enable
+      const o = 92 + e * 20;
+      fl(o, 1); u16(o + 6, e ? 3000 : 10); fl(o + 12, 1); u16(o + 16, 1000); u8[o + 19] = e ? 0 : 1;
+      u8[212 + e * 8] = 2; fl(216 + e * 8, 0.5);
+    }
+    fl(260, 1); u8[272] = 50; u16(276, 50);
+    points.forEach((p, i) => u16(280 + i * 2, p));
+    u8[376] = points.length; u16(378, 441); u8[386] = 16;
+    u32(388, crc32(u8.subarray(0, 388)));
+    const pcm = new Int16Array(buf, HEADER);   // little-endian; stereo is all left, then all right
+    for (let c = 0; c < channels; c++) clips.forEach((clip, i) => {
+      const src = clip.ch, at = c * total + starts[i], n = src[0].length;
+      for (let k = 0; k < n; k++) {
+        const v = channels === 1 && src.length > 1 ? (src[0][k] + src[1][k]) / 2 : (src[c] || src[0])[k];
+        pcm[at + k] = Math.max(-32768, Math.min(32767, Math.round(v * 32767)));
+      }
+    });
+    return { bytes: u8, points, starts, total };
+  }
+
+  /* 16-bit WAV */
+  function wav(ch) {
+    const n = ch[0].length, c = ch.length, buf = new ArrayBuffer(44 + n * c * 2), d = new DataView(buf);
+    const tag = (o, t) => { for (let i = 0; i < 4; i++) d.setUint8(o + i, t.charCodeAt(i)); };
+    tag(0, "RIFF"); d.setUint32(4, 36 + n * c * 2, true); tag(8, "WAVE"); tag(12, "fmt "); d.setUint32(16, 16, true);
+    d.setUint16(20, 1, true); d.setUint16(22, c, true); d.setUint32(24, RATE, true); d.setUint32(28, RATE * c * 2, true);
+    d.setUint16(32, c * 2, true); d.setUint16(34, 16, true); tag(36, "data"); d.setUint32(40, n * c * 2, true);
+    for (let i = 0; i < n; i++) for (let k = 0; k < c; k++) d.setInt16(44 + (i * c + k) * 2, Math.max(-32768, Math.min(32767, Math.round(ch[k][i] * 32767))), true);
+    return new Uint8Array(buf);
+  }
+
+  function parse(ab) {
+    const d = new DataView(ab), u8 = new Uint8Array(ab);
+    if (ab.byteLength <= HEADER || u8[0] !== 0x54 || u8[1] !== 0x49) throw new Error("not a Tracker instrument with audio");
+    const headerSize = d.getUint16(12, true) + 20;
+    if (headerSize !== 392 && headerSize !== 388) throw new Error("unknown instrument version");
+    let name = ""; for (let i = 21; i < 52 && u8[i]; i++) name += String.fromCharCode(u8[i]);
+    const bytes = ab.byteLength - headerSize;
+    let len = d.getUint32(60, true);
+    const stereo = len > 0 && len * 4 === bytes;
+    if (!stereo) len = bytes >> 1;
+    const pcm = new DataView(ab, headerSize);
+    const ch = [];
+    for (let c = 0; c < (stereo ? 2 : 1); c++) {
+      const a = new Float32Array(len);
+      for (let i = 0; i < len; i++) a[i] = pcm.getInt16((c * len + i) * 2, true) / 32767;
+      ch.push(a);
+    }
+    const mode = u8[76], count = Math.min(u8[376], MAX_SLICES);
+    const pts = [];
+    if ((mode === 4 || mode === 5) && count) for (let i = 0; i < count; i++) pts.push(Math.min(len, slicePos(d.getUint16(280 + i * 2, true), len)));
+    else pts.push(0);
+    const regions = pts.map((p, i) => [p, i + 1 < pts.length ? pts[i + 1] : len]).filter(([a, b]) => b > a)
+      .map(([a, b]) => trimZeros(ch, a, b)).filter(Boolean);
+    return { name, mode, ch, regions };
+  }
+
+  /* Sample memory an instrument takes once loaded. The Community Edition keeps only the
+     start of a streamed instrument (flag 'S') in memory. */
+  function memoryOf(head, fileSize, dev) {
+    const d = new DataView(head.buffer, head.byteOffset, head.byteLength);
+    if (head.length < 80 || head[0] !== 0x54 || head[1] !== 0x49) return Math.max(0, fileSize - HEADER);
+    const data = Math.max(0, fileSize - d.getUint16(12, true) - 20), len = d.getUint32(60, true), mode = head[76];
+    const stereo = len > 0 && len * 4 === data, frames = stereo ? len : data >> 1, ch = stereo && dev.stereo ? 2 : 1;
+    const streams = !dev.noStream && head[75] === 0x53 && frames > 32768 && mode < 6 && (mode < 4 || dev.stereo);
+    return (streams ? 32768 : frames) * 2 * ch;
+  }
+
+  function trimZeros(ch, a, b, level = 0) {
+    const quiet = i => ch.every(c => Math.abs(c[i]) <= level);
+    while (a < b && quiet(a)) a++;
+    while (b > a && quiet(b - 1)) b--;
+    return b > a ? [a, b] : null;
+  }
+
+  /* Uncompressed AIFF / AIFC, which browsers do not decode */
+  function parseAiff(ab) {
+    const d = new DataView(ab), tag = o => String.fromCharCode(d.getUint8(o), d.getUint8(o + 1), d.getUint8(o + 2), d.getUint8(o + 3));
+    if (ab.byteLength < 12 || tag(0) !== "FORM" || !/^AIF[FC]$/.test(tag(8))) return null;
+    let com = null, snd = null;
+    for (let o = 12; o + 8 <= ab.byteLength;) {
+      const size = d.getUint32(o + 4), at = o + 8;
+      if (tag(o) === "COMM") {
+        const e = d.getUint16(at + 8) & 0x7fff, hi = d.getUint32(at + 10), lo = d.getUint32(at + 14);
+        com = { ch: d.getUint16(at), bits: d.getUint16(at + 6), rate: (hi * 2 ** 32 + lo) * 2 ** (e - 16383 - 63), type: tag(8) === "AIFC" ? tag(at + 18) : "NONE" };
+      } else if (tag(o) === "SSND") snd = { at: at + 8 + d.getUint32(at), end: Math.min(ab.byteLength, at + size) };
+      o = at + size + (size & 1);
+    }
+    if (!com || !snd || !com.ch) throw new Error("damaged AIFF file");
+    const le = com.type === "sowt", flt = /^fl32$/i.test(com.type);
+    if (!le && !flt && com.type !== "NONE" && com.type !== "twos") throw new Error("compressed AIFF is not supported");
+    const w = Math.ceil(com.bits / 8), n = Math.floor((snd.end - snd.at) / (w * com.ch));
+    const ch = Array.from({ length: Math.min(2, com.ch) }, () => new Float32Array(n));
+    const get = { 1: o => d.getInt8(o) / 128, 2: o => d.getInt16(o, le) / 32768,
+      3: o => (le ? d.getInt8(o + 2) * 65536 + d.getUint16(o, true) : d.getInt8(o) * 65536 + d.getUint16(o + 1)) / 8388608,
+      4: o => flt ? d.getFloat32(o) : d.getInt32(o, le) / 2147483648 }[w];
+    if (!get) throw new Error("unsupported AIFF bit depth");
+    ch.forEach((a, c) => { for (let i = 0; i < n; i++) a[i] = get(snd.at + (i * com.ch + c) * w); });
+    return { rate: com.rate, ch };
+  }
+
+  /* Windowed-sinc resampler. ratio > 1 is faster playback: higher and shorter. */
+  function resample(x, ratio) {
+    if (Math.abs(ratio - 1) < 1e-9) return x;
+    const cut = Math.min(1, 1 / ratio), half = Math.ceil(16 / cut), n = Math.max(1, Math.round(x.length / ratio)), y = new Float32Array(n);
+    const RES = 256, table = new Float32Array(half * RES + 2);
+    for (let i = 0; i < table.length; i++) {
+      const t = i / RES, p = Math.PI * t * cut;
+      table[i] = t >= half ? 0 : (t ? Math.sin(p) / p : 1) * cut * (0.5 + 0.5 * Math.cos(Math.PI * t / half));
+    }
+    for (let i = 0; i < n; i++) {
+      const c = i * ratio, a = Math.max(0, Math.ceil(c - half)), b = Math.min(x.length - 1, Math.floor(c + half));
+      let s = 0;
+      for (let k = a; k <= b; k++) { const q = Math.abs(k - c) * RES, j = q | 0; s += x[k] * (table[j] + (table[j + 1] - table[j]) * (q - j)); }
+      y[i] = s;
+    }
+    return y;
+  }
+
+  /* One slice's edits, applied in order */
+  function render(ch, p) {
+    let out = ch.map(c => c.slice(p.start, p.end));
+    if (p.reverse) out.forEach(c => c.reverse());
+    if (p.pitch) out = out.map(c => resample(c, 2 ** (p.pitch / 12)));
+    let g = 10 ** (p.gain / 20);
+    if (p.normalise) {
+      let pk = 0; for (const c of out) for (const v of c) { const a = Math.abs(v); if (a > pk) pk = a; }
+      if (pk) g *= 0.99 / pk;
+    }
+    const n = out[0].length, fade = Math.min(n, Math.round(p.fade * RATE / 1000));
+    let peak = 0;
+    for (const c of out) for (let i = 0; i < n; i++) {
+      let v = c[i] * g;
+      if (i >= n - fade) v *= (n - 1 - i) / fade;
+      c[i] = v;
+      const a = Math.abs(v); if (a > peak) peak = a;
+    }
+    return { ch: out, peak };
+  }
+  return { RATE, MAX_SLICES, HEADER, cleanName, crc32, layout, build, wav, parse, parseAiff, resample, render, slicePos, trimZeros, memoryOf };
+})();
+</script>
+
+<script id="app">
+"use strict";
+const $ = id => document.getElementById(id);
+const NOTE = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const noteName = i => NOTE[i % 12] + (2 + Math.floor(i / 12));      // slice 1 is C2 (note 24)
+// Sample memory in KB, from the firmware source (SAMPLE_MEMORY_SIZE)
+const DEVICES = {
+  og: { name: "Tracker (original)", kb: 11520, stereo: false },
+  imx: { name: "Mini / Tracker+, Polyend firmware", kb: 61376, stereo: true, noStream: true },
+  imxce: { name: "Mini / Tracker+, Community Edition", kb: 55104, stereo: true, streams: true },
+  minicyc: { name: "Mini, Tracker Cycles", kb: 51008, stereo: true, streams: true },
+};
+const dev = () => DEVICES[$("device").value], cap = () => dev().kb * 1024;
+const ctx = new AudioContext({ sampleRate: PTI.RATE });
+let items = [], sel = null, nextId = 1, dirty = false;
+const history = [];
+
+const byId = id => items.find(x => x.id === id);
+const natural = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+function msg(t, kind = "") { $("msg").textContent = t; $("msg").className = kind; }
+
+/* Items are never changed in place: an edit swaps in a new object, so undo is a list of arrays. */
+let lastTag = "";
+function commit(next, tag = "") {
+  if (!tag || tag !== lastTag) { history.push(items); if (history.length > 100) history.shift(); }
+  const seq = voice && voice.all && voice.now();
+  lastTag = tag; items = next; dirty = true;
+  if (!byId(sel)) sel = items.length ? items[0].id : null;
+  draw();
+  if (seq) { stop(); const i = items.findIndex(x => x.id === seq); if (i >= 0) playAll(i); }   // keep playing, with the edit
+}
+const edit = (id, patch, tag) => commit(items.map(x => x.id === id ? { ...x, ...patch, out: null } : x), tag && tag + id);
+function newItem(name, ch, start = 0, end = ch[0].length, fade = 3) {
+  return { id: nextId++, name, ch, start, end, gain: 0, pitch: 0, fade, normalise: false, reverse: false, out: null };
+}
+const out = it => it.out || (it.out = PTI.render(it.ch, it));
+
+/* ---------- loading ---------- */
+async function toRate(ch, rate) {
+  if (Math.abs(rate - PTI.RATE) < 0.5) return ch;
+  return ch.map(c => PTI.resample(c, rate / PTI.RATE));
+}
+async function loadFile(file) {
+  const ab = await file.arrayBuffer(), base = file.name.replace(/\.[^.]+$/, "");
+  if (/\.pti$/i.test(file.name)) {
+    const p = PTI.parse(ab);
+    return { pti: p.name || base, made: p.regions.map(([a, b], i) => newItem(p.regions.length > 1 ? `${p.name || base} ${i + 1}` : p.name || base, p.ch, a, b, 0)) };
+  }
+  let ch;
+  const aiff = PTI.parseAiff(ab);
+  if (aiff) ch = await toRate(aiff.ch, aiff.rate);
+  else {
+    const b = await ctx.decodeAudioData(ab);
+    ch = Array.from({ length: Math.min(2, b.numberOfChannels) }, (_, c) => b.getChannelData(c).slice());
+  }
+  if (!ch[0].length) throw new Error("no audio in it");
+  return { made: [newItem(base, ch)] };
+}
+/* Insert at a position, or with swap = an item's id, put the first new slice in its place */
+async function addFiles(files, at = items.length, swap = null) {
+  if (!files.length) return;
+  msg(`Loading ${files.length} file${files.length > 1 ? "s" : ""}…`);
+  const made = [], bad = []; let pti = null;
+  for (const f of files) {
+    try { const r = await loadFile(f); made.push(...r.made); if (r.pti) pti = r.pti; }
+    catch (e) { bad.push(f.name); console.warn(f.name, e); }
+  }
+  const old = swap === null ? -1 : items.findIndex(x => x.id === swap), cut = old >= 0 ? 1 : 0;
+  if (cut) at = old;
+  const room = PTI.MAX_SLICES - items.length + cut, take = made.slice(0, room);
+  if (take.length) {
+    if (pti && !items.length && files.length === 1) $("name").value = pti;
+    sel = take[0].id;
+    commit([...items.slice(0, at), ...take, ...items.slice(at + cut)]);
+  }
+  const parts = [];
+  if (made.length > room) parts.push(`${made.length - room} left out: an instrument holds 48 slices.`);
+  if (bad.length) parts.push(`Could not read ${bad.join(", ")}.`);
+  const done = cut && take.length ? "Replaced. Undo brings the old one back." : "";
+  msg(parts.join(" ") || done, parts.length ? "bad" : "");
+}
+
+/* ---------- drawing ---------- */
+function size(cv) {
+  const r = cv.getBoundingClientRect(), k = devicePixelRatio || 1;
+  cv.width = Math.max(1, r.width * k); cv.height = Math.max(1, r.height * k);
+  return cv.getContext("2d");
+}
+function wave(g, ch, a, b, w, h, color) {
+  g.fillStyle = color; const n = b - a;
+  for (let x = 0; x < w; x++) {
+    const i0 = a + Math.floor(x / w * n), i1 = Math.max(i0 + 1, a + Math.floor((x + 1) / w * n)), st = Math.max(1, (i1 - i0) >> 5);
+    let lo = 0, hi = 0;
+    for (const c of ch) for (let i = i0; i < i1; i += st) { const v = c[i]; if (v < lo) lo = v; if (v > hi) hi = v; }
+    lo = Math.max(-1, lo); hi = Math.min(1, hi);
+    g.fillRect(x, (1 - hi) * h / 2, 1, Math.max(1, (hi - lo) * h / 2));
+  }
+}
+const secs = n => (n / PTI.RATE).toFixed(n < PTI.RATE * 10 ? 2 : 1) + " s";
+const mb = b => (b / 1048576).toFixed(2) + " MB";
+
+const pads = [];
+for (let i = 0; i < PTI.MAX_SLICES; i++) {
+  const el = document.createElement("div");
+  el.className = "pad"; el.dataset.i = i;
+  el.innerHTML = '<div class="top"><span></span><span></span></div><canvas></canvas><div class="nm"></div>';
+  const [n, note] = el.querySelectorAll(".top span"); n.textContent = i + 1; note.textContent = noteName(i);
+  $("grid").append(el); pads.push(el);
+}
+function drawPads() {
+  pads.forEach((el, i) => {
+    const it = items[i], cv = el.children[1];
+    el.className = "pad" + (it ? it.id === sel ? " sel" : "" : " empty");
+    el.draggable = !!it; el.tabIndex = it ? 0 : -1;
+    if (it) { el.setAttribute("role", "button"); el.setAttribute("aria-label", `Slice ${i + 1}, ${noteName(i)}, ${it.name}`); }
+    else { el.removeAttribute("role"); el.removeAttribute("aria-label"); }
+    el.children[2].textContent = it ? it.name : ""; el.title = it ? it.name : "";
+    const g = size(cv);
+    if (it) wave(g, out(it).ch, 0, out(it).ch[0].length, cv.width, cv.height, "#c9d2cd");
+  });
+}
+function drawDetail() {
+  const it = byId(sel); $("detail").hidden = !it; if (!it) return;
+  const set = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v; };
+  set("itemName", it.name); set("gain", it.gain); set("pitch", it.pitch); set("fade", it.fade);
+  $("norm").checked = it.normalise; $("rev").checked = it.reverse;
+  const i = items.indexOf(it), o = out(it);
+  $("itemInfo").textContent = `Slice ${i + 1}, ${noteName(i)}, ${secs(o.ch[0].length)}` + (o.peak > 1.0001 ? ", clipping" : "");
+  $("itemInfo").classList.toggle("over", o.peak > 1.0001);
+  $("left").disabled = i === 0; $("right").disabled = i === items.length - 1;
+  $("chop").disabled = items.length >= PTI.MAX_SLICES;
+  $("dup").disabled = items.length >= PTI.MAX_SLICES;
+  drawTrim(it, it.start, it.end);
+}
+/* The part of the source on show. Until it is zoomed: all of it, or a close-up when the slice is a small piece. */
+let zoomed = null;                           // { id, a, b }
+const MIN_VIEW = 64;
+function view(it) {
+  if (zoomed && zoomed.id === it.id) return [zoomed.a, zoomed.b];
+  const n = it.ch[0].length, len = it.end - it.start;
+  return len * 4 >= n ? [0, n] : [Math.max(0, it.start - len), Math.min(n, it.end + len)];
+}
+/* Show len frames, with frame f at fraction x of the width */
+function setView(it, len, f, x) {
+  const n = it.ch[0].length; len = Math.max(Math.min(MIN_VIEW, n), Math.min(n, len));
+  const a = Math.max(0, Math.min(n - len, f - x * len));
+  zoomed = { id: it.id, a, b: a + len }; drawTrim(it, it.start, it.end);
+}
+function zoomBy(k) { const it = byId(sel), [a, b] = view(it); setView(it, (b - a) / k, (a + b) / 2, .5); }
+function drawTrim(it, a, b) {
+  const cv = $("wave"), g = size(cv), w = cv.width, h = cv.height, k = devicePixelRatio || 1, [v0, v1] = view(it), n = v1 - v0, all = it.ch[0].length;
+  if (n > w) wave(g, it.ch, Math.floor(v0), Math.floor(v1), w, h, "#c9d2cd");
+  else {                                     // close enough to see single samples: draw the curve
+    g.strokeStyle = "#c9d2cd"; g.lineWidth = 1.5 * k;
+    for (const c of it.ch) { g.beginPath(); for (let i = Math.max(0, Math.floor(v0)); i <= Math.min(all - 1, Math.ceil(v1)); i++) g.lineTo((i - v0) / n * w, (1 - Math.max(-1, Math.min(1, c[i]))) * h / 2); g.stroke(); }
+  }
+  g.fillStyle = "rgba(20,22,23,.78)"; const xa = (a - v0) / n * w, xb = (b - v0) / n * w;
+  if (xa > 0) g.fillRect(0, 0, Math.min(w, xa), h);
+  if (xb < w) g.fillRect(Math.max(0, xb), 0, w, h);
+  g.fillStyle = "#ff5a36";
+  if (a >= v0 && a <= v1) { g.fillRect(Math.min(xa, w - 2 * k), 0, 2 * k, h); g.fillRect(xa, 0, 9 * k, 9 * k); }
+  if (b >= v0 && b <= v1) { g.fillRect(Math.max(0, xb - 2 * k), 0, 2 * k, h); g.fillRect(xb - 9 * k, 0, 9 * k, 9 * k); }
+  if (n < all) { g.fillStyle = "#363b40"; g.fillRect(0, h - 4 * k, w, 4 * k); g.fillStyle = "#9aa19f"; g.fillRect(v0 / all * w, h - 4 * k, Math.max(6 * k, n / all * w), 4 * k); }
+  $("zIn").disabled = n <= Math.min(MIN_VIEW, all); $("zOut").disabled = $("zFit").disabled = n >= all;
+}
+function draw() {
+  $("hint").hidden = items.length > 0;
+  drawPads(); drawDetail(); drawMeter();
+  for (const id of ["save", "project", "playAll", "sort", "clear", "trimAll", "wavs"]) $(id).disabled = !items.length;
+  $("undo").disabled = !history.length;
+}
+function kitSize() {
+  const { total } = PTI.layout(items.map(x => out(x).ch[0].length));
+  return { total, bytes: total * 2 * +$("chans").value };
+}
+const pct = (b, c) => { const p = b / c * 100; return p > 0 && p < 1 ? "under 1%" : Math.round(p) + "%"; };
+function bar(el, parts) {     // parts: [class, bytes]
+  const sum = parts.reduce((a, p) => a + p[1], 0), full = Math.max(cap(), sum);
+  el.replaceChildren(...parts.filter(p => p[1]).map(([c, v]) => { const i = document.createElement("i"); i.className = c; i.style.width = v / full * 100 + "%"; return i; }));
+  el.classList.toggle("over", sum > cap());
+  el.setAttribute("aria-label", `${mb(sum)} of ${mb(cap())} sample memory`);
+}
+const overText = () => dev().streams ? "over the limit, so the firmware will try to stream it from the card" : "over the limit, so it will not all load";
+function drawMeter() {
+  const has = items.length > 0, k = has ? kitSize() : { total: 0, bytes: 0 }, over = k.bytes > cap();
+  $("meter").innerHTML = has ? `<b>${items.length}</b> of 48 slices, <b>${secs(k.total)}</b>` : "";
+  bar($("kitMem").firstElementChild, [["kit", k.bytes]]);
+  $("memText").innerHTML = `<b>${mb(k.bytes)}</b> of ${mb(cap())} sample memory, <b>${pct(k.bytes, cap())}</b>` + (over ? `, ${overText()}` : "");
+  $("memText").classList.toggle("over", over);
+}
+
+/* ---------- playing ---------- */
+let voice = null;
+function stop() { if (voice) { const v = voice; voice = null; v.node.onended = null; v.node.stop(); clearTimeout(v.t); } pads.forEach(p => p.classList.remove("play")); $("playAll").textContent = "Play all"; }
+function start(ch, len) {
+  const b = ctx.createBuffer(ch.length, Math.max(1, len), PTI.RATE);
+  ch.forEach((c, i) => b.copyToChannel(c, i));
+  const node = ctx.createBufferSource(); node.buffer = b; node.connect(ctx.destination); node.start();
+  if (ctx.state !== "running") ctx.resume();
+  voice = { node }; node.onended = stop; return voice;
+}
+function heard(it) {   // what the Tracker will play: mono when the file is mono
+  const c = out(it).ch;
+  if (c.length === 1 || $("chans").value === "2") return c;
+  return [c[0].map((v, i) => (v + c[1][i]) / 2)];
+}
+function play(i) {
+  const it = items[i]; if (!it) return;
+  stop(); const ch = heard(it); start(ch, ch[0].length); pads[i].classList.add("play");
+}
+/* Every slice in order, exactly as edited: trims, gain, pitch and fades included */
+function playAll(from = 0) {
+  if (voice && voice.all) { stop(); return; }
+  stop();
+  const list = items.slice(from), chs = list.map(heard), n = Math.max(...chs.map(c => c.length)), len = chs.reduce((a, c) => a + c[0].length, 0);
+  const all = Array.from({ length: n }, () => new Float32Array(len)); const at = []; let p = 0;
+  for (const c of chs) { at.push(p); all.forEach((a, k) => a.set(c[k] || c[0], p)); p += c[0].length; }
+  const v = start(all, len), t0 = ctx.currentTime; v.all = true; $("playAll").textContent = "Stop";
+  const idx = () => { const pos = (ctx.currentTime - t0) * PTI.RATE; let i = at.length - 1; while (i && at[i] > pos) i--; return i; };
+  v.now = () => list[idx()].id;
+  const light = () => {
+    if (voice !== v) return;
+    const i = idx() + from;
+    pads.forEach((el, k) => el.classList.toggle("play", k === i)); v.t = setTimeout(light, 25);
+  };
+  light();
+}
+
+/* ---------- pads: select, play, reorder ---------- */
+function select(id) { sel = id; lastTag = ""; pads.forEach((el, i) => el.classList.toggle("sel", !!items[i] && items[i].id === id)); drawDetail(); }
+function move(from, to) {
+  if (to < 0 || to >= items.length || from === to) return;
+  const next = items.slice(), [x] = next.splice(from, 1); next.splice(to, 0, x); sel = x.id; commit(next);
+}
+let dragI = null;
+const grid = $("grid");
+const padOf = e => { const el = e.target.closest && e.target.closest(".pad"); return el ? +el.dataset.i : -1; };
+grid.addEventListener("click", e => { const i = padOf(e); if (items[i]) { select(items[i].id); play(i); } });
+grid.addEventListener("dragstart", e => { dragI = padOf(e); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", "slice"); pads[dragI].classList.add("drag"); });
+grid.addEventListener("dragend", e => {
+  if (dragI === null) return;                // already dropped
+  const from = dragI, away = e.clientX < 0 || e.clientY < 0 || e.clientX > innerWidth || e.clientY > innerHeight;
+  endDrag(); if (away) dragOut(from);        // let go outside the window
+});
+function endDrag() { if (dragI !== null) pads[dragI].classList.remove("drag", "off"); dragI = null; mark(null); }
+function dragOut(i) { sel = items[i].id; const n = items[i].name; remove(); msg(`Removed ${n}. Undo brings it back.`); }
+/* Where a drop would land: { gap } between slices, { swap } onto a slice, or { off } outside the grid */
+function target(e) {
+  const g = grid.getBoundingClientRect(), x = e.clientX, y = e.clientY, own = dragI !== null;
+  if (x < g.left - 10 || x > g.right + 10 || y < g.top - 10 || y > g.bottom + 10) return own ? { off: true } : { gap: items.length };
+  let best = 0, dist = Infinity;
+  pads.forEach((el, i) => { const r = el.getBoundingClientRect(), d = Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom)); if (d < dist) { dist = d; best = i; } });
+  if (best >= items.length) return { gap: items.length };
+  const r = pads[best].getBoundingClientRect(), at = (x - r.left) / r.width;
+  if (!own && at > .25 && at < .75) return { swap: best };          // files: the middle replaces, the edges insert
+  return { gap: at > .5 ? best + 1 : best };
+}
+function mark(t) {
+  const { gap = -1, swap = -1, off = false } = t || {};
+  pads.forEach((el, i) => {
+    el.classList.toggle("before", i === gap && i < items.length); el.classList.toggle("after", gap === items.length && i === gap - 1);
+    el.classList.toggle("swap", i === swap); el.classList.toggle("off", off && i === dragI);
+  });
+}
+let depth = 0;
+addEventListener("dragenter", e => { e.preventDefault(); depth++; if (dragI === null) document.body.classList.add("over"); });
+addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; document.body.classList.remove("over"); mark(dragI === null ? null : { off: true }); } });
+addEventListener("dragover", e => { e.preventDefault(); e.dataTransfer.dropEffect = dragI === null ? "copy" : "move"; mark(target(e)); });
+addEventListener("drop", async e => {
+  e.preventDefault(); depth = 0; document.body.classList.remove("over");
+  const t = target(e), from = dragI;
+  if (from !== null) { endDrag(); if (t.off) dragOut(from); else move(from, t.gap > from ? t.gap - 1 : t.gap); return; }
+  mark(null);
+  const swap = t.swap === undefined ? null : items[t.swap].id;
+  // read everything synchronously first: the list is emptied after this event
+  const got = [...e.dataTransfer.items].filter(x => x.kind === "file").map(x => ({ file: x.getAsFile(), handle: x.getAsFileSystemHandle ? x.getAsFileSystemHandle() : null }));
+  const files = [];
+  for (const g of got) {
+    const h = await Promise.resolve(g.handle).catch(() => null);
+    if (h && h.kind === "directory") files.push(...await audioIn(h)); else if (g.file) files.push(g.file);
+  }
+  addFiles(files, t.gap, swap);
+});
+async function audioIn(dir) {
+  const got = [];
+  for await (const h of dir.values()) if (h.kind === "file" && /\.(wav|aiff?|aifc|flac|mp3|ogg|m4a|pti)$/i.test(h.name) && !h.name.startsWith(".")) got.push(await h.getFile());
+  return got.sort((a, b) => natural(a.name, b.name));
+}
+
+const ROWS = [["Digit1","Digit2","Digit3","Digit4","Digit5","Digit6","Digit7","Digit8","Digit9","Digit0","Minus","Equal"],
+  ["KeyQ","KeyW","KeyE","KeyR","KeyT","KeyY","KeyU","KeyI","KeyO","KeyP","BracketLeft","BracketRight"],
+  ["KeyA","KeyS","KeyD","KeyF","KeyG","KeyH","KeyJ","KeyK","KeyL","Semicolon","Quote","Backslash"],
+  ["KeyZ","KeyX","KeyC","KeyV","KeyB","KeyN","KeyM","Comma","Period","Slash"]].flat();
+addEventListener("keydown", e => {
+  if ($("dlg").open) return;
+  const typing = /^(INPUT|SELECT)$/.test(e.target.tagName) && e.target.type !== "checkbox";
+  if ((e.ctrlKey || e.metaKey) && e.code === "KeyZ" && !typing) { e.preventDefault(); undo(); return; }
+  if (typing || e.ctrlKey || e.metaKey) return;
+  const i = items.findIndex(x => x.id === sel);
+  const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -cols(), ArrowDown: cols() }[e.key];
+  if (step && i >= 0) {
+    e.preventDefault();
+    if (e.altKey) move(i, Math.max(0, Math.min(items.length - 1, i + step))); else if (items[i + step]) select(items[i + step].id);
+    pads[items.findIndex(x => x.id === sel)].focus(); return;
+  }
+  if (e.altKey) return;
+  if (e.key === "Delete" && i >= 0) { remove(); return; }
+  if ((e.key === " " || e.key === "Enter") && e.target.closest(".pad")) { e.preventDefault(); const k = +e.target.dataset.i; select(items[k].id); play(k); return; }
+  const k = ROWS.indexOf(e.code);
+  if (k >= 0 && items[k] && !e.repeat) { select(items[k].id); play(k); }
+});
+const cols = () => getComputedStyle(grid).gridTemplateColumns.split(" ").length;
+
+/* ---------- selected slice ---------- */
+const num = (id, lo, hi) => { const v = parseFloat($(id).value); return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : null; };
+for (const [id, key, lo, hi] of [["gain", "gain", -60, 24], ["pitch", "pitch", -24, 24], ["fade", "fade", 0, 5000]]) {
+  $(id).addEventListener("input", () => { const v = num(id, lo, hi); if (v !== null && byId(sel)) edit(sel, { [key]: v }, key); });
+  $(id).addEventListener("change", () => { if (byId(sel)) $(id).value = byId(sel)[key]; });
+}
+$("itemName").addEventListener("input", () => edit(sel, { name: $("itemName").value }, "name"));
+$("norm").onchange = () => edit(sel, { normalise: $("norm").checked });
+$("rev").onchange = () => edit(sel, { reverse: $("rev").checked });
+$("left").onclick = () => { const i = items.indexOf(byId(sel)); move(i, i - 1); };
+$("right").onclick = () => { const i = items.indexOf(byId(sel)); move(i, i + 1); };
+$("zIn").onclick = () => zoomBy(2);
+$("zOut").onclick = () => zoomBy(.5);
+$("zFit").onclick = () => { const it = byId(sel); setView(it, it.ch[0].length, 0, 0); };
+$("untrim").onclick = () => edit(sel, { start: 0, end: byId(sel).ch[0].length });
+$("trimSil").onclick = () => { const it = byId(sel), r = trimmed(it); if (r) edit(sel, { start: r[0], end: r[1] }); else msg("This slice is silent all the way through.", "bad"); };
+const trimmed = it => PTI.trimZeros(it.ch, it.start, it.end, 10 ** (+$("level").value / 20));
+$("trimAll").onclick = () => {
+  const was = kitSize().total; let n = 0, silent = 0;
+  const next = items.map(it => {
+    const r = trimmed(it);
+    if (!r) { silent++; return it; }
+    if (r[0] === it.start && r[1] === it.end) return it;
+    n++; return { ...it, start: r[0], end: r[1], out: null };
+  });
+  const also = silent ? ` ${silent} silent all through, left alone.` : "";
+  if (!n) return msg("No silence to trim at this level." + also);
+  commit(next); msg(`Trimmed ${n} slice${n > 1 ? "s" : ""}, ${secs(Math.max(0, was - kitSize().total))} shorter.` + also, "good");
+};
+$("dup").onclick = () => { const it = byId(sel), i = items.indexOf(it), c = { ...it, id: nextId++ }; sel = c.id; commit([...items.slice(0, i + 1), c, ...items.slice(i + 1)]); };
+$("chop").onclick = () => {
+  const it = byId(sel), i = items.indexOf(it), n = +$("chopN").value, len = it.end - it.start;
+  if (items.length - 1 + n > PTI.MAX_SLICES) return msg(`Chopping into ${n} would make ${items.length - 1 + n} slices. The limit is 48.`, "bad");
+  if (len < n) return msg("This slice is too short to chop.", "bad");
+  const parts = Array.from({ length: n }, (_, k) => ({ ...it, id: nextId++, name: `${it.name} ${k + 1}`, start: it.start + Math.round(len * k / n), end: it.start + Math.round(len * (k + 1) / n), out: null }));
+  if (it.reverse) parts.reverse().forEach((p, k) => p.name = `${it.name} ${k + 1}`);
+  sel = parts[0].id; commit([...items.slice(0, i), ...parts, ...items.slice(i + 1)]); msg("");
+};
+function remove() { const i = items.findIndex(x => x.id === sel); if (i < 0) return; const next = items.filter(x => x.id !== sel); sel = next.length ? next[Math.min(i, next.length - 1)].id : null; stop(); commit(next); }
+$("del").onclick = remove;
+{
+  const cv = $("wave"); let grab = null, a, b;
+  const frame = e => { const r = cv.getBoundingClientRect(), [v0, v1] = view(byId(sel)); return v0 + Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * (v1 - v0); };
+  const near = e => { const it = byId(sel), x = frame(e), [v0, v1] = view(it), px = (v1 - v0) / cv.getBoundingClientRect().width, da = Math.abs(x - it.start), db = Math.abs(x - it.end); return Math.min(da, db) > 24 * px ? null : da < db ? "a" : "b"; };
+  const go = e => { const it = byId(sel), x = Math.round(frame(e)), min = Math.min(64, it.ch[0].length); if (grab === "a") a = Math.max(0, Math.min(x, b - min)); else b = Math.min(it.ch[0].length, Math.max(x, a + min)); drawTrim(it, a, b); };
+  const zoomTo = e => {                      // the point first clicked stays under the pointer
+    const r = cv.getBoundingClientRect(), dy = grab.y - e.clientY;
+    if (!grab.moved && Math.hypot(e.clientX - grab.x, dy) < 4) return;
+    grab.moved = true; setView(byId(sel), grab.len / 2 ** (dy / 50), grab.f, (e.clientX - r.left) / r.width);
+  };
+  cv.addEventListener("pointerdown", e => {
+    if (e.button) return;
+    const it = byId(sel), [v0, v1] = view(it); a = it.start; b = it.end;
+    grab = near(e) || { x: e.clientX, y: e.clientY, f: frame(e), len: v1 - v0, moved: false }; cv.setPointerCapture(e.pointerId);
+  });
+  cv.addEventListener("wheel", e => {
+    if (!e.ctrlKey && !e.shiftKey) return;   // a plain wheel still scrolls the page
+    e.preventDefault(); const it = byId(sel), [v0, v1] = view(it), r = cv.getBoundingClientRect(), d = e.deltaY || e.deltaX;
+    if (e.ctrlKey) setView(it, (v1 - v0) * 2 ** (d / 200), frame(e), (e.clientX - r.left) / r.width);
+    else setView(it, v1 - v0, v0 + d / 800 * (v1 - v0), 0);
+  }, { passive: false });
+  cv.addEventListener("pointermove", e => { if (grab) { if (grab.y !== undefined) zoomTo(e); else go(e); } else cv.style.cursor = near(e) ? "ew-resize" : ""; });
+  cv.addEventListener("pointerup", () => { 
+    if (!grab) return;
+    const g = grab; grab = null;
+    if (g.y !== undefined) { if (!g.moved) play(items.indexOf(byId(sel))); return; }
+    if (a !== byId(sel).start || b !== byId(sel).end) edit(sel, { start: a, end: b });
+    play(items.findIndex(x => x.id === sel));
+  });
+  cv.addEventListener("pointercancel", () => { grab = null; drawDetail(); });
+}
+
+/* ---------- toolbar ---------- */
+function undo() { if (!history.length) return; items = history.pop(); lastTag = ""; if (!byId(sel)) sel = items.length ? items[0].id : null; stop(); draw(); msg("Undone."); }
+$("undo").onclick = undo;
+$("add").onclick = () => $("file").click();
+$("file").onchange = () => { addFiles([...$("file").files]); $("file").value = ""; };
+$("playAll").onclick = () => playAll();
+$("sort").onclick = () => commit(items.slice().sort((a, b) => natural(a.name, b.name)));
+$("clear").onclick = () => { stop(); sel = null; commit([]); msg("Cleared. Undo brings it back."); };
+$("chans").onchange = () => drawMeter();
+for (const [k, d] of Object.entries(DEVICES)) $("device").append(new Option(d.name, k));
+const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+if (DEVICES[store.get("ptikit.device")]) $("device").value = store.get("ptikit.device");
+function setDevice() {
+  const st = $("chans").options[1]; st.disabled = !dev().stereo; st.textContent = dev().stereo ? "Stereo" : "Stereo (not on this device)";
+  if (!dev().stereo) $("chans").value = "1";
+  store.set("ptikit.device", $("device").value); drawMeter();
+}
+$("device").onchange = setDevice;
+addEventListener("resize", () => { drawPads(); drawDetail(); });
+addEventListener("beforeunload", e => { if (dirty && items.length) e.preventDefault(); });
+
+/* ---------- saving ---------- */
+function make() { return PTI.build({ name: $("name").value, mode: +$("mode").value, channels: +$("chans").value, clips: items.map(out) }); }
+const guard = fn => async () => { try { await fn(); } catch (e) { if (e.name === "AbortError") return; console.error(e); msg(e.message || String(e), "bad"); } };
+async function write(handle, bytes) {
+  const w = await handle.createWritable();
+  try { await w.write(bytes); await w.close(); } catch (e) { try { await w.abort(); } catch {} throw e; }
+  const back = new Uint8Array(await (await handle.getFile()).arrayBuffer());   // read it back
+  if (back.length !== bytes.length || back.some((v, i) => v !== bytes[i])) throw new Error("The file did not read back the same. Check the card and try again.");
+}
+$("save").onclick = guard(async () => {
+  const r = make(), fname = PTI.cleanName($("name").value) + ".pti";
+  if (window.showSaveFilePicker) {
+    const h = await showSaveFilePicker({ suggestedName: fname, types: [{ description: "Tracker instrument", accept: { "application/octet-stream": [".pti"] } }] });
+    await write(h, r.bytes); msg(`Saved ${h.name}: ${items.length} slices, ${secs(r.total)}.`, "good");
+  } else {
+    download(fname, r.bytes);
+    msg(`Saved ${fname} to your downloads.`, "good");
+  }
+  dirty = false;
+});
+
+$("wavs").onclick = guard(async () => {
+  const list = items.map((it, i) => {
+    const base = `${String(i + 1).padStart(2, "0")} ${String(it.name).replace(/[\\/:*?"<>|\x00-\x1f]/g, "-").slice(0, 80).replace(/[ .]+$/, "") || "slice"}`;
+    return [base + ".wav", PTI.wav(out(it).ch)];
+  });
+  const kit = PTI.cleanName($("name").value) || "Slices", many = `${list.length} WAV${list.length > 1 ? "s" : ""}`;
+  if (window.showDirectoryPicker) {
+    const dir = await showDirectoryPicker({ id: "wavs", mode: "readwrite" });
+    let name = kit; for (let n = 2; await has(dir, name); n++) name = `${kit} ${n}`;      // always a new folder: nothing is overwritten
+    const to = await dir.getDirectoryHandle(name, { create: true });
+    for (const [f, bytes] of list) { msg(`Exporting ${f}…`); await write(await to.getFileHandle(f, { create: true }), bytes); }
+    msg(`Exported ${many} to the folder "${name}" in ${dir.name || "the folder you chose"}.`, "good");
+  } else {
+    for (const [f, bytes] of list) { download(f, bytes); await new Promise(r => setTimeout(r, 250)); }
+    msg(`Exported ${many} to your downloads.`, "good");
+  }
+});
+async function has(dir, name) {
+  for await (const k of dir.keys()) if (k.toLowerCase() === name.toLowerCase()) return true;
+  return false;
+}
+function download(name, bytes) {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([bytes])); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+/* ---------- project ---------- */
+let root = null, projects = [], proj = null, slot = 0;
+const sub = async (d, n) => { try { return await d.getDirectoryHandle(n); } catch { return null; } };
+const isProject = async d => { try { await d.getFileHandle("project.mt"); return true; } catch { return false; } };
+async function findProjects(dir) {           // a project, a folder of projects, or the whole card
+  if (await isProject(dir)) return [dir];
+  const from = await sub(dir, "Projects") || dir, list = [];
+  for await (const h of from.values()) if (h.kind === "directory" && await isProject(h)) list.push(h);
+  return list.sort((a, b) => natural(a.name, b.name));
+}
+async function readSlots(p) {
+  const slots = Array.from({ length: 48 }, () => null), dir = await sub(p, "instruments");
+  if (dir) for await (const h of dir.values()) {
+    if (h.kind !== "file" || h.name.startsWith(".")) continue;
+    const m = /^(\d\d?) (.*)\.pti$/i.exec(h.name), o = /^instrument_(\d\d)\.mti$/i.exec(h.name);
+    const n = m ? +m[1] : o ? +o[1] : 0;
+    if (n < 1 || n > 48) continue;
+    const s = slots[n - 1] || (slots[n - 1] = { name: "", files: [], old: false, bytes: 0 });
+    if (m) { s.name = m[2]; s.files.push(h.name); const f = await h.getFile(); s.bytes = PTI.memoryOf(new Uint8Array(await f.slice(0, PTI.HEADER).arrayBuffer()), f.size, dev()); } else { s.old = true; s.name = s.name || "old format"; }
+  }
+  const wavs = slots.some(s => s && s.old) && await sub(p, "samples");
+  if (wavs) for (let i = 0; i < 48; i++) if (slots[i] && slots[i].old && !slots[i].bytes) try {
+    slots[i].bytes = Math.max(0, (await (await wavs.getFileHandle(`instr${String(i + 1).padStart(2, "0")}.wav`)).getFile()).size - 44);
+  } catch {}
+  return slots;
+}
+async function pick() { root = await showDirectoryPicker({ id: "tracker", mode: "readwrite" }); }
+async function openDlg(ask) {
+  if (!window.showDirectoryPicker) throw new Error("This browser cannot write into folders. Open the app in Edge or Chrome, or save the .pti and copy it into the project's instruments folder.");
+  if (ask || !root) await pick();
+  else if (await root.queryPermission({ mode: "readwrite" }) !== "granted" && await root.requestPermission({ mode: "readwrite" }) !== "granted") return;
+  try { projects = await findProjects(root); } catch { await pick(); projects = await findProjects(root); }
+  if (!projects.length) { const n = root.name; root = null; throw new Error(`No Tracker project found in "${n}". Choose the project's own folder, the Projects folder, or the SD card.`); }
+  const keep = proj && projects.find(p => p.name === proj.dir.name);
+  $("projSel").replaceChildren(...projects.map((p, i) => new Option(p.name, i)));
+  $("projSel").value = keep ? projects.indexOf(keep) : 0;
+  $("projWrap").hidden = projects.length < 2;
+  await showProject();
+  if (!$("dlg").open) $("dlg").showModal();
+  $("dlgName").focus(); if (/^(New kit)?$/.test($("dlgName").value.trim())) $("dlgName").select();
+}
+async function showProject() {
+  const dir = projects[+$("projSel").value]; proj = { dir, slots: await readSlots(dir) };
+  $("dlgName").value = $("name").value;
+  const name = PTI.cleanName($("name").value), same = proj.slots.findIndex(s => s && s.name === name && !s.old), free = proj.slots.findIndex(s => !s);
+  slot = same >= 0 ? same : Math.max(0, free);
+  $("dlgInfo").textContent = `Goes into ${dir.name}. Name it and pick a slot.`;
+  $("slots").replaceChildren(...proj.slots.map((s, i) => {
+    const b = document.createElement("button"), n = document.createElement("span"); n.textContent = String(i + 1).padStart(2, "0");
+    b.append(n, s ? s.name : "Empty"); if (s) b.title = `${s.name}, ${mb(s.bytes)}`; else b.className = "free"; b.onclick = () => { slot = i; markSlot(); }; return b;
+  }));
+  markSlot();
+}
+function markSlot() {
+  [...$("slots").children].forEach((b, i) => b.setAttribute("aria-pressed", i === slot));
+  const s = proj.slots[slot], p = $("slotInfo");
+  p.className = s ? "warnline" : "";
+  p.textContent = !s ? `Slot ${slot + 1} is empty.` : s.old ? `Slot ${slot + 1} holds an old-format instrument. Open and save the project once on the Tracker first, or pick another slot.`
+    : `Slot ${slot + 1} holds "${s.name}". It will be replaced, and the old one kept beside it as a .bak file.`;
+  const kit = kitSize().bytes, rest = proj.slots.reduce((a, x, i) => a + (x && i !== slot ? x.bytes : 0), 0), sum = kit + rest, free = cap() - sum;
+  bar($("projMem"), [["was", rest], ["kit", kit]]);
+  $("projMemText").innerHTML = `<span class="key was">Project <b>${mb(rest)}</b></span> &nbsp; <span class="key">This kit <b>${mb(kit)}</b></span> &nbsp; ` +
+    (free >= 0 ? `<b>${mb(free)}</b> free of ${mb(cap())}, ${pct(sum, cap())} used` : `${mb(-free)} ${overText()}`);
+  $("projMemText").classList.toggle("over", free < 0);
+  okState(); $("dlgOk").textContent = s && !s.old ? "Replace" : "Add";
+}
+function okState() {
+  const s = proj.slots[slot], bad = !PTI.cleanName($("dlgName").value);
+  $("dlgOk").disabled = bad || !!(s && s.old); $("dlgOk").title = bad ? "Type a name first" : "";
+}
+$("dlgName").oninput = () => { $("name").value = $("dlgName").value; okState(); };   // one name, two places
+$("dlgName").onkeydown = e => { if (e.key === "Enter" && !$("dlgOk").disabled) { e.preventDefault(); $("dlgOk").click(); } };
+async function freeName(dir, base) {
+  for (let n = 1; ; n++) { const t = base + (n > 1 ? n : ""); try { await dir.getFileHandle(t); } catch { return t; } }
+}
+async function putInProject(p, n, name, bytes) {
+  const dir = await p.getDirectoryHandle("instruments", { create: true }), fname = `${n} ${name}.pti`, now = (await readSlots(p))[n - 1];
+  for (const old of now ? now.files : []) {                    // back up first, then write, then clear the slot
+    const src = new Uint8Array(await (await (await dir.getFileHandle(old)).getFile()).arrayBuffer());
+    await write(await dir.getFileHandle(await freeName(dir, old + ".bak"), { create: true }), src);
+  }
+  await write(await dir.getFileHandle(fname, { create: true }), bytes);
+  for (const old of now ? now.files : []) if (old.toLowerCase() !== fname.toLowerCase()) await dir.removeEntry(old);
+  return fname;
+}
+$("project").onclick = guard(() => openDlg(false));
+$("projSel").onchange = guard(showProject);
+$("dlgCancel").onclick = () => $("dlg").close();
+$("dlgFolder").onclick = async () => { $("dlg").close(); await guard(() => openDlg(true))(); };
+$("dlgOk").onclick = async () => {
+  $("dlgOk").disabled = true;
+  await guard(async () => {
+    const f = await putInProject(proj.dir, slot + 1, PTI.cleanName($("name").value), make().bytes);
+    dirty = false; msg(`Added ${f} to ${proj.dir.name}. Eject the card, then open the project again on the Tracker to load it.`, "good");
+  })();
+  $("dlg").close();
+};
+setDevice(); draw();
+</script>
+</body>
+</html>
