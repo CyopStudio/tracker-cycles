@@ -530,6 +530,16 @@ AUDIO_CORE_RAM void Sequencer::play_microStep(int row)
             }
         }
 
+#ifdef FEATURE_TB303
+        if (!playerRow.cancelStep && stepToSend.note >= 0 &&
+            isSynthInstrument(stepToSend.instrument))
+        {
+            engine.endSynthStepFx(stepToSend.fx[0].type,
+                                  stepToSend.fx[1].type,
+                                  instrumentIdxToSynthIdx(stepToSend.instrument));
+        }
+#endif
+
         for (int8_t fxIndex = 1; fxIndex >= 0; fxIndex--)
         {
             strPlayer::strPlayerTrack::strSendStep::strFx _fx = stepToSend.fx[fxIndex];
@@ -1240,36 +1250,29 @@ AUDIO_CORE_RAM void Sequencer::play_microStep(int row)
 }
 
 #ifdef FEATURE_TB303
-// Whether the TB303 slides into the next note of the track: then this one lasts until there. The
-// slide effect stays on until it is set to 0 or taken off, also on steps without a note.
+// Whether the TB303 slides into the next note of the track: then this one lasts until there.
 bool Sequencer::nextNoteSlides(uint8_t row)
 {
     const strPattern::strTrack& track = currentPattern->track[row];
     const int count = std::min<int>(track.length, MAXSTEP) + 1;
     const int now = std::max<int>(player.track[row].actual_pos, 0);
-    bool slides = tb303StepSlide();
-    for (int i = 0; i < count; i++)
+    for (int i = 1; i < count; i++)
     {
         const strPattern::strTrack::strStep& step = track.step[(now + i) % count];
+        if (step.note == STEP_NOTE_EMPTY)
+        {
+            continue;
+        }
+        if (step.note < 0 || !isSynthInstrument(step.instrument))
+        {
+            return false; // a note off, or another instrument
+        }
+        int slide = -1;
         for (const auto& effect : step.fx)
         {
-            if (effect.type == fx.FX_TYPE_SEND_CC_D)
-            {
-                slides = effect.value >= 64;
-            }
-            else if (effect.type == fx.FX_TYPE_OFF)
-            {
-                slides = false;
-            }
+            slide = effect.type == fx.FX_TYPE_SEND_CC_D ? effect.value : slide;
         }
-        if (i > 0 && step.note >= 0)
-        {
-            return slides && isSynthInstrument(step.instrument);
-        }
-        if (i > 0 && step.note != STEP_NOTE_EMPTY)
-        {
-            return false; // a note off
-        }
+        return tb303Slides(slide);
     }
     return false;
 }

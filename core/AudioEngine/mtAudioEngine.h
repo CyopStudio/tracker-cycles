@@ -130,6 +130,9 @@ class audioEngine
     bool isSynthFx(uint8_t fx_id);
     void seqSynthFx(uint8_t fx_id, uint8_t fx_val, uint8_t fx_n, uint8_t synthIdx);
     void refreshSynthInstrumentParams(SynthPartSettings& synthSettings, int synthIdx);
+#ifdef FEATURE_TB303
+    void endSynthStepFx(uint8_t fx1, uint8_t fx2, uint8_t synthIdx);
+#endif
 #ifdef FEATURE_SYNTH
     float getSynthVoiceRMS(uint8_t channel, int synthIdx);
 #endif

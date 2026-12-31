@@ -11,7 +11,8 @@
 * **Built-in `TB303` Synth (Original Tracker, experimental)**
 	* The first synth on the Original Tracker: one mono TB303 as instrument **`S1`**, after the 16 MIDI instruments, with the same sound code and patch files as the `TB303` plugin of the Tracker+ and Mini.
 	* **`Instrument Params`** opens its own screen while `S1` is selected: all parameters, level, pan, reverb / delay send, 11 built-in patches, saving patches of your own to `/System/Synths/Patches/TB303`.
-	* Overlapping notes slide, a velocity of 101 or more is an accent. The step effects `a`-`f` move cutoff, resonance, env mod, slide time, accent and octave.
+	* Overlapping notes slide, a velocity of 101 or more is an accent. The step effects `a`-`f` are cutoff, resonance, env mod, slide, accent and octave. The last three only count for the step that they are on.
+	* **`Gate Len`** on its screen: how long pattern notes last, 5 to 100 % of a step (50 % at first) or **`Full`**, until the next note. A note lasts until the next one if that slides; the gate length step effect goes first.
 	* Left out with `make original TB303=0`.
 * **USB Bus Speed Selector & 2-Channel Stereo USB Audio Modes** (Tracker+ & Tracker Mini)**
 	* **`Config → USB → Speed`**: Choose between **`High-Speed`** (`480 Mbps`, default, required for 28-channel USB Audio) and **`Full-Speed`** (`12 Mbps`, for improved compatibility with embedded/portable USB hosts such as the Teenage Engineering OP-XY).

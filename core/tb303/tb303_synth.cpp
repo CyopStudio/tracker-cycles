@@ -181,9 +181,10 @@ void tb303PitchBend(int value, uint8_t channel)
     }
 }
 
-bool tb303StepSlide()
+bool tb303Slides(int effect)
 {
-    return tb303Part().slides();
+    const int value = effect >= 0 ? effect : tb303Settings().macroValue[3];
+    return value > kCCMaxValue / 2 || tb303Part().param(kStepSlide) > 0.5f;
 }
 
 // ---- settings of the project ----

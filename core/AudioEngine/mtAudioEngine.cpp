@@ -1133,6 +1133,32 @@ AUDIO_CORE_RAM void audioEngine::endSynthFx(uint8_t fx_id, uint8_t fx_n, uint8_t
     cleanSynthParam(fxIdToSynthParam[fx_id], synthIdx, fxNumberToSynthValuesSource[fx_n]);
 }
 
+#ifdef FEATURE_TB303
+// Slide, accent and octave only count for the step that they are on. For a step with a note and the
+// effects `fx1` and `fx2`: takes off those of the three that are left from earlier steps.
+AUDIO_CORE_RAM void audioEngine::endSynthStepFx(uint8_t fx1, uint8_t fx2, uint8_t synthIdx)
+{
+    if (synthIdx >= kSynthParts)
+    {
+        return;
+    }
+    const uint8_t onStep[2] = { fx1, fx2 };
+    for (uint8_t fxId : { Sequencer::strFxConsts::FX_TYPE_SEND_CC_D,
+                          Sequencer::strFxConsts::FX_TYPE_SEND_CC_E,
+                          Sequencer::strFxConsts::FX_TYPE_SEND_CC_F })
+    {
+        for (uint8_t slot = 0; slot < 2; slot++)
+        {
+            const int source = fxNumberToSynthValuesSource[slot];
+            if (onStep[slot] != fxId && synthParams[synthIdx][fxIdToSynthParam[fxId]][source])
+            {
+                endSynthFx(fxId, slot, synthIdx);
+            }
+        }
+    }
+}
+#endif
+
 void audioEngine::refreshSynthInstrumentParams(SynthPartSettings& synthSettings, int synthIdx)
 {
     setSynthParam(

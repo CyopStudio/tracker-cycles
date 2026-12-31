@@ -251,6 +251,57 @@ static void testMacros()
     CHECK(part.param(kWave) == 1.0f);
 }
 
+// A slide after a gap, from a sequencer: the old note and the new one at the same time.
+void testSlideFromReleased()
+{
+    Part part(kRate);
+    part.setParam(kSlideTime, 0.3f);
+    part.noteOn(45, 90);
+    loudness(part, 100);
+    part.noteOff(45);
+    loudness(part, 200);
+    part.noteOn(45, 90);
+    part.noteOn(57, 90);
+    part.noteOff(45);
+    const float early = pitch(part);
+    loudness(part, 1500);
+    const float late = pitch(part);
+    CHECK(early < 212.0f);
+    CHECK(std::fabs(late - 220.0f) < 2.0f);
+    part.noteOff(57);
+    loudness(part, 300);
+    CHECK(loudness(part, 100) < 0.001f);
+}
+
+// A step with slide, accent and octave, then one without: the effects are taken off just after its
+// note starts, and it has to sound like a plain note.
+void testStepEffectsEnd()
+{
+    Part plain(kRate), after(kRate);
+    for (Part* part : { &plain, &after })
+    {
+        dull(*part);
+        part->noteOn(45, 90);
+        if (part == &after)
+        {
+            part->controlChange(kMacroCc + 3, 127);
+            part->controlChange(kMacroCc + 4, 127);
+            part->controlChange(kMacroCc + 5, 127);
+        }
+        loudness(*part, 20);
+        part->noteOff(45);
+        loudness(*part, 700); // 2 s: also the charge of the accent is gone
+        part->noteOn(57, 90);
+        loudness(*part, 1);
+        part->controlChange(kMacroCc + 3, 0);
+        part->controlChange(kMacroCc + 4, 0);
+        part->controlChange(kMacroCc + 5, 63);
+    }
+    const float loud[2] = { loudness(plain, 40), loudness(after, 40) };
+    CHECK(std::fabs(loud[0] - loud[1]) < 0.02f * loud[0]);
+    CHECK(std::fabs(pitch(after) - 220.0f) < 2.0f);
+}
+
 int main(int argc, char** argv)
 {
     testParams();
@@ -258,6 +309,8 @@ int main(int argc, char** argv)
     testNotes();
     testAccent();
     testMacros();
+    testSlideFromReleased();
+    testStepEffectsEnd();
     printf(failed ? "%d checks failed\n" : "all checks passed\n", failed);
     return failed != 0;
 }
