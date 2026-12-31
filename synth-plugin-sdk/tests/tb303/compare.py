@@ -7,6 +7,8 @@ Needs sclang, scsynth, g++ and numpy. Renders the same steps with both and print
 how far the level and the spectrum of each note are apart. --tbff is a folder with a TBFF.so built
 for this machine (its class has to be in SuperCollider's Extensions folder); without it the diode
 filter is not compared.
+
+Held notes die away in the engine and not in the SynthDef: 0.9 dB by the end of a sixteenth here.
 """
 import argparse
 import os

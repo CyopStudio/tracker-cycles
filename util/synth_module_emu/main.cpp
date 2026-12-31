@@ -735,6 +735,21 @@ void testTb303()
     expect(gliding > 140 && gliding < 250, "no glide in a slide", slot);
     expect(play(20).peak() < 0.001f, "a note hangs after a slide", slot);
 
+    // A held note dies away. A slide goes on with that, and a new note is loud again.
+    send(slot, Message::kNoteOn, 48, 80);
+    const float held = (play(4), rms(40));
+    play(700);
+    send(slot, Message::kNoteOn, 60, 80);
+    send(slot, Message::kNoteOff, 48);
+    const float slidTo = (play(4), rms(40));
+    send(slot, Message::kNoteOff, 60);
+    send(slot, Message::kNoteOn, 60, 80);
+    const float again = (play(4), rms(40));
+    send(slot, Message::kNoteOff, 60);
+    play(600);
+    printf("held note: rms %.3f, slid two seconds later %.3f, new %.3f\n", held, slidTo, again);
+    expect(slidTo < held * 0.4f && again > slidTo * 2, "a held note doesn't fall like a TB-303's", slot);
+
     // Slide, accent and octave by macro, as a pattern of the Tracker sends them: the last note ends,
     // the next one starts, and then come the macros.
     constexpr uint8_t kSlideMacro = 105;
@@ -742,7 +757,7 @@ void testTb303()
     constexpr uint8_t kOctaveMacro = 107;
     send(slot, Message::kNoteOn, 48, 80);
     play(40);
-    for (const int on : { 127, 0 })
+    for (const int on : { 64, 0 })
     {
         const uint8_t from = on ? 48 : 60;
         const uint8_t to = on ? 60 : 48;
@@ -760,7 +775,7 @@ void testTb303()
     }
     send(slot, Message::kNoteOff, 48);
     play(600);
-    send(slot, Message::kControl, kSlideMacro, 127);
+    send(slot, Message::kControl, kSlideMacro, 64);
     send(slot, Message::kNoteOn, 60, 80);
     expect(std::fabs(pitch() - 261.6f) < 6, "a slide out of a rest", slot);
     send(slot, Message::kNoteOff, 60);
@@ -839,7 +854,7 @@ void testTb303()
         send(slot, Message::kNoteOn, note, 80);
         if (note == 60)
         {
-            send(slot, Message::kControl, kSlideMacro, 127);
+            send(slot, Message::kControl, kSlideMacro, 64);
         }
         third = pitch();
         play(40);
@@ -855,11 +870,11 @@ void testTb303()
     {
         send(slot, Message::kNoteOn, 48, 80);
         const float open = play(19).peak();
-        play(6);
-        const float closed = play(15).peak();
+        play(10); // it takes 16 ms to end
+        const float closed = play(11).peak();
         send(slot, Message::kNoteOff, 48);
         send(slot, Message::kNoteOn, 60, 80);
-        send(slot, Message::kControl, kSlideMacro, slide * 127);
+        send(slot, Message::kControl, kSlideMacro, slide * 64);
         const float again = play(2).peak();
         const float start = pitch();
         play(20);
@@ -869,9 +884,65 @@ void testTb303()
         expect(open > 0.01f && closed < 0.0005f && again > 0.01f, "gate length", slot);
         expect(slide ? start > 135 && start < 255 : std::fabs(start - 261.6f) < 6, "a slide after a gap", slot);
     }
+    // The slide macro also ties: the note goes on past the gate, for that note only.
+    constexpr struct
+    {
+        uint8_t value;
+        bool slide;
+        bool tie;
+    } kTies[] = { { 0, false, false }, { 31, false, false }, { 32, false, true }, { 63, false, true },
+                  { 64, true, false }, { 95, true, false },  { 96, true, true },  { 127, true, true } };
+    for (const auto& t : kTies)
+    {
+        send(slot, Message::kNoteOn, 48, 80);
+        play(10);
+        send(slot, Message::kNoteOff, 48);
+        send(slot, Message::kNoteOn, 60, 80);
+        send(slot, Message::kControl, kSlideMacro, t.value);
+        const float start = pitch();
+        play(20);
+        const float held = play(60).peak();
+        send(slot, Message::kNoteOff, 60);
+        play(10);
+        const float off = play(4).peak();
+        send(slot, Message::kNoteOn, 60, 80);
+        play(40);
+        const float next = play(10).peak();
+        send(slot, Message::kNoteOff, 60);
+        play(300);
+        printf("slide macro %d: %.0f Hz, held %.4f, off %.4f, next %.4f\n", t.value, start, held, off, next);
+        expect(t.slide ? start > 135 && start < 255 : std::fabs(start - 261.6f) < 6, "slide by value", slot);
+        expect(t.tie ? held > 0.005f : held < 0.0005f, "tie by value", slot);
+        expect(off < 0.0005f && next < 0.0005f, "a tie goes on after its note", slot);
+    }
+    // A patch with Step Slide on slides into every note, and still ends them at the gate.
+    {
+        const auto& params = module.patch(slot)->getMetadata().params;
+        int stepSlide = 0;
+        while (params[stepSlide].displayName != "Step Slide")
+        {
+            stepSlide++;
+        }
+        const auto set = [&](float value)
+        { const_cast<polysynth::Patch*>(&*module.patch(slot))->setParamValue(stepSlide, value, polysynth::Patch::ParamChangeSource::kPatchAssign); };
+        set(1.0f);
+        play(10);
+        send(slot, Message::kNoteOn, 48, 80);
+        play(10);
+        send(slot, Message::kNoteOff, 48);
+        send(slot, Message::kNoteOn, 60, 80);
+        const float start = pitch();
+        play(20);
+        const float held = play(60).peak();
+        send(slot, Message::kNoteOff, 60);
+        set(0.0f);
+        play(300);
+        printf("Step Slide on in the patch: %.0f Hz, held %.4f\n", start, held);
+        expect(start > 135 && start < 255 && held < 0.0005f, "Step Slide in the patch", slot);
+    }
     send(slot, Message::kNoteOn, 48, 80);
     send(slot, Message::kNoteOff, 48); // shorter than the gate
-    play(8);
+    play(14);
     expect(play(8).peak() < 0.0005f, "a note shorter than the gate", slot);
     send(slot, Message::kControl, 91, 127);
     send(slot, Message::kNoteOn, 48, 80);

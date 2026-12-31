@@ -723,10 +723,13 @@ its tracker-cycles file. It also runs in the normal Community Edition firmware.
 - **Type**: 0 is a transistor ladder, 1 a diode ladder. Diode Drive and Diode Res Limit only do something on 1.
 - **By step, on the Tracker itself**: in a pattern of the normal Community Edition firmware (Mini, Tracker+),
   FX `a` to `f` are the patch's macros: `a` Cutoff, `b` Resonance, `c` Env Mod, `d` Slide, `e` Accent and
-  `f` Octave. Slide and Accent are on from 64. Octave snaps to the nearest of
+  `f` Octave. Accent is on from 64. Octave snaps to the nearest of
   0 (-2), 32 (-1), 64 (none), 96 (+1) and 127 (+2). That is with the macro's Amount at 1. The macros can
   be given other parameters in the patch editor.
   A value stays until the next one in that column, so put a 0 (Octave: 64) on the step after it.
+  The Slide effect has four ranges: 0 to 31 is a normal note, 32 to 63 **tie**, 64 to 95 slide, 96 to 127 slide
+  and tie. A tied note goes on past Gate Len, until the next note or a note off. With Gate Len at Full there is
+  nothing to tie. If the patch has Step Slide on, every note slides and none is tied.
   Slide goes on the note that is slid *to*; `slid` in tracker-cycles goes on the note before it.
 - **By step, over MIDI to Tracker Synths**: CC 105 to 107, or 88 to 90, are Slide, Accent and Octave with the same
   values. Each only counts for the note it comes with, just before or after it. The next note without it goes back to
@@ -736,11 +739,13 @@ its tracker-cycles file. It also runs in the normal Community Edition firmware.
   to a sine, and the unit. The arrow keys and the value buttons change the values below them.
 - **Slides from tracker-cycles** need the note to last its whole step. Up to version 1.2 a `legato` below 1
   ends it before the next one, also with `slid`: leave `legato` out, or make it 1 on those steps.
+- **Held notes die away**, as on a TB-303: a fixed 3 to 4 seconds, whatever Decay is, which is for the filter only.
+  A slide goes on with the volume of the note before it. At its end a note goes on for 8 ms and fades in 8 more.
 - **Gate Len**: ends notes after 5 to 100 % of a step (a sixteenth), also when their key is held for longer. It never
   makes one longer. Full, as it starts, leaves them as they are played. The step comes from the MIDI clock, so the
   sequencer has to send that; without it, it is that of 120 BPM. It can't know that the next note will slide, so there
   a gap stays, the pitch slides and the filter starts again. For a slide without a gap, set Gate Len to Full on the
-  note before it (CC 91 at 127), and back on the next.
+  note before it (CC 91 at 127), and back on the next, or tie it (CC 105 at 32).
 - **Unit** and **Quirk**: eight slightly different units, and how much of the difference to use.
 
 In the tracker-cycles file the values are the real ones (`# dec 0.4`), except the cutoff: 40 is 100 Hz,

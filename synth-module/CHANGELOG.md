@@ -14,8 +14,11 @@ not tried on a Tracker+ yet.
 - A change to cutoff or resonance now also marks the setup as changed.
 - A new engine, CP303, with 11 patches and a tracker-cycles file: a 303 with one voice, slides and accents, made
   after the SuperCollider synth `tb303`. It is one file on the SD card and also plays without this update.
-- The CP303 has slide, accent and octave as macros, for the steps of a pattern.
-- Over MIDI, the CP303's slide, accent and octave (CC 105 to 107, or 88 to 90) only count for the note they come
+- The CP303's volume follows its notes as on a TB-303: a held note dies away in a fixed 3 to 4 seconds, and at its end
+  a note goes on for 8 ms and fades in 8 more.
+- The CP303 has slide, tie, accent and octave as macros, for the steps of a pattern. Slide and tie share one: 0 normal,
+  32 tie, 64 slide, 96 slide and tie. A tie holds a note past Gate Len until the next note or a note off.
+- Over MIDI, the CP303's slide and tie, accent and octave (CC 105 to 107, or 88 to 90) only count for the note they come
   with. The next note without them is normal again.
 - The CP303 has a gate length, Gate Len (CC 91): 5 to 100 % of a step, by the MIDI clock, or Full.
 - The CP303 has its own pictures on the synth's screen: filter sweep, accents and slide, drive, and unit.
