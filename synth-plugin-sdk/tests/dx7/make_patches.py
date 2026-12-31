@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Writes the DX7 engine's patches to sd-card/System/Synths/Patches/DX7. All of them are our own.
+"""Writes the CX7 engine's patches to sd-card/System/Synths/Patches/CX7. All of them are our own.
 
   make_patches.py                    these patches
-  make_patches.py bank.syx folder    the 32 voices of a DX7 bank, as tools/dx7_banks.html does it
+  make_patches.py bank.syx folder    the 32 voices of a DX7 bank, as tools/cx7_banks.html does it
 """
 import os
 import re
@@ -10,7 +10,7 @@ import struct
 import sys
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../..")
-OUT = os.path.join(ROOT, "sd-card/System/Synths/Patches/DX7")
+OUT = os.path.join(ROOT, "sd-card/System/Synths/Patches/CX7")
 
 # The engine's parameters: 145 settings with the numbers of the DX7's voice data, then ours.
 SETTINGS = 145

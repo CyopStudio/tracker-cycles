@@ -274,7 +274,7 @@ class SynthModule
         // Audio interrupt only (or with the slot held).
         EventQueue events;
         std::array<uint8_t, kControls> controls{}; // the last value of each CC
-        // The macros for single steps, as the TB303's slide, accent and octave.
+        // The macros for single steps, as the CP303's slide, accent and octave.
         struct StepMacro
         {
             uint8_t cc = 0;          // 0 = there is none

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes the PIANO patches to sd-card/System/Synths/Patches/PIANO.
+"""Writes the CPiano patches to sd-card/System/Synths/Patches/CPiano.
 
 Update PARAMS when the engine's parameters change.
 """
@@ -7,7 +7,7 @@ import os
 import struct
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../..")
-OUT = os.path.join(ROOT, "sd-card/System/Synths/Patches/PIANO")
+OUT = os.path.join(ROOT, "sd-card/System/Synths/Patches/CPiano")
 
 # In the order of PianoParamId, with the defaults.
 PARAMS = {

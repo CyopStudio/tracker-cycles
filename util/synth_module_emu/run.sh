@@ -4,7 +4,7 @@
 # Usage: util/synth_module_emu/run.sh
 # TESTS=12 runs only some: C (print the CC numbers), 1 engines, 2 controls, 3 stress, 4 settings,
 # 5 sends and the patch editor's calls, 6 what the screen shows,
-# 7 loudness, 8 mute and solo, 9 setups, A the TB303, B the piano, D the DX7.
+# 7 loudness, 8 mute and solo, 9 setups, A the CP303, B the piano, D the CX7.
 # EXTRA=DRMS.psyn also puts this engine on the card, for one that isn't in the repository.
 # OUT=dir builds and runs somewhere else, so that several can run at once.
 set -e

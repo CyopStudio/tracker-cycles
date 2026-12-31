@@ -1,10 +1,10 @@
 /**
- * TB303: a 303-style bass, after CyopStudio's SuperCollider synth for TidalCycles (`tb303`).
+ * CP303: a 303-style bass, after CyopStudio's SuperCollider synth for TidalCycles (`tb303`).
  *
  * One voice. Overlapping notes slide, and notes with a velocity from "Accent From" on are
  * accented, as on hardware that is played over MIDI. The sound itself is in tb303_dsp.h.
  *
- * Build: make -C synth-plugin-sdk, then copy build/TB303.psyn to /System/Synths/ on the SD card.
+ * Build: make -C synth-plugin-sdk, then copy build/CP303.psyn to /System/Synths/ on the SD card.
  */
 
 #include "psyn/psyn_cpp_bridge.h"

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compares the TB303 engine with the SuperCollider synth it comes from.
+"""Compares the CP303 engine with the SuperCollider synth it comes from.
 
     compare.py <tb303.scd> [--wav DIR] [--tbff DIR]
 

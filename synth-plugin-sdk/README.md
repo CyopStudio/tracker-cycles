@@ -10,27 +10,27 @@ All `.psyn` binaries target **ARMv7E-M (`Cortex-M7`), Thumb-2, VFPv5 hard-float*
 
 ```text
 synth-plugin-sdk/
-├── Makefile                    # Builds CHIP.psyn, OXIDE.psyn, TB303.psyn, PIANO.psyn & DX7.psyn using arm-none-eabi-g++
+├── Makefile                    # Builds CHIP.psyn, OXIDE.psyn, CP303.psyn, CPiano.psyn & CX7.psyn using arm-none-eabi-g++
 ├── include/psyn/
 │   ├── psyn_plugin.h           # Pure C plugin ABI (PsynHeader, PsynHostApi, PsynPluginApi)
 │   └── psyn_cpp_bridge.h       # C++20 bridge (PSYN_REGISTER_CPP_VOICE) for PolySynth/sdk/
 ├── tools/
-│   ├── dx7_banks.html          # Makes patches of a DX7's .syx banks and of SuperFM settings, in a browser
+│   ├── cx7_banks.html          # Makes patches of a DX7's .syx banks and of SuperFM settings, in a browser
 │   ├── psyn_builder.py         # Relocatable ELF -> .psyn binary packager
 │   └── psyn.ld                 # Linker script linked at 0x00000000 with --emit-relocs
 ├── engines/
 │   ├── chip.cpp                # Reference C++20 engine (CHIP / ChiptuneSynthVoice)
 │   ├── oxide.cpp               # Reference sample-slot C++20 engine (OXIDE / OxideSynthVoice)
-│   ├── tb303.cpp               # 303 bass engine (TB303 / Tb303Voice)
+│   ├── tb303.cpp               # 303 bass engine (CP303 / Tb303Voice)
 │   ├── tb303_dsp.h             # Its sound, without the SDK, so that it also builds on a PC
-│   ├── dx7.cpp                 # FM with six operators (DX7 / Dx7Voice)
+│   ├── dx7.cpp                 # FM with six operators (CX7 / Dx7Voice)
 │   ├── dx7_dsp.h               # Its sound, also without the SDK (Apache License 2.0)
-│   ├── piano.cpp               # mda Piano (PIANO / PianoVoice)
+│   ├── piano.cpp               # mda Piano (CPiano / PianoVoice)
 │   ├── piano_dsp.h             # Its sound, also without the SDK
 │   └── piano_samples.bin       # Its samples, which the linker puts into the plugin
-├── tests/dx7/                  # Compares DX7 with Dexed's engine, and makes its patches
-├── tests/piano/                # Packs the samples of PIANO, compares it with SuperCollider's MdaPiano, makes its patches
-├── tests/tb303/                # Compares TB303 with the SuperCollider synth, and makes its patches
+├── tests/dx7/                  # Compares CX7 with Dexed's engine, and makes its patches
+├── tests/piano/                # Packs the samples of CPiano, compares it with SuperCollider's MdaPiano, makes its patches
+├── tests/tb303/                # Compares CP303 with the SuperCollider synth, and makes its patches
 └── examples/
     └── simple_sine.c           # Reference pure C engine (PSYN_PLUGIN_ENTRY example)
 ```

@@ -1,6 +1,6 @@
 #pragma once
 
-// The sound of the TB303 engine, without anything of the plugin SDK, so that it also builds on a
+// The sound of the CP303 engine, without anything of the plugin SDK, so that it also builds on a
 // PC (synth-plugin-sdk/tests/tb303). It follows CyopStudio's SuperCollider synth `tb303` parameter by
 // parameter; the filters are written from the published models, not from SuperCollider's or
 // TBFF's source.
@@ -166,7 +166,7 @@ struct TransistorLadder
     }
 };
 
-// The TB-303's ladder: the stages load each other. With w the cutoff (2 pi f):
+// The CP303's ladder: the stages load each other. With w the cutoff (2 pi f):
 //   y1' = w (u - y1 + y2), y2' = w/2 (y1 - 2 y2 + y3), y3' = w/2 (y2 - 2 y3 + y4),
 //   y4' = w/2 (y3 - 2 y4), u = tanh(x - k y4)
 // Trapezoidal, solved from y4 up: each y is c + b * (the one before). It oscillates from k = 17.

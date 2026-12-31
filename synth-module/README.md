@@ -63,21 +63,21 @@ Everything else, with the CC numbers: [docs/synth_module.md](../docs/synth_modul
 - The `*` for unsaved changes doesn't notice the reverb, delay, limiter and EQ settings.
 - A note can come up to about 12 ms late when many start at once.
 
-## The TB303 engine
+## The CP303 engine
 
 A ninth engine, a 303 with slides and accents. It isn't one of the first eight: open a synth, then More >
-Engine > TB303. How to play it: [docs/synth_module.md](../docs/synth_module.md#tb303).
+Engine > CP303. How to play it: [docs/synth_module.md](../docs/synth_module.md#cp303).
 
-## The PIANO engine
+## The CPiano engine
 
 The piano that SuperDirt plays as `superpiano`, with its samples in one plugin file, 11 patches and up to 8
-notes at once: [docs/synth_module.md](../docs/synth_module.md#piano).
+notes at once: [docs/synth_module.md](../docs/synth_module.md#cpiano).
 
-## The DX7 engine
+## The CX7 engine
 
 FM with six operators, up to 8 notes at once. It plays the voices of a DX7: the page
-[dx7_banks.html](../synth-plugin-sdk/tools/dx7_banks.html) turns `.syx` banks into patches. How to play it:
-[docs/synth_module.md](../docs/synth_module.md#dx7).
+[cx7_banks.html](../synth-plugin-sdk/tools/cx7_banks.html) turns `.syx` banks into patches. How to play it:
+[docs/synth_module.md](../docs/synth_module.md#cx7).
 
 ## Licence and credits
 
@@ -86,13 +86,13 @@ contributors, under its [licence](../LICENSE): free to use, also on stage; don't
 factory engines (`ACD`, `DIRT`, `FAT`, `PERC`, `PHZ`, `VAP`, `WTFM`) are Polyend's, unmodified, with
 [their own licence](../synth/prebuilt/LICENSE-PROPRIETARY.txt). Not affiliated with Polyend.
 
-The diode ladder of `TB303` was matched by measuring TBFF, a SuperCollider plugin by M. Josiah Sytsma
+The diode ladder of `CP303` was matched by measuring TBFF, a SuperCollider plugin by M. Josiah Sytsma
 (GPL-3). None of its code is used.
 
-`PIANO` is mda Piano by Paul Kellett, with its samples, from the
+`CPiano` is mda Piano by Paul Kellett, with its samples, from the
 [JUCE version](https://github.com/hollance/mda-plugins-juce) by M.I. Hollemans. Both are under the MIT license,
 which is in [piano_dsp.h](../synth-plugin-sdk/engines/piano_dsp.h).
 
-`DX7` is based on msfa by Google and Pascal Gauthier, the engine in [Dexed](https://github.com/asb2m10/dexed),
+`CX7` is based on msfa by Google and Pascal Gauthier, the engine in [Dexed](https://github.com/asb2m10/dexed),
 under the [Apache License 2.0](../synth-plugin-sdk/engines/LICENSE-APACHE-2.0.txt). Its patches are our own. DX7 is a
 trademark of Yamaha, who have nothing to do with this.

@@ -1,4 +1,4 @@
-// Plays one note on the PIANO engine's sound code on a PC, for compare.py.
+// Plays one note on the CPiano engine's sound code on a PC, for compare.py.
 //   render <piano_samples.bin> <seconds> <second of the note's end> <note> <velocity> [name=value ...]
 // stdout: 32-bit float samples at 44.1 kHz, stereo.
 #include "../../engines/piano_dsp.h"

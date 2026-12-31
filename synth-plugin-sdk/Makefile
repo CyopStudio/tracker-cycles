@@ -38,7 +38,7 @@ LDFLAGS       := -nostartfiles --specs=nano.specs \
                  -Wl,--wrap=malloc -Wl,--wrap=free -Wl,--wrap=calloc \
                  -Wl,--wrap=_malloc_r -Wl,--wrap=_free_r -Wl,--wrap=_calloc_r
 
-all: $(BUILD_DIR)/CHIP.psyn $(BUILD_DIR)/OXIDE.psyn $(BUILD_DIR)/TB303.psyn $(BUILD_DIR)/PIANO.psyn $(BUILD_DIR)/DX7.psyn
+all: $(BUILD_DIR)/CHIP.psyn $(BUILD_DIR)/OXIDE.psyn $(BUILD_DIR)/CP303.psyn $(BUILD_DIR)/CPiano.psyn $(BUILD_DIR)/CX7.psyn
 
 $(BUILD_DIR)/CHIP.elf: $(SDK_DIR)/engines/chip.cpp $(SDK_DIR)/include/psyn/psyn_plugin.h $(SDK_DIR)/include/psyn/psyn_cpp_bridge.h $(SDK_DIR)/tools/psyn.ld
 	@mkdir -p $(BUILD_DIR)
@@ -48,15 +48,15 @@ $(BUILD_DIR)/OXIDE.elf: $(SDK_DIR)/engines/oxide.cpp $(SDK_DIR)/include/psyn/psy
 	@mkdir -p $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) $< $(LDFLAGS) -o $@
 
-$(BUILD_DIR)/TB303.elf: $(SDK_DIR)/engines/tb303.cpp $(SDK_DIR)/engines/tb303_dsp.h $(SDK_DIR)/include/psyn/psyn_plugin.h $(SDK_DIR)/include/psyn/psyn_cpp_bridge.h $(SDK_DIR)/tools/psyn.ld
+$(BUILD_DIR)/CP303.elf: $(SDK_DIR)/engines/tb303.cpp $(SDK_DIR)/engines/tb303_dsp.h $(SDK_DIR)/include/psyn/psyn_plugin.h $(SDK_DIR)/include/psyn/psyn_cpp_bridge.h $(SDK_DIR)/tools/psyn.ld
 	@mkdir -p $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) $< $(LDFLAGS) -o $@
 
-$(BUILD_DIR)/PIANO.elf: $(SDK_DIR)/engines/piano.cpp $(SDK_DIR)/engines/piano_dsp.h $(SDK_DIR)/engines/piano_samples.bin $(SDK_DIR)/include/psyn/psyn_plugin.h $(SDK_DIR)/include/psyn/psyn_cpp_bridge.h $(SDK_DIR)/tools/psyn.ld
+$(BUILD_DIR)/CPiano.elf: $(SDK_DIR)/engines/piano.cpp $(SDK_DIR)/engines/piano_dsp.h $(SDK_DIR)/engines/piano_samples.bin $(SDK_DIR)/include/psyn/psyn_plugin.h $(SDK_DIR)/include/psyn/psyn_cpp_bridge.h $(SDK_DIR)/tools/psyn.ld
 	@mkdir -p $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) -Wa,-I$(SDK_DIR)/engines $< $(LDFLAGS) -o $@
 
-$(BUILD_DIR)/DX7.elf: $(SDK_DIR)/engines/dx7.cpp $(SDK_DIR)/engines/dx7_dsp.h $(SDK_DIR)/include/psyn/psyn_plugin.h $(SDK_DIR)/include/psyn/psyn_cpp_bridge.h $(SDK_DIR)/tools/psyn.ld
+$(BUILD_DIR)/CX7.elf: $(SDK_DIR)/engines/dx7.cpp $(SDK_DIR)/engines/dx7_dsp.h $(SDK_DIR)/include/psyn/psyn_plugin.h $(SDK_DIR)/include/psyn/psyn_cpp_bridge.h $(SDK_DIR)/tools/psyn.ld
 	@mkdir -p $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) $< $(LDFLAGS) -o $@
 
@@ -101,15 +101,17 @@ $(BUILD_DIR)/OXIDE.psyn: $(BUILD_DIR)/OXIDE.elf $(SDK_DIR)/tools/psyn_builder.py
 		--has-voice-tick-idle 1 \
 		--has-randomize-patch 1
 
-$(BUILD_DIR)/TB303.psyn: $(BUILD_DIR)/TB303.elf $(SDK_DIR)/tools/psyn_builder.py
+# Ours have numbers of their own (the dynamic ones start at 100), so that patches and projects keep
+# theirs when another plugin is added.
+$(BUILD_DIR)/CP303.psyn: $(BUILD_DIR)/CP303.elf $(SDK_DIR)/tools/psyn_builder.py
 	$(PYTHON) $(SDK_DIR)/tools/psyn_builder.py \
 		--elf $< \
 		--out $@ \
-		--code-name "TB303" \
-		--display-name "TB-303" \
-		--patch-folder "TB303" \
+		--code-name "CP303" \
+		--display-name "CP303" \
+		--patch-folder "CP303" \
 		--type-id-wave 0 \
-		--type-id-play-tracker 0 \
+		--type-id-play-tracker 90 \
 		--default-voices 1 \
 		--max-voices 1 \
 		--output-channels 1 \
@@ -119,15 +121,15 @@ $(BUILD_DIR)/TB303.psyn: $(BUILD_DIR)/TB303.elf $(SDK_DIR)/tools/psyn_builder.py
 		--has-voice-tick-idle 0 \
 		--has-randomize-patch 1
 
-$(BUILD_DIR)/PIANO.psyn: $(BUILD_DIR)/PIANO.elf $(SDK_DIR)/tools/psyn_builder.py
+$(BUILD_DIR)/CPiano.psyn: $(BUILD_DIR)/CPiano.elf $(SDK_DIR)/tools/psyn_builder.py
 	$(PYTHON) $(SDK_DIR)/tools/psyn_builder.py \
 		--elf $< \
 		--out $@ \
-		--code-name "PIANO" \
-		--display-name "SuperPiano" \
-		--patch-folder "PIANO" \
+		--code-name "CPiano" \
+		--display-name "CPiano" \
+		--patch-folder "CPiano" \
 		--type-id-wave 0 \
-		--type-id-play-tracker 0 \
+		--type-id-play-tracker 91 \
 		--default-voices 4 \
 		--max-voices 8 \
 		--output-channels 2 \
@@ -137,15 +139,15 @@ $(BUILD_DIR)/PIANO.psyn: $(BUILD_DIR)/PIANO.elf $(SDK_DIR)/tools/psyn_builder.py
 		--has-voice-tick-idle 0 \
 		--has-randomize-patch 1
 
-$(BUILD_DIR)/DX7.psyn: $(BUILD_DIR)/DX7.elf $(SDK_DIR)/tools/psyn_builder.py
+$(BUILD_DIR)/CX7.psyn: $(BUILD_DIR)/CX7.elf $(SDK_DIR)/tools/psyn_builder.py
 	$(PYTHON) $(SDK_DIR)/tools/psyn_builder.py \
 		--elf $< \
 		--out $@ \
-		--code-name "DX7" \
-		--display-name "DX7" \
-		--patch-folder "DX7" \
+		--code-name "CX7" \
+		--display-name "CX7" \
+		--patch-folder "CX7" \
 		--type-id-wave 0 \
-		--type-id-play-tracker 0 \
+		--type-id-play-tracker 92 \
 		--default-voices 4 \
 		--max-voices 8 \
 		--output-channels 1 \

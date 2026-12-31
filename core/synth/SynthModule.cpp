@@ -173,6 +173,15 @@ int SynthModule::findType(const std::string& name) const
             return id;
         }
     }
+    // Setups from before these engines had their names.
+    static constexpr const char* kRenamed[][2] = { { "TB303", "CP303" }, { "PIANO", "CPiano" }, { "DX7", "CX7" } };
+    for (const auto& [before, now] : kRenamed)
+    {
+        if (sameEngine(name, before))
+        {
+            return findType(now);
+        }
+    }
     return 0;
 }
 
