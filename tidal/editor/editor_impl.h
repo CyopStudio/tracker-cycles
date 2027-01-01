@@ -27,6 +27,13 @@
 #include "keyboard.h"
 
 namespace tc {
+// parseExpr for code an edit brings in (a menu item, the clipboard): the values
+// in its E1(4) are left out, the encoders stay where they stand
+inline uint16_t parseCode(Program& p, const char* s, int n, Error& e) {
+    const uint16_t x = parseExpr(p, s, n, e);
+    encodersTyped(p, x, nullptr, 0);
+    return x;
+}
 uint16_t stepOf(const Program& p, uint16_t n);  // editor_pads.cpp (also used by cursor.cpp)
 
 // editor_perform.cpp

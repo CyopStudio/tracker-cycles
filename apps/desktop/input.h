@@ -24,6 +24,7 @@ public:
     void keyDown(int scancode, uint8_t mods, bool repeat, uint32_t ms);
     void keyUp(int scancode, uint32_t ms);
     void wheel(int steps, bool shift);  // > 0 = jog +
+    void turnEncoder(int clicks, bool fine, uint32_t ms);  // Ctrl + wheel (Shift: fine steps)
     // The keyboard screen (Shift+Config comment) is open: typed characters
     // press its pads.
     void text(const char* utf8);
@@ -71,6 +72,7 @@ private:
     };
     std::vector<HeldKey> holds_;  // hold keys down (Alt = Pattern)
 
+    int encoder_ = 0;
     bool pressed(tc::Control c, bool shift);  // tc::press / release, and onControl
     void released(tc::Control c);
     bool pressCtl(tc::Control c, bool shift, const std::string& via, uint32_t ms);

@@ -41,6 +41,35 @@ void TypingQueue::pop() {
 
 void TypingQueue::clear() { tail_ = head_; }
 
+bool EncoderInput::receive(uint8_t channel, uint8_t cc, uint8_t value) {
+    if (channel != kTypingChannel || cc < kEncoderCcTurn || cc >= kEncoderCcPush + kEncoders) return false;
+    const int i = (cc - kEncoderCcTurn) % kEncoders;
+    const uint8_t bit = (uint8_t)(1u << i);
+    if (cc < kEncoderCcPush) {
+        volatile uint16_t& t = total_[i][held_ & bit ? 1 : 0];
+        t = (uint16_t)(t + value - 64);
+        turned_ |= bit;
+    } else if (value >= 64) {
+        held_ |= bit;
+        turned_ &= (uint8_t)~bit;
+    } else {
+        if ((held_ & bit) && !(turned_ & bit)) total_[i][2] = (uint16_t)(total_[i][2] + 1);
+        held_ &= (uint8_t)~bit;
+    }
+    return true;
+}
+
+bool EncoderInput::take(int i, Moved& m) {
+    int d[3];
+    for (int k = 0; k < 3; k++) {
+        const uint16_t t = total_[i][k];
+        d[k] = (int16_t)(t - seen_[i][k]);
+        seen_[i][k] = t;
+    }
+    m.clicks = d[0], m.fine = d[1], m.pushes = d[2];
+    return d[0] || d[1] || d[2];
+}
+
 }  // namespace tc
 
 TC_COLD_BEGIN

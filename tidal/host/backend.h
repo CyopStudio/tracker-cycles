@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "encoders.h"
 #include "engine.h"
 #include "tree.h"
 
@@ -66,6 +67,11 @@ public:
         (void)slots, (void)now, (void)done;
         return false;
     }
+    // Encoders (EditorOutput): false: this backend doesn't know them (real
+    // Tidal): BackendOutput sends their values as numbers, and again when one moves
+    virtual bool encodersTurned(uint32_t encoders) { return (void)encoders, false; }
+    virtual void encoderFreeze(int i) { (void)i; }
+    virtual bool encoderPlays(int i, tc::EncoderUse& u) { return (void)i, (void)u, false; }
     virtual bool clock(int32_t& cycle, float& part, float& cps) {
         (void)cycle, (void)part, (void)cps;
         return false;

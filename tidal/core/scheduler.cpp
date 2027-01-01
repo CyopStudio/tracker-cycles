@@ -2,7 +2,9 @@
 // GPL-3.0-or-later, with an additional permission for Polyend Tracker CE (tidal/LICENSE).
 // Scheduler, see scheduler.h and docs/tidal_scheduler.md.
 #include "scheduler.h"
+#include "encoders.h"
 #include "library.h"
+#include "mapping.h"
 #include "split.h"
 
 #include <string.h>
@@ -87,6 +89,7 @@ void Scheduler::init(Program* live, Event* buf, int cap, Mapper* mapper, Entry* 
     block_ = 0;
     hushReq_ = 0;
     hushSeen_ = 0;
+    nowHead_ = nowTail_ = 0;
     rr_ = 0;
     setSampleRate(750000, 17);
 }
@@ -299,6 +302,7 @@ bool Scheduler::evaluate(const Program& edit, int i, Error& err, uint16_t* liveR
             return false;
         }
     }
+    if (copy) encoderAnnotate(*live_, copy, i >= kSampleSlots);
     if (liveRoot) *liveRoot = copy;
     switchTo(i, copy, launchTime(l, k, nowCycle()));
     return true;
@@ -626,6 +630,121 @@ int Scheduler::update(uint32_t (*clockUs)(), uint32_t budgetUs) {
     return queries;
 }
 
+// ---- encoders (main loop) ------------------------------------------------------
+#if defined(__arm__)  // (a few times a second: small, not fast)
+#pragma GCC push_options
+#pragma GCC optimize("Os")
+#endif
+
+uint32_t Scheduler::encoderSlots(uint32_t encoders) const {
+    uint32_t m = 0;
+    for (int i = 0; i < kSlots; i++) {
+        const Slot& s = slot_[i];
+        if ((encodersIn(*live_, s.expr) | (s.pending ? encodersIn(*live_, s.next) : 0)) & encoders) m |= 1u << i;
+    }
+    return m;
+}
+
+void Scheduler::encoderFreeze(int i) {
+    for (Slot& s : slot_) {
+        if (s.expr) encodersToNumbers(*live_, s.expr, 1u << i, false, true);
+        if (s.pending && s.next) encodersToNumbers(*live_, s.next, 1u << i, false, true);
+    }
+}
+
+bool Scheduler::encoderPlays(int i, EncoderUse& u) const {
+    for (int k = 0; k < kSlots && !u.node; k++) u = findEncoder(*live_, plainRoot(k), i, k >= kSampleSlots);
+    return u.node != 0;
+}
+
+bool Scheduler::requery(int i, uint32_t lead) {
+    Slot& s = slot_[i];
+    if (!s.expr && !s.pending) return false;
+    Q at = cycleAt((int64_t)block_ * kBlockSamples + lead);
+    if (at < s.trig) at = s.trig;
+    if (!s.pending && at < s.at) at = s.at;
+    if (at < s.h) {
+        idleValid_ = false;
+        truncate(i, sampleAt(at));
+        s.h = at;
+    }
+    return true;
+}
+
+// The entries of the events slot i is in right now; none: of its last onset,
+// up to a cycle back.
+int Scheduler::eventsNow(int i, Entry* out, int cap) {
+    const Slot& s = slot_[i];
+    const Q now = nowCycle();
+    const Arc look[] = {{now, now + Q{1, kNowGrid}}, {now - Q{1, 4}, now}, {now - Q{1, 1}, now}};
+    const float spc = (float)anchorFor(now).num / (float)anchorFor(now).den;
+    for (const Arc& a : look) {
+        Error err;
+        setQueryTrigger(s.trig);
+        const int n = queryPattern(*live_, s.expr, a, buf_, bufCap_, err);
+        setQueryTrigger(Q{0, 1});
+        int k = 0;
+        Q last{0, 1};
+        for (int j = 0; j < n; j++) {
+            const Event& e = buf_[j];
+            const bool back = &a != look;
+            if (back && (!e.hasWhole || !(e.whole.s == e.part.s))) continue;
+            if (back && k && e.whole.s < last) continue;
+            if (back && (!k || last < e.whole.s)) last = e.whole.s, k = 0;
+            if (k == cap) continue;
+            memset(&out[k], 0, sizeof out[k]);
+            const Q len = e.hasWhole ? e.whole.e - e.whole.s : Q{1, 1};
+            if (mapper_->map(*live_, i, e, spc, (float)len.n / (float)len.d * spc, out[k])) k++;
+        }
+        if (k) return k;
+    }
+    return 0;
+}
+
+bool Scheduler::sendControls(int i, const EncoderState* was) {
+    if (i < kSampleSlots || !slot_[i].expr || !mapper_->tracker() || muted(i)) return true;
+    if (nowHead_ != nowTail_) return false;
+    Entry is[kNow], old[kNow];
+    const int n = eventsNow(i, is, kNow);
+    EncoderState keep[kEncoders];
+    memcpy(keep, gEncoders, sizeof keep);
+    memcpy(gEncoders, was, sizeof keep);
+    const int m = n ? eventsNow(i, old, kNow) : 0;
+    memcpy(gEncoders, keep, sizeof keep);
+    uint32_t t = nowTail_;
+    for (int j = 0; j < n; j++) {
+        Entry& e = is[j];
+        const Entry* o = m == n ? &old[j] : nullptr;
+        int k = 0;
+        bool any = false;
+        for (int x = 0; x < e.nmods; x++) {
+            const TMod id = (TMod)e.modId[x];
+            bool take = id == TMod::Cc || id == TMod::Bend || id == TMod::Touch || id == TMod::ParamCc || id == TMod::ParamCcB;
+            for (int y = 0; take && o && y < o->nmods; y++) take = o->modId[y] != e.modId[x] || o->modVal[y] != e.modVal[x];
+            any = any || take;
+            if (!take && id != TMod::ChanB) continue;
+            e.modId[k] = e.modId[x];
+            e.modVal[k++] = e.modVal[x];
+        }
+        if (!any) continue;
+        e.nmods = (uint8_t)k;
+        e.kind = EntryKind::Control;
+        e.dur = 0;
+        e.block = block_;
+        e.offset = 0;
+        now_[t % kNow].e = e;
+        now_[t % kNow].slot = (uint8_t)i;
+        t++;
+    }
+    fence();  // entries before the new tail
+    nowTail_ = t;
+    return true;
+}
+
+#if defined(__arm__)
+#pragma GCC pop_options
+#endif
+
 // ---- interrupt ---------------------------------------------------------------
 
 // Channels (bits) of slot i's Tie entries due by block `by` (interrupt).
@@ -691,6 +810,11 @@ void Scheduler::tick(Voice& v) {
     if (hushReq_ != hushSeen_) {
         hushSeen_ = hushReq_;
         quiet(v);
+    }
+    for (; nowHead_ != nowTail_; nowHead_ = nowHead_ + 1) {  // sendControls
+        fence();
+        const NowEntry& n = now_[nowHead_ % kNow];
+        v.noteOn(n.slot, n.e, 0);
     }
     // MIDI slots (docs/tidal_acid.md): a due note-off waits for this
     // block's note-ons when it slides into the next note (Slide) or a Tie on

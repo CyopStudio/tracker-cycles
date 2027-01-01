@@ -60,7 +60,7 @@ constexpr uint32_t playTabSel = 0x2FA84A;  // ... the page shown
 }  // namespace col
 // the last four: a block's dN by its slot's state (playing, edited, error, muted)
 const uint32_t kStyle[] = {col::text, col::fn, col::num,    col::word, col::quote,
-                           col::hole, col::ok, col::edited, col::err,  col::muted};
+                           col::hole, col::ok, col::edited, col::err,  col::muted, 0xFF8AD8};
 
 // screen geometry (800 x 480): no title bar and no d1-d16 list (UI notes,
 // Editor14): the code from the top left, a slim scroll bar at the left

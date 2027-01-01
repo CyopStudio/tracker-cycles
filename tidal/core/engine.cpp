@@ -35,6 +35,7 @@
 #include <new>
 
 #include "check.h"
+#include "encoders.h"
 #include "library.h"
 
 namespace tc {
@@ -232,6 +233,7 @@ enum class Fn : uint8_t {
     FastAppend, RepeatCycles, FoldEvery, Fix, Unfix, Contrast, Randslice, Chew, QTrigger, Trigger,
     // operators
     OpUnionR, OpUnionL, OpNum, ShiftL, ShiftR,
+    Encoder,  // encoders.h
 };
 enum class Side : uint8_t { Left, Both, Right };
 
@@ -315,6 +317,7 @@ static FnInfo fnInfo(int id) {
                 {"sometimes", 0.5f}, {"often", 0.75f}, {"rarely", 0.25f}, {"almostNever", 0.1f}, {"almostAlways", 0.9f}};
             for (auto& o : odds)
                 if (!strcmp(o.n, e.name)) fi.prob = o.p;
+            if (encoderLib(0) <= id && id < encoderLib(kEncoders)) fi.fn = Fn::Encoder;
             if (e.cat == Cat::Control) {
                 fi.fn = Fn::Control;
                 const int k = controlKey(controlFor(e.name));
@@ -902,6 +905,8 @@ private:
 
     // tree
     void qNode(uint16_t n, Arc a);
+    __attribute__((noinline)) void qRounded(uint16_t n, Arc a);  // kEncRound
+    uint16_t rounding = 0;  // the node qRounded is querying
     __attribute__((noinline)) void qMini(uint16_t n, Arc a);
     void qSeq(uint16_t n, Arc a);
     Q seqWeight(uint16_t n);
@@ -1344,9 +1349,24 @@ void Eval::qEuclid(const Pat& x, int64_t k, int64_t n, int64_t r, bool inv, Arc 
     for (int i = m; i < top; i++) shiftEvent(gArena[i], -rot);
 }
 
+// An encoder's expression in a whole-number function (`ply (range 1 8 E1)`)
+void Eval::qRounded(uint16_t n, Arc a) {
+    const int m = top;
+    rounding = n;
+    qNode(n, a);
+    for (int i = m; i < top; i++) {
+        Val& v = gArena[i].v;
+        if (v.t == VT::Num && !gArena[i].isMap) v = numQ(qint((int64_t)floorf(num(v) + 0.5f)));
+    }
+}
+
 void Eval::qNode(uint16_t n, Arc a) {
     TC_NOTE_SP();
     const Node& nd = P.at(n);
+    if ((nd.flags & kEncRound) && (nd.kind == Kind::App || nd.kind == Kind::Op)) {
+        if (rounding != n) return qRounded(n, a);
+        rounding = 0;
+    }
     switch (nd.kind) {
         case Kind::Num: qPure(numQ(qmake((int32_t)nd.a, (int32_t)nd.b)), a); return;
         case Kind::Mini: return nd.first ? qNode(nd.first, a) : void();
@@ -3088,6 +3108,16 @@ void Eval::callLib1(int id, const Pat* const* args, int n, uint16_t at, Arc a) {
                     applyIf(rnd(qint(c), 0) < num(v), f, x, at, s2);
                 });
             });
+            return;
+        }
+        case Fn::Encoder: {  // continuous: where it stands (its scale: encoderAnnotate)
+            Ev* e = push();
+            if (!e) return;
+            e->hasWhole = false;
+            e->part = a;
+            e->isMap = false;
+            e->nctl = 0;
+            e->v = encoderValue(id - encoderLib(0), P.at(at).b);
             return;
         }
         case Fn::Rand: {  // continuous, like a signal

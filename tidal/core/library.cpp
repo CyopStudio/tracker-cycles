@@ -274,6 +274,16 @@ static const LibEntry kLib[] = {
     // Station's oscillators; split.h; boot.ghci: pN "n1" / "n2")
     CTL("n1", "Note"),
     CTL("n2", "Note"),
+    // Tracker Cycles' own (2027-01, docs/tidal_encoders.md; encoders.h finds
+    // the others from the first)
+    FN("E1", "Num a => Pat a", Signal, Full, nullptr),
+    FN("E2", "Num a => Pat a", Signal, Full, nullptr),
+    FN("E3", "Num a => Pat a", Signal, Full, nullptr),
+    FN("E4", "Num a => Pat a", Signal, Full, nullptr),
+    FN("E5", "Num a => Pat a", Signal, Full, nullptr),
+    FN("E6", "Num a => Pat a", Signal, Full, nullptr),
+    FN("E7", "Num a => Pat a", Signal, Full, nullptr),
+    FN("E8", "Num a => Pat a", Signal, Full, nullptr),
 };
 
 #undef FN

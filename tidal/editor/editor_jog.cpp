@@ -3,7 +3,9 @@
 // The jog wheel: numbers step by meaning, functions / controls / operators
 // cycle through what fits (jogFits).
 #include "editor_impl.h"
+#include "cold.h"
 
+TC_COLD_BEGIN
 namespace tc {
 
 void Editor::jog(int n, bool fast) {
@@ -407,3 +409,4 @@ void Editor::wheelOp(int dir) {
 }
 
 }  // namespace tc
+TC_COLD_END

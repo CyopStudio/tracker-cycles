@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "encoders.h"
 #include "library.h"
 
 namespace tc {
@@ -98,6 +99,9 @@ void Renderer::putRational(int32_t num, uint32_t den, int dec) {
 void Renderer::node(const Program& p, uint16_t idx, int needPrec, int side) {
     (void)side;
     const Node& n = p.at(idx);
+    const uint16_t up = up_, up2 = up2_;
+    up2_ = up;
+    up_ = idx;
     begin(idx);
     switch (n.kind) {
         case Kind::Num:
@@ -114,7 +118,15 @@ void Renderer::node(const Program& p, uint16_t idx, int needPrec, int side) {
             if (n.first) mini(p, n.first);
             put('"');
             break;
-        case Kind::Fn: puts(lib((int)n.a).name); break;
+        case Kind::Fn:
+            if (encoderOf(p, idx) >= 0) {  // E1(4)
+                char buf[24];
+                encoderText(p, idx, up, up2, midi_, buf, sizeof buf);
+                puts(buf);
+                break;
+            }
+            puts(lib((int)n.a).name);
+            break;
         case Kind::Hole: puts("??"); break;
         case Kind::Var: puts(p.str((int)n.a)); break;
         case Kind::App: {
@@ -215,6 +227,8 @@ void Renderer::node(const Program& p, uint16_t idx, int needPrec, int side) {
     }
     (void)needPrec;
     end(idx);
+    up_ = up;
+    up2_ = up2;
 }
 
 // Modifier argument: a one-step MSeq renders as that step, otherwise [ ].
@@ -360,7 +374,15 @@ void Renderer::mini(const Program& p, uint16_t idx) {
 }
 
 int Renderer::expr(const Program& p, uint16_t root) {
-    if (root) node(p, root, 0, 0);
+    if (root) {
+        up_ = up2_ = midi_ = 0;
+        if (p.at(root).kind != Kind::Fn && encodersIn(p, root)) {  // which kind of block it is in
+            uint16_t b = root;
+            while (const uint16_t x = p.parentOf(b)) b = x;
+            midi_ = p.at(b).kind == Kind::Block && !p.isLet(b) && p.blockSlot(b) >= kSampleSlots;
+        }
+        node(p, root, 0, 0);
+    }
     return n_;
 }
 
@@ -370,6 +392,9 @@ int Renderer::blockNode(const Program& p, uint16_t b) {
     if (!b) return n_;
     const int slot = p.blockSlot(b);
     begin(b);
+    midi_ = slot >= kSampleSlots;
+    up_ = b;
+    up2_ = 0;
     char buf[40];
     const Node& bn = p.at(b);
     if (p.isLet(b)) {  // let name = expr
@@ -414,6 +439,15 @@ int Renderer::file(const Program& p, FilePart part) {
         cps(p);
         put('\n');
         any = true;
+    }
+    if (part != FilePart::Code) {
+        char enc[160];
+        if (encodersWrite(p.encoders, enc, sizeof enc)) {
+            if (any) put('\n');
+            puts(enc);
+            put('\n');
+            any = true;
+        }
     }
     for (int i = 0; i < p.allBlockCount(); i++) {  // file order: the lets, then the code
         if (!p.at(p.allBlockAt(i)).first) continue;  // a block being started (no code yet): not valid Tidal

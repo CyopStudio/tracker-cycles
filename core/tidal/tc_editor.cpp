@@ -12,6 +12,7 @@
 #include "../../tidal/editor/editor_nav.cpp"
 #include "../../tidal/editor/editor_jog.cpp"
 #include "../../tidal/editor/editor_keyboard.cpp"
+#include "../../tidal/editor/editor_encoders.cpp"
 #include "../../tidal/editor/editor_lets.cpp"
 #include "../../tidal/editor/editor_fields.cpp"
 #include "../../tidal/editor/editor_text.cpp"

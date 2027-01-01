@@ -11,7 +11,9 @@
 // skipped.
 #include "editor_impl.h"
 #include "wrap.h"
+#include "cold.h"
 
+TC_COLD_BEGIN
 namespace tc {
 
 static uint16_t leafOf(const Program& p, uint16_t n) {
@@ -72,7 +74,7 @@ int Editor::buildTokens() const {
     const uint16_t b = cps_ || empty >= 0 ? 0 : p.block[slot_];
     // the same code and block as last time: the tokens stand (no edit open)
     uint32_t key = 2166136261u;
-    for (uint32_t v : {changes_, (uint32_t)slot_, (uint32_t)b, (uint32_t)cps_, (uint32_t)(empty + 1), (uint32_t)wrapCols_})
+    for (uint32_t v : {changes_, (uint32_t)slot_, (uint32_t)b, (uint32_t)cps_, (uint32_t)(empty + 1), (uint32_t)wrapCols_, encSeq_})
         key = (key ^ v) * 16777619u;
     const bool open = p.checkpointOpen();
     if (tokValid_ && !open && key == tokKey_) return tokN_;
@@ -700,3 +702,4 @@ void Editor::shift7() {
 }
 
 }  // namespace tc
+TC_COLD_END

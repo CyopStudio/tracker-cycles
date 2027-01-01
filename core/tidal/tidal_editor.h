@@ -22,7 +22,8 @@ void tidalEditorUpdate(Platform* platform);
 // Jog detents from the wheel (collected, applied once per main-loop pass).
 void tidalEditorJog(int detents, bool shift);
 // A PC keyboard through a TrackerHead box (tidal/editor/typing.h, docs/tidal_typing.md).
-// From the MIDI input (audio interrupt): true if the message was typing.
+// From the MIDI input, jack or USB (audio interrupt): true if the message was
+// typing or one of the box's encoders (docs/tidal_encoders.md).
 bool tidalTypingMidi(uint8_t channel, uint8_t cc, uint8_t value);
 // The editor is on the screen: keys typed while it isn't are dropped.
 void tidalEditorSetShown(bool shown);
