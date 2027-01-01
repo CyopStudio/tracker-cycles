@@ -60,8 +60,8 @@ endif
 CPP_OPTIONS=-std=gnu++17 -felide-constructors -includecstdint -fno-rtti -fno-exceptions 
 CC_OPTIONS=
 
-# Tracker Cycles: flash kept free for the TrackerHead encoders (the typing CCs'
-# receiver is in the firmware since 1.1). The link fails if the firmware reaches into it. Test images
+# Tracker Cycles: flash kept free (until 1.3 for the TrackerHead encoders, which are in
+# now: docs/tidal_encoders.md). The link fails if the firmware reaches into it. Test images
 # (CUSTOM_DEFINES set) have no reserve. Override: make original TC_FLASH_RESERVE=0
 ifeq ($(strip $(CUSTOM_DEFINES)),)
 TC_FLASH_RESERVE ?= 4096

@@ -27,7 +27,7 @@ namespace {
 
 // The editor's colours (tidal/host/view.cpp).
 constexpr uint32_t kDim = 0x6E7580, kOk = 0x7BD88F, kErr = 0xFF6B6B, kEdited = 0xF0C060, kAccent = 0xFF9F1C;
-constexpr uint32_t kStyle[] = {0xD8DCE2, 0x79B8FF, 0xFFB86B, 0x9FE08F, 0x6FA868, 0xFF6B6B, kOk, kEdited, kErr, 0x5A7FD0};
+constexpr uint32_t kStyle[] = {0xD8DCE2, 0x79B8FF, 0xFFB86B, 0x9FE08F, 0x6FA868, 0xFF6B6B, kOk, kEdited, kErr, 0x5A7FD0, 0xFF8AD8};
 
 // The typeface at one size; the shapes of its characters are made once.
 struct Face {
@@ -161,7 +161,7 @@ void drawProjector(const MirrorFrame& f, int w, int h, uint32_t background, cons
             const uint32_t c = r.flags & kCellHold ? 0x16181C
                              : sel ? 0xFFFFFF
                              : plain || (r.flags & (kCellField | kCellDim)) || (l.dim && r.style != CodeStyle::SlotErr) ? kDim
-                                                                                                        : kStyle[std::min((int)r.style, 9)];
+                                                                                                        : kStyle[std::min((int)r.style, 10)];
             for (int i = 0; i < n; i++) p.character(x + i * adv, y + textY, l.text[(size_t)(r.from + i)], c);
         }
     }

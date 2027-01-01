@@ -517,6 +517,27 @@ bool EngineBackend::requeue(uint32_t slots, bool now, uint32_t& done) {
     return true;
 }
 
+bool EngineBackend::encodersTurned(uint32_t encoders) {
+    if (!encoders) return true;
+    Impl& m = *impl_;
+    std::lock_guard<std::mutex> g(m.mainMu);
+    const uint32_t slots = m.sched.encoderSlots(encoders);
+    for (int s = 0; s < kSlots; s++)
+        if (slots >> s & 1) m.sched.requery(s, (uint32_t)(0.04 * kFsNum / kFsDen));
+    m.sched.update();
+    return true;
+}
+
+void EngineBackend::encoderFreeze(int i) {
+    std::lock_guard<std::mutex> g(impl_->mainMu);
+    impl_->sched.encoderFreeze(i);
+}
+
+bool EngineBackend::encoderPlays(int i, EncoderUse& u) {
+    std::lock_guard<std::mutex> g(impl_->mainMu);
+    return impl_->sched.encoderPlays(i, u);
+}
+
 uint32_t EngineBackend::punchFailed() {
     std::lock_guard<std::mutex> g(impl_->mainMu);
     return impl_->sched.takePunchFailed();

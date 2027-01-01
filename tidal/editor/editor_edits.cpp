@@ -207,7 +207,7 @@ void Editor::pasteOperator() {
         if (!r || !beginEdit()) return;
         Program& P = *prog_;
         Error e;
-        const uint16_t n = parseExpr(P, clip_.c_str(), (int)clip_.size(), e);
+        const uint16_t n = parseCode(P, clip_.c_str(), (int)clip_.size(), e);
         if (!n) {
             abortEdit();
             return error("can't paste " + what + " here");

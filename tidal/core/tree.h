@@ -83,6 +83,7 @@ constexpr uint16_t kBare = 1 << 2;        // MReplicate: "x ! !"
 constexpr uint16_t kUnderscore = 1 << 3;  // MWeight: "x _ _"
 constexpr uint16_t kHasSteps = 1 << 4;    // MPoly: last child is %steps
 constexpr uint16_t kDigitStyle = 1 << 5;  // MBool: 1/0 instead of t/f
+constexpr uint16_t kEncValue = 1 << 5;    // Fn E1..E8, just parsed: b is its (value) (encodersTyped)
 constexpr uint16_t kNegParen = 1 << 6;    // Num: written as (-x)
 constexpr uint16_t kDecimalsMask = 0x0F00; // Num/MNum: fractional digits
 constexpr uint16_t kLaunchMask = 0x3000;   // Block: when an evaluation takes effect
@@ -145,6 +146,18 @@ struct CheckpointData {
     uint16_t block[kAllSlots];
     uint16_t cpsExpr;
     bool commentsSaved;  // the block list changed: comments (which move with it) saved too
+};
+
+// An encoder's position (encoders.h); kept in the lets' file.
+constexpr int kEncoders = 8;
+struct EncoderState {   // zeros: untouched
+    float pos;
+    float start;
+    bool turned;    // pos counts (else the start value)
+    bool atStart;   // pushed: the start value, pos is kept
+    bool ownStart;  // start counts (else each use's default)
+    uint8_t rangeOf;  // lo..hi replaces this scale's range (a number outside it was assigned); hi 0: no
+    int32_t lo, hi;
 };
 
 // ---- Program --------------------------------------------------------------
@@ -234,6 +247,7 @@ public:
         return l ? nodes_[l].first : 0;
     }
     uint16_t cpsExpr;  // `setcps <expr>` (0 = none)
+    EncoderState encoders[kEncoders];  // as read from / to be written to the file
 
 private:
     // Nodes [1, hwm_) have been handed out since clear() (live or on the

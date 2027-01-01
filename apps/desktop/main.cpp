@@ -586,9 +586,12 @@ bool runKeys(tc::Editor& ed, KeyInput& in, Framebuffer& screen, const std::strin
                 if (appBackend()) appBackend()->poll();
                 gSounds.poll(ed);
                 ed.pollHighlights(steadySeconds());
+                ed.pollEncoders((uint32_t)(int64_t)(steadySeconds() * 1000));
                 updateShows(ed);
                 usleep(50000);
             }
+        } else if (tok.rfind("turn:", 0) == 0) {  // turn:+3, turn:-1f: Ctrl + wheel (f: with Shift)
+            in.turnEncoder(atoi(tok.c_str() + 5), tok.back() == 'f', (uint32_t)(int64_t)(steadySeconds() * 1000));
         } else if (tok.rfind("text:", 0) == 0) {
             std::string t = tok.substr(5);
             for (size_t at; (at = t.find("%20")) != std::string::npos;) t.replace(at, 3, " ");
@@ -685,7 +688,9 @@ int runWindow(tc::Editor& ed, KeyInput& in, Framebuffer& screen, bool withPanel,
                 } else if (e.type == SDL_KEYUP) {
                     in.keyUp(e.key.keysym.scancode, e.key.timestamp);
                 } else if (e.type == SDL_MOUSEWHEEL) {
-                    in.wheel(e.wheel.y, SDL_GetModState() & KMOD_SHIFT);
+                    const SDL_Keymod mod = SDL_GetModState();
+                    if (mod & KMOD_CTRL) in.turnEncoder(e.wheel.y ? e.wheel.y : e.wheel.x, mod & KMOD_SHIFT, (uint32_t)(int64_t)(steadySeconds() * 1000));
+                    else in.wheel(e.wheel.y, mod & KMOD_SHIFT);
                 } else if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT && withPanel) {
                     tc::Control c;
                     if (panelHit(e.button.x, e.button.y, c) && c != tc::Control::Shift) {
@@ -723,6 +728,7 @@ int runWindow(tc::Editor& ed, KeyInput& in, Framebuffer& screen, bool withPanel,
         if (gSounds.poll(ed) | pollSong()) dirty = true;
         gSongs.update();
         if (ed.pollHighlights(steadySeconds())) dirty = true;
+        ed.pollEncoders((uint32_t)(int64_t)(steadySeconds() * 1000));
         ed.textSync();
         updateShows(ed);
         if (dirty) {

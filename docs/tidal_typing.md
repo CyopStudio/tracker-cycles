@@ -1,7 +1,7 @@
 # Typing from a PC keyboard (TrackerHead)
 
 A [TrackerHead](https://github.com/CyopStudio/TrackerHead) box connects a
-Bluetooth keyboard to the Tracker's MIDI in jack. While the Tidal editor is on
+Bluetooth keyboard to the Tracker's MIDI in jack or its USB port. While the Tidal editor is on
 the screen its keys work like the Tracker's own controls; on other screens
 they are dropped. Nothing has to be set in the Config menu.
 
@@ -48,7 +48,8 @@ the track pad, as in the desktop app:
 
 ## Messages
 
-MIDI channel 16, MIDI in jack only (USB MIDI is left alone). Each message is
+MIDI channel 16, from the MIDI in jack or USB MIDI (CCs 20-22 on channel 16
+are taken, everything else of USB MIDI is left alone). Each message is
 one key press; key repeat comes from the box.
 
 | CC | Value |

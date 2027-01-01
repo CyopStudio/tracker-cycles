@@ -116,6 +116,8 @@ void Editor::textLoad() {
     text_[textN_] = 0;
     textKey_ = textKeyNow();
     textChg_ = changes_;
+    textSeq_ = encSeq_;
+    memcpy(encText_, gEncoders, sizeof encText_);
 }
 
 // The text cursor where the tree's cursor is. changed: after an edit, the
@@ -221,6 +223,14 @@ void Editor::textToCursor(bool useGap) {
 
 void Editor::textSync() {
     if (textMode() && !textOpen_ && !menuOpen_ && textKey_ != textKeyNow()) textFromCursor(textKey_ && textChg_ != changes_);
+    else if (textMode() && !textOpen_ && !menuOpen_ && textSeq_ != encSeq_) {  // an encoder turned: E1(4)'s 4
+        const int c = caret_, a = anchor_, n = textN_;
+        memcpy(textAlt_, text_, (size_t)n + 1);
+        textLoad();
+        caret_ = textMap(textAlt_, c);
+        anchor_ = a == c ? caret_ : textMap(textAlt_, a);
+        fieldsMap(textAlt_, n, false);
+    }
 }
 
 void Editor::setTextMode(bool on) {
@@ -392,8 +402,14 @@ bool Editor::textTry(const char* t, int n, bool keep) {
         textErr_ = e.msg[0] ? Label(e.msg) : Label("not finished");
         return false;
     }
+    EncoderTyped enc[16];
+    const int encs = encodersTyped(P, x, enc, 16);
     const uint16_t old = cps_ ? P.cpsExpr : P.at(blk).first;
-    if (keep && old && sameTree(P, old, x)) return abortEdit(), true;  // as it was
+    if (keep && old && sameTree(P, old, x)) {  // as it was (but for E1(4)'s 4)
+        abortEdit();
+        if (encs) encodersFromText(old, enc, encs);
+        return true;
+    }
     if (old && keep) {
         const uint16_t root = mergeTree(P, old, x);
         if (cps_) P.cpsExpr = root;
@@ -412,7 +428,9 @@ bool Editor::textTry(const char* t, int n, bool keep) {
         return false;
     }
     if (!keep) return abortEdit(), true;
-    return endEdit(x, false);
+    if (!endEdit(x, false)) return false;
+    if (encs) encodersFromText(x, enc, encs);
+    return true;
 }
 
 // After a change: is it valid, what fits; a finished word goes into the tree.
@@ -1080,7 +1098,10 @@ void Editor::typeCode(char c, bool word, bool op, bool sp) {
         return textChanged();
     }
     if (c == '"' || c == '(' || c == '[') {
-        if (!before() || !after()) return;
+        // E1( : its value
+        const bool enc = c == '(' && caret_ > 1 && text_[caret_ - 2] == 'E' && text_[caret_ - 1] >= '1' && text_[caret_ - 1] <= '8' &&
+                         (caret_ == 2 || opensItem(text_[caret_ - 3]));
+        if ((!enc && !before()) || !after()) return;
         autoSp_ = false;
         s[1] = c == '"' ? '"' : closerOf(c);
         if (!textPut(caret_, s)) return;

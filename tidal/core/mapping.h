@@ -9,6 +9,7 @@
 #pragma once
 #include <stdint.h>
 
+#include "encoders.h"
 #include "scheduler.h"
 
 namespace tc {
@@ -131,9 +132,10 @@ public:
     // a MIDI slot names one and sets its channel (`midichan` still wins).
     // nullptr = none (an `s` on a MIDI slot then skips the event). `s "midi"`
     // (SuperDirt's MIDI target) means no identity: the slot's channel.
-    void setIdentities(const IdentitySet* ids) { ids_ = ids; }
+    void setIdentities(const IdentitySet* ids) { ids_ = ids, encoderIdentities(ids); }
     bool map(const Program& p, int slot, const Event& e, float samplesPerCycle, float lenSamples,
              Entry& out) override;
+    bool tracker() const override { return true; }
     const MapWarnings& warnings(int slot) const { return warn_[slot]; }
     void resetWarnings();
 

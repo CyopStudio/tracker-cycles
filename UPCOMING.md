@@ -6,6 +6,19 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+### Encoders in code
+
+- Push one of eight encoders with the cursor on a number and it takes the
+  number's place: `ply E1(4)`. The value follows the knob, in its own colour, and
+  is heard without Play. Assigned somewhere else before, it leaves its last value
+  there as a number. Push anywhere else: the start value and back; turned while
+  pushed: fine steps.
+- MIDI blocks send the control changes of a turned encoder at once.
+- Encoder and keyboard messages (channel 16) also work over USB MIDI.
+- They need a box that sends the messages (TrackerHead; the CC numbers are a
+  draft). To try it in the desktop app: Ctrl + F1-F8 and Ctrl + the mouse wheel.
+  Details: docs/tidal_encoders.md.
+
 ### Tracker Mini (feature/mini, device testing: RC1-RC5)
 
 - The Tidal editor firmware now builds for the Tracker Mini (`make mini`).

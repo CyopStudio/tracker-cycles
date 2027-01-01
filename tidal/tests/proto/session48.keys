@@ -1,0 +1,3 @@
+eval right enc1:push msg enc1:+2 msg wait:400 enc1:push msg enc1:push msg
+next eval right right right right right right right right right right right enc1:push msg enc2:push msg
+undo print

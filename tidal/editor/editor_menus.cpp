@@ -4,7 +4,9 @@
 // applying, and the value / function / operator / launch menus.
 #include "editor_impl.h"
 #include "templates.h"
+#include "cold.h"
 
+TC_COLD_BEGIN  // (what checks an item, trySpec() and the type checker, stays fast)
 namespace tc {
 
 MenuList& Editor::menuBuild() {
@@ -357,9 +359,10 @@ void Editor::openReplace() {
                               "\"c e g\"", "\"t f t t\"", "sine", "saw", "rand", "rev", "(fast 2)",
                               "(# speed 2)", "(0.25 ~>)"})
             add(v, v, false);
+        for (int i = 0; i < kEncoders; i++) add(lib(encoderLib(i)).name, lib(encoderLib(i)).name, false);
         for (int id = 0; id < libCount(); id++) {
             const LibEntry& e = lib(id);
-            if (libIsOp(id)) continue;
+            if (libIsOp(id) || (id >= encoderLib(0) && id < encoderLib(kEncoders))) continue;
             Text code = e.name, arg;
             if (e.cat == Cat::Control) {
                 if (!controlFits(id) || !controlArg(e.name, arg)) continue;
@@ -458,3 +461,4 @@ void Editor::openLaunch() {
 }
 
 }  // namespace tc
+TC_COLD_END

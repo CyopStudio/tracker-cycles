@@ -14,6 +14,8 @@
 
 class Platform;
 namespace tc {
+struct EncoderState;
+struct EncoderUse;
 class Program;
 class Mirror;
 }
@@ -97,6 +99,11 @@ uint32_t tidalPlayerPunch(uint32_t slots, const char* code, int32_t fromCycle, v
 tc::Program& tidalPlayerScratch();  // the program evaluating parses into: free between calls
 // EditorOutput::requeue: `now` false cancels
 uint32_t tidalPlayerRequeue(uint32_t slots, bool now);
+// Encoders (EditorOutput::encodersTurned, encoderControls, encoderPlays)
+void tidalPlayerEncoders(uint32_t encoders);
+void tidalPlayerEncoderControls(uint32_t encoders, const tc::EncoderState* was);
+void tidalPlayerEncoderFreeze(int i);
+bool tidalPlayerEncoderPlays(int i, tc::EncoderUse& u);
 uint16_t tidalPlayerPlainRoot(int slot);  // the live root of its own code
 uint32_t tidalPlayerNotes(int slot, uint32_t hold);  // EditorOutput::notes
 uint32_t tidalPlayerPunchFailed();  // slots whose code was too much since the last call

@@ -11,6 +11,7 @@
 
 #include "fixed.h"
 #include "perform.h"
+#include "../core/encoders.h"
 #include "../core/tree.h"
 #include "../core/render.h"
 #include "../core/sound_banks.h"
@@ -134,6 +135,17 @@ public:
     // Done: they have happened (nothing to do for most outputs).
     enum class Requeue : uint8_t { Cancel, Now, Done };
     virtual uint32_t requeue(uint32_t slots, Requeue how) { return (void)how, slots; }
+    // Encoders (docs/tidal_encoders.md): those of `encoders` (bits) moved; the
+    // tracks that use them play on with the new values (gEncoders)
+    virtual void encodersTurned(uint32_t encoders) { (void)encoders; }
+    virtual int encoderPace() { return 50; }  // ms between two of those
+    // the MIDI blocks that use them send the control messages that differ from
+    // those with the positions `was`, now
+    virtual void encoderControls(uint32_t encoders, const EncoderState* was) { (void)encoders, (void)was; }
+    // where what plays uses encoder i; false: nowhere, or not known
+    // encoder i goes elsewhere: what plays keeps its value there as a number
+    virtual void encoderFreeze(int i) { (void)i; }
+    virtual bool encoderPlays(int i, EncoderUse& u) { return (void)i, (void)u, false; }
     virtual void betweenPages() {}  // between two pages of those: the music goes on
 };
 
@@ -149,7 +161,7 @@ constexpr int kPageListFile = -2;  // the page names, one per line (pages.txt)
 constexpr int kPageBanksFile = -3;  // the pages' banks, a letter each (banks.txt)
 // a sound named on page `page` (kLetsFile: in a let)
 using PageSoundFn = void (*)(void* ctx, int page, const char* name);
-constexpr int kMenuMax = 160;
+constexpr int kMenuMax = 176;
 using NodeList = FixVec<uint16_t, 512>;
 
 enum class Action {
@@ -257,6 +269,15 @@ public:
     // Counts every change to the program (edits, undo, comments, loads): the
     // device saves its working copy when it moves (plan 4e).
     uint32_t changes() const { return changes_; }
+    int encoderAtCursor() const { return cursor_ && !cps_ ? encoderOf(*prog_, cursor_) : -1; }  // -1: none
+    uint32_t encodersMoved() const { return encSeq_; }  // E1(4): the code shows where they stand
+    // Encoders in code (editor_encoders.cpp): `clicks` (signed) of encoder i
+    // (0-7), `fine` = turned while pushed. A push with the cursor on a number
+    // (`code`: the code is on screen) assigns the encoder to it, anywhere else
+    // it is the start value and back. pollEncoders: every pass. ms: a clock.
+    void turnEncoder(int i, int clicks, bool fine, uint32_t ms);
+    void pushEncoder(int i, bool shift, uint32_t ms, bool code = true);
+    void pollEncoders(uint32_t ms);
     void setOutput(EditorOutput* o) { out_ = o; }
 
     void act(Action a);
@@ -368,7 +389,7 @@ public:
     const char* midiName(int i) const { return i >= 0 && i < kInstrumentSlots ? midiNames_[i] : ""; }
     // The identities themselves (their parameters' ranges and which device
     // has which, for the # / FX2 menus on MIDI blocks); nullptr = none.
-    void setIdentities(const IdentitySet* ids) { ids_ = ids; drumValid_ = false; }
+    void setIdentities(const IdentitySet* ids) { ids_ = ids; drumValid_ = false; encoderIdentities(ids); }
     // Block templates (Templates.txt, templates.h); nullptr = none
     void setTemplates(const TemplateSet* t) { tpl_ = t; }
     // the cursor is on an empty slot / the new-block placeholder (Shift+Instrument: templates)
@@ -934,6 +955,22 @@ private:
     void applyMenuItem(int i, bool wasOnOp);
     Label message_;
     bool messageError_ = false;
+    EncoderUse encoderUseOf(int i);
+    Label encoderInfo(int i, const EncoderUse& u) const;
+    void encoderMoved(int i, uint32_t ms);
+    uint16_t encoderPlace(float& value) const;
+    void encoderHere(int i, uint16_t n, float value, bool move, uint32_t ms);
+    void encoderAway(int i, uint16_t n);
+    void encoderUndo(const uint8_t* step);
+    void encodersLoaded();
+    void encodersFromText(uint16_t root, const EncoderTyped* t, int n);
+    EncoderState encSent_[kEncoders] = {}, encWas_[kEncoders] = {};  // what the last control messages were made with, and those before
+    int encStep_ = -1;  // the next undo step keeps this encoder's position too
+    uint32_t encSeq_ = 0, textSeq_ = 0;
+    EncoderState encText_[kEncoders] = {};  // where they stood in the typed text
+    uint32_t encNew_ = 0, encCc_ = 0, encAgain_ = 0;       // encoders: to requeue, to send, to send once more
+    uint32_t encNewMs_ = 0, encCcMs_ = 0, encMs_ = 0;
+    bool encSave_ = false;
     SlotState state_[kAllSlots];
     bool muted_[kAllSlots] = {};
     uint16_t playing_[kAllSlots] = {};

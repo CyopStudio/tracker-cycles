@@ -152,6 +152,27 @@ ctrl shift 6 = app m6
 ctrl shift 7 = app m7
 ctrl shift 8 = app m8
 
+# ---- encoders: as the knobs of a box on the Tracker (docs/tidal_encoders.md)
+# on a number: assigned to it (E1(4)); else the start value and back. Shift:
+# the number again. Ctrl + the mouse wheel turns the one at the cursor, or the
+# one pushed last (Shift too: fine steps).
+ctrl F1 = app encoder1
+ctrl F2 = app encoder2
+ctrl F3 = app encoder3
+ctrl F4 = app encoder4
+ctrl F5 = app encoder5
+ctrl F6 = app encoder6
+ctrl F7 = app encoder7
+ctrl F8 = app encoder8
+ctrl shift F1 = app shiftencoder1
+ctrl shift F2 = app shiftencoder2
+ctrl shift F3 = app shiftencoder3
+ctrl shift F4 = app shiftencoder4
+ctrl shift F5 = app shiftencoder5
+ctrl shift F6 = app shiftencoder6
+ctrl shift F7 = app shiftencoder7
+ctrl shift F8 = app shiftencoder8
+
 # ---- the numpad: tracks (Num switches it to typing numbers and back) ------
 Keypad 1 = app d1
 Keypad 2 = app d2

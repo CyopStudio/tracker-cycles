@@ -56,6 +56,48 @@ std::string BackendOutput::evalText(const Program& p, int slot, std::string* err
            std::to_string(slot - kSampleSlots);
 }
 
+std::string BackendOutput::numbered(const Program& p, int slot, std::string* err) {
+    std::unique_ptr<Program> q(new Program(p));
+    const uint16_t b = q->block[slot], x = q->copyExpanded(p, q->at(b).first);
+    if (!x) return evalText(p, slot, err);
+    q->at(b).first = x;
+    encodersToNumbers(*q, x, ~0u, slot >= kSampleSlots, false);
+    return evalText(*q, slot, err);
+}
+
+void BackendOutput::encodersTurned(uint32_t encoders) {
+    if (!backend_ || backend_->encodersTurned(encoders)) return;
+    for (int s = 0; s < kSlots; s++) {
+        if (!turning_[s] || !before_[s].empty()) continue;  // (a queued switch: not before it)
+        const Program& p = *turning_[s];
+        if (!(encodersIn(p, p.at(p.block[s]).first) & encoders)) continue;
+        const std::string x = numbered(p, s, nullptr);
+        const size_t at = x.find(" $ ");
+        if (at == std::string::npos) continue;
+        const std::string now = "d" + std::to_string(s + 1) + x.substr(at);
+        if (now != sent_[s]) send(sent_[s] = now);
+    }
+}
+
+void BackendOutput::encoderFreeze(int i) {
+    if (backend_) backend_->encoderFreeze(i);
+    for (int s = 0; s < kSlots; s++) {
+        if (!turning_[s]) continue;
+        Program& p = *turning_[s];
+        const uint16_t x = p.copyExpanded(p, p.at(p.block[s]).first);
+        if (!x) continue;
+        p.at(p.block[s]).first = x;
+        encodersToNumbers(p, x, 1u << i, s >= kSampleSlots, false);
+    }
+}
+
+bool BackendOutput::encoderPlays(int i, EncoderUse& u) {
+    if (backend_ && backend_->encoderPlays(i, u)) return true;
+    for (int s = 0; s < kSlots && !u.node; s++)
+        if (turning_[s]) u = findEncoder(*turning_[s], turning_[s]->at(turning_[s]->block[s]).first, i, s >= kSampleSlots);
+    return u.node != 0;
+}
+
 bool BackendOutput::evaluate(const Program& p, int slot, Label& msg) {
     const bool ok = evaluateNow(p, slot, msg);
     if (mirror) mirror->eval(slot, ok);
@@ -64,7 +106,9 @@ bool BackendOutput::evaluate(const Program& p, int slot, Label& msg) {
 
 bool BackendOutput::evaluateNow(const Program& p, int slot, Label& msg) {
     std::string err;
-    const std::string text = evalText(p, slot, &err);
+    const uint16_t code = p.block[slot] ? p.at(p.block[slot]).first : 0;
+    turning_[slot].reset(!encodersKnown() && encodersIn(p, code) ? new Program(p) : nullptr);
+    const std::string text = turning_[slot] ? numbered(p, slot, &err) : evalText(p, slot, &err);
     if (!err.empty()) {
         msg = err.c_str();
         return false;
@@ -137,8 +181,11 @@ uint32_t BackendOutput::requeue(uint32_t slots, Requeue how) {
     return done;
 }
 
-void BackendOutput::silence(int slot) { send("d" + std::to_string(slot + 1) + " silence"); }
-void BackendOutput::hush() { send("hush"); }
+void BackendOutput::silence(int slot) { turning_[slot].reset(), send("d" + std::to_string(slot + 1) + " silence"); }
+void BackendOutput::hush() {
+    for (auto& t : turning_) t.reset();
+    send("hush");
+}
 void BackendOutput::mute(int slot, bool on) { send(std::string(on ? "mute " : "unmute ") + std::to_string(slot + 1)); }
 void BackendOutput::unmuteAll() { send("unmuteAll"); }
 

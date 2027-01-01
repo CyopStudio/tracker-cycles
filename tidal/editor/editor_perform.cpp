@@ -596,7 +596,7 @@ void Editor::perfKeep() {
             if (!beginEdit()) continue;
             Error e;
             Program& p = *prog_;
-            const uint16_t root = parseExpr(p, code.c_str(), code.size(), e);
+            const uint16_t root = parseCode(p, code.c_str(), code.size(), e);
             nb = root ? p.copyTree(p, b) : 0;
             if (nb && p.insertBlock(p.blockIndex(b) + 1, nb)) {
                 // the copy's expression goes where the silence is, and the whole into the copy

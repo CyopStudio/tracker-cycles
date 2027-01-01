@@ -64,7 +64,7 @@ static bool parseTarget(const std::vector<std::string>& t, Target& out, std::str
         if (w0 == "app") {
             out.kind = Target::App;
             out.app = lower(t[1]);
-            static const char* kApps[] = {"quit",     "projector", "opensong", "importsong", "bar",       "hush",       "nextslot", "pads",     "mute", "pageprev", "pagenext", "bankprev", "banknext", "numpad", "d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8", "m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "prevslot", "type",
+            static const char* kApps[] = {"quit",     "projector", "opensong", "importsong", "bar",       "hush",       "nextslot", "pads",     "mute", "pageprev", "pagenext", "bankprev", "banknext", "numpad", "d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8", "m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "prevslot", "encoder1", "encoder2", "encoder3", "encoder4", "encoder5", "encoder6", "encoder7", "encoder8", "shiftencoder1", "shiftencoder2", "shiftencoder3", "shiftencoder4", "shiftencoder5", "shiftencoder6", "shiftencoder7", "shiftencoder8", "type",
                                           "settings", "here",      "valueup",    "valuedown", "linestart", "lineend", "prevword",
                                           "nextword", "selstart",  "selend",     "selprevword", "selnextword", "selectall", "cut"};
             for (const char* a : kApps)
