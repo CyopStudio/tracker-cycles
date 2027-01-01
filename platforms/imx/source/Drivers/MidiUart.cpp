@@ -48,6 +48,36 @@ void LPUART_UserCallback(LPUART_Type* base,
     }
 }
 
+#ifdef SYNTH_MODULE
+static MidiUart* midiUartOfIrq = nullptr;
+
+extern "C" void LPUART5_DriverIRQHandler(void);
+
+// In place of the weak one in the startup code. The thru is here and not where the module reads its
+// MIDI, because that is only once per audio block: the clock would come out up to 3 ms uneven.
+extern "C" void LPUART5_IRQHandler(void)
+{
+    LPUART5_DriverIRQHandler();
+    if (midiUartOfIrq != nullptr)
+    {
+        midiUartOfIrq->forwardReceived();
+    }
+}
+
+void MidiUart::forwardReceived()
+{
+    const uint16_t head = lpuartHandle.rxRingBufferHead;
+    while (thruTail != head)
+    {
+        if (thru)
+        {
+            queue(rxRingBuffer[thruTail]);
+        }
+        thruTail = (thruTail + 1) % kRxRingBufferSize;
+    }
+}
+#endif
+
 void MidiUart::init(LPUART_Type* uartBase)
 {
     assert(uartBase);
@@ -82,12 +112,26 @@ void MidiUart::init(LPUART_Type* uartBase)
 
     LPUART_TransferCreateHandle(uartBase, &lpuartHandle, LPUART_UserCallback, &writeRingBuffer);
     LPUART_TransferStartRingBuffer(uartBase, &lpuartHandle, rxRingBuffer, kRxRingBufferSize);
+#ifdef SYNTH_MODULE
+    midiUartOfIrq = this;
+#endif
 
     LPUART_EnableRx(uartBase, true);
     LPUART_EnableTx(uartBase, true);
 }
 
 void MidiUart::write(uint8_t data)
+{
+#ifdef SYNTH_MODULE
+    if (thru)
+    {
+        return; // a message in the middle of a forwarded one would break both
+    }
+#endif
+    queue(data);
+}
+
+void MidiUart::queue(uint8_t data)
 {
     uint32_t primask = DisableGlobalIRQ();
 

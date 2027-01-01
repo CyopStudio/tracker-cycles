@@ -338,6 +338,13 @@ void checkConfig()
         mtConfig.midi.programChangeInChannel = 0;
     }
 
+#ifdef SYNTH_MODULE
+    if (mtConfig.midi.synthModuleOut > 1)
+    {
+        mtConfig.midi.synthModuleOut = 0;
+    }
+#endif
+
     if (mtConfig.midi.middleC > 3)
     {
         mtConfig.midi.middleC = 2;
@@ -536,6 +543,9 @@ void resetConfig()
     mtConfig.midi.slaveClockComp = kExternalClockCompDefaultVal;
     mtConfig.midi.programChangeInMode = 0;
     mtConfig.midi.programChangeInChannel = 0;
+#ifdef SYNTH_MODULE
+    mtConfig.midi.synthModuleOut = 0;
+#endif
 
     // values ----------------------------------------
     mtConfig.values.padsLightBack = PADS_LIGHT_BACK_DEFAULT;

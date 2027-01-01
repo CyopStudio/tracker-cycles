@@ -1104,7 +1104,14 @@ struct strMtConfig
         uint8_t slaveClockComp;
         uint8_t programChangeInMode;
         uint8_t programChangeInChannel;
+#ifdef SYNTH_MODULE
+        // In the padding at the end, so the size stays. 0 in a config of the normal firmware.
+        uint8_t synthModuleOut; // the MIDI Out jack: 0 thru, 1 off
+#endif
     } midi;
+#ifdef SYNTH_MODULE
+    static_assert(sizeof(strMIDIValues) == 16);
+#endif
 
     struct strGlobalValues
     {

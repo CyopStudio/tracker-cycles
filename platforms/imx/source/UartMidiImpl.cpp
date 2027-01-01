@@ -83,3 +83,10 @@ void UartMidiImpl::setReceiveNoteOnAction(void (*action)(uint8_t, uint8_t, uint8
 {
     midiDriver.setHandleNoteOn(action);
 }
+
+#ifdef SYNTH_MODULE
+void UartMidiImpl::setThru(bool on)
+{
+    midiUart.setThru(on);
+}
+#endif

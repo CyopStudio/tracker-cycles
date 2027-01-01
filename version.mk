@@ -24,9 +24,9 @@ MINI_VER_BETA      := false
 
 # The synth module for the Tracker+ and the Tracker Mini (`make synths`, docs/synth_module.md)
 SYNTHS_VER_MAJOR   := 1
-SYNTHS_VER_MINOR   := 2
+SYNTHS_VER_MINOR   := 3
 SYNTHS_VER_PATCH   := 0
-SYNTHS_VER_BETA    := false
+SYNTHS_VER_BETA    := true
 ifdef SYNTH_MODULE
   EDITION_NAME   := Synths
   MINI_VER_MAJOR := $(SYNTHS_VER_MAJOR)
