@@ -216,6 +216,13 @@ const char* const midiOut[4] = {
     "USB + MIDI Out jack",
 };
 
+#ifdef SYNTH_MODULE
+const char* const synthModuleOut[2] = {
+    "Thru",
+    "Off",
+};
+#endif
+
 const char* const midiIn[4] = {
     "Off",
     "USB",

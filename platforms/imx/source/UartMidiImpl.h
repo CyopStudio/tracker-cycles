@@ -18,6 +18,9 @@ class UartMidiImpl : public UartMidi
     virtual void sendNoteOn(uint8_t note, uint8_t velocity, uint8_t channel) override;
     virtual void sendNoteOff(uint8_t note, uint8_t velocity, uint8_t channel) override;
     virtual void setReceiveNoteOnAction(void (*action)(uint8_t, uint8_t, uint8_t)) override;
+#ifdef SYNTH_MODULE
+    virtual void setThru(bool on) override;
+#endif
 };
 
 #endif /* SOURCE_UARTMIDIIMPL_H_ */

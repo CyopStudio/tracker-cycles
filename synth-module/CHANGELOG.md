@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- The MIDI Out jack is now a MIDI thru: it repeats everything that comes in at the MIDI In jack, so another synth can be
+  chained behind the module. Config > MIDI > MIDI out turns it off. It did nothing before.
+
 ## [1.2.0] - 2026-12-31
 
 There is no 1.1: the version now matches Tracker Cycles, because the two are a pair. Played on a Mini in test versions,

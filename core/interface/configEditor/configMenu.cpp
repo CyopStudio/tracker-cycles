@@ -210,7 +210,11 @@ const strItemTypeListText clockOutSetup{ &mtConfig.midi.clkOut, 4, midiOut };
 const strItemTypeListText transportInSetup{ &mtConfig.midi.transportIn, 3, clockIn };
 const strItemTypeListText transportOutSetup{ &mtConfig.midi.transportOut, 4, midiOut };
 const strItemTypeListText notesInModeSetup{ &mtConfig.midi.notesInMode, 4, midiIn };
+#ifdef SYNTH_MODULE
+const strItemTypeListText notesOutModeSetup{ &mtConfig.midi.synthModuleOut, 2, synthModuleOut };
+#else
 const strItemTypeListText notesOutModeSetup{ &mtConfig.midi.notesOutMode, 4, midiOut };
+#endif
 const strItemTypeListText notesInChanneletup{ &mtConfig.midi.notesInChannel, 17, notesChannel };
 const strItemTypeListText ccInModeSetup{ &mtConfig.midi.ccInMode, 4, midiIn };
 const strItemTypeListText ccInChannelSetup{ &mtConfig.midi.ccInChannel, 17, notesChannel };

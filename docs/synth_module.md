@@ -233,6 +233,11 @@ a project replaces them until a setup is loaded.
 
 The MIDI input and USB MIDI work at the same time.
 
+**The MIDI output is a thru:** it repeats everything that comes in at the MIDI In jack, on all channels, also the clock
+and SysEx. So you can chain another synth behind the module; give it a channel that no engine here
+uses. What comes in over USB isn't passed on. **Config > MIDI > MIDI out** turns it off, and is
+kept when you switch the module off.
+
 | Message | Effect |
 | --- | --- |
 | Notes | velocity sensitive |

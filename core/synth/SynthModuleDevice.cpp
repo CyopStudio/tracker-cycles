@@ -410,6 +410,7 @@ void synthModuleStart()
 
 void synthModuleUpdate()
 {
+    platform()->getUartMidi()->setThru(mtConfig.midi.synthModuleOut == 0);
     if (!cardSuspended && platform()->getFileSystem()->isSdCardInserted())
     {
         module.update();

@@ -161,6 +161,9 @@ class UartMidi : public Midi
     virtual void init() = 0;
     virtual void setReceiveActions(MidiReceiveActions* receiveActions) = 0;
     virtual void setReceiveNoteOnAction(void (*action)(uint8_t, uint8_t, uint8_t)) = 0;
+#ifdef SYNTH_MODULE
+    virtual void setThru(bool on) = 0; // the output repeats the input, and sends nothing else
+#endif
 };
 
 class Encoder
