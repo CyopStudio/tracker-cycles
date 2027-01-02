@@ -71,6 +71,11 @@ endif
 
 # Build rules
 
+# Tracker Cycles: the codec's setup (register writes over I2C), built for size
+ifndef DEBUG
+$(OBJ_DIR)/3rdparty/Audio/control_sgtl5000.o: COMPILER_OPTIONS += -Os
+endif
+
 $(OBJ_DIR)/%.o: %.cpp
 	$(TOOLCHAIN)c++ -MMD -MP $(DEFINES) $(INCLUDES) $(CPP_OPTIONS) $(COMPILER_OPTIONS) -o "$@" "$<"
 
@@ -100,6 +105,11 @@ post-build:
 	$(TOOLCHAIN)objcopy --gap-fill=0xFF -v -O ihex "$(BUILD_DIR)/$(TARGET).axf" "$(BUILD_DIR)/$(TARGET)_$(TARGET_POSTFIX).ptf" 
 	$(TOOLCHAIN)objdump -S -C "$(BUILD_DIR)/$(TARGET).axf" > "$(BUILD_DIR)/$(TARGET)_$(NOW)_$(TARGET_POSTFIX).lss" 
 	$(TOOLCHAIN)size "$(BUILD_DIR)/$(TARGET).axf"
+# The figure to go by (Tracker Cycles): the linker's own "FLASH:" line leaves out
+# the initial values of .data (~11.6 KB), which are in flash too.
+	@used=$$(( 0x$$($(TOOLCHAIN)nm "$(BUILD_DIR)/$(TARGET).axf" | sed -n 's/ A __tc_flash_used$$//p') )); \
+	limit=$$(( 1048576 - $(TC_FLASH_RESERVE) )); \
+	echo "Original FLASH: $$used B used, $$(( limit - used )) B free of $$limit B (1 MB less the reserve of $(TC_FLASH_RESERVE) B)"
 
 clean:
 	-$(RM) $(BUILD_DIR)

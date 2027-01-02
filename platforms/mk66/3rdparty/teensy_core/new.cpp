@@ -24,6 +24,7 @@
  */
 
 #include "new.h"
+#include <bits/functexcept.h>
 
 void * operator new(size_t size)
 {
@@ -71,4 +72,20 @@ void __verbose_terminate_handler()
 {
   __builtin_trap();
 }
+}
+
+// Tracker Cycles: the same trap, right where the standard library would throw
+// (a std::vector too long, an empty std::function called ...). Nothing can
+// catch here (-fno-exceptions), so a throw always ended in the handler above,
+// but libstdc++'s own versions link ~11 KB of exception and unwinding code.
+// A throw function missing here brings all of it back: see "Original FLASH" in
+// the build's output (platforms/mk66/makefile).
+namespace std {
+void __throw_bad_alloc() { __builtin_trap(); }
+void __throw_logic_error(const char*) { __builtin_trap(); }
+void __throw_length_error(const char*) { __builtin_trap(); }
+void __throw_invalid_argument(const char*) { __builtin_trap(); }
+void __throw_out_of_range(const char*) { __builtin_trap(); }
+void __throw_out_of_range_fmt(const char*, ...) { __builtin_trap(); }
+void __throw_bad_function_call() { __builtin_trap(); }
 }

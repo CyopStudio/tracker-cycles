@@ -320,29 +320,36 @@ what's new). Main points:
   check removed from build.yml, CONTRIBUTING.md says so).
 
 ## Original Tracker budgets
-Measured from `make original` on 2026-11-20 (after the editor's cold
-files went to -Os):
+Flash measured on 2027-01-02, RAM and SDRAM on 2026-11-20:
 
 | Region | Size | Used | Free |
 | :--- | ---: | ---: | ---: |
-| FLASH | 1024 KB | 956,252 B (91.2 %) | **~92 KB** |
+| FLASH | 1024 KB | 1,031,880 B | **12,600 B** before the link fails |
 | RAM (internal SRAM) | 256 KB | 189,144 B static | ~73 KB, shared by heap and stack (32 KB stack reserve) |
 | EXTERNAL_RAM (SDRAM) | 16 MB | 16,121,504 B | ~640 KB |
 
+- **How to measure free flash**: the `Original FLASH:` line at the end of
+  `make original` (no CUSTOM_DEFINES). It counts code, constants and the
+  initial values of .data, and what is free before the link fails: 1 MB less
+  the 4 KB `TC_FLASH_RESERVE` for TrackerHead (platforms/mk66/makefile).
+  Don't use the linker's own `FLASH:` line: it leaves out .data (~11.6 KB)
+  and the reserve.
 - Flash is the tightest budget. Done: editor files that run once per key
   press at -Os (tidal/editor/cold.h: 983,356 -> 956,252 B; largest stack
   frame openWrap 6,072 -> 5,008 B).
-- **Parked flash savings** (measured 2026-11-20, symbol sizes; come back
-  to these when flash runs short, each removes something the user can
-  see, so ask first):
+  Since 2027-01-02 libstdc++'s exceptions aren't linked (teensy_core/new.cpp:
+  ~11 KB; a `std::__throw_...` missing there brings them back).
+- **Parked flash savings** (measured 2027-01-02; come back to these when
+  flash runs short, each costs something the user can see, so ask first):
 
   | What | Saves | Loses |
   | :--- | ---: | :--- |
-  | Rest of the editor at -Os (menus, cursor, jog, layout, core) | ~16 KB more | slower menu checks / per-frame layout (the RC2-RC13 stalls) |
-  | One font set (Roboto Mono 36 KB / Liberation Sans 40 KB, display.cpp fontsData1 / 2) | 36-40 KB | the Config font choice; check which set the code view's glyphs use |
-  | Custom themes (ThemeManager JSON parser) | ~12.5 KB, plus part of scanf / strtod (~10 KB) if nothing else uses it | themes loaded from the SD card |
-  | Random name generator (randomNameWord1/2Tab) | 15 KB | generated project / sample names (typing them instead) |
-  | Factory test (mtTest) | 6 KB | Polyend's production test only |
+  | Rest of the editor at -Os (menus, cursor, jog, layout, core) | 30 KB | slower menus and code view (the RC2-RC13 stalls) |
+  | The type checker, tree and renderer at -Os too | 8.7 KB more | slower menus (they try every item) |
+  | Custom themes (ThemeManager) | ~9.8 KB | themes loaded from the SD card |
+  | Factory test (mtTest) | ~6.8 KB | Polyend's production test only |
+  | FatFs (ff.c) at -Os | 2.3 KB | a little more CPU per SD card read while samples stream |
+  | Random name generator | ~1.3 KB | generated project / sample names |
 
 - SDRAM is mostly `SAMPLE_MEMORY_SIZE` = 11.25 MB (7.5 MB mono sample pool
   + 3.75 MB Sample Editor FX edit buffer at the top), 1.5 MB delay line,
