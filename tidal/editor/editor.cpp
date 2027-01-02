@@ -1090,7 +1090,6 @@ void Editor::doInsert() {
 void Editor::setMuted(int s, bool on) {
     if (muted_[s] == on) return;
     muted_[s] = on;
-    clearFnLits(s);  // a muted slot's notes tell nothing
     if (out_) out_->mute(s, on);
 }
 
@@ -1122,10 +1121,7 @@ void Editor::unmuteAll() {
     playUsed_ = true;  // releasing Pattern then does nothing
     bool any = false;
     for (int s = 0; s < kSlots; s++) any |= muted_[s];
-    for (int s = 0; s < kSlots; s++) {
-        if (muted_[s]) clearFnLits(s);
-        muted_[s] = false;
-    }
+    for (int s = 0; s < kSlots; s++) muted_[s] = false;
     if (out_) out_->unmuteAll();
     info(any ? "unmuted all" : "nothing was muted");
 }
@@ -1217,7 +1213,6 @@ void Editor::clearFnLits(int slot) {
         if (slot < 0 || fnLit_[i].slot == slot) fnLit_.erase_at(i);
     for (int i = fnMarks_.size() - 1; i >= 0; i--)
         if (slot < 0 || fnMarks_[i].slot == slot) fnMarks_.erase_at(i);
-    fnDims_++;
 }
 
 // True if what shows changes now.
@@ -1243,7 +1238,6 @@ bool Editor::applyFnMark(const FnMark& m) {
     if (!m.on && !fresh && l->on && m.at < l->off - 0.001) return false;
     if (!fresh && l->on == m.on) return false;
     l->on = m.on;
-    fnDims_++;
     return true;
 }
 
@@ -1252,7 +1246,7 @@ Editor::FnShow Editor::fnShow(int slot, uint16_t node, double now) const {
     for (const FnLit& l : fnLit_) {
         if (l.node != node || (slot != kLetSlot && l.slot != slot)) continue;
         const FnShow s = l.perNote ? (now < l.off ? FnShow::Lit : now < l.off + kFnFade ? FnShow::Fade : FnShow::None)
-                                   : (l.on ? FnShow::Lit : FnShow::Dim);
+                                   : (l.on ? FnShow::Lit : FnShow::None);
         if (s > best) best = s;
     }
     return best;
@@ -1276,7 +1270,7 @@ bool Editor::pollHighlights(double now) {
             for (int i = 0; i < n; i++) {
                 const EditorOutput::Lit& g = got[i];
                 if (g.mark != EditorOutput::Lit::Step) {
-                    if (g.slot < 0 || g.slot >= kSlots || g.node >= kMaxNodes || muted_[g.slot]) continue;
+                    if (g.slot < 0 || g.slot >= kSlots || g.node >= kMaxNodes) continue;
                     if (fnMarks_.full()) {
                         changed |= applyFnMark(fnMarks_[0]);
                         fnMarks_.erase_at(0);

@@ -185,8 +185,7 @@ working.
 
 **Built in 1.2 as the projector view: docs/tidal_mirror.md** (Ctrl+Shift+E, also
 Spout from WSL, OSC, and the Tracker's own code over USB). What follows is the
-plan from before; themes, a font size setting and dimmed muted blocks are not
-built.
+plan from before; themes and a font size setting are not built.
 
 This is a second window for the audience. It shows only the code, its
 highlights and the cursor. There are no menus, soft-key bar, info box,

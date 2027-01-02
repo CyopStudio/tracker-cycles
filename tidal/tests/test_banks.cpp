@@ -1,7 +1,7 @@
 // Tracker Cycles. Copyright (C) 2026 CyopStudio and Tracker Cycles contributors.
 // GPL-3.0-or-later, with an additional permission for Polyend Tracker CE (tidal/LICENSE).
 // Instrument banks in the editor (tidal/editor/editor_banks.cpp): the page's
-// bank, Instrument held, the names every page uses, grey and red names.
+// bank, Instrument held, the names every page uses, yellow and red names.
 #include <stdio.h>
 #include <string.h>
 
@@ -234,14 +234,14 @@ void testEditorBanks(int& pass, int& fail) {
     EXPECT(e.page() == 1 && has(page(e), "boom snare"), "page 2 loads");
     e.gotoPage(0);
 
-    // grey and red
+    // yellow and red
     CodeStyle st = CodeStyle::Text;
     out.sounds["boom"] = EditorOutput::Sound::Loading;
     const CodeLine* l = lineWith(e, "boom", st);
-    EXPECT(l && l->dim && st == CodeStyle::Word, "grey while it loads");
+    EXPECT(l && !l->dim && st == CodeStyle::SlotEdit, "yellow while it loads");
     out.sounds["snare"] = EditorOutput::Sound::Missing;
     l = lineWith(e, "snare", st);
-    EXPECT(l && l->dim && st == CodeStyle::SlotErr, "the missing name is red all the same");
+    EXPECT(l && !l->dim && st == CodeStyle::SlotErr, "the missing name is red all the same");
     out.sounds.erase("boom");
     l = lineWith(e, "boom", st);
     EXPECT(l && !l->dim && st == CodeStyle::Word, "loaded");

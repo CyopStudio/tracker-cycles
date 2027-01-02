@@ -31,7 +31,6 @@ class cTidalEditorModule : public ModuleBase
     // what each control showed last (redraw refreshes only changed ones: the
     // display does one step per main-loop pass, and a full redraw of every
     // control took ~1 s while patterns played, RC5)
-    uint32_t fnDims_ = 0;  // Editor::fnDims() of the text drawn last
     uint32_t codeHash_ = 0, sideHash_ = 0, menuHash_ = 0, labelHash_[8] = {};
     bool forceAll_ = true, menuShown_ = false;
 };

@@ -98,6 +98,8 @@ struct Rec {
 struct RecVoice : Voice {
     std::vector<Rec> on;
     std::vector<Rec> off;
+    int mutedNotes = 0;
+    void mutedNote(int, const Entry&) override { mutedNotes++; }
     int allOffs = 0;
     uint32_t now = 0;
     uint16_t nextTag = 1;
@@ -931,6 +933,19 @@ void testLit() {
                    l.src[1], kindName(gLive.at(l.src[1]).kind), (int32_t)gLive.at(l.src[1]).a, r.slot, r.block, r.note);
     }
     SEXPECT(bad == 0, "%d lit records don't match their notes", bad);
+    // muted: nothing plays, the steps still come
+    {
+        const size_t played = gVoice.on.size();
+        const int before = gVoice.mutedNotes;
+        gS.setMuted(0, true), gS.setMuted(1, true);
+        run(gVoice.now + 690, 5);
+        int lit = 0;
+        for (n = gS.takeLit(buf, 64); n > 0; n = gS.takeLit(buf, 64))
+            for (int i = 0; i < n; i++) lit += buf[i].slot < 2;
+        SEXPECT(lit > 0 && lit == gVoice.mutedNotes - before, "muted: %d lit, %d notes", lit, gVoice.mutedNotes - before);
+        for (size_t i = played; i < gVoice.on.size(); i++) SEXPECT(gVoice.on[i].slot > 1, "a muted slot played");
+        gS.unmuteAll();
+    }
     // nobody takes them: the latest kLitRing stay
     gVoice.on.clear();
     run((uint32_t)(refSample(Q{60, 1}) / kBlockSamples), 30);
