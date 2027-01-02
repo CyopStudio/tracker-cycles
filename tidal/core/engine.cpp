@@ -2990,10 +2990,10 @@ void Eval::callLib1(int id, const Pat* const* args, int n, uint16_t at, Arc a) {
             return;
         }
         case Fn::Overlay:
-            if (need(2)) query(all[0], a), query(all[1], a);
-            return;
         case Fn::Const:  // the second pattern is never queried
-            if (need(2)) query(all[0], a);
+            if (!need(2)) return;
+            query(all[0], a);
+            if (fi.fn == Fn::Overlay) query(all[1], a);
             return;
         case Fn::Whenmod: {
             if (!need(4)) return;

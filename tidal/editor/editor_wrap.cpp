@@ -459,12 +459,10 @@ void Editor::openWrap(WrapMode mode) {
                                                      e.cat == Cat::Sample))
                     continue;
                 const char* defs = libDefaults(id, midiSlot());
-                Text other;
-                if (isConst(id)) {  // every 4 (const (s "kick")): another pattern instead
-                    if (fieldFirst(id, 0, other)) add(Text("const ") + other);
-                    continue;
-                }
-                add(defs ? Text(e.name) + " " + defs : Text(e.name));
+                Text code = e.name, other;
+                if (isConst(id) && fieldFirst(id, 0, other)) defs = other.c_str();  // another pattern instead
+                if (defs) code += " ", code += defs;
+                add(code);
             }
             for (const char* s : {"(0.25 <~)", "(0.25 ~>)", "(|+ n 12)", "(|* speed 2)", "(# speed 2)"}) add(s);
         } else if (mode == WrapMode::Ops) {
