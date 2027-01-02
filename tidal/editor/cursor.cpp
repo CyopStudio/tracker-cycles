@@ -252,6 +252,16 @@ static int gapChar(const Program& p, const Span* spans, uint16_t seq, int pos) {
     return count ? spans[p.child(seq, count - 1)].end : spans[seq].start;
 }
 
+int Editor::cursorRow() const {
+    if (!buildTokens()) return 0;
+    int i = tokenIndex();
+    if (i < 0) {  // tree mode, a list gap: the first token from there on
+        const int at = gapSeq_ ? gapChar(*prog_, tokSpans_, gapSeq_, gapPos_) : tokSpans_[cursor_].start;
+        for (i = 0; i < tokN_ - 1 && toks_[i].start < at;) i++;
+    }
+    return toks_[i].line;
+}
+
 void Editor::cursorMove(int dir) {
     if (cps_ || (!cursor_ && !gapSeq_)) return navigate(dir < 0 ? Action::Left : Action::Right);
     cursorSettle();  // not on a token (an edit from outside a key): onto its first one first

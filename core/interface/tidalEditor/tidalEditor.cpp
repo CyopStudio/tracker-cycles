@@ -19,6 +19,7 @@
 #include "mtStructs.h"
 #include "../../tidal/tidal_banks.h"
 #include "../../tidal/tidal_editor.h"
+#include "../../tidal/tidal_player.h"
 #include "../../tidal/punch_test.h"
 #include "../../../tidal/editor/controls.h"
 #include "../../../tidal/editor/keyboard.h"
@@ -901,7 +902,9 @@ void cTidalEditorModule::update()
         eventFunct(eventSwitchModule, this, &button, 0);
         return;
     }
-    if (ms - lastDrawMs_ < 30) return;  // at most ~33 redraws a second (one display frame each)
+    // at most ~33 redraws a second (one display frame each); while the notes
+    // queued run short they go first: 4 a second (Am-En stalled on its m4)
+    if (ms - lastDrawMs_ < 30 || (ms - lastDrawMs_ < 250 && tidalPlayerAheadSeconds() < 0.15f)) return;
     if (tidalEditorTakeDirty()) {
         lastDrawMs_ = lastLitMs_ = ms;
         tidalEditorTakeLitDirty();

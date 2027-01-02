@@ -179,6 +179,9 @@ what's new). Main points:
   start beyond the first 32768 frames (`splice` / `slice` / `begin` on a long
   one-shot) is silent until two calls have come by. Main-loop work over ~5 ms calls it in
   between: `tc::pauseWork()` in the editor, the scheduler's clock between queries.
+- A redraw of a page full of code takes 2-3 ms of CPU, 5-7 times that at 80-86 %
+  audio load. So the editor draws at most 4 times a second while less than 0.15 s
+  of notes is queued (cTidalEditorModule::update).
 - Menus are built by trial edits (copy, apply, type-check, roll back);
   they are checked lazily on the device and cached by type context.
 - Stack: the engine recurses on the C stack (~1.3 KB per nesting level);
