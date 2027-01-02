@@ -1077,6 +1077,7 @@ void Editor::doInsert() {
     }
 }
 
+TC_COLD_BEGIN
 // ---------------------------------------------------------------------------
 // mute / solo (Play as a modifier)
 
@@ -1159,7 +1160,6 @@ void Editor::silencePad(int slot) {
     silenceSlot(slot);
 }
 
-TC_COLD_BEGIN
 // the rendered setcps expression ("" if none)
 static Text cpsText(const Program& p) {
     char buf[256];
