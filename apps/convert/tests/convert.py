@@ -126,6 +126,30 @@ check("stack", "# voices 3" in voices("vstack", 'stack [s "bd*4", s "bd*2" # up 
 check("jux with cut: as it was", "voices" not in voices("vcut", "loopAt 1 $ jux rev $ " + LOOP + " # cut 1"))
 check("cut without a loop", "voices" not in voices("vcut2", 'superimpose (# up 7) $ s "bd*4" # cut 1'))
 
+# silence at the ends of a sample goes, a pause in it stays; what the code cuts up or loops is left alone
+def parts(path, *seconds):  # silence and sound by turns
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with wave.open(path, "wb") as w:
+        w.setparams((1, 2, 44100, 0, "NONE", ""))
+        for k, n in enumerate(seconds):
+            w.writeframes(b"".join(struct.pack("<h", int(9000 * math.sin(i / 20)) if k % 2 else i % 3 - 1) for i in range(int(n * 44100))))
+def lengths(v):
+    return [int(x.split(":")[0]) / 44100 for x in v[3:]]
+def about(a, b):
+    return len(a) == len(b) and all(0 <= x - y < 0.025 for x, y in zip(a, b))
+parts(s + "pad/a.wav", 0.3, 0.1, 0.05, 0.1, 0.4)
+parts(s + "pad/b.wav", 0.2, 0.1, 0.3)
+parts(s + "pad/c.wav", 0.5)
+p = run("trim", 'd1 $ s "pad"\n')
+check("trim: a one-shot, with its pause", about(lengths(instruments(p)["pad"]), [0.25]), instruments(p))
+check("trim: in the report", "Silence at the start and end is gone: 0.68 s, from 1 sample." in read(p + "/conversion.txt"), read(p + "/conversion.txt"))
+p = run("trims", 'd1 $ n "0 1 2" # s "pad"\n')
+check("trim: every slice", about(lengths(instruments(p)["pad"]), [0.25, 0.1, 0]), instruments(p))
+p = run("trimloop", 'setcps 0.5\n\nd1 $ loopAt 1 $ splice 4 "0 1 2 3" $ s "pad"\n\nd2 $ s "pad:1"\n\nd3 $ s "pad"\n')
+r, ins = read(p + "/conversion.txt"), instruments(p)
+check("trim: a loop keeps its length", about(lengths(ins["pad0"]), [0.95]) and about(lengths(ins["pad"]), [0.25, 0.1, 0]), ins)
+check("trim: and the report says so", "Kept at full length, because the code cuts them up or loops them: pad0" in r and "all the same sample" in r, r)
+
 # more files than an instrument has slices
 p = run("lots", 'd1 $ n "0 47 48 59" # s "many"\n')
 r, ins = read(p + "/conversion.txt"), instruments(p)

@@ -232,6 +232,9 @@ struct Made {  // an instrument of the project
     int id = 0;
     bool there = false;      // the project had it already (Existing): not written
     string what;
+    int trimmed = 0;         // samples that lost silence at their ends
+    double trimmedSeconds = 0;
+    bool full = false;       // the code cuts it up or loops it: as long as it was
 };
 
 struct Use {  // one name in one block
@@ -845,6 +848,15 @@ void planSamples(Project& pr, vector<Use>& uses) {
     for (const auto& u : uses)
         if (u.one)
             for (int n : u.ns) singles[u.s].insert(n % (int)gFolders[u.s].files.size());
+    // what a function cuts up or fits to a cycle counts on the sample's whole length
+    std::set<std::pair<string, int>> keepWhole;
+    for (const auto& u : uses)
+        if (u.one && (u.points || u.unitC))
+            for (int n : u.ns) keepWhole.insert({u.s, n % (int)gFolders[u.s].files.size()});
+    auto trim = [](Made& m) {
+        const size_t gone = trimSilence(m.in.clips.back());
+        if (gone) m.trimmed++, m.trimmedSeconds += (double)gone / kRate;
+    };
     auto addSliced = [&](const string& s) {
         if (pr.sliced.count(s)) return;
         const Folder& f = gFolders[s];
@@ -889,8 +901,7 @@ void planSamples(Project& pr, vector<Use>& uses) {
                 continue;
             }
             m.in.clips.back() = snd.pcm;
-            auto& c = m.in.clips.back();
-            while (!c.empty() && abs(c.back()) < 4) c.pop_back();  // silence at the end only costs memory
+            trim(m);
             m.from.back() = path;
             used++;
         }
@@ -908,6 +919,8 @@ void planSamples(Project& pr, vector<Use>& uses) {
         const Sound& snd = sound(path);
         if (!snd.err.empty()) pr.warnings.push_back(path + ": " + snd.err);
         m.in.clips.push_back(snd.pcm);
+        m.full = keepWhole.count({s, k}) != 0;
+        if (!m.full) trim(m);
         if (m.in.clips[0].empty()) m.in.clips[0].push_back(0);
         m.from = {path};
         m.what = s + ":" + std::to_string(k) + "  " + f.files[(size_t)k];
@@ -1499,6 +1512,16 @@ string report(const Project& pr) {
     }
     if (ins) {
         r += "\nInstruments\n-----------\n";
+        int trimmed = 0;
+        double seconds = 0;
+        string full;
+        for (const auto& m : pr.made) {
+            if (m.id < 0 || m.there) continue;
+            trimmed += m.trimmed, seconds += m.trimmedSeconds;
+            if (m.full) full += " " + m.in.name;
+        }
+        if (trimmed) r += "Silence at the start and end is gone: " + fmt(seconds, 2) + " s, from " + std::to_string(trimmed) + (trimmed == 1 ? " sample.\n" : " samples.\n");
+        if (!full.empty()) r += "Kept at full length, because the code cuts them up or loops them:" + full + "\n";
         for (const auto& m : pr.made)
             if (m.id >= 0) r += string(1, tc::bankLetter(tc::bankOf(m.id))) + std::to_string(tc::bankSlot(m.id) + 1) + " " + m.in.name + "  <-  " + m.what + (m.there ? " (the project has it already)" : "") + "\n";
     }

@@ -208,6 +208,25 @@ bool readSample(const std::string& path, std::vector<int16_t>& pcm, std::string&
     return true;
 }
 
+size_t trimSilence(std::vector<int16_t>& pcm) {
+    constexpr size_t kBefore = kRate / 1000, kFade = kRate / 50;  // 1 ms ahead of the sound, 20 ms to fade after it
+    int peak = 0;
+    for (int v : pcm) peak = std::max(peak, abs(v));
+    const int quiet = std::max(3, peak / 1000);
+    size_t from = 0, to = pcm.size();
+    while (from < to && abs(pcm[from]) <= quiet) from++;
+    while (to > from && abs(pcm[to - 1]) <= quiet) to--;
+    const size_t before = pcm.size();
+    if (from == to) return pcm.clear(), before;
+    from -= std::min(from, kBefore);
+    if (to + kFade < pcm.size()) {
+        for (size_t i = 0; i < kFade; i++) pcm[to + i] = (int16_t)(pcm[to + i] * (long)(kFade - i) / (long)kFade);
+        pcm.resize(to + kFade);
+    }
+    pcm.erase(pcm.begin(), pcm.begin() + (std::ptrdiff_t)from);
+    return before - pcm.size();
+}
+
 double sampleSeconds(const std::string& path) {
     std::ifstream f(path, std::ios::binary);
     Format o;

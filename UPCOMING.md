@@ -26,6 +26,13 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
   draft). To try it in the desktop app: Ctrl + F1-F8 and Ctrl + the mouse wheel.
   Details: docs/tidal_encoders.md.
 
+### Converted Tidal songs: no silence in the samples
+
+- The song converter (and Open / Import Tidal song in the desktop app) takes the
+  silence off the start and end of every sample, also inside sliced instruments.
+  Pauses inside a sample stay, and a sample that the code cuts up or loops keeps
+  its full length, so it stays in time.
+
 ### Tracker Mini (feature/mini, device testing: RC1-RC5)
 
 - The Tidal editor firmware now builds for the Tracker Mini (`make mini`).
