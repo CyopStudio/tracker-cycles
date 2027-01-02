@@ -123,6 +123,8 @@ public:
         (void)name;
         return Sound::Ready;
     }
+    // launchWanted() changed: load those first
+    virtual void soundsWanted() {}
     // Look for a missing sound among files ("Find kick..."); false: can't here
     virtual bool canFindSounds() const { return false; }
     virtual void findSound(const char* name) { (void)name; }
@@ -418,6 +420,8 @@ public:
     // its other page, Launch (editor_launch.cpp)
     bool launchOpen() const { return perfOpen_ && perfPage_ == PerfPage::Launch; }
     LaunchCell launchCell(int pad, Str<24>& name) const;
+    // Pads whose sounds are still being loaded: their names, nullptr after the last
+    const char* launchWanted(int i) const { return i < launchNames_ ? launchName_[i] : nullptr; }
     int launchWait(int& queued) const;  // bars to the next switch, how many tracks
     uint32_t launchPages() const;  // the pages it shows (bits), 0: not open: their sounds are loaded
     bool launchMidi() const { return launchOpen() && launchMidi_; }  // the columns are m1-m8
@@ -1038,13 +1042,23 @@ private:
     int32_t launchCycle_, snapAt_;
     int32_t launchAt_[kSlots];  // the cycle its switch is at, 0: none to come
     Clip launchNext_[kSlots];
+    // pressed, and waiting until all of their sounds are loaded
+    static constexpr int kLaunchNames = 48;  // more can't be loaded at once
+    Clip launchWant_[kSlots];
+    uint8_t launchWantWhen_;
+    int8_t launchWantSnap_;
+    int launchNames_;
+    char launchName_[kLaunchNames][16];
     LaunchSnap launchSnap_[12];
     LaunchRow launchRow_[kLaunchRows];
     Clip playingClip(int s) const;
     void linkPlaying(int s);
     bool launchScan();
     void launchScroll(int n);
-    bool launch(const Clip* c);
+    bool launchNeeds(const Clip* c);
+    void launch(const Clip* c, int snap = -1);
+    bool launchQueue(const Clip* c, int when);
+    void launchForget();
     void launchDone(int s);
     void launchPoll(bool clock, int32_t cycle);
     bool tempoFollows();

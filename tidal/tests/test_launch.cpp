@@ -312,8 +312,41 @@ void testLaunch(int& pass, int& fail) {
         d.open();
         d.out.loading = "boom";
         EXPECT(d.lights()[26] == 'P' || d.lights()[26] == 'l', "%s", d.lights().c_str());
-        d.tap(2, 0);
-        EXPECT(d.ed.messageIsError(), "a sample that isn't loaded yet");
+    }
+    {  // a pad whose sounds aren't loaded: what plays goes on, the switch comes after them
+        Desk d;
+        d.open();
+        d.tap(0, 0), d.poll(1);
+        int row = 0;
+        while (row < 4 && d.name(row, 0) != "boom") row++;
+        EXPECT(row < 4, "boom's row");
+        const int pad = row * 13;  // in lights()
+        d.take();
+        d.out.loading = "boom";
+        d.tap(row, 0);
+        EXPECT(d.lights()[pad] == 'q', "%s", d.lights().c_str());
+        EXPECT(d.ed.launchWanted(0) && !strcmp(d.ed.launchWanted(0), "boom") && !d.ed.launchWanted(1), "the sound asked for");
+        for (int i = 0; i < 5; i++) d.poll(1);
+        EXPECT(d.take().empty() && d.lights()[pad] == 'q', "nothing yet");
+        d.press(Control::Play);
+        EXPECT(d.take().empty() && d.lights()[pad] == 'q', "now: still loading");
+        d.out.loading = "";
+        d.poll();
+        EXPECT(d.take().find("boom") != std::string::npos && !d.ed.launchWanted(0), "queued when it is loaded");
+        EXPECT(d.lights()[pad] == 'q', "%s", d.lights().c_str());
+        d.poll(1);
+        EXPECT(d.lights()[pad] == 'P', "the next bar: %s", d.lights().c_str());
+        d.tap(0, 0), d.poll(1);  // Delete: not at all
+        d.out.loading = "boom";
+        d.tap(row, 0);
+        d.press(Control::Delete);
+        d.out.loading = "", d.take(), d.poll(1), d.poll(1);
+        EXPECT(d.take().empty() && d.lights()[0] == 'P' && !d.ed.launchWanted(0), "cancelled: %s", d.lights().c_str());
+        d.out.loading = "boom";  // another pad for the track takes its place, one of another track doesn't
+        d.tap(row, 0), d.tap(0, 1);
+        EXPECT(d.lights()[pad] == 'q' && d.ed.launchWanted(0), "%s", d.lights().c_str());
+        d.tap(0, 0);
+        EXPECT(d.lights()[pad] != 'q' && !d.ed.launchWanted(0), "%s", d.lights().c_str());
     }
     {  // more rows than pads
         Desk d;

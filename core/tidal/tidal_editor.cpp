@@ -176,6 +176,7 @@ public:
             default: return Sound::Missing;
         }
     }
+    void soundsWanted() override { banks::lookNow(); }
     bool canFindSounds() const override { return true; }
     void findSound(const char* name) override {
         banks::setWanted(name);
@@ -509,7 +510,7 @@ bool setInstrumentNames() {
     }
     return changed;
 }
-uint32_t gBanksSeen = 0;  // banks::version()
+uint32_t gBanksSeen = 0;  // banks::shownVersion()
 
 // Load the editor from a .tidal file; false if it isn't there (or unreadable).
 // The MIDI identities: the shared rig (/Tidal/Midi/*.txt) and the project's
@@ -781,6 +782,7 @@ void tidalEditorPageSounds(void (*fn)(void* ctx, const tc::Program& p, uint16_t 
         if (p.isLet(b) ? gEd->letsPage() : p.blockSlot(b) < tc::kSampleSlots) tc::forEachSound(p, b, fn, ctx);
     }
 }
+const char* tidalEditorWanted(int i) { return gEd ? gEd->launchWanted(i) : nullptr; }
 uint32_t tidalEditorLaunchPages() { return gEd ? gEd->launchPages() : 0; }
 bool tidalEditorAllSounds(void (*fn)(void* ctx, int page, const char* name), void* ctx) {
     return gEd && gEd->pageSounds(fn, ctx);
@@ -1166,8 +1168,8 @@ void tidalEditorUpdate(Platform* platform) {
     // (Editor7: a new sample didn't show up in the editor)
     // (and what is loaded: yellow names)
     if (gLoaded) banks::setPageBank(gEd->bank());
-    if (gLoaded && banks::version() != gBanksSeen) {
-        gBanksSeen = banks::version();
+    if (gLoaded && banks::shownVersion() != gBanksSeen) {
+        gBanksSeen = banks::shownVersion();
         setInstrumentNames();
         gDirty = true;
     }

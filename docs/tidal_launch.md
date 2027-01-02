@@ -42,6 +42,9 @@ are the "when"s, Space is now, Insert saves, Esc goes back.
 
 ## Good to know
 
+- A pad whose sounds aren't loaded yet waits for them: what plays goes on, and the
+  switch is at the next bar (or 2, 4, 8) after they are in. The top line says
+  "loading sounds"; Delete takes it back.
 - The switch is sample-accurate: the player gets the block at once, with
   `jumpMod`. Play, Delete come too late in the last quarter of a second.
 - A track that switches loses its moves, as when you evaluate it. A snapshot

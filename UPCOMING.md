@@ -22,6 +22,17 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
   the card was read all the time. Launch did the same with the other pages'
   sounds. A sound loaded ahead no longer takes the slot of another one.
 
+### Background loading gets in the way less
+
+- The loader pauses between its steps, so the screen and the keys get their
+  share, and the page is only drawn again when one of its own sounds changes.
+- In Launch, what plays goes before the sounds of the four pages shown: a large
+  page could be played with silent tracks, because the others held the memory.
+- A Launch pad waits until its sounds are loaded and switches at the next bar
+  after that. Until then what plays goes on (it switched with notes missing).
+- "Live program full" after playing many pages: the names of sounds that no
+  longer play are cleared.
+
 ### Desktop app for Windows
 
 - The desktop app runs on Windows by itself: unzip and start it, no WSL and
