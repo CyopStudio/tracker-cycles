@@ -343,14 +343,15 @@ Flash measured on 2027-01-02, RAM and SDRAM on 2026-11-20:
   Since 2027-01-02 libstdc++'s exceptions aren't linked (teensy_core/new.cpp:
   ~11 KB; a `std::__throw_...` missing there brings them back).
 - **Parked flash savings** (measured 2027-01-02; come back to these when
-  flash runs short, each costs something the user can see, so ask first):
+  flash runs short; each costs something the user can see, so ask first
+  unless the table says otherwise):
 
   | What | Saves | Loses |
   | :--- | ---: | :--- |
   | Rest of the editor at -Os (menus, cursor, jog, layout, core) | 30 KB | slower menus and code view (the RC2-RC13 stalls) |
   | The type checker, tree and renderer at -Os too | 8.7 KB more | slower menus (they try every item) |
-  | Custom themes (ThemeManager) | ~9.8 KB | themes loaded from the SD card |
-  | Factory test (mtTest) | ~6.8 KB | Polyend's production test only |
+  | Custom themes (ThemeManager) | ~9.8 KB | themes loaded from the SD card. **Not yet**: the user doesn't need loading them, but makes one theme first, which then gets built in (2027-01-02) |
+  | Factory test (mtTest) | ~6.8 KB | Polyend's production test only. **Take this first, no need to ask**: the user calls it unnecessary (2027-01-02) |
   | FatFs (ff.c) at -Os | 2.3 KB | a little more CPU per SD card read while samples stream |
   | Random name generator | ~1.3 KB | generated project / sample names |
 
