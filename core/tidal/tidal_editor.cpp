@@ -139,7 +139,7 @@ public:
     bool evaluate(const tc::Program& p, int slot, tc::Label& msg) override {
         char m[96];
         uint16_t liveRoot = 0;
-        if (slot >= 0 && slot < tc::kSampleSlots && p.block[slot]) {  // grey: not yet
+        if (slot >= 0 && slot < tc::kSampleSlots && p.block[slot]) {  // yellow: not yet
             const char* waits = nullptr;
             tc::forEachSound(p, p.block[slot], [](void* ctx, const tc::Program& p, uint16_t node) {
                 const char* w = p.str((int)p.at(node).a);
@@ -1195,7 +1195,7 @@ void tidalEditorUpdate(Platform* platform) {
     }
     // samples loaded on the Tracker's sample screens since: their names
     // (Editor7: a new sample didn't show up in the editor)
-    // (and what is loaded: grey code)
+    // (and what is loaded: yellow names)
     if (gLoaded) banks::setPageBank(gEd->bank());
     if (gLoaded && banks::version() != gBanksSeen) {
         gBanksSeen = banks::version();

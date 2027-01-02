@@ -405,7 +405,7 @@ bool Visuals::light(double now) {
     glow_.erase(std::remove_if(glow_.begin(), glow_.end(), [&](const Glow& g) { return heardAt(g.off) <= now; }), glow_.end());
     std::string key;  // what is lit
     for (const Glow& g : glow_)
-        if (heardAt(g.on) <= now && !(state_.muted >> g.slot & 1)) {
+        if (heardAt(g.on) <= now) {
             key += (char)('A' + g.slot);
             for (const uint16_t s : g.steps) key += std::to_string(s) + ",";
         }
@@ -432,7 +432,7 @@ bool Visuals::light(double now) {
         };
         for (const Step& s : b.step) mark(s, 1);
         for (const Glow& g : glow_)
-            if (g.slot == slot && heardAt(g.on) <= now && !(state_.muted >> slot & 1))
+            if (g.slot == slot && heardAt(g.on) <= now)
                 for (const uint16_t node : g.steps)
                     for (const Step& s : b.step)
                         if (s.node == node) mark(s, 2);

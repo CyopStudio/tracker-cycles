@@ -295,9 +295,9 @@ struct EngineBackend::Impl : Mapper, Voice {
     }
 
     // ---- Voice (audio thread) ------------------------------------------------------
-    uint16_t noteOn(int slot, const Entry& e, uint32_t) override {
+    double heardIn(const Entry& e) const { return ((double)e.block * kBlockSamples + e.offset) * kFsDen / kFsNum + latency; }
+    void mutedNote(int slot, const Entry& e) override {  // and noteOn: the steps to light
         const Msg& m = side[slot][e.modVal[0] % kSide];
-        const double rel = ((double)e.block * kBlockSamples + e.offset) * kFsDen / kFsNum + latency;
         if (m.nsrc || m.nfn) {
             Highlight h;
             h.slot = slot;
@@ -306,13 +306,17 @@ struct EngineBackend::Impl : Mapper, Voice {
             for (int k = 0; k < m.nsrc; k++) h.atom[k] = m.atom[k];
             h.nfn = m.nfn;
             for (int k = 0; k < m.nfn; k++) h.fn[k] = m.fn[k];
-            h.on = steady0 + rel;
+            h.on = steady0 + heardIn(e);
             h.off = h.on + m.lenSec;
             std::lock_guard<std::mutex> g(hlMu);
             if (hl.size() < 4096) hl.push_back(h);
         }
+    }
+    uint16_t noteOn(int slot, const Entry& e, uint32_t) override {
+        mutedNote(slot, e);
+        const Msg& m = side[slot][e.modVal[0] % kSide];
         if (!m.len || sock < 0) return 0;
-        double t = wall0 + rel;
+        double t = wall0 + heardIn(e);
         double sec = floor(t);
         uint32_t ntpSec = (uint32_t)((uint64_t)sec + 2208988800ULL);
         uint32_t ntpFrac = (uint32_t)((t - sec) * 4294967296.0);

@@ -152,7 +152,7 @@ void drawProjector(const MirrorFrame& f, int w, int h, uint32_t background, cons
             else if (sel) back = tokens ? (lit ? 0x6E3A40 : 0x52306E) : lit ? 0x6E4A18 : 0x22426E;
             else if (r.flags & kCellHold) back = kAccent;
             else if (r.flags & kCellPair) back = lit ? 0x553810 : 0x2E2440;
-            else if (lit || (r.flags & kCellFade)) back = lit ? 0x553810 : 0x35260F;
+            else if (lit || (r.flags & kCellFade)) back = l.dim ? (lit ? 0x3E4450 : 0x2C3038) : lit ? 0x553810 : 0x35260F;  // grey: muted
             else if (r.flags & kCellMove) back = 0x14343A;  // Perform mode's
             const int n = std::min(r.n, s.cols - r.col);
             if (n <= 0) continue;
@@ -160,7 +160,7 @@ void drawProjector(const MirrorFrame& f, int w, int h, uint32_t background, cons
             if (r.flags & kCellGap) p.rect(x - adv * 0.25f, y, adv * 0.25f, lineH, kAccent);
             const uint32_t c = r.flags & kCellHold ? 0x16181C
                              : sel ? 0xFFFFFF
-                             : plain || (r.flags & (kCellField | kCellDim)) || (l.dim && r.style != CodeStyle::SlotErr) ? kDim
+                             : plain || (r.flags & kCellField) || (l.dim && r.style != CodeStyle::SlotErr) ? kDim
                                                                                                         : kStyle[std::min((int)r.style, 10)];
             for (int i = 0; i < n; i++) p.character(x + i * adv, y + textY, l.text[(size_t)(r.from + i)], c);
         }

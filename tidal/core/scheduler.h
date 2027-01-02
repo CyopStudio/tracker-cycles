@@ -84,6 +84,8 @@ public:
     // `chan` = the noteOn entry's chan (MIDI: the channel it went out on)
     virtual void noteOff(int slot, uint8_t chan, uint8_t note, uint8_t offset, uint16_t tag) = 0;
     virtual void allOff() = 0;
+    // a due note of a muted slot: nothing plays, but its steps still light
+    virtual void mutedNote(int slot, const Entry& e) { (void)slot, (void)e; }
 };
 
 // Single-producer / single-consumer ring of entries, in time order. The

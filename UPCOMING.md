@@ -6,6 +6,15 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+### Grey means muted
+
+- A muted track's blocks are grey, and their steps still light as they pass, in
+  grey. Everything else keeps its colours: a dN's other blocks, and the change
+  inside an `every` while it isn't applied.
+- A sound that is still being loaded is yellow in the code (the whole block was
+  grey). Missing ones stay red.
+- The desktop app and its projector view do the same.
+
 ### Desktop app for Windows
 
 - The desktop app runs on Windows by itself: unzip and start it, no WSL and

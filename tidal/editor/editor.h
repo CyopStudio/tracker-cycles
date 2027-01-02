@@ -117,8 +117,8 @@ public:
         return nullptr;
     }
     // ---- instruments (1.2, docs/tidal_instruments.md) ----
-    // The sound code calls `name`: a block that names one still loading is
-    // grey, missing ones (and ones with no room) are red.
+    // The sound code calls `name`: one still loading is yellow,
+    // missing ones (and ones with no room) are red.
     enum class Sound : uint8_t { Ready, Loading, NoRoom, Missing };
     virtual Sound sound(const char* name) {
         (void)name;
@@ -518,10 +518,9 @@ public:
     bool pollHighlights(double now);
     // Functions that do something only sometimes (engine.h, condFn), by the
     // marks on the notes: every, whenmod, within ... are on from the first
-    // note they changed to the next one they passed as it was (Lit / Dim: the
-    // change itself is dimmed); sometimes ... light with each note they
+    // note they changed to the next one they passed as it was; sometimes ... light with each note they
     // changed and fade out. None: nothing known yet, or not such a function.
-    enum class FnShow : uint8_t { None, Dim, Fade, Lit };
+    enum class FnShow : uint8_t { None, Fade, Lit };
     static constexpr double kFnFade = 0.2;  // seconds
     struct FnLit {
         uint16_t node;
@@ -532,7 +531,6 @@ public:
     };
     const FixVec<FnLit, 64>& fnLits() const { return fnLit_; }
     FnShow fnShow(int slot, uint16_t node, double now) const;  // slot kLetSlot: whichever slot plays it
-    uint32_t fnDims() const { return fnDims_; }  // counts the changes of what is dimmed (the text's colours)
     // The evaluate flash (UI v3 C): the block flashed (green: accepted, red:
     // refused) and whether it shows at `now` (pollHighlights times it).
     static constexpr double kFlashSeconds = 0.15;
@@ -984,7 +982,6 @@ private:
     };
     FixVec<FnMark, 128> fnMarks_;  // not due yet (a backend may tell ahead), in time order per slot
     FixVec<FnLit, 64> fnLit_;
-    uint32_t fnDims_ = 0;
     bool applyFnMark(const FnMark& m);
     void clearFnLits(int slot);  // -1: all
     uint16_t flashBlk_ = 0;

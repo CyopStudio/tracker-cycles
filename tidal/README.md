@@ -274,7 +274,7 @@ error).
 - `setcps` is sent before the first evaluate and whenever it changes.
 - **Several blocks per dN** (alternatives): kept in file order with their
   comments; evaluating one makes it dN's playing block (green bar), the
-  others are drawn dim. Up / Down at a block's top walk the file's blocks;
+  others have no bar. Grey is for muted blocks only. Up / Down at a block's top walk the file's blocks;
   Delete there removes the block and selects dN's other one. A new dN
   (Replace on an empty slot) goes in slot order. Loading plays nothing.
   `session16.keys` covers it.
@@ -309,7 +309,7 @@ error).
   a whole `a .. b` range; `#` / `|+` / struct join both sides (`s "bd sd"
   # n "<1 2>"` lights `bd` and `1`); so do the numbers that pick a piece in
   `slice`, `splice`, `bite`, `chew` and `squeeze`. At least 80 ms, from when it is heard
-  (latency included) to its end. Muted slots don't light. A step edited
+  (latency included) to its end. A muted slot's steps light in grey. A step edited
   since the evaluate stops lighting; the others keep going. How: the
   engine tags each event with its atoms' node ids (`TC_EVENT_SRC`, kMaxSrc
   4; on by default on the host, off on ARM: +8 B per arena event); the
@@ -325,13 +325,10 @@ error).
   the innermost first), so no cycles are counted on screen and it holds under
   `fast`, `off` ... `Editor::applyFnMark` keeps their state: `every`,
   `whenmod`, `within` ... are on from the first note they changed until the
-  next one they passed unchanged, and their change is dimmed while they are
-  off; `sometimes` ... light for each changed note and fade for 0.2 s (no
-  dimming: it would flicker). A cycle without notes changes nothing. Not
+  next one they passed unchanged; `sometimes` ... light for each changed
+  note and fade for 0.2 s. A cycle without notes changes nothing. Not
   marked: a function inside another one's patterned argument
-  (`fast (every 2 ..) ..`), and `fix` / `contrast`. The dimming is a text
-  colour, so on the device it redraws the text layer (`Editor::fnDims()`);
-  the rest is backgrounds. Backends report them with the steps (the
+  (`fast (every 2 ..) ..`), and `fix` / `contrast`. Backends report them with the steps (the
   conditional functions are in `atomOrder()` too).
 
 ## Known gaps (next steps)

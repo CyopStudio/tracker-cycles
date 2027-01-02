@@ -875,6 +875,8 @@ void Scheduler::tick(Voice& v) {
             }
             if (muted_ & (1u << i)) {  // muted: consumed on time, not played
                 stats_.muted++;
+                v.mutedNote(i, e);
+                recordLit(i, h, e);
                 h++;
                 continue;
             }
