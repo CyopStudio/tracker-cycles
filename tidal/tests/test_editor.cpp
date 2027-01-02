@@ -965,20 +965,60 @@ void testEditorModel(int& pass, int& fail) {
             se.act(Action::BlockDown);
             down.push_back(layout());
         }
-        EXPECT(down == std::vector<int>({0, 0, 0, 10, 22, 34, 46}), "down: %d %d %d %d %d %d %d", down[0], down[1],
+        EXPECT(down == std::vector<int>({0, 0, 0, 8, 20, 32, 44}), "down: %d %d %d %d %d %d %d", down[0], down[1],
                down[2], down[3], down[4], down[5], down[6]);
         // d8 at the bottom; up through d7, d6, d5 (on screen): no scroll
         for (int i = 0; i < 3; i++) {
             se.act(Action::BlockUp);
-            EXPECT(layout() == 46, "up %d: the page stays (scroll %d)", i + 1, (int)scr.scroll);
+            EXPECT(layout() == 44, "up %d: the page stays (scroll %d)", i + 1, (int)scr.scroll);
         }
-        EXPECT(boxTop() == 2, "d5 near the top (box at %d)", boxTop());
+        EXPECT(boxTop() == 4, "d5 near the top (box at %d)", boxTop());
         se.act(Action::BlockUp);  // d4: above the screen, the page scrolls to it
         EXPECT(layout() == 36 && boxTop() == 0, "d4 at the top: scroll %d, box %d", (int)scr.scroll, boxTop());
         for (int i = 0; i < 3; i++) se.act(Action::BlockUp);
         EXPECT(layout() == 0, "d1: back at the top (scroll %d)", (int)scr.scroll);
         se.act(Action::BlockDown);  // and down again: no scroll until the bottom
         EXPECT(layout() == 0, "down from the top: the page stays (scroll %d)", (int)scr.scroll);
+
+        // wrapped blocks: a step of the cursor scrolls one row at most, and
+        // the cursor's row always shows
+        text = "-- drums\nd1 $ every 4 rev $ n \"0 1 2 3 4 5 6 7 0 1 2 3 4 5 6 7\" # s \"bd\" # gain 1 # pan 0.5 # room 0.2\n\n"
+               "d2 $ n \"0 1 2 3 4 5 6 7 0 1 2 3 4 5 6 7\" # s \"bd\" # gain 1 # pan 0.5 # room 0.2 # cut 1\n\nd3 $ s \"bd\"\n";
+        EXPECT(se.loadText(text.c_str(), (int)text.size(), err), "wrapped file: %s", err.c_str());
+        const CodeGeometry w{24, 10, 2, 50};
+        se.setWrapCols(w.cols);
+        auto cursorShows = [&]() {
+            for (int i = 0; i < scr.n; i++)
+                for (int k = 0; k < scr.line[i].n; k++)
+                    if (scr.line[i].cell[k].flags & (kCellSel | kCellGap)) return scr.line[i].y >= 0 && scr.line[i].y + w.lineH <= w.areaH;
+            return false;
+        };
+        for (int mode = 0; mode < 2; mode++) {
+            se.setCursorMode(mode == 0);
+            se.gotoSlot(0);
+            layoutCode(se, 0, w, scr, scratch);
+            int last = scr.scroll, most = 0;
+            for (int i = 0; i < 80; i++) {
+                se.act(mode ? (i < 40 ? Action::Right : Action::Left) : i < 40 ? Action::Down : Action::Up);
+                layoutCode(se, 0, w, scr, scratch);
+                const int by = scr.scroll > last ? scr.scroll - last : last - scr.scroll;
+                if (by > most) most = by;
+                if (!mode) EXPECT(by <= w.lineH + w.blockGap + w.lineH * (scr.scroll == 0), "step %d scrolls %d px", i, by);
+                EXPECT(cursorShows(), "mode %d step %d: the cursor is out of view (scroll %d)", mode, i, (int)scr.scroll);
+                last = scr.scroll;
+            }
+            EXPECT(mode || (most > 0 && last == 0), "scrolled by %d, back to %d", most, last);
+        }
+        se.setCursorMode(true);
+        se.gotoSlot(0);
+        layoutCode(se, 0, w, scr, scratch);
+        se.gotoSlot(2);  // a jump: all of d3
+        layoutCode(se, 0, w, scr, scratch);
+        EXPECT(scr.box.on && scr.box.y >= 0 && scr.box.y + 10 <= 50, "jump to d3: box %d", (int)scr.box.y);
+        se.gotoSlot(6);  // an empty slot: its line shows
+        layoutCode(se, 0, w, scr, scratch);
+        EXPECT(scr.box.on && scr.box.y >= 0 && scr.box.y + 10 <= 50, "empty d7: box %d", (int)scr.box.y);
+        se.setWrapCols(0);
     }
 }
 

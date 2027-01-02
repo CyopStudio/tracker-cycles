@@ -6,6 +6,15 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+### Scrolling goes line by line, and doesn't cost notes
+
+- The code scrolls one row at a time, just far enough to show the cursor, also
+  in a wrapped line. It jumped to fit the whole block. Going straight to another
+  block still shows all of it, if it fits.
+- In a full song, drawing the screen could keep the next notes from being worked
+  out in time, and the music stalled (Am-En, while scrolling its long m4). When
+  the notes run short, they go first now and the screen is drawn less often.
+
 ### Flash room on the Original Tracker
 
 - 12 KB more room, with nothing changed on the Tracker: code for C++
