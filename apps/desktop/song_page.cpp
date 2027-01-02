@@ -24,6 +24,7 @@ constexpr uint32_t kText = 0xD8DCE2, kDim = 0x8A919C, kPanel = 0x23272E, kFocus 
 constexpr float kPageW = 800, kPageH = 640, kRowH = 22, kListTop = 238;
 constexpr int kRows = 15, kReportRows = 23;
 constexpr size_t kMostSamples = 3;  // sample folders the page has room for
+constexpr size_t kNameLen = 32;     // a project's name on the Tracker (PROJECT_NAME_SIZE)
 
 bool isSong(const std::string& n) { return n.size() > 6 && !strcasecmp(n.c_str() + n.size() - 6, ".tidal"); }
 
@@ -102,17 +103,29 @@ SongJob::~SongJob() {  // (it removes what it began only on an error of its own:
     child_.wait();
 }
 
-bool SongJob::start(const std::string& program, const std::string& song, const SongSettings& set, const std::string& addTo, const std::string& tidal) {
+bool SongJob::run(const std::vector<std::string>& a) {
+    if (running() || access(a[0].c_str(), F_OK) != 0) return false;
+    out_.clear();
+    return child_.start(a, proto::Child::kOut | proto::Child::kErr);
+}
+
+bool SongJob::startEmpty(const std::string& program, const std::string& name, const SongSettings& set) {
+    return run({program, "--out", set.projects, "--new", name});
+}
+
+bool SongJob::start(const std::string& program, const std::vector<std::string>& songs, const SongSettings& set, const std::string& addTo, const std::string& tidal) {
     std::vector<std::string> a = {program, "--new-name"};
     for (const auto& s : set.samples)
         if (isDir(s)) a.push_back("--samples"), a.push_back(s);
     if (!tidal.empty()) a.push_back("--tidal"), a.push_back(tidal);
     if (addTo.empty()) a.push_back("--out"), a.push_back(set.projects);
     else a.push_back("--add-to"), a.push_back(addTo);
-    a.push_back(song);
-    if (running() || access(program.c_str(), F_OK) != 0) return false;
-    out_.clear();
-    return child_.start(a, proto::Child::kOut | proto::Child::kErr);
+    if (addTo.empty() && songs.size() > 1) {  // one project, named after the first
+        const std::string n = base(songs[0]);
+        a.push_back("--into"), a.push_back(n.substr(0, n.size() - 6));
+    }
+    a.insert(a.end(), songs.begin(), songs.end());
+    return run(a);
 }
 
 bool SongJob::poll(Result& r) {
@@ -152,14 +165,16 @@ std::string SongPage::shown(const std::string& p) const {
 }
 
 std::string SongPage::projectsFolder() const {
-    return !set.projects.empty() ? set.projects : (parent(songDir_) == "/" ? songDir_ : parent(songDir_)) + "/Tracker projects";
+    if (!set.projects.empty()) return set.projects;
+    const std::string up = parent(songDir_);  // beside the songs; not where only Windows may write
+    return (up == "/" || (wsl && up == "/mnt") || songDir_ == homeFolder() ? songDir_ : up) + "/Tracker projects";
 }
 
 bool SongPage::open(bool import, const std::string& project, bool window) {
     import_ = import, project_ = project;
     mode_ = Mode::Song;
     focus_ = kList;
-    asked_.clear();
+    asked_.clear(), note_.clear(), marked_.clear();
     if (set.samples.empty()) {
         const std::string d = dirtSamples(wsl);
         if (!d.empty()) set.samples.push_back(d);
@@ -179,6 +194,23 @@ bool SongPage::open(bool import, const std::string& project, bool window) {
     fprintf(stderr, "window: %s\n", SDL_GetError());
     close();
     return false;
+}
+
+bool SongPage::openNew(bool window) {
+    if (!open(false, "", window)) return false;
+    name_.clear();
+    mode_ = Mode::Name;
+    if (win_) SDL_SetWindowTitle(win_, "New empty project");
+    return true;
+}
+
+void SongPage::text(const char* t) {
+    if (mode_ != Mode::Name) return;
+    for (; *t; t++)  // what the Tracker's own keyboard has, and _
+        if (name_.size() < kNameLen && (isalnum((unsigned char)*t) || strchr("-_+@ ", *t)) && !(name_.empty() && *t == ' ')) name_ += *t;
+    focus_ = kList;
+    problem_.clear();
+    dirty_ = true;
 }
 
 void SongPage::close() {
@@ -213,11 +245,16 @@ void SongPage::go(const std::string& dir, const std::string& select) {
     top_ = 0;
 }
 
+void SongPage::list() {
+    mode_ = Mode::Song;
+    focus_ = kList;
+    go(songDir_);
+}
+
 void SongPage::leave() {
     if (mode_ == Mode::Samples || mode_ == Mode::Projects) {
-        mode_ = Mode::Song;
-        focus_ = kList;
-        go(songDir_);
+        list();
+        mode_ = back_;
     } else if (mode_ != Mode::Busy) {
         close();
     }
@@ -230,9 +267,15 @@ void SongPage::press(int id) {
         focus_ = kList;
         keep();
     } else if (id == kAddSamples || id == kProjects) {
+        back_ = mode_;
         mode_ = id == kAddSamples ? Mode::Samples : Mode::Projects;
         focus_ = kList;
         go(id == kProjects && isDir(projectsFolder()) ? projectsFolder() : !set.samples.empty() && id == kAddSamples ? parent(set.samples.back()) : dir_);
+    } else if (id == kNew) {
+        mode_ = Mode::Name;
+        focus_ = kList;
+    } else if (id == kCreate) {
+        create();
     } else if (id == kHere) {
         if (mode_ == Mode::Samples) {
             bool folders = false;  // sounds are in folders of it: a kit's own folder is one too deep
@@ -247,9 +290,32 @@ void SongPage::press(int id) {
     }
 }
 
+void SongPage::create() {
+    while (!name_.empty() && name_.back() == ' ') name_.pop_back();
+    if (name_.empty()) return void(problem_ = "It needs a name.");
+    const std::string was = set.projects;
+    set.projects = projectsFolder();
+    problem_ = isDir(set.projects + "/" + name_) ? "There is a " + name_ + " in that folder already." : onNew ? onNew(name_, asked_ == name_) : "";
+    asked_ = problem_.empty() ? "" : name_;
+    if (!problem_.empty()) return void(set.projects = was);
+    keep();
+    song_ = name_, making_ = true;
+    mode_ = Mode::Busy;
+}
+
+void SongPage::mark() {
+    if (sel_ >= (int)rows_.size() || rows_[(size_t)sel_].folder) return;
+    const std::string path = joined(dir_, rows_[(size_t)sel_].name);
+    const auto at = std::find(marked_.begin(), marked_.end(), path);
+    if (at == marked_.end()) marked_.push_back(path);
+    else marked_.erase(at);
+    problem_.clear();
+}
+
 void SongPage::enter() {
     problem_.clear();
     if (focus_ != kList) return press(focus_);
+    if (mode_ == Mode::Name) return create();
     if (sel_ >= (int)rows_.size()) return;
     const Row r = rows_[(size_t)sel_];
     if (r.name == "..") return go(parent(dir_), base(dir_));
@@ -258,9 +324,12 @@ void SongPage::enter() {
     set.songs = dir_;
     set.projects = projectsFolder();
     keep();
-    song_ = r.name;
-    problem_ = onSong ? onSong(path, import_, asked_ == path) : "";
-    asked_ = problem_.empty() ? "" : path;
+    const std::vector<std::string> songs = marked_.empty() ? std::vector<std::string>{path} : marked_;
+    std::string all;
+    for (const auto& s : songs) all += s + "\n";
+    song_ = songs.size() > 1 ? std::to_string(songs.size()) + " songs" : base(songs[0]);
+    problem_ = onSong ? onSong(songs, import_, asked_ == all) : "";
+    asked_ = problem_.empty() ? "" : all;
     if (problem_.empty()) mode_ = Mode::Busy;
 }
 
@@ -268,6 +337,7 @@ void SongPage::paste() {  // a path, as Windows' "Copy as path" gives it
     char* c = SDL_GetClipboardText();
     std::string t = c ? c : "";
     SDL_free(c);
+    if (mode_ == Mode::Name) return text(t.c_str());
     t.erase(std::remove_if(t.begin(), t.end(), [](char x) { return x == '"' || x == '\n' || x == '\r'; }), t.end());
     t = proto::slashes(t);
     if (wsl && t.size() > 2 && t[1] == ':') {
@@ -293,6 +363,10 @@ void SongPage::key(int k, bool shift) {
         top_ = std::clamp(top_, 0, last);
         return;
     }
+    if (mode_ == Mode::Name && k != SDLK_TAB && k != SDLK_RETURN && k != SDLK_KP_ENTER && k != SDLK_ESCAPE) {
+        if (k == SDLK_BACKSPACE && !name_.empty()) name_.pop_back();
+        return;  // characters come as text()
+    }
     const int n = (int)rows_.size();
     switch (k) {
         case SDLK_UP: focus_ = kList, sel_--; break;
@@ -309,6 +383,11 @@ void SongPage::key(int k, bool shift) {
             return;
         }
         case SDLK_RETURN: case SDLK_KP_ENTER: return enter();
+        case SDLK_SPACE:
+            if (mode_ != Mode::Song || focus_ != kList) return;
+            mark();
+            sel_++;
+            break;
         case SDLK_BACKSPACE:
             if (dir_ != "/") go(parent(dir_), base(dir_));
             return;
@@ -329,8 +408,17 @@ void SongPage::key(int k, bool shift) {
 
 void SongPage::done(const SongJob::Result& r) {
     dirty_ = true;
-    if (!r.ok) {  // back to the list, with the reason
-        mode_ = Mode::Song;
+    const bool made = making_;
+    making_ = false;
+    if (r.ok && made) {  // on to what goes in it
+        import_ = true, project_ = r.project;
+        list();
+        note_ = song_ + " is open, and empty. Pick its songs: Space marks them in the order you want, Enter adds them. Esc: later (Ctrl+I).";
+        if (win_) SDL_SetWindowTitle(win_, "Import Tidal song");
+        return;
+    }
+    if (!r.ok) {  // back to where it was asked, with the reason
+        mode_ = made ? Mode::Name : Mode::Song;
         fprintf(stderr, "%s\n", r.text.c_str());
         problem_.clear();
         std::istringstream ls(r.text);
@@ -376,11 +464,13 @@ bool SongPage::event(const SDL_Event& e) {
             const float s = std::min(w / kPageW, h / kPageH), x = e.button.x / s, y = e.button.y / s;
             for (const auto& b : buttons_)
                 if (x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + 26) return press(b.id), true;
+            if (mode_ == Mode::Name) return true;
             const int row = (int)((y - kListTop) / kRowH);
             if (y < kListTop || row >= kRows || top_ + row >= (int)rows_.size()) return true;
             const bool again = sel_ == top_ + row && focus_ == kList && e.button.clicks > 1;
             sel_ = top_ + row, focus_ = kList;
-            if (again) enter();
+            if (mode_ == Mode::Song && (SDL_GetModState() & KMOD_CTRL)) mark();
+            else if (again) enter();
             return true;
         }
         case SDL_MOUSEBUTTONUP: return e.button.windowID == id;
@@ -390,7 +480,10 @@ bool SongPage::event(const SDL_Event& e) {
             for (int i = 0; i < 3; i++) key(e.wheel.y > 0 ? SDLK_UP : SDLK_DOWN);
             return true;
         case SDL_KEYUP: return e.key.windowID == id;
-        case SDL_TEXTINPUT: return e.text.windowID == id;
+        case SDL_TEXTINPUT:
+            if (e.text.windowID != id) return false;
+            text(e.text.text);
+            return true;
         case SDL_DROPFILE: return false;
         case SDL_KEYDOWN:
             if (e.key.windowID != id) return false;
@@ -426,15 +519,30 @@ void SongPage::draw(Image& im, int w, int h) {
     };
 
     if (mode_ == Mode::Report || mode_ == Mode::Busy) {
-        text(24, 18, (mode_ == Mode::Busy ? "Converting " : "Converted: ") + song_, kText, 22);
+        text(24, 18, (mode_ == Mode::Report ? "Converted: " : making_ ? "Making " : "Converting ") + song_, kText, 22);
+        if (mode_ == Mode::Busy && making_) return;
         if (mode_ == Mode::Busy) return text(24, 60, "Reading the song and its samples, and comparing every note.", kDim);
         for (int i = 0; i < kReportRows && top_ + i < (int)report_.size(); i++) text(24, 60 + i * kRowH, report_[(size_t)(top_ + i)], kText, 14);
         return foot("Up / Down: read on. Enter: close. The project keeps this text.", kDim);
     }
 
+    if (mode_ == Mode::Name) {
+        text(24, 18, "New empty project", kText, 22);
+        text(24, 78, "Name", kDim);
+        if (focus_ == kList) paintRect(im, 128 * s, 70 * s, 464 * s, 34 * s, kFocus);
+        paintRect(im, 130 * s, 72 * s, 460 * s, 30 * s, kPanel);
+        text(140, 78, name_, kText);
+        if (focus_ == kList) paintRect(im, 140 * s + textWidth(15 * s, name_) + 1, 77 * s, 2 * s, 20 * s, kText);
+        button(kCreate, 610, 74, 166, "Create");
+        text(24, 124, "Goes in", kDim);
+        text(130, 124, fitted(15, shown(projectsFolder()), 540), kText);
+        button(kProjects, 690, 120, 86, "Change");
+        text(24, 174, "Then you pick the songs for it. The first one becomes page 1.", kDim);
+        return foot(problem_.empty() ? "Enter: make it. Tab: the buttons. Esc: close." : problem_, problem_.empty() ? kDim : kErr);
+    }
     const bool folder = mode_ != Mode::Song;
     text(24, 18, mode_ == Mode::Samples ? "Pick a folder that holds sample folders" : mode_ == Mode::Projects ? "Pick where new projects go"
-                 : import_ ? "Import a Tidal song as new pages" : "Open a Tidal song as a new project", kText, 22);
+                 : import_ ? "Import Tidal songs as new pages" : "Open a Tidal song as a new project", kText, 22);
     if (!folder) {
         text(24, 58, "Samples", kDim);
         float y = 54;
@@ -445,7 +553,7 @@ void SongPage::draw(Image& im, int w, int h) {
         if (set.samples.size() < kMostSamples) button(kAddSamples, 130, y, 160, "Add a folder");
         text(24, 174, import_ ? "Project" : "Goes in", kDim);
         text(130, 174, fitted(15, shown(import_ ? project_ : projectsFolder()), 540), kText);
-        if (!import_) button(kProjects, 690, 170, 86, "Change");
+        if (!import_) button(kProjects, 690, 170, 86, "Change"), button(kNew, 596, 16, 180, "Empty project");
     } else {
         button(kHere, 24, 58, 200, "Use this folder");
         text(240, 61, "Tab, then Enter", kDim);
@@ -456,11 +564,15 @@ void SongPage::draw(Image& im, int w, int h) {
         const Row& r = rows_[(size_t)(top_ + i)];
         const float y = kListTop + i * kRowH;
         if (top_ + i == sel_) paintRect(im, 20 * s, y * s, 760 * s, kRowH * s, focus_ == kList ? kSel : kPanel);
-        text(28, y + 1, r.name + (r.folder && r.name != ".." ? "/" : ""), r.folder ? kFolder : kText);
+        const auto at = r.folder ? marked_.end() : std::find(marked_.begin(), marked_.end(), joined(dir_, r.name));
+        if (at != marked_.end()) text(28, y + 1, std::to_string(at - marked_.begin() + 1), kFocus);
+        text(folder ? 28 : 56, y + 1, r.name + (r.folder && r.name != ".." ? "/" : ""), r.folder ? kFolder : kText);
     }
     if (!problem_.empty()) foot(problem_, kErr);
+    else if (!marked_.empty() && !folder) foot("Enter: " + std::string(marked_.size() > 1 ? "these " + std::to_string(marked_.size()) + " songs" : "the marked song") + (import_ ? ", added in this order." : marked_.size() > 1 ? ", as one project in this order." : ".") + " Space: mark, or not any more. Esc: close.", kDim);
+    else if (!note_.empty() && !folder) foot(note_, kText);
     else foot(folder ? "Enter: into a folder. Backspace: up. Ctrl+V: a path you copied. Esc: back."
-                     : "Enter: this song. Backspace: up a folder. Tab: the buttons. Ctrl+V: a copied path. Esc: close.", kDim);
+                     : "Enter: this song. Space: mark several, in order. Backspace: up a folder. Tab: the buttons. Ctrl+V: a copied path. Esc: close.", kDim);
 }
 
 void SongPage::update() {

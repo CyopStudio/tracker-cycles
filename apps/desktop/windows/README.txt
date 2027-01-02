@@ -32,7 +32,8 @@ drag it onto TrackerCycles.exe:
 Ctrl+Enter plays the block you are in    Ctrl+S      saves
 Shift+Alt  silence                       Ctrl+Space  what fits here
 Ctrl+N     open a Tidal song as a new project
-Ctrl+I     add a Tidal song to this project
+Ctrl+I     add a Tidal song to this project (Space marks several, in order)
+Ctrl+Shift+N   a new empty project, to add songs to
 Ctrl+Shift+E   projector, Spout and OSC  Ctrl+Q      quits
 
 "Tracker on USB.cmd" shows the code of a Tracker on a USB cable, for a

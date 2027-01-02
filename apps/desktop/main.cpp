@@ -44,6 +44,7 @@
 //                                 Ctrl+I adds one to this project): a folder of
 //                                 sample folders (repeat for more; kept once set
 //                                 on their page)
+//                                 (Ctrl+Shift+N: an empty project to add them to)
 //     --songs FOLDER, --projects FOLDER   where the songs are, where new projects go
 //   For the audience (docs/tidal_mirror.md), together or alone, of what the
 //   app plays, or of what a Tracker on a USB cable does:
@@ -532,7 +533,15 @@ std::string saveFirst(bool sure) {
     return ed.messageIsError() ? std::string("The open code isn't saved: ") + ed.message().c_str() : "";
 }
 
-std::string startSong(const std::string& song, bool import, bool again) {
+std::string startEmpty(const std::string& name, bool again) {
+    if (gSongJob.running()) return "Still converting the last one.";
+    const std::string bad = saveFirst(again);
+    if (!bad.empty()) return bad;
+    if (!makeDirs(gSongs.set.projects)) return "Can't make the folder " + gSongs.set.projects;
+    return gSongJob.startEmpty(gApp.converter, name, gSongs.set) ? "" : "Can't start " + gApp.converter;
+}
+
+std::string startSong(const std::vector<std::string>& songs, bool import, bool again) {
     if (gSongJob.running()) return "Still converting the last one.";
     if (import && !gApp.isProject) return "No project is open.";
     std::string bad = saveFirst(again);
@@ -551,7 +560,7 @@ std::string startSong(const std::string& song, bool import, bool again) {
             d = d.substr(0, d.find_last_of('/'));
         }
     }
-    if (!gSongJob.start(gApp.converter, song, gSongs.set, import ? gApp.path : "", card)) return "Can't start " + gApp.converter;
+    if (!gSongJob.start(gApp.converter, songs, gSongs.set, import ? gApp.path : "", card)) return "Can't start " + gApp.converter;
     return "";
 }
 
@@ -567,7 +576,7 @@ bool pollSong() {
     gSongs.done(r);
     const size_t silent = r.text.find("  silent, ");
     if (r.ok && silent != std::string::npos) r.text = r.text.substr(silent + 2);
-    gApp.ed->showMessage(tc::Label(r.ok ? ("converted: " + r.text.substr(0, r.text.find('\n'))).c_str() : r.text.c_str()), !r.ok);
+    gApp.ed->showMessage(tc::Label(r.ok ? ((r.report.empty() ? "new project: " : "converted: ") + r.text.substr(0, r.text.find('\n'))).c_str() : r.text.c_str()), !r.ok);
     return true;
 }
 
@@ -623,6 +632,12 @@ bool runKeys(tc::Editor& ed, KeyInput& in, Framebuffer& screen, const std::strin
             if (!shotOf(im, tok.substr(5))) fprintf(stderr, "can't write %s\n", tok.c_str() + 5);
         } else if (tok == "opensong" || tok == "importsong") {  // the page, without a window; songkey:Down its keys, songpage:FILE.png
             gSongs.open(tok == "importsong", gApp.isProject ? gApp.path : "", false);
+        } else if (tok == "newproject") {
+            gSongs.openNew(false);
+        } else if (tok.rfind("songtext:", 0) == 0) {
+            std::string t = tok.substr(9);
+            for (size_t at; (at = t.find("%20")) != std::string::npos;) t.replace(at, 3, " ");
+            gSongs.text(t.c_str());
         } else if (tok.rfind("songkey:", 0) == 0) {
             const int k = SDL_GetKeyFromName(tok.substr(8).c_str());
             if (k == SDLK_TAB) {  // its buttons are known once it is drawn
@@ -707,6 +722,7 @@ int runWindow(tc::Editor& ed, KeyInput& in, Framebuffer& screen, bool withPanel,
         }
         if (app == "opensong" || app == "importsong")
             return gSongJob.running() || gSongs.open(app == "importsong", gApp.isProject ? gApp.path : "");
+        if (app == "newproject") return gSongJob.running() || gSongs.openNew();
         if (app == "projector") return gShows.openPage("Tracker Cycles: projector, Spout, OSC", false);
         return false;  // settings, type: later milestones
     };
@@ -761,8 +777,8 @@ int runWindow(tc::Editor& ed, KeyInput& in, Framebuffer& screen, bool withPanel,
                 dirty = true;
             } while (SDL_PollEvent(&e));
         }
-        if (in.typesText() != textOn) {
-            textOn = in.typesText();
+        if ((in.typesText() || gSongs.typing()) != textOn) {
+            textOn = !textOn;
             if (textOn) SDL_StartTextInput();
             else SDL_StopTextInput();
         }
@@ -1006,6 +1022,7 @@ int run(int argc, char** argv) {
     if (char* base = SDL_GetBasePath()) gApp.converter = proto::slashes(base) + kConverter, SDL_free(base);
     gSongs.wsl = wsl;
     gSongs.onSong = startSong;
+    gSongs.onNew = startEmpty;
     if (!headless) gSongs.set.load(gSongs.settingsPath = prefDir() + "songs");
     if (!songSamples.empty()) gSongs.set.samples = songSamples;  // options go over the settings
     if (!songDir.empty()) gSongs.set.songs = songDir;

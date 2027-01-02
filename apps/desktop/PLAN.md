@@ -146,6 +146,7 @@ other keys.
 | Ctrl+P | Params | reserved, as on the device |
 | Ctrl+N | Open Tidal song | a song written for SuperDirt as a new project (apps/convert): pick it, its sample folders and where projects go. Unsaved code is saved first, after a second Enter; what plays stops |
 | Ctrl+I | Import Tidal song | the same, as new pages of the open project; what the project has stays as it is |
+| Ctrl+Shift+N | New empty project | asks for its name and where it goes, opens it, then shows the import page. The first song becomes page 1. On that page and Ctrl+N's, Space (or Ctrl+click) marks several songs, numbered in the order of their pages |
 | Ctrl+E | Perform | perform mode (docs/tidal_perform.md): the letter rows are its 48 moves. Ctrl+Shift+E: projector, Spout and OSC (docs/tidal_mirror.md) |
 | Tab / Shift+Tab | next / previous slot | there's no device control for this |
 | Ctrl+, | Settings (desktop only) | includes the mapping editor |

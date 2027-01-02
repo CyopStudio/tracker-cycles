@@ -22,6 +22,14 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
   Spout as before. Sound still needs SuperCollider and SuperDirt; the folder has a
   guide and two scripts for them (apps/desktop/windows/README.txt).
 
+### Desktop app: a new empty project
+
+- Ctrl+Shift+N (or "Empty project" on Ctrl+N's page) asks for a name, opens an
+  empty project and goes on to the songs to import. The first one becomes page 1.
+- The song pages take several songs at once: Space marks them, in the order of
+  their pages.
+- `tidal2tracker --new NAME` makes the empty project.
+
 ### Converted Tidal songs: no silence in the samples
 
 - The song converter (and Open / Import Tidal song in the desktop app) takes the
