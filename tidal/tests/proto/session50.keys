@@ -1,0 +1,14 @@
+hw:shift+pad2
+hw:right
+hw:fx1
+pick:every%204%20rev%20$%20...
+hw:play
+hw:down
+hw:right
+msg
+hw:fx1
+pick:const%20(s%20"bd")
+hw:play
+msg
+hw:play
+print

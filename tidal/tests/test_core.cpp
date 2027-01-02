@@ -858,6 +858,31 @@ static std::string srcString(const char* code, int cycles = 1) {
     return out;
 }
 
+// const: a whole pattern in the place of a change. No golden cases: Haskell's
+// const x y is x, so each must play what the same code without it plays.
+static void testConst() {
+    static const struct { const char *code, *same; int cycles; } cases[] = {
+        {"const (s \"cp*2\") $ s \"bd sd\"", "s \"cp*2\"", 2},
+        {"every 6 (const $ s \"cp hh\") $ s \"bd\"", "sew \"<1 0!5>\" (s \"cp hh\") (s \"bd\")", 12},
+        {"s (every 6 (const \"a\") \"b\")", "s (sew \"<1 0!5>\" \"a\" \"b\")", 12},
+        {"every' 4 3 (const $ n \"0 12\") $ n \"0 0 3\"", "sew \"<0!3 1>\" (n \"0 12\") (n \"0 0 3\")", 8},
+        {"every 2 (fast 2 . const (s \"cp\")) $ s \"bd\"", "s \"<[cp cp] bd>\"", 4},
+        {"every 2 (const (s \"<a b c d>\")) $ s \"x\"", "s \"<a x c x>\"", 4},
+        {"while \"1 0\" (const $ s \"cp*4\") $ s \"bd*4\"", "sew \"1 0\" (s \"cp*4\") (s \"bd*4\")", 2},
+        {"superimpose (const $ s \"cp\") $ s \"bd\"", "stack [s \"bd\", s \"cp\"]", 2},
+        // (the change plays on top of what is left of the pattern, as in Tidal)
+        {"sometimesBy 0.4 (const $ s \"cp\") $ s \"bd*8\"", "stack [degradeBy 0.4 $ s \"bd*8\", s \"cp\"]", 4},
+    };
+    for (const auto& c : cases) {
+        const std::string a = srcString(c.code, c.cycles), b = srcString(c.same, c.cycles);
+        EXPECT(a == b && a.find(':') != std::string::npos, "const: %s plays\n  %s\n  not\n  %s", c.code, a.c_str(), b.c_str());
+    }
+    roundTrip("every 6 (const $ s \"cp\") $ s \"bd\"");
+    typeCheck("const (n \"0\") (s \"bd\") # s \"x\"");
+    typeCheck("every 4 const $ s \"bd\"", "type");
+    typeCheck("const (s \"cp\")", "ControlPattern");
+}
+
 static std::string fnMarks(const std::string& code, int cycles);
 // slice and the like: the number that picks each piece lights with it
 static void testPieceSources() {
@@ -1203,6 +1228,7 @@ int main() {
     testEventSrc();
     testPieceSources();
     testFnMarks();
+    testConst();
     testTrigger();
     testScheduler(gPass, gFail);
     testMapping(gPass, gFail);
