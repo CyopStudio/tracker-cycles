@@ -15,6 +15,13 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
   grey). Missing ones stay red.
 - The desktop app and its projector view do the same.
 
+### Sample loading comes to rest
+
+- When what plays and the page's bank were more than 48 sounds together, the
+  spare sounds of the bank were loaded and unloaded in turns without end, and
+  the card was read all the time. Launch did the same with the other pages'
+  sounds. A sound loaded ahead no longer takes the slot of another one.
+
 ### Desktop app for Windows
 
 - The desktop app runs on Windows by itself: unzip and start it, no WSL and

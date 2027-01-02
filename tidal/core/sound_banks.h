@@ -34,9 +34,11 @@ struct CacheSlot {
     int16_t id = -1;     // the instrument it holds, -1 = none
     bool pinned = false; // sounding, queued, needed, or not saved yet
     uint32_t used = 0;   // when it was last needed (larger = later)
+    bool ahead = false;  // not needed, but loaded ahead: it would be loaded again if it went
 };
 // The slot for a new instrument: an empty one, else the one unused for
-// longest, else -1.
-int pickCacheSlot(const CacheSlot* s, int n);
+// longest, else -1. `ahead`: for one that is itself only loaded ahead, which
+// never takes the slot of another such (they would take turns for ever).
+int pickCacheSlot(const CacheSlot* s, int n, bool ahead = false);
 
 }  // namespace tc
