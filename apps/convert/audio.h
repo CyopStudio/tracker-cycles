@@ -14,6 +14,9 @@ constexpr int kMaxSlices = 48;
 
 // The whole file as mono 16-bit at 44.1 kHz. false + err if it can't be read.
 bool readSample(const std::string& path, std::vector<int16_t>& pcm, std::string& err);
+// Takes the silence off its start and end (quieter than its peak by 60 dB or
+// more), not out of its middle. Returns how many frames went.
+size_t trimSilence(std::vector<int16_t>& pcm);
 // Its length in seconds, from the header alone (0: can't be read).
 double sampleSeconds(const std::string& path);
 
