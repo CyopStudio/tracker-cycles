@@ -57,6 +57,7 @@ Table& T() { return *reinterpret_cast<Table*>(tableRaw); }
 int16_t gHeld[kSlots];
 uint32_t gUsed[kSlots];  // ms
 uint32_t gVersion = 1;
+uint32_t gShown = 1;   // shownVersion()
 bool gNamesStale = true;
 bool gReady = false;
 int gBank = 0;
@@ -70,6 +71,7 @@ Bits gBad;     // couldn't be read, or doesn't fit: not tried again until someth
 Bits gNoRoom;  // of gBad: it doesn't fit
 Bits gSaved;   // audioIsSaved()
 Bits gSkip;    // no free room for it while nothing needs it
+bool gFull = false;  // no slot for another one loaded ahead
 int gNumbered = -1;  // takeNumbered()
 char gNumberedBase[kTokenLen + 1];
 char gWanted[kTokenLen + 1];
@@ -84,6 +86,12 @@ __NOINIT(EXTERNAL_RAM) PageWord gWords[kPageWords];
 int gWordN = -1;     // -1: not read yet
 bool gWordsAll = false;  // else a page couldn't be read, or there are too many
 uint32_t gWordsAt = 0;   // the code's change count
+// by id, from gWords: asked for every sound several times per load
+__NOINIT(EXTERNAL_RAM) int16_t gWordOf[tc::kBankSounds];  // in gWords, or -1
+bool gWordOfStale = true;
+// names -> ids: open addressing by hash, the lowest id of a name first
+constexpr uint32_t kIndex = 1024;
+__NOINIT(EXTERNAL_RAM) int16_t gIndex[kIndex];
 // stateOf(): what was found for the names asked last
 struct Known {
     uint32_t hash, version;
@@ -91,7 +99,7 @@ struct Known {
 };
 __NOINIT(EXTERNAL_RAM) Known gKnown[64];
 
-enum class Phase : uint8_t { Idle, Room, Copy, Read, Peaks };
+enum class Phase : uint8_t { Idle, Find, Room, Copy, Read, Peaks };
 Phase gPhase = Phase::Idle;
 struct Load {
     int id, slot;
@@ -161,6 +169,7 @@ uint32_t hashOf(const char* s) {
 void refreshNames() {
     gNamesStale = false;
     Table& t = T();
+    bool other = false;
     for (int id = 0; id < tc::kBankSounds; id++) {
         const strInstrument& ins = info(id);
         char tok[kTokenLen + 1] = "";
@@ -168,8 +177,16 @@ void refreshNames() {
         if (strcmp(tok, t.name[id])) {
             memcpy(t.name[id], tok, sizeof tok);
             t.hash[id] = hashOf(tok);
-            gVersion++;
+            other = true;
         }
+    }
+    if (other) gVersion++, gShown++, gWordOfStale = true;
+    memset(gIndex, -1, sizeof gIndex);
+    for (int id = 0; id < tc::kBankSounds; id++) {
+        if (!t.name[id][0]) continue;
+        uint32_t k = t.hash[id] % kIndex;
+        while (gIndex[k] >= 0) k = (k + 1) % kIndex;
+        gIndex[k] = (int16_t)id;
     }
 }
 
@@ -178,8 +195,10 @@ int findToken(const char* tok, int except = -1) {
     if (!tok[0]) return -1;
     const Table& t = T();
     const uint32_t h = hashOf(tok);
-    for (int id = 0; id < tc::kBankSounds; id++)
+    for (uint32_t k = h % kIndex; gIndex[k] >= 0; k = (k + 1) % kIndex) {
+        const int id = gIndex[k];
         if (t.hash[id] == h && id != except && !strcmp(t.name[id], tok)) return id;
+    }
     return -1;
 }
 
@@ -219,9 +238,16 @@ const PageWord* pageWord(int id) {
         gWordN = 0;
         gWordsAll = true;
         if (!tidalEditorAllSounds(addWord, nullptr)) gWordsAll = false;
+        gWordOfStale = true;
     }
-    for (int i = 0; i < gWordN; i++)
-        if (gWords[i].hash == T().hash[id]) return &gWords[i];
+    if (gWordOfStale) {
+        gWordOfStale = false;
+        memset(gWordOf, -1, sizeof gWordOf);
+        for (int i = 0; i < tc::kBankSounds; i++)
+            for (int k = 0; T().name[i][0] && k < gWordN && gWordOf[i] < 0; k++)
+                if (gWords[k].hash == T().hash[i]) gWordOf[i] = (int16_t)k;
+    }
+    if (gWordOf[id] >= 0) return &gWords[gWordOf[id]];
 #else
     (void)id;
 #endif
@@ -254,15 +280,27 @@ void look() {
         gBad.clear();
         gSkip.clear();
         gNoRoom.clear();
+        gFull = false;
         gVersion++;
+        gShown++;
     }
     for (int s = 0; s < kSlots; s++)
         if (gHeld[s] >= 0 && (gPlay.has(gHeld[s]) || gPage.has(gHeld[s]) || gHeld[s] == gInUse || gHeld[s] == gKeep)) gUsed[s] = gLookedAt;
 }
 
-bool needed(int slot) {
+// `by`: the sound it would make room for. What plays goes before what the page
+// (in Launch: four of them) only shows.
+bool needed(int slot, int by = -1) {
     const int id = gHeld[slot];
-    return id >= 0 && (gPlay.has(id) || gPage.has(id) || id == gInUse || id == gKeep || (id == gL.id && gPhase != Phase::Idle));
+    if (id < 0) return false;
+    if (gPlay.has(id) || id == gInUse || id == gKeep || (id == gL.id && gPhase != Phase::Idle)) return true;
+    return gPage.has(id) && !(by >= 0 && gPlay.has(by));
+}
+
+// a sound's state changed: redrawn only if the page shows it
+void touched(int id) {
+    gVersion++;
+    if (id >= 0 && gPage.has(id)) gShown++;
 }
 
 // The slot forgets its instrument; the settings are back in the table.
@@ -282,7 +320,7 @@ int blocks(tc::PoolBlock* b, bool optional) {
         if (!b[s].size) continue;
         b[s].at = (uint32_t)(addressOf(s) - pool());
         b[s].used = gUsed[s];
-        b[s].needed = optional || needed(s);
+        b[s].needed = optional || needed(s, gL.id);
         b[s].keep = newFileManager.isInstrumentSampleChanged(s);
         // in this order: a note that leaves the queue in between sounds by then
         uint32_t due = 0;
@@ -313,8 +351,8 @@ void finish(bool ok, bool noRoom = false) {
     } else {
         gUsed[gL.slot] = ms();
     }
+    touched(gL.id);
     gL.id = -1;
-    gVersion++;
 }
 
 bool findFile() {
@@ -345,8 +383,8 @@ int slotFor(int id, bool optional);
 bool begin(int id, bool optional) {
     const int slot = slotFor(id, optional);
     if (slot < 0) {
-        if (optional) gSkip.set(id);
-        else gBad.set(id), gNoRoom.set(id), gVersion++;
+        if (optional) gFull = true;  // no slot for the others either
+        else gBad.set(id), gNoRoom.set(id), touched(id);
         return false;
     }
     gL.id = id;
@@ -356,13 +394,8 @@ bool begin(int id, bool optional) {
     gL.pos = 0;
     gL.file = nullptr;
     gL.since = ms();
-    gPhase = Phase::Room;
+    gPhase = Phase::Find;
     engine.setBlockedNoteOnFromInstrument((int8_t)slot);
-    if (!findFile()) {
-        finish(false);
-        return false;
-    }
-    setSize(canStream() && mtProject.instrument[slot].isStreamPreferred());
     return true;
 }
 
@@ -455,6 +488,11 @@ void readOn() {
 
 void step() {
     switch (gPhase) {
+        case Phase::Find:  // opens a few files: a pass of its own
+            if (!findFile()) return finish(false);
+            setSize(canStream() && mtProject.instrument[gL.slot].isStreamPreferred());
+            gPhase = Phase::Room;
+            break;
         case Phase::Room: room(); break;
         case Phase::Copy:
             if (copyOn(false)) {
@@ -497,7 +535,7 @@ void next() {
                 return;
             }
 #ifdef TIDAL_EDITOR
-    if (tidalEditorLaunchPages())  // Launch: the other pages, into free room
+    if (!gFull && tidalEditorLaunchPages())  // Launch: the other pages, into free room
         for (int id = 0; id < tc::kBankSounds; id++)
             if (wants(id) && !gSkip.has(id) && pageWord(id)) {
                 begin(id, true);
@@ -505,7 +543,7 @@ void next() {
             }
 #endif
     // then the pads' bank, only into free room
-    for (int k = 0; k < tc::kBankSlots; k++) {
+    for (int k = 0; k < tc::kBankSlots && !gFull; k++) {
         const int id = tc::soundId(gBank, k);
         if (wants(id) && !gSkip.has(id)) {
             begin(id, true);
@@ -521,6 +559,11 @@ void next() {
         }
 }
 
+bool staysFor(int slot, int by) {
+    uint32_t due;
+    return needed(slot, by) || newFileManager.isInstrumentSampleChanged(slot) || nextStart(slot, due) || slotSounds(slot);
+}
+
 // `optional`: for a sound loaded ahead, which leaves the others loaded ahead alone
 int slotFor(int id, bool optional) {
     if (id < 0 || id >= tc::kBankSounds) return -1;
@@ -532,7 +575,7 @@ int slotFor(int id, bool optional) {
         tc::CacheSlot c[kSlots];
         for (int s = 0; s < kSlots; s++) {
             c[s].id = gHeld[s];
-            c[s].pinned = gHeld[s] >= 0 && stays(s);
+            c[s].pinned = gHeld[s] >= 0 && staysFor(s, id);
             c[s].ahead = optional && gHeld[s] >= 0 && addressOf(s) && spare(gHeld[s]);
             // one without a sample in memory goes first
             c[s].used = addressOf(s) ? gUsed[s] : gUsed[s] - 0x40000000u;
@@ -563,9 +606,11 @@ void init() {
     gPage.clear();
     gBad.clear();
     gSkip.clear();
+    gFull = false;
     gNoRoom.clear();
     gSaved.clear();
     gWordN = -1;
+    gNamesStale = gWordOfStale = true;
     memset(gKnown, 0, sizeof gKnown);
     gL.id = -1;
     gL.file = nullptr;
@@ -604,10 +649,13 @@ void changed() {
     gNamesStale = true;
     gBad.clear();
     gSkip.clear();
+    gFull = false;
     gNoRoom.clear();
     gVersion++;
+    gShown++;
 }
 uint32_t version() { return gVersion; }
+uint32_t shownVersion() { return gShown; }
 
 int find(const char* name) {
     char low[kTokenLen + 1];
@@ -643,10 +691,7 @@ bool loaded(int id) {
     return s >= 0 && addressOf(s) && !(gPhase != Phase::Idle && gL.id == id);
 }
 
-bool stays(int slot) {
-    uint32_t due;
-    return needed(slot) || newFileManager.isInstrumentSampleChanged(slot) || nextStart(slot, due) || slotSounds(slot);
-}
+bool stays(int slot) { return staysFor(slot, -1); }
 
 int take(int id) { return slotFor(id, false); }
 
@@ -702,7 +747,7 @@ void unload(int slot) {
     newFileManager.releaseSampleMemory(slot);
     voiceStreamManager.clearInstrumentMetadata(slot);
     newFileManager.clearSampleChanged(slot);
-    gVersion++;
+    touched(gHeld[slot]);
 }
 uint32_t lastUsed(int slot) { return gUsed[slot]; }
 
@@ -721,6 +766,7 @@ bool audioFile(int id, char* file, int cap, uint32_t& offset, uint32_t& bytes, c
         const uint32_t size = fs->getFileSize(file);
         bytes = size > offset ? size - offset : 0;
         if (bytes) return true;
+        engine.updateSdStream();
     }
     return false;
 }
@@ -781,15 +827,26 @@ void update() {
     if (gGhost.size && ms() - gGhostSince > 10 && !sounds(pool() + gGhost.at, pool() + gGhost.at + gGhost.size))
         gGhost = tc::PoolBlock();
     if (ahead() < kAhead) return;
+    // the screen and the keys share this loop: a pause as long as the work
+    // just done, three times that for what is only loaded ahead, none for
+    // what should be sounding already
+    static uint32_t from = 0, rest = 0;
+    if (us() - from < rest) return;
+    const uint32_t t0 = us();
+    bool hurry = false, spares = false;
     if (gPhase == Phase::Idle) {
         if (ms() - gLookedAt < kLookMs) return;
         look();
-        next();
-        // straight on to the next one; an idle loader looks again after kLookMs
-        if (gPhase == Phase::Idle) return;
+        next();  // the work itself starts with the next pass
+    } else {
+        hurry = gPlay.has(gL.id);
+        spares = gL.optional;
+        step();
+        if (gPhase == Phase::Idle) gLookedAt = ms() - kLookMs;
     }
-    step();
-    if (gPhase == Phase::Idle) gLookedAt = ms() - kLookMs;
+    engine.updateSdStream();
+    from = us();
+    rest = hurry ? 0 : (from - t0) * (spares ? 3 : 1);
 }
 
 bool loadNow(int id) {
@@ -815,6 +872,7 @@ void setPageBank(int bank) {
     gBank = bank;
     gBad.clear();
     gSkip.clear();
+    gFull = false;
     gNoRoom.clear();
 }
 int pageBank() { return gBank; }
@@ -829,6 +887,7 @@ void reserveEditBuffer(bool on) {
             if (addressOf(s) && addressOf(s) + newFileManager.getSampleMemorySize(s, s) > lo) unload(s);
     gBad.clear();
     gSkip.clear();
+    gFull = false;
     gNoRoom.clear();
     newFileManager.refreshUsedMemory();
 }

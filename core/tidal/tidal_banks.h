@@ -25,6 +25,7 @@ int activeCount(int bank);   // slots used in a bank, all banks with -1
 strInstrument& stored(int id);  // the table's own entry (project load); then changed()
 void changed();              // names or settings changed: look names up again
 uint32_t version();          // counts changed() and every load / unload
+uint32_t shownVersion();     // the same, only for what the page shows (names, its sounds)
 int find(const char* name);  // the instrument code calls `name`, lowest id first, or -1
 const char* name(int id);    // what code calls it, "" = not in the project
 // `base` with a number if another instrument than `id` has the name; true if so.

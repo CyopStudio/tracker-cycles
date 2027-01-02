@@ -80,6 +80,11 @@ A only.
   loader would go round for ever. A sample is moved by copying while its
   notes play on, or in place between its notes. The pages next to the one
   shown are not loaded ahead (their code isn't in memory).
+- What plays may push out what the page (Launch: four pages) only shows, never
+  the other way round: what then doesn't fit is red.
+- After a step the loader rests as long as the step took (three times that for a
+  sound loaded ahead, not at all for one that should be sounding).
+  `shownVersion()` counts only what the page shows: the editor redraws on it.
 - `tidal/editor/editor_banks.cpp`: the page's bank, Instrument held,
   `pageSounds()` (every page's names, read with a spare Program) and
   `renameSound()`. `EditorOutput::sound(name)` gives the view its yellow and red.
