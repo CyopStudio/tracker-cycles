@@ -6,6 +6,7 @@
 // backend's highlights (statement + step index) back to the editor's nodes.
 #pragma once
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -34,6 +35,10 @@ public:
     uint32_t punchFailed() override { return backend_ ? backend_->punchFailed() : 0; }
     uint32_t notes(int slot, uint32_t hold) override { return backend_ ? backend_->notes(slot, hold) : 0; }
     uint32_t requeue(uint32_t slots, Requeue how) override;
+    void encodersTurned(uint32_t encoders) override;
+    int encoderPace() override { return encodersKnown() ? 50 : 200; }
+    void encoderFreeze(int i) override;
+    bool encoderPlays(int i, tc::EncoderUse& u) override;
     tc::Program* spareProgram() override {
         static tc::Program p;
         return &p;
@@ -65,6 +70,10 @@ private:
     std::vector<Evaluated> evaluated_[tc::kSlots];  // newest last, a few kept
     std::string before_[tc::kSlots];  // the one before a queued one (Launch), "" = none queued
     std::string sent_[tc::kSlots];  // each slot's last statement
+    // the code of each slot whose encoders are sent as numbers
+    std::unique_ptr<tc::Program> turning_[tc::kSlots];
+    bool encodersKnown() const { return backend_ && backend_->encodersTurned(0); }
+    static std::string numbered(const tc::Program& p, int slot, std::string* err);
     std::vector<Lit> pending_;
     std::map<int, std::string> files_;
     void send(const std::string& s) {

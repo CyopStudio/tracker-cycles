@@ -14,6 +14,7 @@
 #include "Platform.h"
 #include "cr_section_macros.h"
 #include "fileManager.h"
+#include "core/interfaceDefs.h"
 #include "mtAudioEngine.h"
 #include "mtStructs.h"
 #include "tidal_banks.h"
@@ -100,6 +101,7 @@ Platform* gPlatform = nullptr;
 int gJog = 0;  // jog detents not applied yet (tidalEditorJog)
 bool gJogShift = false;
 tc::TypingQueue gTyping;  // filled by the audio interrupt
+tc::EncoderInput gEncoderIn;  // the same
 bool gShown = false;       // the editor is on the screen
 
 bool gFindSound = false;
@@ -227,6 +229,17 @@ public:
     }
     uint32_t punchFailed() override { return tidalPlayerPunchFailed(); }
     uint32_t notes(int slot, uint32_t hold) override { return tidalPlayerNotes(slot, hold); }
+    void encodersTurned(uint32_t encoders) override {
+        const uint32_t t0 = gPlatform->getTimer()->micros();
+        tidalPlayerEncoders(encoders);
+        encoderMs_ = (int)((gPlatform->getTimer()->micros() - t0) / 1000);
+    }
+    // heavy patterns: at most a quarter of the main loop goes into it
+    int encoderPace() override { return encoderMs_ * 4 > 50 ? encoderMs_ * 4 : 50; }
+    void encoderControls(uint32_t encoders, const tc::EncoderState* was) override { tidalPlayerEncoderControls(encoders, was); }
+    void encoderFreeze(int i) override { tidalPlayerEncoderFreeze(i); }
+    bool encoderPlays(int i, tc::EncoderUse& u) override { return tidalPlayerEncoderPlays(i, u); }
+    int encoderMs_ = 0;  // how long the last turn took
     uint32_t requeue(uint32_t slots, Requeue how) override {
         if (how != Requeue::Done) slots = tidalPlayerRequeue(slots, how == Requeue::Now);
         if (how == Requeue::Cancel)  // its steps are the old code's again
@@ -803,7 +816,9 @@ void tidalEditorJog(int detents, bool shift) {
     if (gJog > 64) gJog = 64;
     if (gJog < -64) gJog = -64;
 }
-bool tidalTypingMidi(uint8_t channel, uint8_t cc, uint8_t value) { return gTyping.receive(channel, cc, value); }
+bool tidalTypingMidi(uint8_t channel, uint8_t cc, uint8_t value) {
+    return gTyping.receive(channel, cc, value) || gEncoderIn.receive(channel, cc, value);
+}
 void tidalEditorSetShown(bool shown) { gShown = shown; }
 #ifdef TIDAL_PUNCH_TEST
 bool tidalEditorShown() { return gShown; }
@@ -1017,6 +1032,22 @@ static void updateTyping() {
     }
 }
 
+// The box's encoders, on any screen
+static void updateEncoders() {
+    const uint32_t ms = gPlatform->getTimer()->millis();
+    for (int i = 0; i < tc::kEncoders; i++) {
+        tc::EncoderInput::Moved m;
+        if (!gEncoderIn.take(i, m) || !gLoaded) continue;
+        gEd->turnEncoder(i, m.clicks, false, ms);
+        gEd->turnEncoder(i, m.fine, true, ms);
+        const bool shift = (gTyping.mods() & tc::kModShift) ||
+                           gPlatform->getButtons()->isButtonPressed(interfaceButtonShift);
+        if (m.pushes & 1) gEd->pushEncoder(i, shift, ms, gShown);
+        gDirty = true;
+    }
+    if (gLoaded) gEd->pollEncoders(ms);
+}
+
 #ifndef PLATFORM_IMX
 void tidalMirrorKey(uint8_t control, bool shift, int n) {
     if (gListener) gMirror.key(control, shift, n);
@@ -1182,6 +1213,7 @@ void tidalEditorUpdate(Platform* platform) {
     }
     if (!gShown || !gLoaded) gTyping.clear();
     else updateTyping();
+    updateEncoders();
     // lazily checked menus fill in: a redraw only when checking made progress
     // (RC3: ">= 0" was always true, so an open menu asked for a full redraw
     // every pass; with patterns playing the display never caught up and

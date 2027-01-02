@@ -5,6 +5,7 @@
 #include <ctype.h>
 #include <string.h>
 
+#include "encoders.h"
 #include "library.h"
 
 namespace tc {
@@ -590,6 +591,21 @@ struct ExprParser {
         return n;
     }
 
+    void encoderValueAt(uint16_t f) {  // E1(4): the (4), b until encodersTyped takes it
+        next();
+        const bool neg = isOp(cur, "-");
+        if (neg) next();
+        Rational r;
+        int dec;
+        if (cur.t != Tok::Num || !parseDecimal(s + cur.pos, cur.len, neg, r, dec)) return fail(cur.pos, "E1(4): a number goes in the ( )");
+        const float v = (float)r.num / (float)r.den;
+        memcpy(&prog.at(f).b, &v, sizeof v);
+        prog.at(f).flags |= kEncValue;
+        next();
+        if (cur.t != Tok::RParen) return fail(cur.pos, "E1(4): only a number goes in the ( )");
+        next();
+    }
+
     uint16_t atom() {
         if (++depth > kMaxDepth) {
             fail(cur.pos, "nesting too deep");
@@ -625,7 +641,8 @@ struct ExprParser {
                 uint16_t f = node(Kind::Fn);
                 if (f) prog.at(f).a = (uint32_t)id;
                 next();
-                return f;
+                if (f && encoderOf(prog, f) >= 0 && cur.t == Tok::LParen && cur.pos == t.pos + t.len) encoderValueAt(f);
+                return ok() ? f : 0;
             }
             case Tok::Num: return number(false);
             case Tok::Str: {
@@ -1126,6 +1143,7 @@ bool parseFile(Program& prog, const char* text, int len, Error& err, bool append
             if (!flush()) return false;
             continue;
         }
+        if (lineIsComment(text, a, b) && encodersRead(prog.encoders, text + a, b - a)) continue;
         if (lineIsComment(text, a, b) && stmtA < 0) {
             if (comA < 0) comA = a;
             comB = i;

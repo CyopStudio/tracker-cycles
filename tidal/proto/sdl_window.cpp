@@ -242,6 +242,7 @@ int runWindow(Editor& ed, Framebuffer& screen, int scale, bool withPanel) {
             if (appBackend()->log.size() != before) dirty = true;
         }
         if (ed.pollHighlights(steadySeconds())) dirty = true;
+        ed.pollEncoders((uint32_t)(int64_t)(steadySeconds() * 1000));
         if (dirty) {
             drawEditor(ed, screen);
             const Framebuffer* out = &screen;

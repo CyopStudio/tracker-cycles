@@ -17,7 +17,7 @@ constexpr int kCodeLines = 40;  // lines kept (those of blocks that reach the ar
 
 // Slot*: the block's "dN" by its slot's state (the d1-d16 list is gone, UI
 // notes Editor14): playing, edited (not sent), error, muted.
-enum class CodeStyle : uint8_t { Text, Fn, Num, Word, Quote, Hole, SlotPlay, SlotEdit, SlotErr, SlotMuted };
+enum class CodeStyle : uint8_t { Text, Fn, Num, Word, Quote, Hole, SlotPlay, SlotEdit, SlotErr, SlotMuted, Encoder };
 constexpr uint16_t kCellSel = 1;  // inside the cursor's selection
 constexpr uint16_t kCellLit = 2;  // a sounding step (per-event highlighting)
 constexpr uint16_t kCellGap = 4;  // the gap cursor's bar is just before this cell

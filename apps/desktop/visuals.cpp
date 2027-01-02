@@ -687,7 +687,7 @@ void Visuals::shown() {
             row += l.text.substr((size_t)r.from, (size_t)r.n);
         }
         if (row != lines_[i]) send(Osc("/tc/line/" + std::to_string(i + 1)).s(row)), lines_[i] = row;
-        if (l.kind == LineKind::Code && !l.runs.empty() && l.runs[0].style >= CodeStyle::SlotPlay)
+        if (l.kind == LineKind::Code && !l.runs.empty() && l.runs[0].style >= CodeStyle::SlotPlay && l.runs[0].style != CodeStyle::Encoder)
             track = l.text.substr(0, 2);
         for (size_t k = 0; k < l.runs.size(); k++) {
             const auto& r = l.runs[k];

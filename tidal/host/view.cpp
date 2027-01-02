@@ -109,7 +109,7 @@ static void drawCode(const Editor& ed, Framebuffer& fb) {
         fb.rect(4, areaTop + (ah - th) * scr.scroll / (scr.contentH - ah), 3, th, col::dim);
     }
     static const uint32_t kStyle[] = {col::text, col::fn,    col::num, col::word, col::quote,
-                                      col::hole, col::ok,    col::edited, col::err, 0x5A7FD0};
+                                      col::hole, col::ok,    col::edited, col::err, 0x5A7FD0, 0xFF8AD8};
     int offerX = -1, offerY = 0;  // the word the suggestions are for
     for (int li = 0; li < scr.n; li++) {
         const CodeLine& L = scr.line[li];

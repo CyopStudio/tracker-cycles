@@ -13,6 +13,7 @@
 #pragma once
 #include <stdint.h>
 
+#include "encoders.h"
 #include "engine.h"
 #include "qtime.h"
 #include "tree.h"
@@ -67,6 +68,7 @@ public:
     // begin() before each query attempt's map() calls; commit() with the
     // sorted entries just before they are queued (may rewrite them).
     virtual void begin(int slot) { (void)slot; }
+    virtual bool tracker() const { return false; }  // its entries are the Tracker's (TMod): sendControls works
     virtual void commit(int slot, Entry* e, int n) { (void)slot, (void)e, (void)n; }
 };
 
@@ -203,6 +205,20 @@ public:
     bool evaluate(const Program& edit, int slot, Error& err, uint16_t* liveRoot = nullptr);
     void silence(int slot);           // `dN silence`, switching like evaluate
     void hush();                      // stop everything now
+    // An encoder moved (encoders.h). The slots that use those of `encoders`
+    // (bits), now or after the switch still to come:
+    uint32_t encoderSlots(uint32_t encoders) const;
+    void encoderFreeze(int i);  // what plays keeps its value as a number: the encoder goes elsewhere
+    bool encoderPlays(int i, EncoderUse& u) const;  // the first of them, in the live program
+    // What is queued from `lead` samples from now on is made again (the slot is
+    // then to be refilled within `lead`, as with punch). Nothing before a
+    // switch that isn't heard yet. False: nothing plays there.
+    bool requery(int slot, uint32_t lead);
+    // MIDI slots: the control messages the slot's pattern gives at this moment
+    // and didn't with the encoders at `was`, sent by the next tick(), between
+    // the notes (a pattern with gaps: those of its last note). Only CCs, pitch
+    // bend and aftertouch. False: still busy with the last ones.
+    bool sendControls(int slot, const EncoderState* was);
     // Everything that plays starts again at cycle `at`, now: what is queued is
     // thrown away, switches still to come have happened. The interrupt must
     // not call tick() meanwhile, and calls quiet() (docs/tidal_midi_clock.md).
@@ -342,6 +358,7 @@ private:
     void switchTo(int slot, uint16_t root, Q at);
     bool queryWindow(int slot, Q s, Q e);
     void takeNext(Slot& s);
+    int eventsNow(int slot, Entry* out, int cap);
     void fail(int slot, const char* msg);
     void setIdle();
     uint16_t tieChannels(int i, uint32_t by) const;
@@ -387,6 +404,12 @@ private:
     uint8_t rr_;                  // round-robin start among sample slots
     Off off_[kSlots][kMaxPendingOffs];
     uint8_t nOff_[kSlots];        // active entries per off_ row
+    static constexpr uint32_t kNow = 4;  // sendControls
+    struct NowEntry {
+        Entry e;
+        uint8_t slot;
+    } now_[kNow];
+    volatile uint32_t nowHead_, nowTail_;
 
     // lit steps (setLitStorage)
     uint16_t* litSrc_;            // per slot ring position, then the sort buffer's row

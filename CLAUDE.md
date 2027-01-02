@@ -139,6 +139,10 @@ what's new). Main points:
 - MIDI clock in (docs/tidal_midi_clock.md): tidal/core/clock_follow.* decides in
   the audio interrupt how many scheduler blocks to play (0-2), so
   `sched->block()` isn't real time while a clock is followed or MIDI Stop holds it.
+- Encoders (docs/tidal_encoders.md): `E1(4)` is library function E1; the value
+  is not in the tree (gEncoders has it, the renderer writes it, a turn changes
+  `Editor::encodersMoved()`, not `changes()`). CC numbers are a draft:
+  trackerhead's firmware-plan.md owns them.
 - The USB mirror (docs/tidal_mirror.md): tidal/editor/usb_mirror.* makes the
   stream (Tracker and app), apps/desktop/visuals.* reads it. A change to
   `Entry` or to its messages changes the stream: raise `kMirrorVersion`.

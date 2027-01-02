@@ -23,6 +23,8 @@
 //                                 hw:shift+play hw:pad3 (ids: editor/controls.cpp)
 //                                 hw:pad20+pad24+pad27 = pads held together
 //                                 pads / shift+pads: the pad lights
+//                                 enc2:+3 encoder 2 turned, enc2:+3f while
+//                                 pushed, enc2:push, enc2:shift (Shift + push)
 //     --shot FILE.png             screenshot after the keys ran
 //     --window                    open a window with the mock Tracker panel
 //                                 (needs a build with SDL=1)
@@ -194,11 +196,18 @@ static bool runKeys(Editor& ed, Framebuffer& fb, const std::string& keys) {
             for (int t = 0; t < ms; t += 50) {
                 if (appBackend()) appBackend()->poll();
                 ed.pollHighlights(steadySeconds());
+                ed.pollEncoders((uint32_t)(int64_t)(steadySeconds() * 1000));
                 usleep(50000);
             }
         } else if (tok.rfind("type:", 0) == 0) {  // keyboard screen: type text ('_' = space)
             for (char ch : tok.substr(5))
                 if (!typeChar(ed, ch == '_' ? ' ' : ch)) fprintf(stderr, "no key types '%c'\n", ch);
+        } else if (tok.rfind("enc", 0) == 0 && tok.size() > 4) {  // enc2:+3 turned, enc2:+3f while pushed, enc2:push, enc2:shift
+            const int i = tok[3] - '1';
+            const uint32_t ms = (uint32_t)(int64_t)(steadySeconds() * 1000);
+            const std::string what = tok.substr(5);
+            if (what == "push" || what == "shift") ed.pushEncoder(i, what == "shift", ms);
+            else ed.turnEncoder(i, atoi(what.c_str()), what.back() == 'f', ms - 1000);
         } else if (tok == "lit") {  // steps lit since the last `lit` (engine backend; smoke tests)
             ed.pollHighlights(steadySeconds());
             fputs(litReport(ed).c_str(), stdout);

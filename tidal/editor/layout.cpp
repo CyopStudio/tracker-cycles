@@ -28,6 +28,14 @@ uint32_t nodeHash(const Program& p, uint16_t n, uint32_t h) {
     mix((uint32_t)x.kind | (uint32_t)x.flags << 8);
     mix(x.a);
     mix(x.b);
+    if (const int i = encoderOf(p, n); i >= 0) {  // E1(4): where it stands
+        uint32_t v[3];
+        const EncoderState& e = gEncoders[i];
+        memcpy(v, e.turned && !e.atStart ? &e.pos : &e.start, 4);
+        v[1] = (uint32_t)e.hi ^ (uint32_t)e.lo << 16;
+        v[2] = (uint32_t)((e.turned && !e.atStart) || e.ownStart);
+        for (uint32_t k : v) mix(k);
+    }
     if (x.kind == Kind::MWord || x.kind == Kind::MChord)  // string ids: their text
         for (const char* c = p.str((int)x.a); c && *c; c++) mix((uint8_t)*c);
     for (uint16_t c = x.first; c; c = p.at(c).next) h = nodeHash(p, c, h);
@@ -66,6 +74,7 @@ void paint(const Program& p, uint16_t idx, LayoutScratch& s, int n) {
             if (sp.start < n) s.style[sp.start] = st;
             if (sp.end >= 1 && sp.end - 1 < n) s.style[sp.end - 1] = st;
         } else {
+            if (encoderOf(p, idx) >= 0) st = CodeStyle::Encoder;
             for (int i = sp.start; i < sp.end && i < n; i++) s.style[i] = st;
         }
     }
@@ -98,6 +107,7 @@ void paintFns(const Editor& ed, int slot, double now, LayoutScratch& s, int n) {
 // The current block as the text being edited (free typing, editor_text.cpp):
 // its characters and cursor; typing: also its styles, by what the characters
 // are (there is no tree of it).
+bool encoderAt(const char* t, int n) { return n >= 2 && t[0] == 'E' && t[1] >= '1' && t[1] <= '8' && (n == 2 || t[2] == '(' || t[2] == ' ' || t[2] == ')'); }
 int typedText(const Editor& ed, bool cps, LayoutScratch& s, int n) {
     const int pre = ed.textPrefix().size(), size = ed.textSize();
     if (ed.textTyping() || cps) {
@@ -116,7 +126,7 @@ int typedText(const Editor& ed, bool cps, LayoutScratch& s, int n) {
             const bool digit = c >= '0' && c <= '9';
             if (c == '"') s.style[i++] = CodeStyle::Quote, in = !in;
             else if (!word(i)) i++;
-            else for (const CodeStyle st = digit ? CodeStyle::Num : in ? CodeStyle::Word : CodeStyle::Fn;
+            else for (const CodeStyle st = digit ? CodeStyle::Num : in ? CodeStyle::Word : encoderAt(s.text + i, pre + size - i) ? CodeStyle::Encoder : CodeStyle::Fn;
                       i < pre + size && (word(i) || (digit && s.text[i] == '.' && s.text[i + 1] != '.' && s.text[i + 1] != ' ')); i++)
                     s.style[i] = st;
         }
@@ -377,6 +387,7 @@ void layoutCode(const Editor& ed, double now, const CodeGeometry& gIn, CodeScree
     uint32_t key = 2166136261u;
     auto mix = [&](uint32_t v) { key = (key ^ v) * 16777619u; };
     mix(ed.changes());
+    mix(ed.encodersMoved());
     mix(ed.textShown() ? ed.textVersion() + 1 : 0);
     mix((uint32_t)(empty + 1));
     mix((uint32_t)ed.slot());

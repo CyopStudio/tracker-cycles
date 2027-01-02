@@ -125,6 +125,10 @@ void handleJackControlChange(byte channel, byte number, byte value)
 
 void handleUSBControlChange(byte channel, byte number, byte value)
 {
+    // the box on the USB cable: the same as on the jack
+    if (tidalTypingMidi(channel, number, value))
+        return;
+
     if ((mtConfig.midi.ccInMode == ccIn_None) || (mtConfig.midi.ccInMode == ccIn_jack))
         return;
 

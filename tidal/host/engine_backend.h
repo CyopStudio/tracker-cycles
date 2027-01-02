@@ -33,6 +33,9 @@ public:
     bool clock(int32_t& cycle, float& part, float& cps) override;
     bool feed(tc::Mirror& m, bool start) override;
     const char* mirrorName(int slot) override;
+    bool encodersTurned(uint32_t encoders) override;
+    void encoderFreeze(int i) override;
+    bool encoderPlays(int i, tc::EncoderUse& u) override;
     void setIdentities(const tc::IdentitySet* ids) override;
 
     struct Impl;

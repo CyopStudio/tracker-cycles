@@ -23,6 +23,10 @@ enum TypingNav : uint8_t {
     kNavPadDot = 42, kNavPadSlash, kNavPadStar, kNavPadMinus, kNavPadPlus,
 };
 
+// Its encoders (docs/tidal_encoders.md): a turn is 64 + the clicks (signed), a
+// push 127, letting go 0; encoder 1 to 8 on CCs in a row.
+constexpr uint8_t kEncoderCcTurn = 102, kEncoderCcPush = 110;
+
 struct TypedKey {
     uint8_t cc = 0;     // kTypingCcChar or kTypingCcNav
     uint8_t value = 0;
@@ -40,11 +44,28 @@ class TypingQueue {
     bool peek(TypedKey& k) const;
     void pop();
     void clear();  // reader side
+    uint8_t mods() const { return mods_; }  // held now
 
    private:
     TypedKey keys_[kSize];
     uint8_t mods_ = 0;  // writer only
     volatile uint32_t head_ = 0, tail_ = 0;  // written, read
+};
+
+// The same for the encoders: totals, which lose nothing however late they are read.
+class EncoderInput {
+   public:
+    bool receive(uint8_t channel, uint8_t cc, uint8_t value);  // writer; true if it was theirs
+    struct Moved {
+        int clicks = 0, fine = 0;  // turned; while pushed
+        int pushes = 0;            // pushed and let go without a turn
+    };
+    bool take(int i, Moved& m);  // reader: since the last call
+
+   private:
+    volatile uint16_t total_[kEncoders][3] = {};
+    uint16_t seen_[kEncoders][3] = {};
+    uint8_t held_ = 0, turned_ = 0;  // writer only, a bit each
 };
 
 // What a key does right now.

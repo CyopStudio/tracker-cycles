@@ -178,6 +178,7 @@ bool Editor::loadText(const char* text, int len, Label& err) {
 
 // a program was loaded (a file, a project, a page): the editor's state for it
 void Editor::afterLoad() {
+    encodersLoaded();
     textClose();
     undoHead_ = undoBytes_ = undoCount_ = 0;
     changes_++;
@@ -426,7 +427,11 @@ bool Editor::endEdit(uint16_t cursor, bool check) {
         return false;
     }
     prog_->commitCheckpoint();
-    if (uint8_t* d = reserveUndo('C', checkpointPackedSize(*cp_))) packCheckpoint(*cp_, d);
+    const int enc = encStep_ >= 0 ? 1 + (int)sizeof(EncoderState) : 0;  // an encoder assigned: where it stood too
+    if (uint8_t* d = reserveUndo(enc ? 'E' : 'C', enc + checkpointPackedSize(*cp_))) {
+        if (enc) d[0] = (uint8_t)encStep_, memcpy(d + 1, &gEncoders[encStep_], sizeof(EncoderState));
+        packCheckpoint(*cp_, d + enc);
+    }
     changes_++;
     cursor_ = cursor;
     messageError_ = false;  // callers test it after an edit; an earlier error must not stick
@@ -442,7 +447,7 @@ uint16_t Editor::applySpec(const EditSpec& s) {
     switch (s.kind) {
         case EditKind::Replace: {
             uint16_t n = s.mini ? parseMini(P, s.code.c_str(), (int)s.code.size(), e)
-                                : parseExpr(P, s.code.c_str(), (int)s.code.size(), e);
+                                : parseCode(P, s.code.c_str(), (int)s.code.size(), e);
             if (!n) return 0;
             if (s.mini && P.at(t).kind != Kind::MSeq) {
                 // replacing a single step: unwrap the parsed one-step sequence
@@ -471,7 +476,7 @@ uint16_t Editor::applySpec(const EditSpec& s) {
         case EditKind::WrapList: {
             if (!t || P.at(t).kind == Kind::Block) return 0;
             const Text code = s.code + " [silence, silence]";
-            const uint16_t app = parseExpr(P, code.c_str(), (int)code.size(), e);
+            const uint16_t app = parseCode(P, code.c_str(), (int)code.size(), e);
             if (!app) return 0;
             uint16_t list = 0;
             for (uint16_t c = P.at(app).first; c; c = P.at(c).next)
@@ -488,7 +493,7 @@ uint16_t Editor::applySpec(const EditSpec& s) {
             return copy;
         }
         case EditKind::WrapApp: {
-            uint16_t h = parseExpr(P, s.code.c_str(), (int)s.code.size(), e);
+            uint16_t h = parseCode(P, s.code.c_str(), (int)s.code.size(), e);
             if (!h) return 0;
             uint16_t app;
             if (P.at(h).kind == Kind::App && !(P.at(h).flags & kDollar)) {
@@ -506,7 +511,7 @@ uint16_t Editor::applySpec(const EditSpec& s) {
         case EditKind::WrapOp: {
             const int id = libFind(s.op.c_str(), (int)s.op.size());
             if (id < 0) return 0;
-            uint16_t r = parseExpr(P, s.code.c_str(), (int)s.code.size(), e);
+            uint16_t r = parseCode(P, s.code.c_str(), (int)s.code.size(), e);
             if (!r) return 0;
             uint16_t o = P.alloc(Kind::Op);
             if (!o) return 0;
@@ -532,7 +537,7 @@ uint16_t Editor::applySpec(const EditSpec& s) {
             return linkAtGap(P, step, s.seq, s.pos) ? step : 0;
         }
         case EditKind::InsertList: {
-            uint16_t x = parseExpr(P, s.code.c_str(), (int)s.code.size(), e);
+            uint16_t x = parseCode(P, s.code.c_str(), (int)s.code.size(), e);
             return x && linkAtGap(P, x, s.seq, s.pos) ? x : 0;
         }
         case EditKind::Launch:
@@ -653,6 +658,7 @@ bool Editor::tryWrapOp(const char* op, const Text& rhs, bool xOnLeft, uint16_t& 
     return true;
 }
 
+TC_COLD_BEGIN  // once per key press
 Label Editor::cursorInfo() const {
     if (launchOpen()) return "wheel: pages. Shift + pad: stop. Play: now. Delete: cancel. Copy: save";
     if (timeOpen()) return "hold pads. Shift + pad: stays. Up / Down: tracks. Play: back in time. Insert: keep";
@@ -714,6 +720,7 @@ Label Editor::cursorInfo() const {
                s;
     }
     if (onOperator() && n.kind == Kind::App) return "$ (Delete unwraps it, Shift+Screen 7: a line break before it)";
+    if (const int i = encoderOf(*prog_, cursor_); i >= 0) return encoderInfo(i, encoderUse(*prog_, cursor_));
     Label s = kindName(n.kind);
     if (n.kind == Kind::Fn || n.kind == Kind::Op || n.kind == Kind::SectionL || n.kind == Kind::SectionR) {
         s += " ";
@@ -961,6 +968,7 @@ void Editor::actOne(Action a) {
             if (!popUndo(tag, st, stLen)) {
                 error("nothing to undo");
             } else {
+                if (tag == 'E') encoderUndo(st), st += 1 + sizeof(EncoderState);  // an encoder assigned
                 if (tag == 'R') {  // a let renamed: the name back
                     uint16_t b;
                     int from, to;
@@ -1154,7 +1162,6 @@ void Editor::mutePad(int slot) {
     info(d + " solo");
 }
 
-TC_COLD_BEGIN
 // the rendered setcps expression ("" if none)
 static Text cpsText(const Program& p) {
     char buf[256];
@@ -1357,7 +1364,7 @@ void Editor::jumpCps() {
         if (!beginEdit()) return;
         Error e;
         const char* code = "138/60/4";
-        uint16_t x = parseExpr(*prog_, code, (int)strlen(code), e);
+        uint16_t x = parseCode(*prog_, code, (int)strlen(code), e);
         if (!x) return abortEdit(), error("program full");
         prog_->cpsExpr = x;
         cps_ = true;  // the check is the setcps one

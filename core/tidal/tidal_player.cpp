@@ -290,6 +290,31 @@ uint32_t tidalPlayerRequeue(uint32_t slots, bool now) {
     return slots;
 }
 
+void tidalPlayerEncoders(uint32_t encoders) {
+    if (!gStarted) return;
+    const uint32_t t0 = clockUs();
+    uint32_t slots = sched->encoderSlots(encoders);
+    for (int s = 0; s < tc::kSlots; s++)
+        if ((slots >> s & 1) && !sched->requery(s, (uint32_t)kTidalSampleRate * 40 / 1000)) slots &= ~(1u << s);
+    fillAhead(slots, t0);
+}
+
+void tidalPlayerEncoderControls(uint32_t encoders, const tc::EncoderState* was) {
+    if (!gStarted || gFollow.held()) return;
+    const uint32_t slots = sched->encoderSlots(encoders);
+    for (int s = tc::kSampleSlots; s < tc::kSlots; s++) {
+        if (!(slots >> s & 1)) continue;
+        const uint32_t t0 = clockUs();
+        while (!sched->sendControls(s, was) && clockUs() - t0 < 6000) {}  // the last slot's go out with the next block
+        engine.updateSdStream();
+    }
+}
+
+void tidalPlayerEncoderFreeze(int i) {
+    if (gStarted) sched->encoderFreeze(i);
+}
+bool tidalPlayerEncoderPlays(int i, tc::EncoderUse& u) { return gStarted && sched->encoderPlays(i, u); }
+
 uint16_t tidalPlayerPlainRoot(int slot) { return sched->plainRoot(slot); }
 
 uint32_t tidalPlayerPunch(uint32_t slots, const char* code, int32_t fromCycle, void (*moved)(int, uint16_t, uint16_t)) {

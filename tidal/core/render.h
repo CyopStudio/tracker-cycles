@@ -45,6 +45,8 @@ private:
     int n_ = 0;
     bool overflow_ = false;
     bool breaks_ = false;
+    uint16_t up_ = 0, up2_ = 0;  // the node being rendered, its parent
+    bool midi_ = false;          // in a MIDI block (what an encoder means there)
     void sep(bool brk);  // " ", or a new line + indent
 };
 

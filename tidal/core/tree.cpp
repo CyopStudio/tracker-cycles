@@ -53,6 +53,7 @@ void Program::clear() {
     cpsExpr = 0;
     cp_ = nullptr;
     letView_ = false;
+    memset(encoders, 0, sizeof encoders);
 }
 
 uint16_t Program::alloc(Kind k) {
