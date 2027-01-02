@@ -35,11 +35,11 @@ bool freeSoundName(char* out, int cap, const char* base, NameTaken taken, void* 
     return false;
 }
 
-int pickCacheSlot(const CacheSlot* s, int n) {
+int pickCacheSlot(const CacheSlot* s, int n, bool ahead) {
     int best = -1;
     for (int i = 0; i < n; i++) {
         if (s[i].id < 0 && !s[i].pinned) return i;
-        if (s[i].pinned) continue;
+        if (s[i].pinned || (ahead && s[i].ahead)) continue;
         if (best < 0 || (int32_t)(s[i].used - s[best].used) < 0) best = i;
     }
     return best;

@@ -340,8 +340,10 @@ bool canStream() {
     return gL.frames > kStreamPreCacheFrames && isPlayModeStreamable(mtProject.instrument[gL.slot].playMode);
 }
 
+int slotFor(int id, bool optional);
+
 bool begin(int id, bool optional) {
-    const int slot = take(id);
+    const int slot = slotFor(id, optional);
     if (slot < 0) {
         if (optional) gSkip.set(id);
         else gBad.set(id), gNoRoom.set(id), gVersion++;
@@ -471,6 +473,14 @@ void step() {
     }
 }
 
+// loaded ahead by next(), if there is room
+bool spare(int id) {
+#ifdef TIDAL_EDITOR
+    if (tidalEditorLaunchPages() && pageWord(id)) return true;
+#endif
+    return tc::bankOf(id) == gBank;
+}
+
 bool wants(int id) { return active(id) && !loaded(id) && !gBad.has(id); }
 
 void next() {
@@ -509,6 +519,36 @@ void next() {
             voiceStreamManager.readWaveformPeaks(s, kPeaksPerPass);
             return;
         }
+}
+
+// `optional`: for a sound loaded ahead, which leaves the others loaded ahead alone
+int slotFor(int id, bool optional) {
+    if (id < 0 || id >= tc::kBankSounds) return -1;
+    Table& t = T();
+    if (t.slot[id] >= 0) return t.slot[id];
+    look();
+    int slot = tc::bankSlot(id);  // a project with one bank: every instrument in its own slot
+    if (gHeld[slot] >= 0) {
+        tc::CacheSlot c[kSlots];
+        for (int s = 0; s < kSlots; s++) {
+            c[s].id = gHeld[s];
+            c[s].pinned = gHeld[s] >= 0 && stays(s);
+            c[s].ahead = optional && gHeld[s] >= 0 && addressOf(s) && spare(gHeld[s]);
+            // one without a sample in memory goes first
+            c[s].used = addressOf(s) ? gUsed[s] : gUsed[s] - 0x40000000u;
+        }
+        slot = tc::pickCacheSlot(c, kSlots, optional);
+        if (slot < 0) return -1;
+        empty(slot);
+    }
+    mtProject.instrument[slot] = t.ins[id];  // its address is null: silent until loaded
+    mtProject.instrument[slot].sample.address = nullptr;
+    gHeld[slot] = (int16_t)id;
+    t.slot[id] = (int8_t)slot;
+    gUsed[slot] = ms();
+    newFileManager.clearInstrumentChanged(slot);
+    gVersion++;
+    return slot;
 }
 
 }  // namespace
@@ -608,33 +648,7 @@ bool stays(int slot) {
     return needed(slot) || newFileManager.isInstrumentSampleChanged(slot) || nextStart(slot, due) || slotSounds(slot);
 }
 
-int take(int id) {
-    if (id < 0 || id >= tc::kBankSounds) return -1;
-    Table& t = T();
-    if (t.slot[id] >= 0) return t.slot[id];
-    look();
-    int slot = tc::bankSlot(id);  // a project with one bank: every instrument in its own slot
-    if (gHeld[slot] >= 0) {
-        tc::CacheSlot c[kSlots];
-        for (int s = 0; s < kSlots; s++) {
-            c[s].id = gHeld[s];
-            c[s].pinned = gHeld[s] >= 0 && stays(s);
-            // one without a sample in memory goes first
-            c[s].used = addressOf(s) ? gUsed[s] : gUsed[s] - 0x40000000u;
-        }
-        slot = tc::pickCacheSlot(c, kSlots);
-        if (slot < 0) return -1;
-        empty(slot);
-    }
-    mtProject.instrument[slot] = t.ins[id];  // its address is null: silent until loaded
-    mtProject.instrument[slot].sample.address = nullptr;
-    gHeld[slot] = (int16_t)id;
-    t.slot[id] = (int8_t)slot;
-    gUsed[slot] = ms();
-    newFileManager.clearInstrumentChanged(slot);
-    gVersion++;
-    return slot;
-}
+int take(int id) { return slotFor(id, false); }
 
 void store(int slot) {
     if (held(slot) < 0) return;
