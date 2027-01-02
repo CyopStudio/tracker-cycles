@@ -9,8 +9,8 @@ TC_COLD_BEGIN
 namespace tc {
 namespace {
 
-constexpr uint32_t kPvPanel = 0x1F2228, kPvLine = 0x16181C, kPvText = 0xD8DCE2, kPvDim = 0x6E7580, kPvOk = 0x7BD88F,
-                   kPvFn = 0x79B8FF, kPvNum = 0xFFB86B, kPvWord = 0x9FE08F, kPvNext = 0xFF9F1C;
+constexpr uint32_t kPvPanel = 0x000000, kPvLine = 0x0A2A66, kPvText = 0xFFFFFF, kPvDim = 0x7A7F87, kPvOk = 0x00FF6A,
+                   kPvFn = 0x5CA8FF, kPvNum = 0xFFAA33, kPvWord = 0x00E5FF, kPvNext = 0xFF8000;
 constexpr int kPvCodeY = 32, kPvLines = 6, kPvHeadY = 167, kPvColW = 66, kPvGridX = 4, kPvWhenY = 366, kPvWhenH = 28;
 
 uint32_t dark(uint32_t c) { return c >> 2 & 0x3F3F3F; }
@@ -158,7 +158,7 @@ void drawBars(const Editor& ed, PerfCanvas& cv, int gridY, int rowH) {
         const TimePart& t = ed.timeOf(s);
         for (int k = 0; k < 32; k++) {  // orange: they repeat, dim: they wait
             const bool now = !t.len || ((k * 2 - t.at) & 63) < t.len;
-            if (ed.timeNotes(r) >> k & 1) cv.rect(x(k) + 3, y + 23, 10, 11, !now ? 0x3A3F48 : t.len ? kPvNext : 0x5F7FA8);
+            if (ed.timeNotes(r) >> k & 1) cv.rect(x(k) + 3, y + 23, 10, 11, !now ? 0x002A66 : t.len ? kPvNext : 0x0A6CFF);
         }
     }
 }
@@ -172,11 +172,11 @@ void drawPerform(const Editor& ed, PerfCanvas& cv, PerfPart part, int adv, int l
     const bool time = ed.timeOpen(), moves = !launch && !time;
     const int headY = launch ? 32 : kPvHeadY, gridY = headY + 20, rowH = launch ? 77 : 43;
     // a Launch pad's colour, by LaunchCell
-    static const uint32_t kCell[] = {kPvPanel, kPvPanel, 0x2A2D34, 0x34465A, kPvNext, kPvOk};
+    static const uint32_t kCell[] = {kPvPanel, kPvPanel, 0x001A4D, 0x0A50F0, kPvNext, kPvOk};
     Str<24> name;
     if (part == PerfPart::Rects) {
         cv.rect(0, 0, 800, 26, kPvPanel);
-        for (int i = 0; i < 4 && bar >= 0; i++) cv.rect(710 + i * 20, 9, 16, 8, i <= bar ? kPvOk : 0x3A3F48);
+        for (int i = 0; i < 4 && bar >= 0; i++) cv.rect(710 + i * 20, 9, 16, 8, i <= bar ? kPvOk : 0x002A66);
         if (!launch) drawTracks(ed, cv, true, adv, lineH);
         cv.rect(kPvGridX, headY, kPerfCols * kPvColW - 2, 18, kPvPanel);
         cv.rect(kPvGridX, gridY, kPerfCols * kPvColW - 2, kPerfRows * rowH - 2, kPvPanel);

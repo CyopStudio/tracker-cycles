@@ -34,32 +34,32 @@ using tc::Control;
 
 // the prototype's palette
 namespace col {
-constexpr uint32_t bg = 0x16181C;
-constexpr uint32_t panel = 0x1F2228;
-constexpr uint32_t current = 0x262A32;
-constexpr uint32_t text = 0xD8DCE2;
-constexpr uint32_t dim = 0x6E7580;
-constexpr uint32_t fn = 0x79B8FF;
-constexpr uint32_t num = 0xFFB86B;
-constexpr uint32_t word = 0x9FE08F;
-constexpr uint32_t quote = 0x6FA868;
-constexpr uint32_t cursor = 0x22426E;  // darker (Editor9: contrast with the text)
-constexpr uint32_t hole = 0xFF6B6B;
-constexpr uint32_t err = 0xFF6B6B;
-constexpr uint32_t ok = 0x7BD88F;
-constexpr uint32_t edited = 0xF0C060;
-constexpr uint32_t accent = 0xFF9F1C;
-constexpr uint32_t lit = 0x553810;
-constexpr uint32_t litFade = 0x35260F;  // a function that just changed a note
+constexpr uint32_t bg = 0x000000;
+constexpr uint32_t panel = 0x00102E;
+constexpr uint32_t current = 0x001A4D;
+constexpr uint32_t text = 0xFFFFFF;
+constexpr uint32_t dim = 0x7A7F87;
+constexpr uint32_t fn = 0x5CA8FF;
+constexpr uint32_t num = 0xFFAA33;
+constexpr uint32_t word = 0x00E5FF;
+constexpr uint32_t quote = 0x00A3C2;
+constexpr uint32_t cursor = 0x0A3FC8;  // darker (Editor9: contrast with the text)
+constexpr uint32_t hole = 0xFF3B55;
+constexpr uint32_t err = 0xFF3B55;
+constexpr uint32_t ok = 0x00FF6A;
+constexpr uint32_t edited = 0xFFE600;
+constexpr uint32_t accent = 0x00E5FF;
+constexpr uint32_t lit = 0x004858;
+constexpr uint32_t litFade = 0x00262E;  // a function that just changed a note
 constexpr uint32_t litMuted = 0x3E4450;  // a muted block's steps
 constexpr uint32_t litMutedFade = 0x2C3038;
-constexpr uint32_t litSel = 0x6E4A18;
-constexpr uint32_t cursorTok = 0x52306E;  // cursor mode's cursor (tree mode: cursor; user, RC11)
-constexpr uint32_t litTok = 0x6E3A40;
-constexpr uint32_t pairTok = 0x2E2440;  // the partner of the bracket / quote at the cursor
-constexpr uint32_t muted = 0x5A7FD0;
-constexpr uint32_t playTab = 0x1F7A35;     // a playing page's tab
-constexpr uint32_t playTabSel = 0x2FA84A;  // ... the page shown
+constexpr uint32_t litSel = 0x0078C8;
+constexpr uint32_t cursorTok = 0x7A14C8;  // cursor mode's cursor (tree mode: cursor; user, RC11)
+constexpr uint32_t litTok = 0xB0189A;
+constexpr uint32_t pairTok = 0x3A0A66;  // the partner of the bracket / quote at the cursor
+constexpr uint32_t muted = 0x7A7F87;
+constexpr uint32_t playTab = 0x007A33;     // a playing page's tab
+constexpr uint32_t playTabSel = 0x00B84C;  // ... the page shown
 }  // namespace col
 // the last four: a block's dN by its slot's state (playing, edited, error, muted)
 const uint32_t kStyle[] = {col::text, col::fn, col::num,    col::word, col::quote,
@@ -278,7 +278,7 @@ class TcCodeView : public TcControl
         // no current-block strip (Editor22 notes: the cursor shows where you are; keep the screen dark);
         // the evaluate flash (UI v3 C): green accepted, red refused
         if (!half && s.flash.on && afford(12))
-            rect(kCodeX - 6, kAreaTop + s.flash.y - 2, kCodeW + 12, s.flash.h - 4, s.flash.ok ? 0x1E4A2A : 0x5A1E1E);
+            rect(kCodeX - 6, kAreaTop + s.flash.y - 2, kCodeW + 12, s.flash.h - 4, s.flash.ok ? 0x00521F : 0x7A0018);
         const int areaH = kAreaBottom - kAreaTop;
         if (!half && s.contentH > areaH) {  // the scroll bar
             const int th = areaH * areaH / s.contentH < 12 ? 12 : areaH * areaH / s.contentH;
@@ -482,7 +482,7 @@ class TcMenuView : public TcControl
         if (first > m.size() - rows) first = m.size() - rows;
         if (first < 0) first = 0;
         API_BEGIN(RECTS);
-        rect(mx, my, mw, rows * rh + 34, 0x101216);
+        rect(mx, my, mw, rows * rh + 34, 0x000000);
         frame(mx, my, mw, rows * rh + 34, col::accent);
         if (ed.menuSel() >= first && ed.menuSel() < first + rows)
             rect(mx + 2, my + 26 + (ed.menuSel() - first) * rh, mw - 4, rh, col::cursor);
@@ -503,7 +503,7 @@ class TcMenuView : public TcControl
     {
         const int cellW = 66, cellH = 40, here = ed.cursorInstrument();
         API_BEGIN(RECTS);
-        rect(0, kMapY, 800, 405 - kMapY, 0x101216);
+        rect(0, kMapY, 800, 405 - kMapY, 0x000000);
         for (int i = 0; i < tc::kInstrumentSlots; i++) {
             const bool used = tc::controlCommand(ed, tc::padCtl(i), false).label.size() > 0;
             if (used)
@@ -529,8 +529,8 @@ class TcMenuView : public TcControl
         const int rh = lineH() + 2, sel = ed.menuSel() - o.top;
         if (o.top + o.n > ed.menu().size()) return;  // (a newer search: the next redraw places it)
         API_BEGIN(RECTS);
-        rect(o.x, o.y, o.w, o.h, 0x101216);
-        frame(o.x, o.y, o.w, o.h, 0xD9A8FF);
+        rect(o.x, o.y, o.w, o.h, 0x000000);
+        frame(o.x, o.y, o.w, o.h, 0x7A3DFF);
         if (sel >= 0 && sel < o.n) rect(o.x + 2, o.y + 2 + sel * rh, o.w - 4, rh, col::cursorTok);
         API_END();
         for (int i = 0; i < o.n; i++) {
@@ -545,7 +545,7 @@ class TcMenuView : public TcControl
         const int fy = ky + 32, lh = lineH();
         const int gx = kx + 12, gy = fy + lh + 26, cellW = (kw - 24) / 12, cellH = 52;
         API_BEGIN(RECTS);
-        rect(kx, ky, kw, kh, 0x101216);
+        rect(kx, ky, kw, kh, 0x000000);
         frame(kx, ky, kw, kh, col::accent);
         rect(kx + 12, fy, kw - 24, lh + 10, col::panel);
         rect(kx + 20 + (3 + ed.kbdPos()) * advance(), fy + 3, 2, lh + 4, col::accent);  // text cursor
@@ -553,7 +553,7 @@ class TcMenuView : public TcControl
             const int pad = tc::kbd::kKeyPad[k], r = pad / 12, c = pad % 12;
             const bool sel = k == ed.kbdSel(), on = k == tc::kbd::kKeyCaps && ed.kbdCaps();
             rect(gx + c * cellW, gy + r * cellH, tc::kbd::keyWidth(k) * cellW - 4, cellH - 4,
-                 sel ? col::cursor : on ? 0x5A4A1E : col::current);
+                 sel ? col::cursor : on ? 0x005A6B : col::current);
         }
         API_END();
         API_COLOR(col::accent);

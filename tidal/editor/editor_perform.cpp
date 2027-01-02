@@ -10,7 +10,7 @@
 TC_COLD_BEGIN
 namespace tc {
 
-const uint32_t kPerfWhenColour[kPerfWhens] = {0x4FD1C5, 0xE6E29A, 0xC88BE0, 0x56CFE0};
+const uint32_t kPerfWhenColour[kPerfWhens] = {0x00E5C8, 0xFFE14D, 0xC04DFF, 0x2E9BFF};
 static const char* const kPerfWhenName[kPerfWhens] = {"always", "fill (last beat)", "every 4 bars", "sometimes 50%"};
 static const char* const kPerfColName[kPerfCols] = {"Repeat", "Loop", "Speed", "Turn", "Groove", "Thin",
                                              "Gate", "Echo", "Pitch", "Filter", "Crush", "Space"};
