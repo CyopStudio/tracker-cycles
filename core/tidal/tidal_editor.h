@@ -30,6 +30,7 @@ void tidalEditorSetShown(bool shown);
 void tidalEditorPageSounds(void (*fn)(void* ctx, const tc::Program& p, uint16_t node), void* ctx);
 // The same on every page and in the lets (page -1), by name; false: not all could be read.
 uint32_t tidalEditorLaunchPages();  // Launch is open: the pages it shows, a bit each; else 0
+const char* tidalEditorWanted(int i);  // the sounds a Launch pad waits for; null after the last
 bool tidalEditorAllSounds(void (*fn)(void* ctx, int page, const char* name), void* ctx);
 uint32_t tidalEditorChanges();  // moves with every change of the code
 const char* tidalEditorPageName(int page);

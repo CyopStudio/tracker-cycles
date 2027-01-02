@@ -69,6 +69,7 @@ void rebindStreams();        // the project's files were moved
 enum class State : uint8_t { Missing, Loading, Loaded, NoRoom };
 State state(int id);         // what the page shows for it
 State stateOf(const char* name);  // the same, by the name in the code (quick: every word, every frame)
+void lookNow();              // what plays or a Launch pad waits for changed
 void update();               // once per main-loop pass
 void cancel();               // the file manager starts something: stop the load at hand
 void settle();               // cancel(), and no sample is half moved: before others place samples

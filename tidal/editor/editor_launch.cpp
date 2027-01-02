@@ -99,7 +99,8 @@ LaunchCell Editor::launchCell(int pad, Str<24>& name) const {
         if (!r.block[s] || (col < kSampleSlots && s != first + col)) continue;
         const Clip want{r.page, (uint8_t)(r.block[s] - 1)};
         has++;
-        if (launchAt_[s]) soon += launchNext_[s] == want;
+        if (launchWant_[s].page != kClipKeep) soon += launchWant_[s] == want;
+        else if (launchAt_[s]) soon += launchNext_[s] == want;
         else plays += playingClip(s) == want;
         name = r.name[s];
     }
@@ -131,10 +132,71 @@ int Editor::launchWait(int& queued) const {  // bars to the next switch
     return bars;
 }
 
-// Queue what `c` names for every slot (page kClipKeep: leave it, kClipStop: silence)
-bool Editor::launch(const Clip* c) {
+// The sounds of what `c` names, as launchWanted(); true if some aren't loaded
+bool Editor::launchNeeds(const Clip* c) {
+    struct Names {
+        Editor* ed;
+        bool wait, full;
+    } v{this, false, false};
     Program* sp = out_->spareProgram();
-    const int bars = launchBars(launchWhen_);
+    launchNames_ = 0;
+    for (int page = 0; page < pages_; page++) {
+        bool read = false;
+        for (int s = 0; s < kSampleSlots; s++) {
+            if (c[s].page != page || (!read && !(read = readSpare(*sp, page)))) continue;
+            if (c[s].idx >= sp->blockCount()) continue;
+            forEachSound(*sp, sp->blockAt(c[s].idx), [](void* ctx, const Program& p, uint16_t n) {
+                Names& v = *static_cast<Names*>(ctx);
+                Editor& e = *v.ed;
+                const char* name = p.str((int)p.at(n).a);
+                for (int i = 0; i < e.launchNames_; i++)
+                    if (!strcmp(e.launchName_[i], name)) return;
+                const EditorOutput::Sound st = e.soundState(name);
+                if (st == EditorOutput::Sound::Missing) return;
+                v.wait |= st != EditorOutput::Sound::Ready;
+                if (e.launchNames_ == kLaunchNames) v.full = true;
+                else snprintf(e.launchName_[e.launchNames_++], sizeof e.launchName_[0], "%s", name);
+            }, &v);
+        }
+        if (read) out_->betweenPages();
+    }
+    return v.wait && !v.full;
+}
+
+void Editor::launchForget() {
+    for (Clip& c : launchWant_) c = {kClipKeep, 0};
+    launchNames_ = 0;
+    launchWantSnap_ = -1;
+}
+
+// A pad: queued at once, or as soon as its sounds are loaded (what plays goes on)
+void Editor::launch(const Clip* c, int snap) {
+    Clip all[kSlots];
+    bool others = false;
+    for (int s = 0; s < kSlots; s++) {
+        const bool mine = c[s].page != kClipKeep;
+        all[s] = mine ? c[s] : launchWant_[s];
+        if (mine) launchWant_[s] = {kClipKeep, 0};  // pressed again: the last one counts
+        others |= launchWant_[s].page != kClipKeep;
+    }
+    if (launchNeeds(c)) {
+        memcpy(launchWant_, all, sizeof all);
+        if (others) launchNeeds(all);
+        launchWantWhen_ = launchWhen_;
+        if (snap >= 0 || !others) launchWantSnap_ = (int8_t)snap;
+        out_->soundsWanted();
+        perfShown_++;
+        return info("loading its sounds, then it starts");
+    }
+    if (others) launchNeeds(launchWant_);  // still waiting
+    else launchForget();
+    if (launchQueue(c, launchWhen_) && snap >= 0) snapNext_ = (int8_t)snap;
+}
+
+// Queue what `c` names for every slot (page kClipKeep: leave it, kClipStop: silence)
+bool Editor::launchQueue(const Clip* c, int when) {
+    Program* sp = out_->spareProgram();
+    const int bars = launchBars(when);
     int32_t cycle = 0;
     float part, cps;
     if (out_->clock(cycle, part, cps)) launchCycle_ = cycle;
@@ -182,8 +244,9 @@ bool Editor::launch(const Clip* c) {
 
 // Slot s has switched to what was queued for it
 void Editor::launchDone(int s) {
-    const Clip c = launchNext_[s];
+    const Clip c = launchNext_[s], want = launchWant_[s];
     forgetPlaying(s);
+    launchWant_[s] = want;
     out_->requeue(1u << s, EditorOutput::Requeue::Done);
     if (c.page < 0) {
         out_->silence(s);
@@ -204,6 +267,15 @@ void Editor::launchPoll(bool clock, int32_t cycle) {
         if (perfDrop_) perfDrop_ = cycle + 1;
     }
     if (cycle != launchCycle_) launchCycle_ = cycle, perfShown_++;
+    if (launchNames_) {  // (one that turned out not to fit doesn't hold up the others)
+        bool loading = false;
+        for (int i = 0; i < launchNames_ && !loading; i++) loading = soundState(launchName_[i]) == EditorOutput::Sound::Loading;
+        if (!loading) {
+            // (they stay wanted until the player has them: nothing unloads them in between)
+            if (launchQueue(launchWant_, launchWantWhen_) && launchWantSnap_ >= 0) snapNext_ = launchWantSnap_;
+            launchForget();
+        }
+    }
     bool waits = false;
     for (int s = 0; s < kSlots; s++) {
         if (!launchAt_[s]) continue;
@@ -249,7 +321,7 @@ void Editor::launchSnapKey(int i) {
         else if (c[s].page < 0) c[s] = {kClipStop, 0};
     }
     launchRequeue(EditorOutput::Requeue::Cancel);
-    if (launch(c)) snapNext_ = (int8_t)i;
+    launch(c, i);
 }
 
 // What is queued happens now, or not at all (where it isn't too late for that)
@@ -263,8 +335,9 @@ void Editor::launchRequeue(EditorOutput::Requeue how) {
         if (now) launchDone(s);
         else launchAt_[s] = 0;
     }
+    if (now && launchNames_) info("still loading its sounds");
     if (now) snapAt_ = 0;
-    else snapNext_ = -1;
+    else snapNext_ = -1, launchForget();
 }
 
 void Editor::launchPad(int pad, bool shift) {

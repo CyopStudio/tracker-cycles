@@ -206,7 +206,8 @@ void drawPerform(const Editor& ed, PerfCanvas& cv, PerfPart part, int adv, int l
         small(cv, 124, 6, "Launch", launch ? kPvText : kPvDim);
         int queued;
         const int wait = ed.launchWait(queued);
-        if (queued) small(cv, 400, 6, name.printf("%d queued, in %d", queued, wait).c_str(), kPvNext);
+        if (ed.launchWanted(0)) small(cv, 400, 6, "loading sounds", kPvNext);
+        else if (queued) small(cv, 400, 6, name.printf("%d queued, in %d", queued, wait).c_str(), kPvNext);
         if (ed.launchSaving()) small(cv, 200, 6, "SAVE: pick a snap pad", kPvNext);
         if (bar >= 0) {
             Label b;

@@ -270,6 +270,8 @@ void look() {
 #endif
 #ifdef TIDAL_EDITOR
     tidalEditorPageSounds(addName, &page);
+    for (int i = 0; const char* name = tidalEditorWanted(i); i++)  // a Launch pad waits for it: as if it played
+        if (const int id = find(name); id >= 0) play.set(id);
     if (const uint32_t pages = tidalEditorLaunchPages())  // the pages Launch shows as well
         for (int id = 0; id < tc::kBankSounds; id++)
             if (const PageWord* w = active(id) ? pageWord(id) : nullptr; w && (w->pages & pages)) page.set(id);
@@ -840,6 +842,9 @@ void update() {
         next();  // the work itself starts with the next pass
     } else {
         hurry = gPlay.has(gL.id);
+#ifdef TIDAL_EDITOR
+        if (tidalEditorWanted(0)) hurry = false;  // the pad waits, nothing is missing
+#endif
         spares = gL.optional;
         step();
         if (gPhase == Phase::Idle) gLookedAt = ms() - kLookMs;
@@ -848,6 +853,8 @@ void update() {
     from = us();
     rest = hurry ? 0 : (from - t0) * (spares ? 3 : 1);
 }
+
+void lookNow() { look(); }
 
 bool loadNow(int id) {
     if (loaded(id)) return true;
