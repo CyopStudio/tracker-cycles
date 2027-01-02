@@ -211,6 +211,23 @@ end
 - A preset's values in the identity's parameter terms use its `LO HI`
   scaling.
 
+## 5b. Parameters on time (`tidal/core/param_ccs.h`)
+
+A CC takes ~1 ms on the MIDI Out jack. Up to 1.2.0 every note had all of its
+parameters right in front of it: in Am-En (8 on `m4`, 2 on each note of `m7`'s
+chords) notes came 10.2 ms late on average, 24 ms at worst. Now 2.0 and 8.6 ms
+(tests/test_param_ccs.cpp, a simulated cable; `TC_SHOW_MIDI=1` prints it).
+What is left is the notes themselves: a chord's note-offs and note-ons.
+
+- The values sent last are kept per channel and CC number; only others are sent.
+- `Scheduler::announce` gives a MIDI slot's next note to `Voice::ahead` 1 to 5
+  blocks (2.9 ms each) early, by how many messages it has. The CCs go out then.
+- One unchanged CC goes with them, a different one each time, for a knob that
+  was turned on the device or a device switched on later.
+- Hush, and a program change on that channel, forget the values. A note with
+  `progNum` isn't sent ahead: program, parameters, note, as before.
+- `ccn` / `ccv`, bend and aftertouch go out with the note, always.
+
 ## 6. Limits (fixed pools, no heap)
 
 | What | Limit |

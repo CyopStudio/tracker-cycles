@@ -4,6 +4,8 @@
 #if !defined(PLATFORM_IMX) || defined(TIDAL_EDITOR)
 #include "tidal_device.h"
 
+#include "../../tidal/core/param_ccs.h"
+#include "cr_section_macros.h"
 #include "ampLogarythmicValues.h"
 #include "mtAudioEngine.h"
 #include "mtMidi.h"
@@ -209,6 +211,15 @@ static void globalFx(const tc::Entry& e) {
     }
 }
 
+// The MIDI devices' parameters (param_ccs.h): the values sent last
+__NOINIT(EXTERNAL_RAM) static uint8_t paramMem[tc::ParamCcs::kBytes];
+static tc::ParamCcs paramCcs;
+static void sendParam(uint8_t chan, uint16_t v) { sendCC(v >> 8, v & 0x7F, (uint8_t)(chan + 1), false); }
+
+void DeviceVoice::begin() { paramCcs.init(paramMem); }
+
+void DeviceVoice::ahead(int, const tc::Entry& e) { paramCcs.ahead(e, sendParam); }
+
 uint16_t DeviceVoice::noteOn(int slot, const tc::Entry& e, uint32_t late) {
 #ifdef TIDAL_PUNCH_TEST
     if (late >= 2) vstats.late++;
@@ -229,16 +240,14 @@ uint16_t DeviceVoice::noteOn(int slot, const tc::Entry& e, uint32_t late) {
         return (uint16_t)(k | (serial << 2));
     }
     const uint8_t ch = (uint8_t)(e.chan + 1);  // firmware channels are 1-based
-    uint8_t chB = ch;                          // a MIDI identity's second channel (TMod::ChanB)
     for (int i = 0; i < e.nmods; i++) {
-        if (e.modId[i] == (uint8_t)tc::TMod::Cc || e.modId[i] == (uint8_t)tc::TMod::ParamCc)
-            sendCC(e.modVal[i] >> 8, e.modVal[i] & 0x7F, ch, false);
-        else if (e.modId[i] == (uint8_t)tc::TMod::ChanB) chB = (uint8_t)((e.modVal[i] & 15) + 1);
-        else if (e.modId[i] == (uint8_t)tc::TMod::ParamCcB) sendCC(e.modVal[i] >> 8, e.modVal[i] & 0x7F, chB, false);
+        if (e.modId[i] == (uint8_t)tc::TMod::Cc) paramCcs.sent(e.chan, e.modVal[i]), sendParam(e.chan, e.modVal[i]);
         else if (e.modId[i] == (uint8_t)tc::TMod::Bend) sendPitchbend((int16_t)(e.modVal[i] - 8192), ch, false);
-        else if (e.modId[i] == (uint8_t)tc::TMod::Program) sendProgramChange((uint8_t)e.modVal[i], ch, false);
+        else if (e.modId[i] == (uint8_t)tc::TMod::Program)
+            paramCcs.forget(e.chan), sendProgramChange((uint8_t)e.modVal[i], ch, false);
         else if (e.modId[i] == (uint8_t)tc::TMod::Touch) sendAfterTouch((uint8_t)e.modVal[i], ch, false);
     }
+    paramCcs.now(e, sendParam);  // the device's parameters: what ahead() didn't send
     if (e.kind == tc::EntryKind::Control) return 0;  // `ccv ... # ccn ...` with no n / note: just the messages
     sendMidiNoteOn(e.note, e.vel, ch, false);
     return 0;
@@ -255,6 +264,7 @@ void DeviceVoice::noteOff(int slot, uint8_t chan, uint8_t note, uint8_t, uint16_
 }
 
 void DeviceVoice::allOff() {
+    paramCcs.forget();
     for (int i = 0; i < audioEngine::kVoices; i++) instrumentPlayer[i].tidalAllOff();
     for (uint8_t ch = 1; ch <= 16; ch++) sendCC(kMidiAllNotesOff, 0, ch, false);
 }

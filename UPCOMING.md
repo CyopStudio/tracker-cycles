@@ -6,6 +6,16 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+### MIDI notes on time with device parameters
+
+- A block that sets parameters of a MIDI device (`# cutoff`, `# room` ...) sent
+  every one of them in front of every note. On the MIDI Out jack that takes ~1 ms
+  each, so Am-En's `m4` played 8 ms late, and the other MIDI tracks behind it up
+  to 24 ms. Now only the values that change are sent, a few ms before the note.
+- One unchanged value goes along with each note, in turn: a knob turned on the
+  device still comes back to the code's value, a few notes later rather than at
+  the next one.
+
 ### Silence tracks from the pads
 
 - With Pattern held, each row of pads has one job: pads 1-8 mute d1-d8, 13-20

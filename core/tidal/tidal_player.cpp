@@ -153,6 +153,7 @@ void start() {
     if (tc::engineMemoryBytes(kFastEvents, kFastCtls, kFastParams) <= (int)sizeof fastMem)
         tc::engineUseMemory(fastMem, kFastEvents, kFastCtls, kFastParams);
     mapper.init(&host, kSampleRate);
+    voice.begin();
     sched->init(live, buf, kQueryCap, &mapper, reinterpret_cast<tc::Entry*>(storageRaw),
                 tc::Scheduler::Hooks{irqOff, irqOn});
 #ifndef PLATFORM_IMX

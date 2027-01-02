@@ -56,7 +56,9 @@ public:
     int loadPercent() const { return (int)(loadQ8_ >> 8); }
     int effectiveCap() const;
 
+    void begin();  // before the first tick()
     uint16_t noteOn(int slot, const tc::Entry& e, uint32_t late) override;
+    void ahead(int slot, const tc::Entry& e) override;
     void noteOff(int slot, uint8_t chan, uint8_t note, uint8_t offset, uint16_t tag) override;
     void allOff() override;  // hush: every track's notes, MIDI all notes off
 
