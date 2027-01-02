@@ -46,6 +46,10 @@ add them to a project with `--add-to`.
 - A Tracker track plays one note at a time, so a block whose notes overlap
   (`jux`, `off`, `superimpose`, `stack`, chords) gets `# voices 2` or `3`. One
   with `cut` doesn't, and neither do a loop's slices running into each other.
+- Silence at the start and end of each sample goes (60 dB under its peak), in
+  one-shots and in every slice; pauses inside it stay. A sample that the code
+  cuts up or loops (`loopAt`, `splice`, `slice`, `begin`...) keeps its
+  full length, as its timing depends on it.
 - Synths become MIDI blocks (`m1` to `m8`) for the Tracker Synths engines, which
   run on a Mini or Tracker+. The project has the engines' MIDI files.
   - `tb303` is CP303, with the same controls and values; only `ffreq` becomes
