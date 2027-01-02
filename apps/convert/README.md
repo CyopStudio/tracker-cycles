@@ -23,11 +23,14 @@ That makes a project per song. Copy the folders to `/Projects` on the card.
 | `--cycles N` | how many cycles are read and compared (128) |
 | `--add-to PROJECT` | new pages in a project you have already. Its pages, instruments, lets and `Midi` files aren't changed; a sound that is there just the same is used again, and an edited one is left alone (the song's gets a number: `kit2`). The song and its report go in the project's `original` folder |
 | `--tidal DIR` | the card's `Tidal` folder: its MIDI files are used before the ones here |
+| `--new NAME` | makes a project with no code yet in `--out`, to fill with `--add-to` (no songs then) |
 | `--new-name` | if the project's folder exists, a number after the name |
 | `--force` | write a converted project again (only one this tool made) |
 
 The desktop app has this built in: Ctrl+N opens a Tidal song as a new project,
-Ctrl+I imports one as new pages of the open project (apps/desktop).
+Ctrl+I imports one as new pages of the open project, and Ctrl+Shift+N makes an
+empty project to import into (apps/desktop). Space marks several songs; their
+pages come in the order they were marked.
 
 Several songs in one project is this tool's job: run it again with `--into`, or
 add them to a project with `--add-to`.

@@ -87,6 +87,28 @@ before = after
 o = app(p, "importsong songkey:End songkey:Return songpage:%s/problem.png msg" % tmp)
 check("import: nothing to convert", tree(p) == before and "nothing in it could be converted" in o, o)
 
+# an empty project, then songs marked in the order of their pages
+o = app("", "newproject songtext:My%%20s/et songpage:%s/new.png songkey:Return msg songpage:%s/empty.png" % (tmp, tmp))
+e = projects + "/My set"
+check("empty: a project with no code", os.path.exists(e + "/project.mt") and os.listdir(e + "/Pages") == [] and "new project: My set" in o, o)
+o = app("", "newproject songtext:My%20set songkey:Return")
+check("empty: never over another", sorted(os.listdir(e)) == ["Pages", "instruments", "project.mt"] and "My set 2" not in os.listdir(projects), o)
+o = app(e, "ctrl+S msg")
+check("empty: opens, and saving it makes no page", os.listdir(e + "/Pages") == [] and "nothing changed" in o, o)
+shutil.rmtree(e)
+o = app("", "newproject songtext:My%%20set songkey:Return songkey:Down songkey:Space songkey:Home songkey:Down songkey:Space songpage:%s/marked.png songkey:Return %s ctrl+S msg" % (tmp, EDIT))
+pages = sorted(os.listdir(e + "/Pages"))
+check("empty: the songs fill it, in the order marked", pages == ["01-beta.tidal", "02-alpha.tidal"], str(pages) + o)
+check("empty: page 1 is on the screen", "# pan 0.2" in open(e + "/Pages/01-beta.tidal").read(), o)
+check("empty: they share their sounds", sum(f.endswith("kick.pti") for f in tree(e)) == 1, sorted(tree(e)))
+shutil.rmtree(e)
+o = app("", "newproject songtext:My%20set songkey:Return songkey:Escape " + "text:s%20%22kick%22 Return ".replace("%22", '"') + "ctrl+S msg importsong songkey:Return")
+check("empty: code written first stays page 1", sorted(os.listdir(e + "/Pages"))[1:] == ["02-alpha.tidal"], o)
+shutil.rmtree(e)
+o = app("", "opensong songkey:Space songkey:Space songkey:Return")
+check("open: marked songs become one project", sorted(os.listdir(projects + "/alpha 3/Pages")) == ["01-alpha.tidal", "02-beta.tidal"], o)
+shutil.rmtree(projects + "/alpha 3")
+
 # no sample folder: asked about before a project without sounds is made
 o = subprocess.run(
     [APP, "--backend", "print", "--samples", tmp + "/nowhere", "--songs", songs, "--projects", projects, "--keys",
@@ -110,7 +132,7 @@ o = app(plain, EDIT + "opensong songkey:Return songkey:Return")
 check("open: a changed one is saved first", open(plain).read() != text and len(os.listdir(projects)) == 3, o)
 print("%s" % ("all ok" if not failed else "%d failed" % failed))
 if len(sys.argv) > 2:
-    for f in ("page", "report", "problem", "unsaved", "nosamples"):
+    for f in ("page", "report", "problem", "unsaved", "nosamples", "new", "empty", "marked"):
         shutil.copy(tmp + "/" + f + ".png", sys.argv[2])
 shutil.rmtree(tmp)
 sys.exit(failed > 0)

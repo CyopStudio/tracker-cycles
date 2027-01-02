@@ -66,7 +66,7 @@ static bool parseTarget(const std::vector<std::string>& t, Target& out, std::str
             out.app = lower(t[1]);
             static const char* kApps[] = {"quit",     "projector", "opensong", "importsong", "bar",       "hush",       "nextslot", "pads",     "mute", "pageprev", "pagenext", "bankprev", "banknext", "numpad", "d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8", "m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "prevslot", "type",
                                           "settings", "here",      "valueup",    "valuedown", "linestart", "lineend", "prevword",
-                                          "nextword", "selstart",  "selend",     "selprevword", "selnextword", "selectall", "cut"};
+                                          "nextword", "selstart",  "selend",     "selprevword", "selnextword", "selectall", "cut", "newproject"};
             for (const char* a : kApps)
                 if (out.app == a) return true;
             why = "unknown app command '" + t[1] + "'";

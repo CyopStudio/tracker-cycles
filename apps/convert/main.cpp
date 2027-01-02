@@ -58,7 +58,7 @@ constexpr double kPageMemory = 7.5 * 1024 * 1024;
 
 struct Options {
     vector<string> songs, samples;
-    string out = ".", into, addTo, midi, tidal;
+    string out = ".", into, addTo, create, midi, tidal;
     int cycles = 128;
     bool force = false, usedOnly = false, newName = false;
     std::map<string, string> synths;
@@ -1619,6 +1619,18 @@ bool convert(const vector<string>& songs, const string& name) {
     return true;
 }
 
+// No page yet: the first import becomes page 1
+bool createEmpty(const string& name) {
+    const string dir = opt.out + "/" + name;
+    std::error_code ec;
+    if (fs::exists(dir)) return fprintf(stderr, "%s already exists\n", dir.c_str()), false;
+    for (const char* d : {"Pages", "instruments"})
+        if (fs::create_directories(dir + "/" + d, ec); ec) return fprintf(stderr, "can't write in %s\n", dir.c_str()), false;
+    if (!writeProjectFile(dir + "/project.mt", name, 130)) return fprintf(stderr, "can't write in %s\n", dir.c_str()), false;
+    printf("%s, with no code yet\nproject: %s\n", name.c_str(), dir.c_str());
+    return true;
+}
+
 void usage() {
     fputs("tidal2tracker [options] song.tidal ... (or a folder of them)\n"
           "  --samples DIR     a folder of sample folders, as SuperDirt loads them (repeat for more)\n"
@@ -1626,6 +1638,7 @@ void usage() {
           "  --into NAME       all songs in one project of that name, a page or more each\n"
           "                    (without it: a project per song)\n"
           "  --add-to PROJECT  new pages in this project; what it has stays as it is\n"
+          "  --new NAME        a project of that name with no code yet, for --add-to (no songs then)\n"
           "  --synth NAME=ENG  play a synth with this engine: acd chip cp303 cpiano cx7 dirt fat perc phz vap wtfm\n"
           "  --used-only       take only the samples the code plays, not whole small folders\n"
           "  --cycles N        how many cycles to read and compare (default 128)\n"
@@ -1658,6 +1671,7 @@ int main(int argc, char** argv) {
         else if (a == "--into") opt.into = next();
         else if (a == "--midi") opt.midi = next();
         else if (a == "--add-to") opt.addTo = next();
+        else if (a == "--new") opt.create = next();
         else if (a == "--tidal") opt.tidal = next();
         else if (a == "--new-name") opt.newName = true;
         else if (a == "--force") opt.force = true;
@@ -1674,6 +1688,7 @@ int main(int argc, char** argv) {
                 if (fs::path(f).extension() == ".tidal") opt.songs.push_back(a + "/" + f);
         } else opt.songs.push_back(a);
     }
+    if (!opt.create.empty()) return opt.songs.empty() && opt.addTo.empty() ? !createEmpty(opt.create) : (usage(), 2);
     if (opt.songs.empty()) return usage(), 2;
     if (opt.midi.empty()) {
         std::error_code ec;
