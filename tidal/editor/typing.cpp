@@ -41,6 +41,33 @@ void TypingQueue::pop() {
 
 void TypingQueue::clear() { tail_ = head_; }
 
+void NoteQueue::receive(uint8_t note, bool on) {
+    const uint32_t h = head_;
+    if (h - tail_ >= kSize) {
+        lost_ = true;
+        return;
+    }
+    keys_[h % kSize] = (uint8_t)((note & 127) | (on ? 128 : 0));
+    typingBarrier();
+    head_ = h + 1;
+}
+
+bool NoteQueue::take(uint8_t& note, bool& on) {
+    if (tail_ == head_) return false;
+    typingBarrier();
+    const uint8_t k = keys_[tail_ % kSize];
+    note = k & 127, on = k & 128;
+    typingBarrier();
+    tail_ = tail_ + 1;
+    return true;
+}
+
+bool NoteQueue::lost() {
+    if (!lost_ || tail_ != head_) return false;  // after those that came before
+    lost_ = false;
+    return true;
+}
+
 bool EncoderInput::receive(uint8_t channel, uint8_t cc, uint8_t value) {
     if (channel != kTypingChannel || cc < kEncoderCcTurn || cc >= kEncoderCcPush + kEncoders) return false;
     const int i = (cc - kEncoderCcTurn) % kEncoders;

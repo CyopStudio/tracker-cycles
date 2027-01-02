@@ -5,8 +5,10 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <initializer_list>
 #include <string>
 
+#include "../core/engine.h"
 #include "controls.h"
 #include "editor.h"
 #include "typing.h"
@@ -86,7 +88,94 @@ struct Keys {
 
 }  // namespace
 
+// A MIDI keyboard's notes into the code
+static void testNotes(int& pass, int& fail) {
+    NoteQueue q;
+    uint8_t note;
+    bool on;
+    q.receive(60, true), q.receive(60, false);
+    EXPECT(q.take(note, on) && note == 60 && on && q.take(note, on) && !on && !q.take(note, on) && !q.lost(), "down, up");
+    for (int i = 0; i < 100; i++) q.receive((uint8_t)i, true);
+    EXPECT(!q.lost(), "first what came before");
+    int n = 0;
+    while (q.take(note, on)) n++;
+    EXPECT(n == (int)NoteQueue::kSize && q.lost() && !q.lost(), "a full queue tells it once (%d)", n);
+
+    static Editor ed(gProg, gCp, gUndo, (int)sizeof gUndo);
+    LogOutput out;
+    ed.setOutput(&out);
+    Keys k{ed, {}};
+    auto load = [&](const char* text, int rights, bool cursorMode = true) {
+        Label err;
+        ed.setTextMode(false);
+        ed.setCursorMode(cursorMode);
+        EXPECT(ed.loadText(text, (int)strlen(text), err), "load: %s", err.c_str());
+        for (int i = 0; i < rights; i++) k.nav(kNavRight);
+    };
+    auto play = [&](std::initializer_list<int> notes) {
+        for (int x : notes) ed.noteKeyDown(x), ed.noteKeyUp(x);
+    };
+    auto is = [&](const char* want, int line) {
+        const std::string f = fileOf(ed);
+        EXPECT(f == want, "line %d: %s (%s)", line, f.c_str(), ed.message().c_str());
+    };
+#define IS(want) is(want, __LINE__)
+    // into the "...": found by the Note key
+    load("d1 $ note \"0\" # s \"bd\"\n", 0);
+    press(ed, Control::Note, false);
+    play({60, 64, 67});
+    IS("d1 $ note \"c5 e5 g5\" # s \"bd\"\n");
+    play({58, 61, 0});
+    IS("d1 $ note \"c5 e5 g5 bf4 cs5 c0\" # s \"bd\"\n");
+    for (int i = 0; i < 6; i++) ed.act(Action::Undo);
+    IS("d1 $ note \"0\" # s \"bd\"\n");
+    // a chord: keys held together
+    press(ed, Control::Note, false);
+    ed.noteKeyDown(60), ed.noteKeyDown(64), ed.noteKeyDown(67);
+    ed.noteKeyUp(60), ed.noteKeyUp(64), ed.noteKeyUp(67);
+    play({72});
+    IS("d1 $ note \"[c5, e5, g5] c6\" # s \"bd\" # voices 3\n");
+    ed.noteKeyDown(60);
+    ed.noteKeysUp();
+    play({62});
+    IS("d1 $ note \"[c5, e5, g5] c6 c5 d5\" # s \"bd\" # voices 3\n");
+    // in a scale: its steps
+    load("d1 $ n (scale \"minor\" \"0\") # s \"bd\"\n", 0);
+    EXPECT(scaleStep("minor", 3) == 2 && scaleStep("minor", -2) == -1 && scaleStep("minor", 12) == 7 &&
+               scaleStep("minor", 4) == kNotInScale && scaleStep("nope", 0) == kNoScale, "scale steps");
+    for (int i = 0; i < 30; i++) {
+        play({63});
+        if (fileOf(ed).find("\"2\"") != std::string::npos) break;
+        k.nav(kNavLeft);
+    }
+    play({64, 72, 58});
+    IS("d1 $ n (scale \"minor\" \"2 7 -1\") # s \"bd\"\n");
+    // everywhere else nothing
+    const char* other = "d1 $ every 2 (fast \"2\") $ s \"bd sn\" # cutoff \"20\" # pan 0\n";
+    for (bool cursorMode : {false, true}) {
+        load(other, 0, cursorMode);
+        for (int i = 0; i < 40; i++) play({60}), k.nav(kNavLeft);
+        IS(other);
+    }
+    // typed in free typing, then played, then typed on
+    load("d1 $ s \"bd\"\n", 0);
+    ed.setTextMode(true);
+    ed.textJump(Editor::TextJump::End, false);
+    ed.noteKeyDown(60), ed.noteKeyUp(60);
+    IS("d1 $ s \"bd\"\n");
+    k.type(" # note \"");
+    play({60, 64});
+    ed.noteKeyDown(67), ed.noteKeyDown(70), ed.noteKeyUp(67), ed.noteKeyUp(70);
+    IS("d1 $ s \"bd\" # note \"c5 e5 [g5, bf5]\" # voices 2\n");
+    k.type("7");
+    k.type("\" # up \"");
+    play({62});
+    IS("d1 $ s \"bd\" # note \"c5 e5 [g5, bf5] 7\" # up \"d5\" # voices 2\n");
+#undef IS
+}
+
 void testTyping(int& pass, int& fail) {
+    testNotes(pass, fail);
     {  // the queue
         TypingQueue q;
         TypedKey k;

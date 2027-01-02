@@ -341,6 +341,13 @@ public:
     // the gap becomes "[a,b,...]" (and the block gets `# voices 3`).
     void entryPadDown(int pad);
     void entryPadUp(int pad);
+    // A key of a MIDI keyboard (docs/tidal_typing.md): in the "..." of a note
+    // pattern its name goes in where a pad's number would (60 = c5), inside
+    // `scale` its step. Anywhere else nothing
+    // changes. Held keys make a chord, as held pads do.
+    void noteKeyDown(int note);
+    void noteKeyUp(int note);
+    void noteKeysUp();
     bool cursorInt(int& v) const;  // current value, if a whole number / note
     bool cursorRest() const;
     // Replace the value at the cursor (rest: ~), then select the next step's
@@ -929,6 +936,9 @@ private:
     Label menuTitle_;
     bool menuVoices_ = false;  // applying the menu's item also adds `# voices 3`
     uint64_t heldPads_ = 0;    // entry pads held down
+    uint32_t heldKeys_[4] = {};  // and a MIDI keyboard's keys
+    bool entryHeld() const { return heldPads_ || heldKeys_[0] || heldKeys_[1] || heldKeys_[2] || heldKeys_[3]; }
+    void enterValue(const Text& mini, const Text& expr);
     FixVec<Str<24>, 8> chord_;  // the held chord's steps, in order
     uint16_t chordSeq_ = 0;    // the gap after the chord step
     int chordPos_ = 0;

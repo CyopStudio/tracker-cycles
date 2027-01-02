@@ -18,7 +18,7 @@ Needs box software 0.4.0 or newer. With Wi-Fi off, holding any knob of the box w
 the box starts turns it on again, for when this menu can't be reached.
 
 A controller's messages come in over USB as they are. Tracker Cycles uses its CCs
-(Config > MIDI > CC in) but has no notes in. CCs 20-22 and 102-117 on channel 16 are
+(Config > MIDI > CC in) and writes its notes into the `"..."` at the cursor (tidal_typing.md). CCs 20-22 and 102-117 on channel 16 are
 the box's own, so it drops those from a controller.
 
 ## Messages

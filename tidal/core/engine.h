@@ -41,6 +41,9 @@ struct ControlDef {
     const char* name;  // key sent to SuperDirt, e.g. "hcutoff"
     char tag;          // value type: s string, f double, n note, i int, b bool (0 / 1 in Ctl::f)
 };
+// Which step of a `scale` name a note is (0 = the root), or one of these.
+constexpr int kNoScale = -10000, kNotInScale = -10001;
+int scaleStep(const char* scale, int semitones);
 int controlCount();
 int controlStaticCount();  // the built-in ones; then the device parameters (library.h)
 const ControlDef& controlDef(int key);

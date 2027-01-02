@@ -115,10 +115,10 @@ void handleJackNoteOn(byte channel, byte pitch, byte velocity)
     // Tracker Cycles (plan 4a): MIDI notes in removed (user decision)
     (void)channel, (void)pitch, (void)velocity;
 }
-void handleUsbNoteOn(byte channel, byte pitch, byte velocity)
+void handleUsbNoteOn([[maybe_unused]] byte channel, byte pitch, byte velocity)
 {
-    // Tracker Cycles (plan 4a): MIDI notes in removed (user decision)
-    (void)channel, (void)pitch, (void)velocity;
+    // They don't play anything: they are written into the code (docs/tidal_typing.md)
+    tidalNoteMidi(pitch, velocity != 0);
 }
 
 void handleJackNoteOff(byte channel, byte pitch, [[maybe_unused]] byte velocity)
@@ -127,10 +127,9 @@ void handleJackNoteOff(byte channel, byte pitch, [[maybe_unused]] byte velocity)
     (void)channel, (void)pitch, (void)velocity;
 }
 
-void handleUsbNoteOff(byte channel, byte pitch, [[maybe_unused]] byte velocity)
+void handleUsbNoteOff([[maybe_unused]] byte channel, byte pitch, [[maybe_unused]] byte velocity)
 {
-    // Tracker Cycles (plan 4a): MIDI notes in removed (user decision)
-    (void)channel, (void)pitch, (void)velocity;
+    tidalNoteMidi(pitch, false);
 }
 
 void handleJackControlChange(byte channel, byte number, byte value)

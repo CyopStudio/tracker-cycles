@@ -25,6 +25,9 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
   pairing another one, Bluetooth MIDI controllers, Wi-Fi on and off, and
   switching the box off. Needs box
   software 0.4.0. Details: docs/tidal_box.md.
+- Notes from a MIDI keyboard over USB (also a Bluetooth one on the box) are written into the
+  `"..."` at the cursor in `n`, `note` and `up`: `c5 e5 g5`, held together `[c5, e5, g5]`.
+  Details: docs/tidal_typing.md.
 - A Program Change that came in over USB could stop the Tracker.
 
 ### Tracker Mini (feature/mini, device testing: RC1-RC5)

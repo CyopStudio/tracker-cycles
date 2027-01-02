@@ -25,6 +25,8 @@ void tidalEditorJog(int detents, bool shift);
 // From the MIDI input, jack or USB (audio interrupt): true if the message was
 // typing or one of the box's encoders (docs/tidal_encoders.md).
 bool tidalTypingMidi(uint8_t channel, uint8_t cc, uint8_t value);
+// A key of a MIDI keyboard on USB (audio interrupt): its note into the "..." at the cursor.
+void tidalNoteMidi(uint8_t note, bool on);
 // The editor is on the screen: keys typed while it isn't are dropped.
 void tidalEditorSetShown(bool shown);
 // The words `s` names on the page shown: `fn` for each.
@@ -90,6 +92,7 @@ void tidalStorageModeExit();
 bool tidalLoadingAllowed();
 #else
 inline bool tidalTypingMidi(uint8_t, uint8_t, uint8_t) { return false; }
+inline void tidalNoteMidi(uint8_t, bool) {}
 inline bool tidalStorageModeEnter() { return true; }
 inline void tidalStorageModeExit() {}
 inline bool tidalLoadingAllowed() { return true; }
