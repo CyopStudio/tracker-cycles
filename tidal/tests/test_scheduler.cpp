@@ -19,6 +19,7 @@
 #include "clock_follow.h"
 #include "engine.h"
 #include "parse.h"
+#include "sample_pool.h"
 #include "scheduler.h"
 
 using namespace tc;
@@ -1296,6 +1297,32 @@ void testOutsideClock() {
     }
 }
 
+// A set of many pages, each with sounds of its own: the names of what no longer
+// plays make room (LoadTest, page 25: "live program full")
+void testManyNames() {
+    reset();
+    if (!load("d2 $ s \"stays\"\n")) return;
+    evalSlot(1);
+    for (int page = 0; page < 60; page++) {
+        char t[128];
+        int n = snprintf(t, sizeof t, "d1 $ s \"");
+        for (int i = 0; i < 8; i++) n += snprintf(t + n, sizeof t - n, "p%dx%d ", page, i);
+        snprintf(t + n, sizeof t - n, "\"\n");
+        if (!load(t) || !evalSlot(0)) return;
+        run(gS.block() + 1600, 10);  // the switch has happened
+        uint16_t now, next;
+        std::string got;
+        for (int i = 0; i < 2; i++) {
+            gS.playingRoots(i, now, next);
+            forEachSound(gLive, now, [](void* to, const Program& p, uint16_t w) {
+                *static_cast<std::string*>(to) += std::string(p.str((int)p.at(w).a)) + " ";
+            }, &got);
+        }
+        SEXPECT("d1 $ s \"" + got.substr(0, got.size() - 6) + "\"\n" == t && got.substr(got.size() - 6) == "stays ",
+                "page %d plays %s", page, got.c_str());
+    }
+}
+
 void testScheduler(int& pass, int& fail) {
     gPassP = &pass;
     gFailP = &fail;
@@ -1314,6 +1341,7 @@ void testScheduler(int& pass, int& fail) {
     testPunch();
     testIdleUpdates();
     testHushAndErrors();
+    testManyNames();
     testLit();
     testAcid();
     testOutsideClock();
