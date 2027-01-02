@@ -384,6 +384,7 @@ void Editor::perfForget(int s) {
     perfIn_ &= ~(1u << s);
     perfApplied_[s] = 0;
     launchAt_[s] = 0;
+    launchWant_[s] = {kClipKeep, 0};
     time_[s] = TimePart{};
     snapOn_ = -1;
     perfShown_++;
@@ -413,6 +414,7 @@ void Editor::perfReset() {
     launchCycle_ = snapAt_ = 0;
     snapOn_ = snapNext_ = -1;
     memset(launchAt_, 0, sizeof launchAt_);
+    launchForget();
     for (auto& n : launchSnap_) n.used = false;
     perfWhen_ = 0;
     perfMute_ = false;
@@ -634,7 +636,7 @@ bool Editor::perfPoll(double now) {
     int queued;
     launchWait(queued);
     const uint32_t mine = timeMask();
-    if (!perfOpen_ && !perfIn_ && !perfLeft_ && !queued && snapNext_ < 0 && !mine) return false;
+    if (!perfOpen_ && !perfIn_ && !perfLeft_ && !queued && snapNext_ < 0 && !launchNames_ && !mine) return false;
     const uint32_t shown = perfShown_;
     if (const uint32_t failed = out_ ? out_->punchFailed() & (perfIn_ | mine) : 0) {
         int s = 0;

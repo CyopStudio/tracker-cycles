@@ -75,9 +75,16 @@ A only.
   of music is queued: 16 KB from the card, or 2 ms of moving, per pass.
 - Order: what plays, what a sample screen has open, the page, then the page's
   bank into free room only. The least recently used that isn't needed goes
-  first, and only when room is needed. A sample is moved by copying while its
+  first, and only when room is needed. A sound loaded ahead (the bank's others,
+  Launch's other pages) never takes the slot of another loaded ahead, or the
+  loader would go round for ever. A sample is moved by copying while its
   notes play on, or in place between its notes. The pages next to the one
   shown are not loaded ahead (their code isn't in memory).
+- What plays may push out what the page (Launch: four pages) only shows, never
+  the other way round: what then doesn't fit is red.
+- After a step the loader rests as long as the step took (three times that for a
+  sound loaded ahead, not at all for one that should be sounding).
+  `shownVersion()` counts only what the page shows: the editor redraws on it.
 - `tidal/editor/editor_banks.cpp`: the page's bank, Instrument held,
   `pageSounds()` (every page's names, read with a spare Program) and
   `renameSound()`. `EditorOutput::sound(name)` gives the view its yellow and red.

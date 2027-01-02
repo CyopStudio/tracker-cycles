@@ -25,6 +25,7 @@ int activeCount(int bank);   // slots used in a bank, all banks with -1
 strInstrument& stored(int id);  // the table's own entry (project load); then changed()
 void changed();              // names or settings changed: look names up again
 uint32_t version();          // counts changed() and every load / unload
+uint32_t shownVersion();     // the same, only for what the page shows (names, its sounds)
 int find(const char* name);  // the instrument code calls `name`, lowest id first, or -1
 const char* name(int id);    // what code calls it, "" = not in the project
 // `base` with a number if another instrument than `id` has the name; true if so.
@@ -68,6 +69,7 @@ void rebindStreams();        // the project's files were moved
 enum class State : uint8_t { Missing, Loading, Loaded, NoRoom };
 State state(int id);         // what the page shows for it
 State stateOf(const char* name);  // the same, by the name in the code (quick: every word, every frame)
+void lookNow();              // what plays or a Launch pad waits for changed
 void update();               // once per main-loop pass
 void cancel();               // the file manager starts something: stop the load at hand
 void settle();               // cancel(), and no sample is half moved: before others place samples

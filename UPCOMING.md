@@ -22,12 +22,45 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
   grey). Missing ones stay red.
 - The desktop app and its projector view do the same.
 
+### Sample loading comes to rest
+
+- When what plays and the page's bank were more than 48 sounds together, the
+  spare sounds of the bank were loaded and unloaded in turns without end, and
+  the card was read all the time. Launch did the same with the other pages'
+  sounds. A sound loaded ahead no longer takes the slot of another one.
+
+### Background loading gets in the way less
+
+- The loader pauses between its steps, so the screen and the keys get their
+  share, and the page is only drawn again when one of its own sounds changes.
+- In Launch, what plays goes before the sounds of the four pages shown: a large
+  page could be played with silent tracks, because the others held the memory.
+- A Launch pad waits until its sounds are loaded and switches at the next bar
+  after that. Until then what plays goes on (it switched with notes missing).
+- "Live program full" after playing many pages: the names of sounds that no
+  longer play are cleared.
+
 ### Desktop app for Windows
 
 - The desktop app runs on Windows by itself: unzip and start it, no WSL and
   nothing to install. It finds a Tracker on USB, converts songs and sends to
   Spout as before. Sound still needs SuperCollider and SuperDirt; the folder has a
   guide and two scripts for them (apps/desktop/windows/README.txt).
+
+### Desktop app: a new empty project
+
+- Ctrl+Shift+N (or "Empty project" on Ctrl+N's page) asks for a name, opens an
+  empty project and goes on to the songs to import. The first one becomes page 1.
+- The song pages take several songs at once: Space marks them, in the order of
+  their pages.
+- `tidal2tracker --new NAME` makes the empty project.
+
+### Converted Tidal songs: no silence in the samples
+
+- The song converter (and Open / Import Tidal song in the desktop app) takes the
+  silence off the start and end of every sample, also inside sliced instruments.
+  Pauses inside a sample stay, and a sample that the code cuts up or loops keeps
+  its full length, so it stays in time.
 
 ### Tracker Mini (feature/mini, device testing: RC1-RC5)
 

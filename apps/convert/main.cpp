@@ -58,7 +58,7 @@ constexpr double kPageMemory = 7.5 * 1024 * 1024;
 
 struct Options {
     vector<string> songs, samples;
-    string out = ".", into, addTo, midi, tidal;
+    string out = ".", into, addTo, create, midi, tidal;
     int cycles = 128;
     bool force = false, usedOnly = false, newName = false;
     std::map<string, string> synths;
@@ -232,6 +232,9 @@ struct Made {  // an instrument of the project
     int id = 0;
     bool there = false;      // the project had it already (Existing): not written
     string what;
+    int trimmed = 0;         // samples that lost silence at their ends
+    double trimmedSeconds = 0;
+    bool full = false;       // the code cuts it up or loops it: as long as it was
 };
 
 struct Use {  // one name in one block
@@ -845,6 +848,15 @@ void planSamples(Project& pr, vector<Use>& uses) {
     for (const auto& u : uses)
         if (u.one)
             for (int n : u.ns) singles[u.s].insert(n % (int)gFolders[u.s].files.size());
+    // what a function cuts up or fits to a cycle counts on the sample's whole length
+    std::set<std::pair<string, int>> keepWhole;
+    for (const auto& u : uses)
+        if (u.one && (u.points || u.unitC))
+            for (int n : u.ns) keepWhole.insert({u.s, n % (int)gFolders[u.s].files.size()});
+    auto trim = [](Made& m) {
+        const size_t gone = trimSilence(m.in.clips.back());
+        if (gone) m.trimmed++, m.trimmedSeconds += (double)gone / kRate;
+    };
     auto addSliced = [&](const string& s) {
         if (pr.sliced.count(s)) return;
         const Folder& f = gFolders[s];
@@ -889,8 +901,7 @@ void planSamples(Project& pr, vector<Use>& uses) {
                 continue;
             }
             m.in.clips.back() = snd.pcm;
-            auto& c = m.in.clips.back();
-            while (!c.empty() && abs(c.back()) < 4) c.pop_back();  // silence at the end only costs memory
+            trim(m);
             m.from.back() = path;
             used++;
         }
@@ -908,6 +919,8 @@ void planSamples(Project& pr, vector<Use>& uses) {
         const Sound& snd = sound(path);
         if (!snd.err.empty()) pr.warnings.push_back(path + ": " + snd.err);
         m.in.clips.push_back(snd.pcm);
+        m.full = keepWhole.count({s, k}) != 0;
+        if (!m.full) trim(m);
         if (m.in.clips[0].empty()) m.in.clips[0].push_back(0);
         m.from = {path};
         m.what = s + ":" + std::to_string(k) + "  " + f.files[(size_t)k];
@@ -1499,6 +1512,16 @@ string report(const Project& pr) {
     }
     if (ins) {
         r += "\nInstruments\n-----------\n";
+        int trimmed = 0;
+        double seconds = 0;
+        string full;
+        for (const auto& m : pr.made) {
+            if (m.id < 0 || m.there) continue;
+            trimmed += m.trimmed, seconds += m.trimmedSeconds;
+            if (m.full) full += " " + m.in.name;
+        }
+        if (trimmed) r += "Silence at the start and end is gone: " + fmt(seconds, 2) + " s, from " + std::to_string(trimmed) + (trimmed == 1 ? " sample.\n" : " samples.\n");
+        if (!full.empty()) r += "Kept at full length, because the code cuts them up or loops them:" + full + "\n";
         for (const auto& m : pr.made)
             if (m.id >= 0) r += string(1, tc::bankLetter(tc::bankOf(m.id))) + std::to_string(tc::bankSlot(m.id) + 1) + " " + m.in.name + "  <-  " + m.what + (m.there ? " (the project has it already)" : "") + "\n";
     }
@@ -1596,6 +1619,18 @@ bool convert(const vector<string>& songs, const string& name) {
     return true;
 }
 
+// No page yet: the first import becomes page 1
+bool createEmpty(const string& name) {
+    const string dir = opt.out + "/" + name;
+    std::error_code ec;
+    if (fs::exists(dir)) return fprintf(stderr, "%s already exists\n", dir.c_str()), false;
+    for (const char* d : {"Pages", "instruments"})
+        if (fs::create_directories(dir + "/" + d, ec); ec) return fprintf(stderr, "can't write in %s\n", dir.c_str()), false;
+    if (!writeProjectFile(dir + "/project.mt", name, 130)) return fprintf(stderr, "can't write in %s\n", dir.c_str()), false;
+    printf("%s, with no code yet\nproject: %s\n", name.c_str(), dir.c_str());
+    return true;
+}
+
 void usage() {
     fputs("tidal2tracker [options] song.tidal ... (or a folder of them)\n"
           "  --samples DIR     a folder of sample folders, as SuperDirt loads them (repeat for more)\n"
@@ -1603,6 +1638,7 @@ void usage() {
           "  --into NAME       all songs in one project of that name, a page or more each\n"
           "                    (without it: a project per song)\n"
           "  --add-to PROJECT  new pages in this project; what it has stays as it is\n"
+          "  --new NAME        a project of that name with no code yet, for --add-to (no songs then)\n"
           "  --synth NAME=ENG  play a synth with this engine: acd chip cp303 cpiano cx7 dirt fat perc phz vap wtfm\n"
           "  --used-only       take only the samples the code plays, not whole small folders\n"
           "  --cycles N        how many cycles to read and compare (default 128)\n"
@@ -1635,6 +1671,7 @@ int main(int argc, char** argv) {
         else if (a == "--into") opt.into = next();
         else if (a == "--midi") opt.midi = next();
         else if (a == "--add-to") opt.addTo = next();
+        else if (a == "--new") opt.create = next();
         else if (a == "--tidal") opt.tidal = next();
         else if (a == "--new-name") opt.newName = true;
         else if (a == "--force") opt.force = true;
@@ -1651,6 +1688,7 @@ int main(int argc, char** argv) {
                 if (fs::path(f).extension() == ".tidal") opt.songs.push_back(a + "/" + f);
         } else opt.songs.push_back(a);
     }
+    if (!opt.create.empty()) return opt.songs.empty() && opt.addTo.empty() ? !createEmpty(opt.create) : (usage(), 2);
     if (opt.songs.empty()) return usage(), 2;
     if (opt.midi.empty()) {
         std::error_code ec;

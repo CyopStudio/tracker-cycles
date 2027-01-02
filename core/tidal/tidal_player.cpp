@@ -537,6 +537,7 @@ void tidalPlayerSounds(void (*fn)(void* ctx, const tc::Program& p, uint16_t node
 }
 void tidalPlayerRenameSound(const char* from, const char* to) {
     if (!gStarted) return;
+    if (live->stringCount() == tc::kMaxStrings) live->dropUnusedStrings();
     struct Names {
         const char* from;
         int to;

@@ -288,6 +288,10 @@ bool Scheduler::evaluate(const Program& edit, int i, Error& err, uint16_t* liveR
     uint16_t copy = 0;
     if (root) {
         copy = live_->copyExpanded(edit, root);  // lets: their expressions in place
+        if (!copy) {  // the words of what played before are still there
+            live_->dropUnusedStrings();
+            copy = live_->copyExpanded(edit, root);
+        }
         // a two-channel device's n1 / n2: two halves with their own rhythm
         if (copy) {
             const uint16_t split = splitTwoChannel(*live_, copy);
