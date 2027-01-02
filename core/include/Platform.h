@@ -130,9 +130,14 @@ class UsbMidi : public Midi
         void (*songPosition)(uint16_t);
         void (*controlChange)(uint8_t, uint8_t, uint8_t);
         void (*programChange)(uint8_t, uint8_t);
+        void (*sysEx)(const uint8_t*, uint16_t, bool); // a piece of a message, and if it's the last
     };
 
     virtual void setReceiveActions(MidiReceiveActions* receiveActions) = 0;
+    virtual void sendSysEx(const uint8_t* data, uint32_t length) // F0 to F7
+    {
+        (void)data, (void)length;
+    }
 };
 
 class UartMidi : public Midi

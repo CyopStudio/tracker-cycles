@@ -2,6 +2,9 @@
 #include "Profiler.h"
 #include "configEditor.h"
 #include "configEditor/configEditor.h"
+#ifndef PLATFORM_IMX
+#include "../../tidal/tidal_box.h"
+#endif
 #include "configEditor/configMenuActions.h"
 #include "ThemeManager.h"
 #include "configMenu.h"
@@ -97,6 +100,10 @@ void cConfigEditor::update()
         CE->platform->runBootloader(CE->ptrfirmwareNamesList[CE->selectedConfigListPosition]);
     }
 
+#ifndef PLATFORM_IMX
+    updateBoxMenu();
+#endif
+
     if (interfaceGlobals.devMode && infoDataRefresh > 1000)
     {
         infoDataRefresh = 0;
@@ -152,6 +159,9 @@ void cConfigEditor::start(uint32_t)
 
 void cConfigEditor::stop()
 {
+#ifndef PLATFORM_IMX
+    tidalBox.open(false);
+#endif
     updateConfig(true);
 
     songTimer.show();

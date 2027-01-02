@@ -114,3 +114,15 @@ The MIDI device (from the files in /Tidal/Midi) on this channel. A device is on 
 
 [newTempo]
 The tempo a new project starts with, in BPM. It is a setcps line at the top of the code.
+
+[boxPair]
+The TrackerHead box forgets its keyboard and looks for another one. Put the new keyboard in Bluetooth pairing mode.
+
+[boxAdd]
+Bluetooth MIDI controllers on the TrackerHead box, up to three, next to the keyboard. Put the new one in pairing mode. Its CCs need MIDI > CC in on USB.
+
+[boxWifi]
+Wi-Fi of the TrackerHead box, for its settings page. The keyboard works without it. Also comes back if you hold any knob of the box pushed while the box starts.
+
+[boxOff]
+Switches off the TrackerHead box. Only needed before its power is taken away if its memory card is not protected (see its settings page). Wait 10 seconds first. The Tracker stays on for as long as the box has power.

@@ -2,6 +2,10 @@
 // GPL-3.0-or-later, with an additional permission for Polyend Tracker CE (tidal/LICENSE).
 // See tidal_editor.h.
 #include "tidal_editor.h"
+#ifndef PLATFORM_IMX
+#include "tidal_box.h"
+tc::BoxLink tidalBox;  // filled by the audio interrupt
+#endif
 
 #ifdef TIDAL_EDITOR
 #include <ctype.h>
