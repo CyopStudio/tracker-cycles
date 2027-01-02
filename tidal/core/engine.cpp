@@ -220,7 +220,7 @@ enum class Fn : uint8_t {
     None, Silence, Fast, Slow, Hurry, Rev, Palindrome, Brak, Iter, Ply, Linger, Segment, Stack, Cat,
     Fastcat, Slowcat, Overlay, Every, Whenmod, Range, Struct, Mask, Euclid, EuclidInv, EuclidFull,
     DegradeBy, SometimesBy, Sometimes, SomeCyclesBy, Rand, Irand, Sine, Cosine, Saw, Tri, Square, Superimpose, Off, Jux, Stut, Echo, Chunk, Chop, Striate,
-    LoopAt, Splice, Slice, Scale, Arp, Control,
+    LoopAt, Splice, Slice, Scale, Arp, Control, Const,
     // batch 2 (2026-11-11); callLib2
     EveryP, Inside, Outside, Trunc, FastGap, Wedge, ChunkR, Run, Scan, Inv, Sew, Stitch, While, EuclidOff,
     Press, PressBy, SwingBy, Swing, Rot, Bite, Squeeze, Select, PickF, SelectF, Layer, JuxBy, EchoWith,
@@ -303,7 +303,7 @@ static FnInfo fnInfo(int id) {
             {"fastAppend", Fn::FastAppend}, {"repeatCycles", Fn::RepeatCycles}, {"foldEvery", Fn::FoldEvery},
             {"fix", Fn::Fix},           {"unfix", Fn::Unfix},         {"contrast", Fn::Contrast},
             {"randslice", Fn::Randslice}, {"chew", Fn::Chew},         {"qtrigger", Fn::QTrigger},
-            {"trigger", Fn::Trigger},
+            {"trigger", Fn::Trigger},   {"const", Fn::Const},
             {"<~", Fn::ShiftL},         {"~>", Fn::ShiftR},
         };
         for (int id = 0; id < libStaticCount() && id < 256; id++) {
@@ -2991,6 +2991,9 @@ void Eval::callLib1(int id, const Pat* const* args, int n, uint16_t at, Arc a) {
         }
         case Fn::Overlay:
             if (need(2)) query(all[0], a), query(all[1], a);
+            return;
+        case Fn::Const:  // the second pattern is never queried
+            if (need(2)) query(all[0], a);
             return;
         case Fn::Whenmod: {
             if (!need(4)) return;

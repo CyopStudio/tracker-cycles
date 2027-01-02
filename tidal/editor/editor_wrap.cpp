@@ -340,6 +340,8 @@ void Editor::openMini(int k) {
     if (!openMenu(title)) cursor_ = oldCursor;
 }
 
+static bool isConst(int id) { return !strcmp(lib(id).name, "const"); }
+
 void Editor::openWrap(WrapMode mode) {
     if (!cursor_ || prog_->at(cursor_).kind == Kind::Block) return error("select a pattern first");
     bool controlsOnly = mode == WrapMode::Controls || mode == WrapMode::Fx;
@@ -390,6 +392,7 @@ void Editor::openWrap(WrapMode mode) {
     // placeholders (editor_fields.cpp), so tried with ?? for them
     const bool fields = textMode();
     auto addFn = [&](int id) {
+        if (isConst(id)) return;  // in front of a pattern it only silences it
         const char* defs = libDefaults(id, midiSlot());
         Text head = lib(id).name, label = head;
         const int args = fields ? fnArgs(id) - 1 : 0;
@@ -456,6 +459,11 @@ void Editor::openWrap(WrapMode mode) {
                                                      e.cat == Cat::Sample))
                     continue;
                 const char* defs = libDefaults(id, midiSlot());
+                Text other;
+                if (isConst(id)) {  // every 4 (const (s "kick")): another pattern instead
+                    if (fieldFirst(id, 0, other)) add(Text("const ") + other);
+                    continue;
+                }
                 add(defs ? Text(e.name) + " " + defs : Text(e.name));
             }
             for (const char* s : {"(0.25 <~)", "(0.25 ~>)", "(|+ n 12)", "(|* speed 2)", "(# speed 2)"}) add(s);

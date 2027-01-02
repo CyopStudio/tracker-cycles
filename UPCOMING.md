@@ -6,6 +6,13 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+### const
+
+- `const` works: `every 4 (const $ s "cp*2") $ s "bd*4"` plays another pattern
+  every fourth cycle, as in Tidal. It goes wherever a change goes (`every'`,
+  `sometimes`, `while` ...). On the Tracker: FX1 on the change (`rev`,
+  `(fast 2)`), then `const`.
+
 ### Grey means muted
 
 - A muted track's blocks are grey, and their steps still light as they pass, in
