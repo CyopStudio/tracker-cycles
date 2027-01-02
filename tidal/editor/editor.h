@@ -557,6 +557,7 @@ public:
     // the code view's columns: cursor mode's Up / Down go by the rows it
     // wraps a block into (wrap.h); 0 = by line breaks only
     void setWrapCols(int cols) { wrapCols_ = cols > 0 ? cols : 0; }
+    int cursorRow() const;  // the cursor's row in its block, as wrapped (layout.cpp scrolls by it)
     void setCursorMode(bool on);
     // the bar before the block's pattern (cursor mode; Insert: a $ function in front)
     bool headGap() const { return headGap_; }

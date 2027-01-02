@@ -103,9 +103,11 @@ struct LayoutScratch {
     BlockHeight known[kMaxBlocks + 2];
     int nKnown;
     uint32_t geomKey;
-    // the scroll of the last layout: it stays while the current block is
-    // in view (moving up through the blocks on screen doesn't scroll)
+    // the last layout's scroll (it stays while the cursor's row is in view),
+    // its current block and the row's y: a step or a jump since?
     int16_t lastScroll;
+    uint16_t lastBlk;
+    int lastRowY;
     Span spans[kMaxNodes];
     char text[kLayoutText + 1];
     CodeStyle style[kLayoutText];
@@ -114,8 +116,8 @@ struct LayoutScratch {
     uint8_t col[kLayoutText];
 };
 
-// Lay out every block (file order, setcps first) and scroll so the current
-// block is visible. `now` is the highlight clock (EditorOutput::Lit times).
+// Lay out every block (file order, setcps first) and scroll so the cursor's
+// row is visible. `now` is the highlight clock (EditorOutput::Lit times).
 void layoutCode(const Editor& ed, double now, const CodeGeometry& g, CodeScreen& out, LayoutScratch& s);
 
 }  // namespace tc
