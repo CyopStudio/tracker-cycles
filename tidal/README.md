@@ -169,8 +169,9 @@ The prototype starts in cursor mode; `--mode tree` starts in tree mode
 | Screen 7 `\|` inside `"..."` | menu: `[x \| ~]` …, at a gap `[a \| b]` / `a \| b \| c`, a selection `[a \| b \| c]` at once | | |
 | Screen 8 `\|+` | operators: on an operator's symbol or its right side (the control Screen 2 just added) every operator that fits in its place (`# gain 1` → `\|* gain 1`); elsewhere the menu that adds an operator with a control (on a number pattern also in front: `"0,7,10" +\| x`) | | |
 | Screen 8 | | OK | Enter / F8 |
-| Pattern (held) + pad N | mute / unmute dN (keeps its timing, Tidal's `mute`); several pads in one hold are fine | OK | hold Space + digit |
-| Shift + Pattern + pad N | solo dN (everything else muted); again = unmute all | | |
+| Pattern (held) + pad 1-8 / 25-32 | mute / unmute d1-d8 / m1-m8 (keeps its timing, Tidal's `mute`); several pads in one hold are fine | OK | hold Space + digit |
+| Pattern (held) + pad 13-20 / 37-44 | silence d1-d8 / m1-m8, as Shift + Play does to the current dN, also when it plays from another page; bright = it plays, off = nothing to stop (the mute rows: normal = plays, dim = muted or edited) | | `hw:pattern+pad13` |
+| Shift + Pattern + pad 1-8 / 25-32 | solo dN (everything else muted); again = unmute all | | |
 | Pattern + pad 12 (top right, lit while a slot is muted) | unmute all (Pattern alone does nothing) | | `hw:pattern+pad12` |
 | Pattern held: Screen 1-8 | the pages (soft keys show their names; `[name]` = the page shown, `*` = something of it plays): switch to it; after the last page `+ page` adds one; more than 7 pages: Screen 1 / 8 scroll. The code view shows the pages as tabs (green: playing) | | `hw:pattern+s2` |
 | Pattern + Shift+Config / Shift+Delete | rename the page (keyboard screen) / delete the page (only with no blocks; later pages move up) | | `hw:pattern+shift+config` |

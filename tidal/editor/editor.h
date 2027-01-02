@@ -467,7 +467,9 @@ public:
     void unmuteAll();
     bool playHeld() const { return playHeld_; }
     void mutePad(int slot);
+    void silencePad(int slot);  // as Shift+Play, any dN
     bool muted(int s) const { return muted_[s]; }
+    bool slotPlays(int s) const { return playing_[s] || playPage_[s] >= 0; }  // from any page
     // Gap cursor (v2 step 5): between the steps of a "..." sequence; 0 = on
     // a node (cursor()). gapPos 0 = before the first step, count = after the last.
     uint16_t gapSeq() const { return gapSeq_; }
@@ -985,7 +987,7 @@ private:
     // lets page: an empty let starts as a bare "..." (Note, Instrument, "", [ ] < > { }); true if it did
     bool startBareLet(const Text& code);
     void forgetPlaying(int s) { playing_[s] = 0, playPage_[s] = -1, perfForget(s); }
-    bool slotPlays(int s) const { return playing_[s] || playPage_[s] >= 0; }
+    void silenceSlot(int s);
     // ---- perform mode ----
     struct PerfHeld {
         int8_t row;      // the pad that is down

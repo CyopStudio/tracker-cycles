@@ -168,13 +168,14 @@ void testMiniInput(int& pass, int& fail) {
     EXPECT(ed.playHeld(), "Fn1 is the mute modifier");
     tap(ed, m, MiniKey::Screen1);
     tap(ed, m, MiniKey::Down);
-    EXPECT(m.bank() == 1 && m.screenControl(ed, 0, false) == slotPad(8), "bank d9-d16");
+    EXPECT(m.bank() == 1 && m.screenControl(ed, 0, false) == patternPad(8), "bank d9-d16");
+    tap(ed, m, MiniKey::Screen1);
     tap(ed, m, MiniKey::Up);
     tap(ed, m, MiniKey::Middle);
     t = m.release(MiniKey::Fn1);
     release(ed, t.ctl);
     EXPECT(!ed.playHeld(), "Fn1 released");
-    EXPECT(out.calls == "mute 2;unmuteAll;", "mute calls: %s", out.calls.c_str());
+    EXPECT(out.calls == "mute 2;mute 10;unmuteAll;", "mute calls: %s", out.calls.c_str());
 
     // Insert on a dN: Screen 1-8 are the slots for a new block (Shift+Insert: d9-d16)
     ed.gotoSlot(1);

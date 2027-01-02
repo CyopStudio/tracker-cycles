@@ -6,6 +6,17 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+### Silence tracks from the pads
+
+- With Pattern held, each row of pads has one job: pads 1-8 mute d1-d8, 13-20
+  silence d1-d8, 25-32 mute m1-m8, 37-44 silence m1-m8. **m1-m8 mutes moved**
+  from pads 13-20 to 25-32.
+- Silence is what Shift + Play does: the track stops, its code stays, and Play
+  starts it again. It also stops a track that plays from another page (Shift +
+  Play now does too).
+- The silence pads are bright for the tracks that play, and off otherwise.
+- Shift + Pattern still solos on the mute rows; pad 12 still unmutes all.
+
 ### Scrolling goes line by line, and doesn't cost notes
 
 - The code scrolls one row at a time, just far enough to show the cursor, also

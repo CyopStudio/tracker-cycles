@@ -183,6 +183,38 @@ void testEditorModel(int& pass, int& fail) {
     for (auto& c : out1.calls) calls += c + ";";
     EXPECT(calls == "mute 3;unmuteAll;", "unmute-all calls: %s", calls.c_str());
 
+    // Pattern held, a row each: mute d1-d8, silence d1-d8, mute m1-m8, silence m1-m8
+    eager.act(Action::Evaluate);  // d1
+    out1.calls.clear();
+    for (bool shift : {false, true}) {  // Shift + Pattern: solo, and silence as without
+        press(eager, Control::Pattern, shift);
+        for (int pad : {0, 7, 24, 31}) {
+            const Command k = controlCommand(eager, padCtl(pad), shift);
+            EXPECT(k.type == Command::Mute && k.slot == (pad < 12 ? pad : pad - 16), "pad %d mutes", pad + 1);
+        }
+        for (int pad : {12, 19, 36, 43}) {
+            const Command k = controlCommand(eager, padCtl(pad), shift);
+            EXPECT(k.type == Command::Silence && k.slot == (pad < 24 ? pad - 12 : pad - 28), "pad %d silences", pad + 1);
+        }
+        for (int pad : {8, 20, 32, 47}) EXPECT(!press(eager, padCtl(pad), shift), "pad %d does nothing", pad + 1);
+        press(eager, Control::Delete, false);
+        release(eager, Control::Pattern);
+    }
+    press(eager, Control::Pattern, true);
+    EXPECT(padLight(eager, 12, true) == PadLight::Front && padLight(eager, 13, true) == PadLight::Off, "what plays is lit");
+    press(eager, padCtl(12), true);
+    EXPECT(padLight(eager, 12, true) == PadLight::Off && eager.slotState(0) == SlotState::Edited, "d1 stopped, its code stays");
+    press(eager, padCtl(12), true);  // again: nothing to stop
+    press(eager, padCtl(24), true);  // solo m1
+    EXPECT(eager.muted(0) && !eager.muted(8), "Shift: m1 solo");
+    press(eager, padCtl(kUnmuteAllPad), true);
+    release(eager, Control::Pattern);  // no hush: pads were used
+    eager.act(Action::Evaluate);
+    calls.clear();
+    for (auto& c : out1.calls)
+        if (c.compare(0, 5, "mute ")) calls += c + ";";
+    EXPECT(calls == "silence 1;unmuteAll;cps;eval 1;" || calls == "silence 1;unmuteAll;eval 1;", "silence calls: %s", calls.c_str());
+
     // highlights: a slot's new onset ends its earlier steps; steps with the
     // same onset (a chord) stay lit together
     {

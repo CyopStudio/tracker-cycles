@@ -51,14 +51,14 @@ The screen shows your code: a `setcps` line and blocks: `d1` to `d8` and `m1` to
 3. Turn the **jog wheel** to change the value under the cursor (numbers, notes, sample names, functions). **Shift + jog** takes bigger steps; on a sample it changes the file index (`bd` → `bd:1` …).
 4. In a `"..."` sequence the **pads** enter values (notes on the keyboard layout, or the 48 instruments of the page's bank in an `s` pattern). Holding pads together enters a chord.
 5. Press **Play** to evaluate the block. It flashes, and its `dN` turns green.
-6. Hold **Pattern** and press a slot pad to mute / unmute it; Pattern + pad 12 unmutes all. **Shift + Pattern** alone is `hush`.
+6. Hold **Pattern** and press pad 1-8 to mute / unmute d1-d8, the pad below it to silence it (Play starts it again); Pattern + pad 12 unmutes all. **Shift + Pattern** alone is `hush`.
 
 ### Main controls
 
 | Control | Action |
 | :--- | :--- |
 | Play | evaluate the block (Shift: silence it) |
-| Pattern (held) + pad N | mute / unmute dN (Shift: solo); Pattern + pad 12: unmute all; Shift + Pattern alone: `hush` |
+| Pattern (held) + pads | a row each: pads 1-8 mute / unmute d1-d8 (Shift: solo), 13-20 silence d1-d8, 25-32 mute m1-m8, 37-44 silence m1-m8; pad 12: unmute all; Shift + Pattern alone: `hush` |
 | Pattern (held) + Screen 1–8 | the pages of code ([`docs/tidal_pages.md`](docs/tidal_pages.md)) |
 | Perform | Moves: the pads change what plays ([`docs/tidal_perform.md`](docs/tidal_perform.md)); again: Time, hold a part of the bar ([`docs/tidal_time.md`](docs/tidal_time.md)) |
 | Shift + pad N | go to dN; the same pad twice in a row: a new dN block |

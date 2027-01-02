@@ -39,7 +39,7 @@ const char* ctlFwName(Control c);  // firmware enum, e.g. "interfaceButtonSample
 bool ctlFromId(const char* s, Control& out);
 
 struct Command {
-    enum Type { None, Act, Slot, Number, Instrument, Mute, Key, Page, Bank, Perf } type = None;
+    enum Type { None, Act, Slot, Number, Instrument, Mute, Silence, Key, Page, Bank, Perf } type = None;
     Action action = Action::Cancel;
     int slot = -1;
     int number = 0;  // Type::Number: value a pad enters
@@ -53,6 +53,9 @@ struct Command {
 Command controlCommand(const Editor& ed, Control c, bool shift);
 // Pad that selects slot s (d1..d16) with Shift held, or Control::Count.
 Control slotPad(int s);
+// Pattern held, a row each: mute d1-d8, silence d1-d8, mute m1-m8, silence m1-m8.
+// The pad that mutes (or silences) slot s, or Control::Count.
+Control patternPad(int s, bool silence = false);
 // Value a pad enters in number mode: -12 top left, 0 at the second row;
 // the bottom right pad enters a rest instead of 35.
 inline int padNumber(int pad) { return pad - kPadCols; }
@@ -71,7 +74,7 @@ void release(Editor& ed, Control c);
 // Pad lights (the Tracker's pads: one colour, a back and a brighter front
 // layer, blinking). Slot pads: the current slot Front, playing Back, edited
 // / muted Dim, error Blink, empty Off. Number pads: the value at the cursor
-// Front, 0 Dim. Instrument pads: the one at the cursor Front, loaded ones
+// Front, 0 Dim. Silence pads (Pattern held): what plays Front, else Off. Instrument pads: the one at the cursor Front, loaded ones
 // Dim. Keyboard screen: the lit key Front, keys Dim.
 enum class PadLight : uint8_t { Off, Dim, Back, Front, Blink };
 PadLight padLight(const Editor& ed, int pad, bool shift);

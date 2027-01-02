@@ -66,7 +66,7 @@ Control MiniInput::screenControl(const Editor& ed, int i, bool shift) const {
     if (i < 0 || i >= kWindow || overlay(ed) || ed.instrHeld()) return screen;  // (Instrument held: the banks)
     if (armed(ed)) return padCtl(armBank_ * kPadCols + i);  // the new block's dN
     const Control slot = padCtl(bank_ * kPadCols + i);  // d1-d8 / d9-d16 (slotPad's layout)
-    if (ed.playHeld()) return slot;
+    if (ed.playHeld()) return patternPad(bank_ * kWindow + i);
     if (!noteEntry_) return screen;
     if (shift) return slot;
     if (ed.padInstruments()) {
