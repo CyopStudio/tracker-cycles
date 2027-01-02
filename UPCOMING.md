@@ -6,6 +6,12 @@ For what is in the current release, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+### Flash room on the Original Tracker
+
+- 12 KB more room, with nothing changed on the Tracker: code for C++
+  exceptions, which the firmware can't use, is no longer in it.
+- The build ends with the exact figure, `Original FLASH: ... B free`.
+
 ### const
 
 - `const` works: `every 4 (const $ s "cp*2") $ s "bd*4"` plays another pattern
