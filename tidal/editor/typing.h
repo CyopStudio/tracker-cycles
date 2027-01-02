@@ -52,6 +52,20 @@ class TypingQueue {
     volatile uint32_t head_ = 0, tail_ = 0;  // written, read
 };
 
+// The notes of a MIDI keyboard, the same way: Editor::noteKeyDown / noteKeyUp.
+class NoteQueue {
+   public:
+    static constexpr uint32_t kSize = 64;  // a power of two
+    void receive(uint8_t note, bool on);  // writer
+    bool take(uint8_t& note, bool& on);   // reader
+    bool lost();                          // reader: some didn't fit, so which keys are down isn't known
+
+   private:
+    volatile uint8_t keys_[kSize] = {};  // the note, + 128 = pressed
+    volatile uint32_t head_ = 0, tail_ = 0;
+    volatile bool lost_ = false;
+};
+
 // The same for the encoders: totals, which lose nothing however late they are read.
 class EncoderInput {
    public:

@@ -138,6 +138,12 @@ const char* const timeHoldTexts[10] = {
 
 const char* const perfHoldTexts[4] = { "0.2 s", "0.3 s", "0.5 s", "0.8 s" };
 
+// the TrackerHead box
+const char* const boxPairTexts[2] = { "Keep this one", "Forget it, pair another" };
+const char* const boxAddTexts[3] = { "-", "Add one", "Forget all" };
+const char* const boxWifiTexts[3] = { "-", "Off", "On" };
+const char* const boxOffTexts[2] = { "No", "Yes" };
+
 const char* const launchPageTexts[2] = { "Stops other tracks", "Leaves other tracks" };
 #endif
 
@@ -238,6 +244,10 @@ constexpr const char usbAudioDesc[] = "usbAudio";
 #ifdef PLATFORM_IMX
 constexpr const char usbSpeedDesc[] = "usbSpeed";
 #endif
+constexpr const char boxPairDesc[] = "boxPair";
+constexpr const char boxAddDesc[] = "boxAdd";
+constexpr const char boxWifiDesc[] = "boxWifi";
+constexpr const char boxOffDesc[] = "boxOff";
 constexpr const char firmUpdDesc[] = "firmUpd";
 constexpr const char slaveClockCompDesc[] = "slaveClockComp";
 constexpr const char supportedCcInDesc[] = "supportedCcIn";

@@ -1185,6 +1185,7 @@ void testPerform(int& pass, int& fail);     // test_perform.cpp
 void testLaunch(int& pass, int& fail);      // test_launch.cpp
 void testTime(int& pass, int& fail);        // test_time.cpp
 void testEncoders(int& pass, int& fail);    // test_encoders.cpp
+void testBoxLink(int& pass, int& fail);     // test_box_link.cpp
 void testMirror(int& pass, int& fail);      // test_mirror.cpp
 void testKeys(int& pass, int& fail);
 void testKeysImx(int& pass, int& fail);
@@ -1231,6 +1232,7 @@ int main(int argc, char** argv) {
     testLaunch(gPass, gFail);
     testTime(gPass, gFail);
     testEncoders(gPass, gFail);
+    testBoxLink(gPass, gFail);
     testMirror(gPass, gFail);
     testKeys(gPass, gFail);
     testKeysImx(gPass, gFail);

@@ -9,6 +9,9 @@
 #include "TrackerImpl.h"
 #include "../tidal/tidal_editor.h"
 #include "../tidal/tidal_player.h"
+#ifndef PLATFORM_IMX
+#include "../tidal/tidal_box.h"
+#endif
 #include "core/interface.h"
 #include "util_math.h"
 #include <cmath>
@@ -26,6 +29,22 @@ extern void playSongFromSelectedPattern_stop();
 void changeMixerOnMidiCC(uint8_t cc_idx, uint8_t cc_value);
 
 elapsedMillis timerMidiDelay = 0;
+
+#ifndef PLATFORM_IMX
+// A TrackerHead box answers (Config > TrackerHead)
+static uint32_t nowMs()
+{
+    return TrackerImpl::getInstance()->getPlatform()->getTimer()->millis();
+}
+
+static void handleUsbSysEx(const uint8_t* data, uint16_t length, bool last)
+{
+    static bool whole = true; // longer ones come in pieces and aren't the box's
+    if (whole && last)
+        tidalBox.receive(data, length, nowMs());
+    whole = last;
+}
+#endif
 
 void midiInit(UartMidi* uartMidi, UsbMidi* usbMidi)
 {
@@ -45,12 +64,15 @@ void midiInit(UartMidi* uartMidi, UsbMidi* usbMidi)
     uartMidi->setReceiveActions(&uartMidiReceiveActions);
 
     // usb
-    UsbMidi::MidiReceiveActions usbMidiReceiveActions;
+    UsbMidi::MidiReceiveActions usbMidiReceiveActions{};
     usbMidiReceiveActions.realTime = receiveUsbRealtime;
     usbMidiReceiveActions.noteOn = handleUsbNoteOn;
     usbMidiReceiveActions.noteOff = handleUsbNoteOff;
     usbMidiReceiveActions.songPosition = handleUsbSongPosition;
     usbMidiReceiveActions.controlChange = handleUSBControlChange;
+#ifndef PLATFORM_IMX
+    usbMidiReceiveActions.sysEx = handleUsbSysEx;
+#endif
 
     usbMidi->setReceiveActions(&usbMidiReceiveActions);
 }
@@ -74,6 +96,12 @@ void midiUpdate()
         {
             usbMidi->read();
         }
+#ifndef PLATFORM_IMX
+        // here, in the interrupt that also sends the notes, so that they never mix
+        uint8_t message[tc::BoxLink::kMaxSend];
+        if (const int n = tidalBox.send(message, nowMs()))
+            usbMidi->sendSysEx(message, n);
+#endif
     }
 }
 
@@ -87,10 +115,10 @@ void handleJackNoteOn(byte channel, byte pitch, byte velocity)
     // Tracker Cycles (plan 4a): MIDI notes in removed (user decision)
     (void)channel, (void)pitch, (void)velocity;
 }
-void handleUsbNoteOn(byte channel, byte pitch, byte velocity)
+void handleUsbNoteOn([[maybe_unused]] byte channel, byte pitch, byte velocity)
 {
-    // Tracker Cycles (plan 4a): MIDI notes in removed (user decision)
-    (void)channel, (void)pitch, (void)velocity;
+    // They don't play anything: they are written into the code (docs/tidal_typing.md)
+    tidalNoteMidi(pitch, velocity != 0);
 }
 
 void handleJackNoteOff(byte channel, byte pitch, [[maybe_unused]] byte velocity)
@@ -99,10 +127,9 @@ void handleJackNoteOff(byte channel, byte pitch, [[maybe_unused]] byte velocity)
     (void)channel, (void)pitch, (void)velocity;
 }
 
-void handleUsbNoteOff(byte channel, byte pitch, [[maybe_unused]] byte velocity)
+void handleUsbNoteOff([[maybe_unused]] byte channel, byte pitch, [[maybe_unused]] byte velocity)
 {
-    // Tracker Cycles (plan 4a): MIDI notes in removed (user decision)
-    (void)channel, (void)pitch, (void)velocity;
+    tidalNoteMidi(pitch, false);
 }
 
 void handleJackControlChange(byte channel, byte number, byte value)

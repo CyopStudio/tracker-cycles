@@ -2,6 +2,10 @@
 // GPL-3.0-or-later, with an additional permission for Polyend Tracker CE (tidal/LICENSE).
 // See tidal_editor.h.
 #include "tidal_editor.h"
+#ifndef PLATFORM_IMX
+#include "tidal_box.h"
+tc::BoxLink tidalBox;  // filled by the audio interrupt
+#endif
 
 #ifdef TIDAL_EDITOR
 #include <ctype.h>
@@ -102,6 +106,7 @@ int gJog = 0;  // jog detents not applied yet (tidalEditorJog)
 bool gJogShift = false;
 tc::TypingQueue gTyping;  // filled by the audio interrupt
 tc::EncoderInput gEncoderIn;  // the same
+tc::NoteQueue gNotesIn;       // the same
 bool gShown = false;       // the editor is on the screen
 
 bool gFindSound = false;
@@ -819,6 +824,7 @@ void tidalEditorJog(int detents, bool shift) {
 bool tidalTypingMidi(uint8_t channel, uint8_t cc, uint8_t value) {
     return gTyping.receive(channel, cc, value) || gEncoderIn.receive(channel, cc, value);
 }
+void tidalNoteMidi(uint8_t note, bool on) { gNotesIn.receive(note, on); }
 void tidalEditorSetShown(bool shown) { gShown = shown; }
 #ifdef TIDAL_PUNCH_TEST
 bool tidalEditorShown() { return gShown; }
@@ -1032,6 +1038,28 @@ static void updateTyping() {
     }
 }
 
+// A MIDI keyboard's keys: one edit per pass, like typed ones. Not on other
+// screens, where only the keys let go count.
+static void updateNotes() {
+    const bool here = gShown && gLoaded;
+    uint8_t note;
+    bool on;
+    while (!here || (!gJog && tidalPlayerAheadSeconds() >= 0.15f)) {
+        if (!gNotesIn.take(note, on)) {
+            if (gNotesIn.lost() && gEd) gEd->noteKeysUp();
+            return;
+        }
+        if (!gEd) continue;
+        if (!on) {
+            gEd->noteKeyUp(note);
+        } else if (here) {
+            gEd->noteKeyDown(note);
+            gDirty = true;
+            return;
+        }
+    }
+}
+
 // The box's encoders, on any screen
 static void updateEncoders() {
     const uint32_t ms = gPlatform->getTimer()->millis();
@@ -1213,6 +1241,7 @@ void tidalEditorUpdate(Platform* platform) {
     }
     if (!gShown || !gLoaded) gTyping.clear();
     else updateTyping();
+    updateNotes();
     updateEncoders();
     // lazily checked menus fill in: a redraw only when checking made progress
     // (RC3: ">= 0" was always true, so an open menu asked for a full redraw

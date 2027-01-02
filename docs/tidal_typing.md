@@ -46,10 +46,30 @@ the track pad, as in the desktop app:
 * A firmware built with `-DTC_FREE_TYPING=0` has the keys of 1.1 instead (single
   letters are commands: `letterKey()` in typing.cpp).
 
+## Notes from a MIDI keyboard
+
+Notes that come in over USB, such as from a Bluetooth MIDI controller on the box, are
+written into the code. They play nothing by themselves. On any channel, with the
+text or tree cursor inside a `"..."`:
+
+| Where | A key writes |
+| :--- | :--- |
+| `n`, `note`, `up` (also `n1`, `n2`) | its name: middle C (60) is `c5`, as in Tidal, black keys `cs ef fs af bf` |
+| the steps of `scale "minor" "..."` | its step: with `"minor"`, E flat is `2`. A note outside the scale does nothing |
+| a let that is only a `"..."` of numbers | its number, middle C is 0 |
+| any other `"..."` (`s`, `every`, `cutoff` ...), or outside quotes | nothing |
+
+They go in where the pads' numbers would: a selected step is replaced, then each
+note is a new step. A key pressed while another is still down joins it in a chord:
+`[c5, e5, g5]`, up to 8 notes. Like the pads' chords it adds `# voices` if needed.
+
+`Editor::noteKeyDown()` (editor_pads.cpp) does this; `NoteQueue` brings the keys from the
+audio interrupt, `updateNotes()` runs one edit per main-loop pass.
+
 ## Messages
 
 MIDI channel 16, from the MIDI in jack or USB MIDI (CCs 20-22 on channel 16
-are taken, everything else of USB MIDI is left alone). Each message is
+are taken). Each message is
 one key press; key repeat comes from the box.
 
 | CC | Value |

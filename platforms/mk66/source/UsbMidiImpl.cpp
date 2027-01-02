@@ -60,4 +60,10 @@ void UsbMidiImpl::setReceiveActions(MidiReceiveActions* receiveActions)
     usbMIDI.setHandleSongPosition(receiveActions->songPosition);
     usbMIDI.setHandleControlChange(receiveActions->controlChange);
     usbMIDI.setHandleProgramChange(receiveActions->programChange);
+    usbMIDI.setHandleSysEx(receiveActions->sysEx);
+}
+
+void UsbMidiImpl::sendSysEx(const uint8_t* data, uint32_t length)
+{
+    usbMIDI.sendSysEx(length, data, true);
 }

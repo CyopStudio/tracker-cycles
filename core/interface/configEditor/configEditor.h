@@ -72,6 +72,9 @@ class cConfigEditor : public ModuleBase
     void itemEditorChangeValue(int16_t value);
 
     void refreshConfigMenu();
+#ifndef PLATFORM_IMX
+    void updateBoxMenu(); // Config > TrackerHead
+#endif
     void setLabelByMenuItemType(uint8_t label, menu_item_t type, uint8_t variant = 0);
     void getSelectedItemInfo(void (**actionFunct)(void), void** menu_item, uint8_t* item_level);
 

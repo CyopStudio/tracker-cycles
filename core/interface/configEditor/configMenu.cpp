@@ -13,6 +13,10 @@
 
 #include "cr_section_macros.h"
 #include "../../tidal/tidal_midi.h"
+#ifndef PLATFORM_IMX
+#include "../../tidal/tidal_box.h"
+#include "core/interface.h"
+#endif
 
 #ifdef TRACKER_MINI
 #include "core/interface.h"
@@ -40,6 +44,10 @@ cMenuGroup menuMidi(menuBase, "MIDI");
 cMenuGroup menuDevices(menuBase, "MIDI devices");
 
 cMenuGroup menuUsb(menuBase, "USB");
+
+#ifndef PLATFORM_IMX
+cMenuGroup menuBox(menuBase, "TrackerHead");
+#endif
 
 cMenuGroup menuFirmware(menuBase, "Firmware");
 
@@ -324,6 +332,55 @@ cMenuItem melPerf6(menuPerform, "Time: FX1", timeDesc, menuTypeItemListText, &se
 cMenuItem melPerf7(menuPerform, "Time: FX2", timeDesc, menuTypeItemListText, &setupPerf7);
 #endif
 
+// Tracker Cycles: the TrackerHead box on the USB cable (docs/tidal_box.md). It
+// says how it is twice a second while this is open.
+#ifndef PLATFORM_IMX
+static const char kBoxNone[] = "not connected";
+static const char* boxVersion = kBoxNone;
+static const char* boxKeyboard = "-";
+static const char* boxControllers = "-";
+static const char* boxNetwork = "-";
+static uint8_t boxWifi, boxPair, boxAdd, boxOff; // the lists' values
+
+static void boxShow()
+{
+    const tc::BoxStatus& s = tidalBox.status();
+    const bool here = tidalBox.here();
+    boxVersion = here ? s.version : kBoxNone;
+    boxKeyboard = here ? s.keyboard : "-";
+    boxControllers = here ? s.controllers : "-";
+    boxNetwork = here ? s.network : "-";
+    boxWifi = here ? (s.flags & tc::kBoxFlagWifi ? 2 : 1) : 0;
+}
+
+static void boxApply()
+{
+    if (boxPair) tidalBox.command(tc::kBoxPair, 1);
+    else if (boxAdd) tidalBox.command(tc::kBoxControllers, boxAdd == 1);
+    else if (boxOff) tidalBox.command(tc::kBoxPowerOff, 1);
+    else if (boxWifi) tidalBox.command(tc::kBoxWifi, boxWifi - 1);
+    boxPair = boxAdd = boxOff = 0;
+    if (!boxWifi || !tidalBox.here()) boxShow(); // nothing was sent
+}
+
+const strItemTypeLabelPtr setupBoxVersion{ &boxVersion };
+const strItemTypeLabelPtr setupBoxKeyboard{ &boxKeyboard };
+const strItemTypeLabelPtr setupBoxControllers{ &boxControllers };
+const strItemTypeLabelPtr setupBoxNetwork{ &boxNetwork };
+const strItemTypeListTextWithAction setupBoxPair{ &boxPair, 2, boxPairTexts, boxApply };
+const strItemTypeListTextWithAction setupBoxAdd{ &boxAdd, 3, boxAddTexts, boxApply };
+const strItemTypeListTextWithAction setupBoxWifi{ &boxWifi, 3, boxWifiTexts, boxApply };
+const strItemTypeListTextWithAction setupBoxOff{ &boxOff, 2, boxOffTexts, boxApply };
+cMenuItem melBoxVersion(menuBox, "Box", nullptr, menuTypeItemLabelPtr, &setupBoxVersion);
+cMenuItem melBoxKeyboard(menuBox, "Keyboard", nullptr, menuTypeItemLabelPtr, &setupBoxKeyboard);
+cMenuItem melBoxPair(menuBox, "Pair a keyboard", boxPairDesc, menuTypeItemListTextWithAction, &setupBoxPair);
+cMenuItem melBoxControllers(menuBox, "MIDI controller", nullptr, menuTypeItemLabelPtr, &setupBoxControllers);
+cMenuItem melBoxAdd(menuBox, "Pair a controller", boxAddDesc, menuTypeItemListTextWithAction, &setupBoxAdd);
+cMenuItem melBoxWifi(menuBox, "Wi-Fi", boxWifiDesc, menuTypeItemListTextWithAction, &setupBoxWifi);
+cMenuItem melBoxNetwork(menuBox, "Network", nullptr, menuTypeItemLabelPtr, &setupBoxNetwork);
+cMenuItem melBoxOff(menuBox, "Switch off", boxOffDesc, menuTypeItemListTextWithAction, &setupBoxOff);
+#endif
+
 const strItemTypeListValues setupNewTempo{ &mtConfig.general.newTempo, 60, 200, 1, 0 };
 cMenuItem melNewTempo(menuGeneral, "New project tempo", newTempoDesc, menuTypeItemListValues, &setupNewTempo);
 
@@ -379,6 +436,18 @@ static void listChannels()
 //=====================================================================================================================================
 
 hMenuItem activeSubmenu;
+
+#ifndef PLATFORM_IMX
+void cConfigEditor::updateBoxMenu()
+{
+    tidalBox.open(activeSubmenu == &menuBox);
+    // not while a list is open: its value would change under it
+    if (itemEditorShown || updatePopupShown || resetConfigPopupShown) return;
+    if (!tidalBox.update(mtInterface.getPlatform()->getTimer()->millis())) return;
+    boxShow();
+    if (activeSubmenu == &menuBox) refreshConfigMenu();
+}
+#endif
 
 void cConfigEditor::createConfigMenu()
 {

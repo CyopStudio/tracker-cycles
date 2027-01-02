@@ -3,6 +3,7 @@
 // Pads: entering numbers / notes / instruments, chords, steps, and the
 // Note / Instrument jumps to the block's n / s pattern.
 #include "editor_impl.h"
+#include "../core/engine.h"
 #include "cold.h"
 
 TC_COLD_BEGIN
@@ -91,11 +92,92 @@ void Editor::enterNumber(int v, bool rest) {
     if (!padNumeric()) return error("pads enter numbers inside a numeric pattern");
     Text n = tnum(v);
     if (rest) return enterStep("~", "", "~");
-    if (heldPads_ && chordHere()) return chordAdd(n, n);
+    enterValue(n, v < 0 ? "(" + n + ")" : n);
+}
+
+void Editor::enterValue(const Text& mini, const Text& expr) {
+    if (entryHeld() && chordHere()) return chordAdd(mini, mini);
     const uint16_t s0 = gapSeq_;
     const int p0 = gapPos_;
-    enterStep(n, v < 0 ? "(" + n + ")" : n, n);
-    if (entryDone(s0, p0)) chord_.push_back(n.c_str());
+    enterStep(mini, expr, mini);
+    if (entryDone(s0, p0)) chord_.push_back(mini.c_str());
+}
+
+// ---- a MIDI keyboard's keys -------------------------------------------------
+
+static const char* const kPitch[12] = {"c", "cs", "d", "ef", "e", "f", "fs", "g", "af", "a", "bf", "b"};
+
+static Text noteName(int semitones, bool octave = true) {  // Tidal: c5 = c = 0
+    const int pc = ((semitones % 12) + 12) % 12, oct = 5 + (semitones - pc) / 12;
+    return oct == 5 && !octave ? Text(kPitch[pc]) : Text(kPitch[pc]) + tnum(oct);
+}
+
+// The scale's name when node m is the steps of `scale "name" ...`, else nullptr.
+static const char* scaleOver(const Program& p, uint16_t m) {
+    for (uint16_t up = p.parentOf(m); up; m = up, up = p.parentOf(up)) {
+        if (p.at(up).kind != Kind::App) continue;
+        const Node& f = p.at(p.at(up).first);
+        if (f.kind != Kind::Fn || strcmp(lib((int)f.a).name, "scale") || f.next == m || !f.next) continue;
+        uint16_t w = f.next;  // only one plain name: which scale is it now, otherwise?
+        while (p.at(w).first && !p.at(p.at(w).first).next && (p.at(w).kind == Kind::Mini || p.at(w).kind == Kind::MSeq))
+            w = p.at(w).first;
+        return p.at(w).kind == Kind::MWord ? p.str((int)p.at(w).a) : nullptr;
+    }
+    return nullptr;
+}
+
+void Editor::noteKeyDown(int note) {
+    if (note < 0 || note > 127 || menuOpen_ || kbdOpen_ || performOpen() || playHeld() || instrHeld()) return;
+    textSync();
+    bool empty = false;  // nothing between the quotes or brackets yet
+    if (textMode()) {
+        int a = std::min(anchor_, caret_), b = std::max(anchor_, caret_);
+        if (!inString(a)) return;
+        empty = a == b;
+        while (chSpace(text_[a - 1])) a--;
+        while (chSpace(text_[b])) b++;
+        empty = empty && strchr("\"[<{", text_[a - 1]) && text_[b] && strchr("\"]>}", text_[b]);
+    }
+    if (!textLeave()) return;  // (it says what is wrong with the text)
+    if (empty && gapSeq_)      // it has a ~ now: the note takes its place
+        for (int i : {gapPos_, gapPos_ - 1}) {
+            const uint16_t c = i >= 0 ? prog_->child(gapSeq_, i) : 0;
+            if (!c || prog_->at(c).kind != Kind::MRest) continue;
+            cursor_ = c;
+            gapSeq_ = 0;
+            break;
+        }
+    if (!cursor_) return;
+    const Node& at = prog_->at(cursor_);
+    if (at.kind != Kind::Mini && !isMiniKind(at.kind)) return;
+    uint16_t m = cursor_;
+    while (prog_->at(m).kind != Kind::Mini && prog_->parentOf(m)) m = prog_->parentOf(m);
+    const char* scale = at.type == kTyPatBase + (int)Base::Int ? scaleOver(*prog_, m) : nullptr;
+    if (at.type != kTyPatBase + (int)Base::Note && bareLetPads() != 1 && !scale)
+        return info("notes go into the \"...\" of n, note and up");
+    headGap_ = preSym_ = false;
+    padAgain_ = -1;
+    const int v = note - 60;
+    // (in a bare let a name would be an instrument's)
+    Text t = at.type == kTyPatBase + (int)Base::Note ? noteName(v) : tnum(v);
+    if (scale) {
+        const int step = scaleStep(scale, v);
+        if (step == kNotInScale) return info(noteName(v) + " isn't in the scale " + scale);
+        if (step != kNoScale) t = tnum(step);
+    }
+    enterValue(t, t);
+    heldKeys_[note >> 5] |= 1u << (note & 31);
+}
+
+void Editor::noteKeyUp(int note) {
+    if (note < 0 || note > 127) return;
+    heldKeys_[note >> 5] &= ~(1u << (note & 31));
+    if (!entryHeld()) chord_.clear();
+}
+
+void Editor::noteKeysUp() {
+    memset(heldKeys_, 0, sizeof heldKeys_);
+    if (!entryHeld()) chord_.clear();
 }
 
 // The control whose string pattern the cursor is in ("s", "drum", "arp" ...),
@@ -197,7 +279,7 @@ void Editor::enterInstrument(int i) {
         return error(names == drumNames_ ? "the device has no drum sound on pad " + tnum(i + 1)
                      : midiSlot() ? "no MIDI identity on pad " + tnum(i + 1) + " (project folder/Midi/*.txt)"
                                            : "instrument slot " + tnum(i + 1) + " is empty");
-    if (heldPads_ && chordHere()) return chordAdd(names[i], names[i]);
+    if (entryHeld() && chordHere()) return chordAdd(names[i], names[i]);
     const uint16_t s0 = gapSeq_;
     const int p0 = gapPos_;
     enterStep(names[i], "", names[i]);
@@ -212,7 +294,7 @@ void Editor::entryPadDown(int pad) {
 
 void Editor::entryPadUp(int pad) {
     if (pad >= 0 && pad < 64) heldPads_ &= ~((uint64_t)1 << pad);
-    if (!heldPads_) chord_.clear();  // all up: the chord is done
+    if (!entryHeld()) chord_.clear();  // all up: the chord is done
 }
 
 // The cursor is still in the gap after the step the held pads entered.
@@ -321,10 +403,7 @@ void Editor::openChords() {
     if (const uint16_t par = prog_->parentOf(v))
         if (prog_->at(par).kind == Kind::MRange) return error("chords: not on a range's end (0 .. 7)");
     cursor_ = v;
-    static const char* const kPc[12] = {"c", "cs", "d", "ef", "e", "f", "fs", "g", "af", "a", "bf", "b"};
-    const int pc = ((root % 12) + 12) % 12, oct = 5 + (root - pc) / 12;
-    Text name = kPc[pc];
-    if (oct != 5) name = name + tnum(oct);
+    const Text name = noteName(root, false);
     MenuList& items = menuBuild();
     for (const char* c : {"maj", "min", "maj7", "dom7", "min7", "dim", "dim7", "aug", "sus2", "sus4", "six", "five"}) {
         const Text code = name + "'" + c;

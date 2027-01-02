@@ -387,6 +387,14 @@ static const NamedSet* findSet(const NamedSet* t, int n, const char* name) {
     return nullptr;
 }
 
+int scaleStep(const char* scale, int semitones) {
+    const NamedSet* s = findSet(kScales, (int)(sizeof kScales / sizeof kScales[0]), scale);
+    const int pc = (semitones % 12 + 12) % 12, oct = (semitones - pc) / 12;
+    for (int i = 0; s && i < s->n; i++)
+        if (s->v[i] == pc) return oct * s->n + i;
+    return s ? kNotInScale : kNoScale;
+}
+
 // Euclidean rhythm: k onsets spread over n steps (Bjorklund's algorithm).
 static void bjorklund(int k, int n, bool* out) {
     for (int i = 0; i < n; i++) out[i] = false;
