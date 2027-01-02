@@ -95,7 +95,7 @@ The full control reference is in [`tidal/README.md`](tidal/README.md).
 Tracker Cycles evaluates real Tidal syntax: function application, `$`, `.`, operators and sections, mini-notation strings, lists and pairs. It supports about 140 functions and operators. Each one is type-checked like GHC would, and checked against event lists captured from Tidal 1.10.3. The full list is in [`docs/tidal_code_tree.md`](docs/tidal_code_tree.md) (section 7). Highlights:
 
 * **Time:** `fast` `slow` `hurry` `rev` `iter` `iter'` `ply` `linger` `segment` `every` `every'` `foldEvery` `whenmod` `repeatCycles` `qtrigger` `trigger` `inside` `outside` `within` `within'` `zoom` `compress` `trunc` `fastGap` `swingBy` `press` `rot` `<~` `~>`
-* **Structure:** `struct` `mask` `euclid` (and `Inv` / `Full` / `Off`) `sew` `stitch` `while` `wedge` `bite` `squeeze` `select` `run` `scan` `range` `rangex` `quantise` `fix` `unfix` `contrast` `append` `fastAppend`
+* **Structure:** `struct` `mask` `euclid` (and `Inv` / `Full` / `Off`) `sew` `stitch` `while` `wedge` `bite` `squeeze` `select` `run` `scan` `range` `rangex` `quantise` `fix` `unfix` `contrast` `append` `fastAppend` `const`
 * **Samples:** `slice` `randslice` `splice` `chew` `loopAt`, sample folders with `s "bd:3"`
 * **Random:** `degradeBy` `sometimesBy` (and friends) `someCyclesBy` `shuffle` `scramble` `rand` `irand` `brand` `brandBy` `perlin` `choose` `wchoose` `randcat` `wrandcat`
 * **Layering:** `superimpose` `off` `jux` `juxBy` `stut` `stutter` `echo` `echoWith` `ghost` `chunk` `chunk'` `plyWith` `layer` `pickF` `selectF`

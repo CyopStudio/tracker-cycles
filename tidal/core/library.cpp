@@ -274,6 +274,9 @@ static const LibEntry kLib[] = {
     // Station's oscillators; split.h; boot.ghci: pN "n1" / "n2")
     CTL("n1", "Note"),
     CTL("n2", "Note"),
+    // Haskell's const: a whole pattern in the place of a change,
+    // every 4 (const $ s "cp") $ s "bd" (Haskell: a -> b -> a, patterns here)
+    FN("const", "Pat a -> Pat b -> Pat a", Structure, Full, nullptr),
 };
 
 #undef FN

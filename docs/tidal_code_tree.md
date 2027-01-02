@@ -398,6 +398,15 @@ scheduler).
   nothing moves. `ghost`'s `|*| gain 0.7` takes structure from both
   sides, so each ghost layer is cut at cycle boundaries before the next
   shift (as GHCi shows).
+
+### 7.4 const (2027-01-02)
+
+- `const`, typed `Pat a -> Pat b -> Pat a` (Haskell: `a -> b -> a`): a whole
+  pattern in the place of a change, `every 4 (const $ s "cp") $ s "bd"`. The
+  second pattern is never queried. No golden cases: the unit test (testConst)
+  compares it with the same code without it (`sew`, `stack`). The menus offer
+  it in the place of a change, not in front of a pattern, where it would only
+  silence that pattern.
 - Not in Tidal 1.10.3's library: `euclidOffFull`, `resetCycles` (a
   BootTidal statement); `ifp` / `whenT` need predicate functions (no
   lambdas here).
