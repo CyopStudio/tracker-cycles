@@ -28,7 +28,6 @@ constexpr uint16_t kCellField = 128;  // a placeholder's suggestion, not taken y
 constexpr uint16_t kCellPair = 8; // the partner of the bracket / quote at the cursor (cursor mode)
 
 constexpr uint16_t kCellFade = 256;  // a function that just changed a note (Editor::FnShow; kCellLit while it sounds)
-constexpr uint16_t kCellDim = 512;   // a function's change while it isn't applied: drawn dim
 
 struct CodeCell {
     char ch;
@@ -50,8 +49,8 @@ struct CodeLine {
     uint8_t n;        // cells / characters used
     LineKind kind;
     LineBar bar;      // the 2-px bar left of the code
-    bool dim;         // an alternative block that isn't dN's selected one, or one waiting for its
-                      // samples (all but SlotErr cells: names that are missing stay red)
+    bool dim;         // a muted slot's block: grey, its lit steps too (all but SlotErr cells:
+                      // names that are missing stay red); nothing else is grey
     CodeCell cell[kCodeCols];  // Code / Cps: the cells; Comment / Hint: the text (style Text)
     uint8_t col[kCodeCols];    // Code / Cps: the column of each cell
 };

@@ -22,7 +22,7 @@ samples in memory while they play, and the time it takes to read 32 pages.
   held longer than 0.4 s without a choice it does nothing.
 - On a sound in an `s` pattern, the line under the code says where it is:
   `break1: bank B, slot 3`.
-- A block is **grey** while a sound it names is being loaded. It can be edited
+- A **yellow** name is still being loaded. Its block can be edited
   but not played yet ("break1 is still being loaded"); what plays carries on.
 - A **red** name is missing, or doesn't fit in memory beside what plays. The
   block can be played, with that sound silent. On a missing one Instrument
@@ -80,7 +80,7 @@ A only.
   shown are not loaded ahead (their code isn't in memory).
 - `tidal/editor/editor_banks.cpp`: the page's bank, Instrument held,
   `pageSounds()` (every page's names, read with a spare Program) and
-  `renameSound()`. `EditorOutput::sound(name)` gives the view its grey and red.
+  `renameSound()`. `EditorOutput::sound(name)` gives the view its yellow and red.
   Tests: `test_banks.cpp`.
 - `banks::named()` keeps the hashes of all pages' names until the code changes.
 - Desktop app: bank folders and `banks.txt` in `apps/desktop/project.cpp`;

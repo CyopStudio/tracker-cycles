@@ -72,27 +72,16 @@ void paint(const Program& p, uint16_t idx, LayoutScratch& s, int n) {
     for (uint16_t ch = nd.first; ch; ch = p.at(ch).next) paint(p, ch, s, n);
 }
 
-// every, sometimes ...: the word while it does something, and its change
-// (with its brackets) dim while it doesn't.
+// every, sometimes ...: the word lights while it does something.
 void paintFns(const Editor& ed, int slot, double now, LayoutScratch& s, int n) {
     const Program& p = ed.prog();
-    for (int pass = 0; pass < 2; pass++)  // the dimmed parts last: a function in one doesn't light
-        for (const Editor::FnLit& l : ed.fnLits()) {
-            if ((slot != kLetSlot && l.slot != slot) || p.at(l.node).kind != Kind::Fn) continue;
-            const int arg = condFn((int)p.at(l.node).a).arg;
-            const Editor::FnShow show = ed.fnShow(slot, l.node, now);
-            if (arg < 0 || show == Editor::FnShow::None || (show == Editor::FnShow::Dim) != (pass == 1)) continue;
-            uint16_t x = l.node;
-            if (pass)
-                for (int k = 0; k <= arg && x; k++) x = p.at(x).next;
-            int a = s.spans[x].start, b = s.spans[x].end;
-            if (!x || b <= a || b > n) continue;  // another block's
-            if (pass && a > 0 && b < n && s.text[a - 1] == '(' && s.text[b] == ')') a--, b++;
-            for (int i = a; i < b; i++) {
-                if (pass) s.flags[i] = (uint16_t)((s.flags[i] & ~(kCellLit | kCellFade)) | kCellDim);
-                else s.flags[i] |= show == Editor::FnShow::Lit ? kCellLit : kCellFade;
-            }
-        }
+    for (const Editor::FnLit& l : ed.fnLits()) {
+        if ((slot != kLetSlot && l.slot != slot) || p.at(l.node).kind != Kind::Fn) continue;
+        const Editor::FnShow show = ed.fnShow(slot, l.node, now);
+        if (show == Editor::FnShow::None) continue;
+        const Span& sp = s.spans[l.node];  // (another block's: 0, 0)
+        for (int i = sp.start; i < sp.end && i < n; i++) s.flags[i] |= show == Editor::FnShow::Lit ? kCellLit : kCellFade;
+    }
 }
 
 // The current block as the text being edited (free typing, editor_text.cpp):
@@ -149,32 +138,29 @@ int typedText(const Editor& ed, bool cps, LayoutScratch& s, int n) {
     return n;
 }
 
-// The sounds a sample block names: missing ones red; returns whether one is
-// still being loaded (the block is grey).
+// The sounds a sample block names: missing ones red, those still being
+// loaded yellow.
 struct SoundPaint {
     const Editor& ed;
     uint16_t blk;
     LayoutScratch& s;
     int n;
-    bool loading;
 };
-bool paintSounds(const Editor& ed, uint16_t blk, LayoutScratch& s, int n) {
-    SoundPaint c{ed, blk, s, n, false};
+void paintSounds(const Editor& ed, uint16_t blk, LayoutScratch& s, int n) {
+    SoundPaint c{ed, blk, s, n};
     forEachSound(ed.prog(), blk, [](void* ctx, const Program& p, uint16_t node) {
         SoundPaint& c = *static_cast<SoundPaint*>(ctx);
         const EditorOutput::Sound st = c.ed.soundState(p.str((int)p.at(node).a));
-        if (st == EditorOutput::Sound::Loading) c.loading = true;
-        if (st != EditorOutput::Sound::Missing && st != EditorOutput::Sound::NoRoom) return;
+        if (st == EditorOutput::Sound::Ready) return;
         const Span& sp = c.s.spans[node];  // (0, 0: in a let's own code)
-        for (int i = sp.start; i < sp.end && i < c.n; i++) c.s.style[i] = CodeStyle::SlotErr;
+        for (int i = sp.start; i < sp.end && i < c.n; i++) c.s.style[i] = st == EditorOutput::Sound::Loading ? CodeStyle::SlotEdit : CodeStyle::SlotErr;
     }, &c);
-    return c.loading;
 }
 
 // One block (or the setcps line) into s: text, styles, flags, rows /
 // columns. Returns the character count; rows = wrapped line count.
 int layoutText(const Editor& ed, uint16_t blk, bool cps, bool cur, bool lit, int slot, double now, int cols,
-               LayoutScratch& s, int& rows, bool* waiting = nullptr) {
+               LayoutScratch& s, int& rows, bool sounds = false) {
     pauseWork();
     const Program& p = ed.prog();
     if (s.clean != kSpansClean) {  // the first use (raw storage on the device)
@@ -214,7 +200,7 @@ int layoutText(const Editor& ed, uint16_t blk, bool cps, bool cur, bool lit, int
         for (int i = 0; i < n && s.text[i] != ' '; i++) s.style[i] = st;
     }
     // (measuring its height doesn't ask for them)
-    if (waiting) *waiting = !cps && blk && (slot == kLetSlot || slot < kSampleSlots) && paintSounds(ed, blk, s, n);
+    if (sounds && !cps && blk && (slot == kLetSlot || slot < kSampleSlots)) paintSounds(ed, blk, s, n);
     if (lit) paintFns(ed, slot, now, s, n);
     if (lit)  // steps whose events sound now (only on the slot's playing block)
         for (const Editor::LitStep& l : ed.litSteps()) {
@@ -478,9 +464,8 @@ void layoutCode(const Editor& ed, double now, const CodeGeometry& gIn, CodeScree
             } else {
                 const bool cps = rw.idx == -2;
                 int lines = 1;
-                bool waiting = false;
-                const int n = layoutText(ed, rw.blk, cps, cur, !cps && litFor(rw), rw.slot, now, g.cols, s, lines, &waiting);
-                const bool selected = cps || p.block[rw.slot] == rw.blk;  // dN's selected alternative
+                const int n = layoutText(ed, rw.blk, cps, cur, !cps && litFor(rw), rw.slot, now, g.cols, s, lines, true);
+                const bool muted = !cps && rw.slot != kLetSlot && ed.muted(rw.slot);
                 const LineBar bar = cps ? (ed.cpsSent() ? LineBar::CpsSent : LineBar::CpsEdited)
                                         : cur && ed.textTyping() && ed.textRefused() ? LineBar::Refused
                                         : cur && ed.textTyping() && !ed.textValid() ? LineBar::Typing
@@ -490,7 +475,7 @@ void layoutCode(const Editor& ed, double now, const CodeGeometry& gIn, CodeScree
                     CodeLine* l = newLine(out, yy + r * g.lineH, cps ? LineKind::Cps : LineKind::Code);
                     if (!l) break;
                     l->bar = bar;
-                    l->dim = !selected || waiting;
+                    l->dim = muted;
                     while (i < n && s.row[i] == r) {
                         if (l->n < kCodeCols) {
                             CodeCell& c = l->cell[l->n];

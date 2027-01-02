@@ -238,7 +238,7 @@ void testEditorModel(int& pass, int& fail) {
             if (prog.at(nodes[i]).kind == Kind::Fn) (every ? some : every) = nodes[i];
         EXPECT(every && some, "both functions are in the step order (%d nodes)", nn);
         using L = EditorOutput::Lit;
-        auto shown = [&](double t) {  // the code with [lit] ~fading~ {dim}
+        auto shown = [&](double t) {  // the code with [lit] ~fading~
             layoutCode(ed, t, CodeGeometry{100, 16, 8, 300}, scr, scratch);
             std::string s;
             const char* open = "";
@@ -246,8 +246,8 @@ void testEditorModel(int& pass, int& fail) {
             for (int l = 0; l < scr.n; l++)
                 for (int i = 0; i < scr.line[l].n; i++) {
                     const CodeCell& c = scr.line[l].cell[i];
-                    const char* o = c.flags & kCellDim ? "{" : c.flags & kCellLit ? "[" : c.flags & kCellFade ? "~" : "";
-                    if (strcmp(o, open)) s += close, s += o, open = o, close = *o == '{' ? "}" : *o == '[' ? "]" : o;
+                    const char* o = c.flags & kCellLit ? "[" : c.flags & kCellFade ? "~" : "";
+                    if (strcmp(o, open)) s += close, s += o, open = o, close = *o == '[' ? "]" : o;
                     s += c.ch;
                 }
             return s + close;
@@ -262,23 +262,34 @@ void testEditorModel(int& pass, int& fail) {
         lo.q = {{0, every, 1.0, 1.4, L::FnOn}, {0, some, 1.0, 1.4, L::FnOn}, {0, every, 2.0, 2.5, L::FnOff}};
         EXPECT(ed.pollHighlights(1.1), "the marks redraw");
         expect(1.1, "$ [every] 2 (fast 2) $ [sometimes] (# speed 2) $");
-        uint32_t dims = ed.fnDims();
-        EXPECT(!ed.pollHighlights(1.2) && ed.fnDims() == dims, "nothing changes at 1.2");
+        EXPECT(!ed.pollHighlights(1.2), "nothing changes at 1.2");
         EXPECT(ed.pollHighlights(1.5), "sometimes starts to fade");
         expect(1.5, "$ [every] 2 (fast 2) $ ~sometimes~ (# speed 2) $");
-        EXPECT(ed.pollHighlights(1.7) && ed.fnDims() == dims, "sometimes is out; the text's colours stay");
+        EXPECT(ed.pollHighlights(1.7), "sometimes is out");
         expect(1.7, "$ [every] 2 (fast 2) $ sometimes (# speed 2) $");
-        EXPECT(ed.pollHighlights(2.1) && ed.fnDims() != dims, "the unchanged cycle dims the change");
-        expect(2.1, "$ every 2 {(fast 2)} $ sometimes (# speed 2) $");
+        EXPECT(ed.pollHighlights(2.1), "every goes out with the unchanged cycle");
+        expect(2.1, "$ every 2 (fast 2) $ sometimes (# speed 2) $");
         // an echo of a changed note into the unchanged cycle: no flicker
         lo.q = {{0, every, 3.0, 3.5, L::FnOn}, {0, every, 3.25, 3.75, L::FnOff}};
         ed.pollHighlights(3.3);
         expect(3.3, "$ [every] 2 (fast 2) $");
         lo.q = {{0, every, 4.0, 4.5, L::FnOff}};
         ed.pollHighlights(4.1);
-        expect(4.1, "{(fast 2)}");
+        expect(4.1, "$ every 2 (fast 2) $");
         ed.act(Action::Evaluate);  // known again with the first note
         expect(4.2, "$ every 2 (fast 2) $");
+        // muted: the whole block grey, its steps and functions light all the same
+        EXPECT(scr.n && !scr.line[0].dim, "a playing block is never grey");
+        ed.playDown(false);
+        ed.mutePad(0);
+        ed.playUp();
+        lo.q = {{0, every, 5.0, 5.5, L::FnOn}, {0, some, 5.0, 5.5, L::Step}};
+        EXPECT(ed.pollHighlights(5.1), "a muted block's marks redraw");
+        expect(5.1, "$ [every] 2 (fast 2) $ [sometimes] (# speed 2) $");
+        EXPECT(scr.line[0].dim, "a muted block is grey");
+        ed.unmuteAll();
+        expect(5.2, "$ [every] 2");
+        EXPECT(!scr.line[0].dim, "unmuted: its colours again, still lit");
     }
 
     // a menu with one item applies it at once, lazily checked or not:
