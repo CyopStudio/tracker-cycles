@@ -114,8 +114,9 @@ what's new). Main points:
   and tree mode (Rec toggles; blue cursor). Both edit the same tree; the
   code always stays valid. No ?? holes: Delete unwraps or removes by
   operand rules, never the whole block.
-- Play = evaluate (Shift: silence); Pattern + pad = mute, Shift+Pattern +
-  pad = solo, Pattern + Screen 8 = unmute all, Shift+Pattern = hush.
+- Play = evaluate (Shift: silence); Pattern + pad = mute
+  (1-8: d1-d8, 25-32: m1-m8) or silence (13-20, 37-44), Shift+Pattern +
+  mute pad = solo, Pattern + pad 12 = unmute all, Shift+Pattern = hush.
   Song = launch menu, Shift+Song = setcps. File = save, Config = Tracker
   mode, Shift+Config = comment, Shift+Master = status. Instrument held:
   Screen 1-8 = the instrument banks (it acts on release). Sample

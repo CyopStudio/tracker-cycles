@@ -34,7 +34,7 @@ It's a free firmware for the Original Tracker (MK66), built on Polyend's Tracker
 
 ### Performance
 
-* **Play evaluates** the block under the cursor. **Hold Pattern and press pads** to mute and unmute, with Shift to solo. Shift + Pattern alone is `hush`.
+* **Play evaluates** the block under the cursor. **Hold Pattern and press pads** to mute and unmute (top row), with Shift to solo, or to silence (the row below). Shift + Pattern alone is `hush`.
 * **Perform mode** turns the pads into moves on what plays, and **Launch** starts blocks from any page.
 * **Launch modes** bring a block in on the next cycle or at a chosen point (`jumpIn`, `jumpMod`).
 * **Several blocks per track**, to prepare the next idea while the current one plays.

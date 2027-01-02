@@ -1,0 +1,4 @@
+hw:shift+pad1 hw:play hw:shift+pad2 hw:play
+hw:pattern+pad13 msg hw:pattern+pad13 msg
+hw:pattern+pad25 msg hw:pattern+pad37 msg hw:pattern+pad2 msg hw:pattern+pad12 msg
+hw:shift+pad1 hw:play msg

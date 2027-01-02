@@ -992,14 +992,7 @@ void Editor::actOne(Action a) {
         case Action::JumpCps: jumpCps(); break;
         case Action::EditComment: letsPage() ? openRenameKeyboard() : openCommentKeyboard(); break;
         case Action::SilenceSlot:
-            if (playing_[slot_] || state_[slot_] == SlotState::Playing) {
-                if (out_) out_->silence(slot_);
-                forgetPlaying(slot_);
-                if (state_[slot_] == SlotState::Playing) state_[slot_] = SlotState::Edited;
-                info(slotName(slot_) + " silenced (Play plays it again)");
-            } else {
-                info(slotName(slot_) + " isn't playing");
-            }
+            silenceSlot(slot_);
             break;
         case Action::Hush:
             if (out_) out_->hush();
@@ -1097,8 +1090,8 @@ void Editor::playDown(bool shift) {
     playHeld_ = true;
     playShift_ = shift;
     playUsed_ = false;
-    info(shift ? "Shift+Pattern: pad = solo, pad 12 = unmute all, Screen keys = pages, release = hush, Delete = cancel"
-               : "Pattern: pad = mute / unmute, pad 12 = unmute all, Screen keys = pages");
+    info(shift ? "Shift+Pattern: rows 1 / 3 = solo, pad 12 = unmute all, Screen keys = pages, release = hush, Delete = cancel"
+               : "Pattern: rows 1 / 3 = mute d / m, rows 2 / 4 = silence, pad 12 = unmute all, Screen keys = pages");
 }
 
 void Editor::playUp() {
@@ -1114,7 +1107,7 @@ void Editor::playUp() {
         act(Action::LetsPage);
         return;
     }
-    info("Pattern: hold it and press a pad to mute, pad 12 to unmute all, a Screen key for a page");
+    info("Pattern: hold it and press a pad to mute or silence, pad 12 to unmute all, a Screen key for a page");
 }
 
 void Editor::unmuteAll() {
@@ -1148,6 +1141,22 @@ void Editor::mutePad(int slot) {
     }
     for (int s = 0; s < kSlots; s++) setMuted(s, s != slot);
     info(d + " solo");
+}
+
+// The track stops, its code stays: what Shift+Play does to the current dN
+void Editor::silenceSlot(int s) {
+    if (!slotPlays(s) && state_[s] != SlotState::Playing) return info(slotName(s) + " isn't playing");
+    if (out_) out_->silence(s);
+    forgetPlaying(s);
+    if (state_[s] == SlotState::Playing) state_[s] = SlotState::Edited;
+    info(slotName(s) + " silenced (Play plays it again)");
+}
+
+void Editor::silencePad(int slot) {
+    padAgain_ = -1;
+    if (!playHeld_ || slot < 0 || slot >= kSlots) return;
+    playUsed_ = true;  // releasing Pattern then does nothing
+    silenceSlot(slot);
 }
 
 TC_COLD_BEGIN

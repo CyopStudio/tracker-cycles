@@ -99,6 +99,11 @@ Control slotPad(int s) {
     return padCtl(row * kPadCols + col);
 }
 
+Control patternPad(int s, bool silence) {
+    if (s < 0 || s >= tc::kSlots) return Control::Count;
+    return padCtl((s / tc::kSampleSlots * 2 + silence) * kPadCols + s % tc::kSampleSlots);
+}
+
 // Perform mode: pads = moves (Shift: prepared), Screen keys = the tracks,
 // Note / Instrument / FX1 / FX2 = when, the wheel = how much. Rec: the Screen
 // keys mute instead.
@@ -207,14 +212,15 @@ Command controlCommand(const Editor& ed, Control c, bool shift) {
         }
     }
     if (ed.playHeld()) {
-        // Play held (v2): slot pads mute / unmute (Shift+Play: solo), Delete cancels
+        // Pattern held: a row each to mute / unmute (Shift: solo) and to silence d1-d8, then m1-m8 (patternPad()); Delete cancels
         if (isPad(c)) {
             int i = padIndex(c), row = i / kPadCols, col = i % kPadCols;
-            if (row < 2 && col < tc::kSampleSlots) {
+            if (col < tc::kSampleSlots) {
+                const bool silence = row & 1;
                 Command k;
-                k.type = Command::Mute;
-                k.slot = row * tc::kSampleSlots + col;
-                k.label.printf("mute %c%d", tc::slotPrefix(k.slot), tc::slotNumber(k.slot));
+                k.type = silence ? Command::Silence : Command::Mute;
+                k.slot = row / 2 * tc::kSampleSlots + col;
+                k.label.printf(silence ? "silence %c%d" : "mute %c%d", tc::slotPrefix(k.slot), tc::slotNumber(k.slot));
                 return k;
             }
             if (i == kUnmuteAllPad) return act(Action::UnmuteAll, "unmute all");
@@ -453,6 +459,7 @@ bool press(Editor& ed, Control c, bool shift) {
             ed.entryPadDown(padIndex(c));
             return true;
         case Command::Mute: ed.mutePad(k.slot); return true;
+        case Command::Silence: ed.silencePad(k.slot); return true;
         case Command::Page: ed.pressPageKey(k.key); return true;
         case Command::Bank: ed.pressBankKey(k.key); return true;
         case Command::Key: ed.kbdKey(k.key); return true;
@@ -479,6 +486,7 @@ PadLight padLight(const Editor& ed, int pad, bool shift) {
             if (s == SlotState::Playing) return PadLight::Back;
             return s == SlotState::Edited ? PadLight::Dim : PadLight::Off;
         }
+        case Command::Silence: return ed.slotPlays(k.slot) ? PadLight::Front : PadLight::Off;
         case Command::Number: {
             int v;
             if (k.rest ? ed.cursorRest() : (ed.cursorInt(v) && v == k.number)) return PadLight::Front;

@@ -202,7 +202,8 @@ TypedAction textKey(const Editor& ed, char c, uint8_t mods) {
         static const char kDigits[] = "12345678!@#$%^&*";  // with Shift the box sends the signs
         for (int i = 0; i < 16 && !menu; i++)
             if (c == kDigits[i]) {  // Ctrl: go to d1-d8, Alt: mute them; with Shift m1-m8
-                TypedAction a = typedPress(slotPad(i % 8 + (i >= 8 || (mods & kModShift) || (ctrl && alt) ? kSampleSlots : 0)), true);
+                const int s = i % 8 + (i >= 8 || (mods & kModShift) || (ctrl && alt) ? kSampleSlots : 0);
+                TypedAction a = typedPress(alt ? patternPad(s) : slotPad(s), true);
                 if (alt) a.type = TypedAction::Mute;
                 return a;
             }
@@ -260,8 +261,8 @@ TypedAction charKey(const Editor& ed, char c, uint8_t mods) {
         }
     }
     if (c >= '1' && c <= '8') {  // the slots: d1-d8, with Ctrl m1-m8; Alt mutes
-        const Control pad = slotPad(c - '1' + (ctrl ? kSampleSlots : 0));
-        TypedAction a = typedPress(pad, true);
+        const int s = c - '1' + (ctrl ? kSampleSlots : 0);
+        TypedAction a = typedPress(alt ? patternPad(s) : slotPad(s), true);
         if (alt) a.type = TypedAction::Mute;
         return a;
     }
@@ -290,7 +291,7 @@ TypedAction padKey(const Editor& ed, uint8_t v, uint8_t mods) {
     if (v > kNavPad && v <= kNavPad + 8) {
         const int s = v - kNavPad - 1 + (ctrl ? kSampleSlots : 0);
         if (!alt) return typed(TypedAction::Slot, (char)s);
-        TypedAction a = typedPress(slotPad(s), true);
+        TypedAction a = typedPress(patternPad(s), true);
         a.type = TypedAction::Mute;
         return a;
     }
@@ -302,7 +303,7 @@ TypedAction padKey(const Editor& ed, uint8_t v, uint8_t mods) {
         case kNavPadDot: {
             if (ctrl || shift) return typedPress(Control::Delete);
             if (ed.slot() >= kSlots) return {};  // the lets
-            TypedAction a = typedPress(slotPad(ed.slot()), true);  // the block the cursor is in
+            TypedAction a = typedPress(patternPad(ed.slot()), true);  // the block the cursor is in
             a.type = TypedAction::Mute;
             return a;
         }
