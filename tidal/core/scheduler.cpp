@@ -66,6 +66,7 @@ void Scheduler::init(Program* live, Event* buf, int cap, Mapper* mapper, Entry* 
     memset(&stats_, 0, sizeof stats_);
     memset(notes_, 0, sizeof notes_);
     notesHeld_ = 0;
+    for (uint32_t& h : told_) h = ~0u;
     for (int i = 0; i < kSlots; i++) {
         Slot& s = slot_[i];
         s.expr = s.next = s.punched = s.inner = 0;
@@ -690,6 +691,33 @@ void Scheduler::quiet(Voice& v) {
     v.allOff();
 }
 
+// MIDI slot i, after this block's notes: the next one is announced so early
+// that its messages (~1 ms each, 3 a block) are through when it is due.
+void Scheduler::announce(Voice& v, int i, uint32_t b) {
+    const Ring& r = ring_[i];
+    uint32_t h = r.head;
+    const uint32_t t = r.tail;
+    if (h == t || told_[i - kSampleSlots] == h || (muted_ & (1u << i))) return;
+    fence();
+    const Entry& first = r.e[h & (kRingSize - 1)];
+    const int32_t in = (int32_t)(first.block - b);
+    if (in > kAnnounceMax || in > 1 + (first.nmods + 2) / 3) return;
+    told_[i - kSampleSlots] = h;
+    uint16_t chans = 0;
+    for (; h != t; h++) {
+        const Entry& e = r.e[h & (kRingSize - 1)];
+        if (e.block != first.block) break;
+        const uint16_t bit = (uint16_t)(1u << (e.chan & 15));
+        // not a tie, which starts no note, nor what a slide holds already
+        if (e.kind != EntryKind::Note || !e.nmods || (e.voices & kEntryTie) || (chans & bit)) continue;
+        bool held = false;
+        for (const Off& o : off_[i]) held = held || (o.active && o.slide && o.chan == e.chan && o.note == e.note);
+        if (held) continue;
+        chans |= bit;
+        v.ahead(i, e);
+    }
+}
+
 void Scheduler::tick(Voice& v) {
     const uint32_t b = block_;
     if (hushReq_ != hushSeen_) {
@@ -832,6 +860,7 @@ void Scheduler::tick(Voice& v) {
         r.head = h;
         if (!sample) releaseHeld(v, i, b, onChans, ties[i - kSampleSlots]);
     }
+    for (int i = kSampleSlots; i < kSlots; i++) announce(v, i, b);
     rr_ = (uint8_t)((rr_ + 1) % kSampleSlots);
     block_ = b + 1;
 }

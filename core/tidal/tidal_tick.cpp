@@ -380,6 +380,7 @@ void start() {
         tc::engineUseMemory(fastMem, kFastEvents, kFastCtls, kFastParams);
     mapper.init(&host, 750000.0f / 17.0f);
     tc::engineResetMinStack();
+    voice.begin();
     sched->init(live, buf, kQueryCap, &mapper, reinterpret_cast<tc::Entry*>(storageRaw),
                 tc::Scheduler::Hooks{irqOff, irqOn});
     sched->setSampleRate(750000, 17);  // 180 MHz * 16 / 255 / 256

@@ -84,6 +84,10 @@ public:
     virtual void allOff() = 0;
     // a due note of a muted slot: nothing plays, but its steps still light
     virtual void mutedNote(int slot, const Entry& e) { (void)slot, (void)e; }
+    // MIDI: a note of `slot` is due within a few blocks (once per note, the
+    // first of a chord per channel). What it needs on a slow cable before it
+    // can go now (param_ccs.h); noteOn() still comes, and may be the only one.
+    virtual void ahead(int slot, const Entry& e) { (void)slot, (void)e; }
 };
 
 // Single-producer / single-consumer ring of entries, in time order. The
@@ -348,6 +352,8 @@ private:
     void setIdle();
     uint16_t tieChannels(int i, uint32_t by) const;
     void releaseHeld(Voice& v, int i, uint32_t b, uint16_t onChans, uint16_t ties);
+    static constexpr int kAnnounceMax = 5;  // blocks (kMaxMods messages)
+    void announce(Voice& v, int i, uint32_t b);
     void recordLit(int i, uint32_t h, const Entry& e);
 
     Program* live_;
@@ -388,6 +394,7 @@ private:
     uint32_t hushSeen_;
     uint8_t rr_;                  // round-robin start among sample slots
     Off off_[kSlots][kMaxPendingOffs];
+    uint32_t told_[kSlots - kSampleSlots];  // MIDI: the entry announce() gave last
     uint8_t nOff_[kSlots];        // active entries per off_ row
 
     // lit steps (setLitStorage)
